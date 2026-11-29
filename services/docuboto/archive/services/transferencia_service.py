@@ -83,6 +83,7 @@ from archive.services.fisico_service import FisicoService, _fuid_to_xml
 from archive.services.index_service import IndexService
 from archive.services.retention_math import RetencionDiferida, base_worm, total_trd_years
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 from document import api as document_api
 
 if TYPE_CHECKING:
@@ -4288,7 +4289,7 @@ class TransferenciaService:
                 expediente_id=str(expediente_id),
                 tipo="acta_transferencia",
                 retencion_anios=retencion_anios,
-                fecha_inicio=datetime.now(tz=UTC).date(),
+                fecha_inicio=local_today(),
             )
 
             if outcome.ok:
@@ -4407,7 +4408,7 @@ class TransferenciaService:
                 expediente_id=str(expediente_id),
                 tipo=f"acta_firma_{rol}",
                 retencion_anios=retencion_anios,
-                fecha_inicio=datetime.now(tz=UTC).date(),
+                fecha_inicio=local_today(),
             )
 
             if outcome.ok:
@@ -4962,7 +4963,7 @@ class TransferenciaService:
                 anios, fecha_inicio_renovacion = alineacion
             else:
                 anios = await self._resolve_ct_retencion_anios_acta(expediente_id)
-                fecha_inicio_renovacion = datetime.now(tz=UTC).date()
+                fecha_inicio_renovacion = local_today()
             if anios is None:
                 return await self._bump_worm_renovacion_backoff_firma_excepcion(
                     acto_id,

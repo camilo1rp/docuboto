@@ -21,8 +21,10 @@ necesitan (protección índice/acta, renovación índice/acta)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Literal
+
+from docuboto.core.local_time import local_today
 
 
 def total_trd_years(
@@ -91,7 +93,7 @@ def base_worm(
         return closed_at.date() if closed_at is not None else None
     if fecha_extrema_final is None:
         return None
-    hoy = hoy or datetime.now(tz=UTC).date()
+    hoy = hoy or local_today()
     if fecha_extrema_final > hoy:
         # Defensa en profundidad del validador de schemas: un fondo con base futura (dato
         # legado o ruta sin validar) alargaría un COMPLIANCE irreversible. Fail-closed: el

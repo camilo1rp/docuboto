@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from docuboto.core import local_time
 from document.schemas.document import DocumentCreate
 from document.services import batch_service as batch_mod
 from document.services.document_service import DocumentService
@@ -206,8 +207,7 @@ async def test_el_lote_numera_con_el_ano_de_la_zona_de_radicacion(monkeypatch) -
         def now(cls, tz=None):  # type: ignore[override]
             return instante.astimezone(tz) if tz else instante
 
-    monkeypatch.setattr(batch_mod, "datetime", _Reloj)
-    monkeypatch.setattr(batch_mod, "_zona_de_radicacion", lambda: bogota)
+    monkeypatch.setattr(local_time, "datetime", _Reloj)
     conn, estados = _conn_lote(_item("Tutela"), None)
     await batch_mod.BatchService(conn, "demo").process_batch_documents(uuid.uuid4())
     assert "seq_year=2026" in estados

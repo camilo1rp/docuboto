@@ -10,13 +10,13 @@
 """Batch service for bulk expediente creation."""
 
 import json
-from datetime import UTC, datetime
 from uuid import UUID
 
 import asyncpg
 from orpycamcp_common import audit
 
 from archive.schemas.batch import BatchExpedienteCreate, BatchExpedientesRequest
+from docuboto.core.local_time import local_now
 
 _SERVICE = "archive-service"
 
@@ -76,7 +76,7 @@ class BatchArchiveService:
             "SELECT id, item_index, payload FROM batch_job_items WHERE job_id=$1 AND status='pending' ORDER BY item_index",
             job_id,
         )
-        year = datetime.now(tz=UTC).year
+        year = local_now().year
 
         for item in items:
             # Atomicidad expediente<->auditoría por ÍTEM (espejo de
