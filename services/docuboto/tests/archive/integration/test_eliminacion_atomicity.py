@@ -26,7 +26,7 @@ bloque `transaction()` en el método correspondiente de `ArchiveService`.
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 import asyncpg
@@ -35,13 +35,14 @@ from orpycamcp_common import audit
 from orpycamcp_common.database import tenant_schema
 
 from archive.services.archive_service import ArchiveService
+from docuboto.core.local_time import local_today
 
 from .test_eliminacion_lote_estados import _publicar, _sembrar_lote
 
 pytestmark = pytest.mark.integration
 
-AYER = date.today() - timedelta(days=1)
-MANANA = date.today() + timedelta(days=30)
+AYER = local_today() - timedelta(days=1)
+MANANA = local_today() + timedelta(days=30)
 AVALADOR = uuid.uuid4()
 
 
@@ -120,7 +121,7 @@ async def test_avalar_con_el_asiento_roto_NO_deja_el_lote_avalado(tenant_ctx) ->
         await ArchiveService(conn, slug).avalar_lote_eliminacion(
             lote_id,
             acta_comite="Acta 07",
-            fecha_aval=date.today(),
+            fecha_aval=local_today(),
             acto_administrativo="Res. 512 de 2026",
             actor=AVALADOR,
         )
@@ -137,7 +138,7 @@ async def test_avalar_sin_fallo_avanza_y_deja_su_asiento(tenant_ctx) -> None:
     await ArchiveService(conn, slug).avalar_lote_eliminacion(
         lote_id,
         acta_comite="Acta 07",
-        fecha_aval=date.today(),
+        fecha_aval=local_today(),
         acto_administrativo="Res. 512 de 2026",
         actor=AVALADOR,
     )

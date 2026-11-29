@@ -24,7 +24,7 @@ import asyncio
 import hashlib
 import json
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import asyncpg
 import pytest
@@ -50,6 +50,7 @@ from archive.schemas.transferencia import (
 from archive.services.archive_service import ArchiveService
 from archive.services.batch_service import BatchArchiveService
 from archive.services.transferencia_service import TransferenciaService
+from docuboto.core.local_time import local_today
 from tests.archive.conftest import registrar_radicado
 
 from .conftest import DSN, huella_en_almacen
@@ -1654,7 +1655,7 @@ async def test_update_expediente_reclasifica_trd_and_leaves_audit_trail(
     # Disposición proyectada esperada -- calculada con el mismo método puro
     # que usa el SUT (`compute_retention`), no hardcodeada a mano: evita que
     # el test dependa de la tabla `_AGN_DISPOSITION` interna.
-    hoy = date.today()
+    hoy = local_today()
     expected_after = await service.compute_retention(
         serie_after.id, hoy, base_date_origen="closed_at"
     )

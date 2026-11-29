@@ -77,7 +77,7 @@ async def _prestamo(
         "VALUES ($1, 'externo', 'ANA PEREZ', 'CC', '1234567', $2, $3, $4, $5, $6) RETURNING id",
         unidad_id,
         uuid.uuid4(),
-        vence or (date.today() + timedelta(days=10)),
+        vence or (local_today() + timedelta(days=10)),
         estado,
         devolucion[0],
         devolucion[1],
@@ -186,7 +186,7 @@ async def test_vencido_deja_fuera_al_que_vence_hoy(tenant_ctx) -> None:
     slug, conn = await _en_tenant(tenant_ctx)
     unidad = await _unidad(conn)
     # «Hoy» es `local_today()` —el día de Colombia, el mismo reloj con el que
-    # filtra el repositorio—, no `date.today()` del host ni el `CURRENT_DATE` de
+    # filtra el repositorio—, no `local_today()` del host ni el `CURRENT_DATE` de
     # PostgreSQL (UTC): con esos, el préstamo «de hoy» salía vencido tras las 19:00.
     hoy: date = local_today()
     await _prestamo(conn, unidad, vence=hoy)
