@@ -25,9 +25,9 @@ import asyncpg
 import pytest
 
 import storage.services.preservation_worm_service as svc_module
+from storage.core import blobs
 from storage.repositories.preservacion_repository import PreservacionRepository
 from storage.repositories.preservacion_worm_repository import PreservacionWormRepository
-from storage.core import blobs
 from storage.schemas.preservacion import RenovarArtefactoRequest
 from storage.services.preservation_worm_service import PreservationWormService
 

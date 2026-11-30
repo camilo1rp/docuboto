@@ -24,7 +24,8 @@
 # Node 24 rechaza el package-lock.json; CI usa Node 22). `lint` corre dentro de
 # python:3.11-slim porque scripts/lint.sh necesita bash 4 y macOS trae 3.2.
 # `integration` levanta un PostgreSQL desechable (scripts/test-app.sh
-# recrea la base antes de cada dominio), y `worm` un RustFS; se borran al terminar.
+# recrea la base antes de cada dominio), y `worm` un RustFS; se borran al terminar
+# con sus volúmenes (`rm -fv`: sin `-v`, cada corrida dejaba ~1,4 GB de Postgres).
 #
 # Resultado: un PASS/FAIL por trabajo en $OUT/results.txt y el log completo en
 # $OUT/logs/<trabajo>.log. Sale con 1 si algún trabajo falló.
@@ -85,7 +86,7 @@ job_docs() {
 job_integration() {  # un PostgreSQL desechable; test-app.sh recrea la base por dominio
     local B port=55500 name=cilocal-pg-app rc=0
     B=$(app_venv)
-    docker rm -f "$name" >/dev/null 2>&1
+    docker rm -fv "$name" >/dev/null 2>&1
     docker run -d --rm --name "$name" -e POSTGRES_USER=orpycamcp -e POSTGRES_PASSWORD=orpycamcp \
         -e POSTGRES_DB=orpycamcp_db -p "127.0.0.1:$port:5432" postgres:17-bookworm >/dev/null
     for _ in $(seq 1 60); do docker exec "$name" pg_isready -U orpycamcp -d orpycamcp_db -q && break; sleep 1; done
@@ -93,13 +94,13 @@ job_integration() {  # un PostgreSQL desechable; test-app.sh recrea la base por 
     DATABASE_URL="postgresql+asyncpg://orpycamcp:orpycamcp@localhost:$port/orpycamcp_db" RUN_INTEGRATION=1 \
         PATH="$B:$PATH" \
         ./scripts/test-app.sh integration ${INTEG_ONLY:-} || rc=$?
-    docker rm -f "$name" >/dev/null 2>&1
+    docker rm -fv "$name" >/dev/null 2>&1
     return $rc
 }
 job_worm() {
     local B name=cilocal-rustfs rc=0
     B=$(app_venv)
-    docker rm -f "$name" >/dev/null 2>&1
+    docker rm -fv "$name" >/dev/null 2>&1
     docker run -d --rm --name "$name" -e RUSTFS_ACCESS_KEY=orpycamcp -e RUSTFS_SECRET_KEY=orpycamcp_dev \
         -e RUSTFS_VOLUMES=/data -p 127.0.0.1:19400:9000 \
         rustfs/rustfs:1.0.0@sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff >/dev/null
@@ -107,7 +108,7 @@ job_worm() {
     (cd services/docuboto && RUN_INTEGRATION=1 RUN_S3_WORM=1 MINIO_ENDPOINT=localhost:19400 \
         MINIO_ACCESS_KEY=orpycamcp MINIO_SECRET_KEY=orpycamcp_dev \
         "$B/pytest" -q tests/storage/integration/test_worm_object_lock_real_s3.py --tb=short -p no:cacheprovider) || rc=$?
-    docker rm -f "$name" >/dev/null 2>&1
+    docker rm -fv "$name" >/dev/null 2>&1
     return $rc
 }
 
