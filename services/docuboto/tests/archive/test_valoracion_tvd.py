@@ -41,6 +41,7 @@ from archive.services.valoracion_service import (
     ValoracionService,
 )
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 from storage.api import StorageLegalHoldError
 from tests.archive.conftest import TENANT_HEADERS
 
@@ -523,7 +524,7 @@ async def test_valoracion_ya_aplicada_con_ct_el_objeto_nuevo_nace_con_ventana_ro
         "aplicada_at": datetime.now(tz=UTC), "resultado": "retencion_ct",
     }
     res = await svc.resolver_diferida(_exp(), _serie())
-    assert res == (10, datetime.now(tz=UTC).date())
+    assert res == (10, local_today())
 
 
 @pytest.mark.asyncio

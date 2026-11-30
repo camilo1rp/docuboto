@@ -28,6 +28,7 @@ from archive.jobs import indice_reconciliation
 from archive.services.index_service import _TIPO_FIRMA_EXCEPCION, _TIPO_FIRMA_REVOCACION
 from archive.services.transferencia_service import TransferenciaService
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 from storage.api import WormProtectionOutcome, WormRenewalOutcome
 
 TENANT = "demo"
@@ -234,7 +235,7 @@ async def test_renueva_con_el_tipo_marca_el_espejo_monotonico_y_asienta(
     assert kw["tipo"] == f"{prefijo}{rol}" and kw["expediente_id"] == str(xid)
     # multi-artefacto: sin `file_id` storage extendería solo el más reciente
     assert kw["file_id"] == clave.split("/", 1)[0]
-    assert kw["fecha_inicio"] == datetime.now(tz=UTC).date()  # ventana rodante desde HOY
+    assert kw["fecha_inicio"] == local_today()  # ventana rodante desde HOY
     marca = _sql(conn, "worm_renovacion_intentos = 0")
     assert len(marca) == 1 and marca[0].args[1:] == (eid, artefacto, nueva)
     assert "GREATEST(worm_retain_until" in marca[0].args[0] and tabla in marca[0].args[0]

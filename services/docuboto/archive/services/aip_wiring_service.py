@@ -65,6 +65,7 @@ from archive.repositories.index_repository import IndexRepository
 from archive.services.backoff import next_backoff_seconds
 from archive.services.retention_math import RetencionDiferida, base_worm, total_trd_years
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 from document import api as document_api
 from storage import api as storage_api
 
@@ -598,7 +599,7 @@ class AipWiringService:
                 expediente_id=str(expediente_id),
                 tipo="aip",
                 retencion_anios=retencion_anios,
-                fecha_inicio=datetime.now(tz=UTC).date(),
+                fecha_inicio=local_today(),
             )
 
             if outcome.ok:

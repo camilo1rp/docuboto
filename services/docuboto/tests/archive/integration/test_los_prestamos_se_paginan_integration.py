@@ -30,6 +30,7 @@ import pytest
 from orpycamcp_common.database import tenant_schema
 
 from archive.repositories.fisico_repository import FisicoRepository
+from docuboto.core.local_time import local_today
 
 pytestmark = pytest.mark.integration
 
@@ -76,7 +77,7 @@ async def _prestamo(
         "VALUES ($1, 'externo', 'ANA PEREZ', 'CC', '1234567', $2, $3, $4, $5, $6) RETURNING id",
         unidad_id,
         uuid.uuid4(),
-        vence or (date.today() + timedelta(days=10)),
+        vence or (local_today() + timedelta(days=10)),
         estado,
         devolucion[0],
         devolucion[1],
@@ -176,7 +177,7 @@ async def test_sin_paginacion_se_traen_todos(tenant_ctx) -> None:
 
 @pytest.mark.asyncio
 async def test_vencido_deja_fuera_al_que_vence_hoy(tenant_ctx) -> None:
-    """La convención de préstamos es `< CURRENT_DATE`: hoy todavía está en plazo.
+    """La convención de préstamos es `< hoy`: hoy todavía está en plazo.
 
     Se fija aquí porque el proyecto usa la contraria en la TRD (`<=`), y esa
     discrepancia es una decisión de producto abierta: si algún día se unifica,
@@ -184,10 +185,10 @@ async def test_vencido_deja_fuera_al_que_vence_hoy(tenant_ctx) -> None:
     """
     slug, conn = await _en_tenant(tenant_ctx)
     unidad = await _unidad(conn)
-    # «Hoy» es el `CURRENT_DATE` de PostgreSQL —el reloj con el que filtra el
-    # repositorio—, no `date.today()` del host: si sus zonas difieren (host en
-    # Bogotá, servidor en UTC) el préstamo «de hoy» salía ya vencido tras las 19:00.
-    hoy: date = await conn.fetchval("SELECT CURRENT_DATE")
+    # «Hoy» es `local_today()` —el día de Colombia, el mismo reloj con el que
+    # filtra el repositorio—, no `local_today()` del host ni el `CURRENT_DATE` de
+    # PostgreSQL (UTC): con esos, el préstamo «de hoy» salía vencido tras las 19:00.
+    hoy: date = local_today()
     await _prestamo(conn, unidad, vence=hoy)
     await _prestamo(conn, unidad, vence=hoy - timedelta(days=1))
 

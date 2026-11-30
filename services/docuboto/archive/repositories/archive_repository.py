@@ -19,6 +19,7 @@ from orpycamcp_common.database import tenant_schema
 from orpycamcp_common.rbac import resolve_caller_clearance
 
 from archive.models.archive import Expediente, ExpedienteRadicado, TrdSerie
+from docuboto.core.local_time import local_today, local_zone
 
 
 def _noop_cte(n: int) -> str:
@@ -742,9 +743,9 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 code, name, description,
                 disposition, parent_id, archivo_gestion_years, archivo_central_years,
-                pdfa_profile
+                pdfa_profile, valid_from
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date)
             RETURNING *
             """,
             code,
@@ -755,6 +756,7 @@ class ArchiveRepository:
             archivo_gestion_years,
             archivo_central_years,
             pdfa_profile,
+            local_today(),
         )
         return _row_to_trd_serie(row)
 
@@ -946,9 +948,9 @@ class ArchiveRepository:
                 tipo_instrumento, code, name, description,
                 disposition, parent_id, archivo_central_years,
                 pdfa_profile, fondo_nombre, fecha_extrema_inicial,
-                fecha_extrema_final, justificacion_valoracion
+                fecha_extrema_final, justificacion_valoracion, valid_from
             )
-            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::date)
             RETURNING *
             """,
             code,
@@ -962,6 +964,7 @@ class ArchiveRepository:
             fecha_extrema_inicial,
             fecha_extrema_final,
             justificacion_valoracion,
+            local_today(),
         )
         return _row_to_trd_serie(row)
 
@@ -993,9 +996,9 @@ class ArchiveRepository:
                 tipo_instrumento, code, name, description,
                 disposition, parent_id, archivo_central_years,
                 pdfa_profile, version, supersede_a, created_by, fondo_nombre,
-                fecha_extrema_inicial, fecha_extrema_final, justificacion_valoracion
+                fecha_extrema_inicial, fecha_extrema_final, justificacion_valoracion, valid_from
             )
-            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::date)
             RETURNING *
             """,
             code,
@@ -1012,6 +1015,7 @@ class ArchiveRepository:
             fecha_extrema_inicial,
             fecha_extrema_final,
             justificacion_valoracion,
+            local_today(),
         )
         return _row_to_trd_serie(row)
 
@@ -1161,9 +1165,9 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 code, name, description,
                 disposition, parent_id, archivo_gestion_years, archivo_central_years,
-                pdfa_profile, version, supersede_a, created_by
+                pdfa_profile, version, supersede_a, created_by, valid_from
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::date)
             RETURNING *
             """,
             code,
@@ -1177,6 +1181,7 @@ class ArchiveRepository:
             version,
             supersede_a,
             created_by,
+            local_today(),
         )
         return _row_to_trd_serie(row)
 
@@ -1623,13 +1628,14 @@ class ArchiveRepository:
         row = await self._conn.fetchrow(
             """
             UPDATE trd_series
-               SET estado = 'derogada', valid_to = CURRENT_DATE, is_active = false
+               SET estado = 'derogada', valid_to = $3::date, is_active = false
              WHERE code = $1 AND estado IN ('convalidada', 'migrada')
                AND valid_to IS NULL AND id <> $2
             RETURNING *
             """,
             code,
             exclude_id,
+            local_today(),
         )
         return _row_to_trd_serie(row) if row is not None else None
 
@@ -1640,11 +1646,12 @@ class ArchiveRepository:
         row = await self._conn.fetchrow(
             """
             UPDATE trd_series
-               SET estado = 'derogada', valid_to = CURRENT_DATE, is_active = false
+               SET estado = 'derogada', valid_to = $2::date, is_active = false
              WHERE id = $1 AND estado IN ('convalidada', 'migrada')
             RETURNING *
             """,
             serie_id,
+            local_today(),
         )
         return _row_to_trd_serie(row) if row is not None else None
 
@@ -1786,8 +1793,9 @@ class ArchiveRepository:
         (gate del router) es ORTOGONAL al clearance, igual que en el gemelo
         `list_expedientes_revision_pendiente`.
 
-        La comparación es `<= CURRENT_DATE`: «vencido» incluye el día en que
-        vence, no solo los posteriores.
+        La comparación es `<= hoy`: «vencido» incluye el día en que vence, no
+        solo los posteriores. «Hoy» es el de Colombia (`local_today`, `$2`), no
+        el `CURRENT_DATE` de la sesión, que es UTC.
         """
         await self._set_search_path()
         # `fase` NUNCA viene cruda del cliente -- el router la restringe con un
@@ -1803,7 +1811,7 @@ class ArchiveRepository:
             # sin `archivo_central_years`, p. ej.): sin fecha no hay
             # vencimiento que afirmar, y afirmarlo sería inventarlo.
             f"e.disposition->>'{campo}' IS NOT NULL",
-            f"(e.disposition->>'{campo}')::date <= CURRENT_DATE",
+            f"(e.disposition->>'{campo}')::date <= $2::date",
             # R.4.9 (Modelo SGDEA): un vencimiento APLAZADO sale de la cola
             # activa hasta la fecha en que toca volver a mirarlo. No
             # desaparece —sigue consultable pidiendo `incluir_aplazados`— y
@@ -1811,13 +1819,13 @@ class ArchiveRepository:
             # con mejor nombre, y por eso la fecha es obligatoria en la BD.
             (
                 "(d.decision IS NULL OR d.decision <> 'aplazada'"
-                " OR d.revisar_de_nuevo_el <= CURRENT_DATE)"
+                " OR d.revisar_de_nuevo_el <= $2::date)"
                 if not incluir_aplazados
                 else "TRUE"
             ),
         ]
-        params: list[object] = [max_clearance]
-        idx = 2
+        params: list[object] = [max_clearance, local_today()]
+        idx = 3
         if disposition_code is not None:
             conditions.append(f"e.disposition->>'disposition_code' = ${idx}")
             params.append(disposition_code)
@@ -1852,7 +1860,7 @@ class ArchiveRepository:
             SELECT e.id, e.code, e.status, e.nivel_seguridad,
                    e.trd_serie_code, e.closed_at, e.disposition,
                    (e.disposition->>'{campo}')::date AS fecha_vencimiento,
-                   CURRENT_DATE - (e.disposition->>'{campo}')::date AS dias_vencido,
+                   $2::date - (e.disposition->>'{campo}')::date AS dias_vencido,
                    d.decision, d.motivo AS decision_motivo,
                    d.revisar_de_nuevo_el, d.decidido_por, d.decidido_at
               FROM expedientes e
@@ -2191,7 +2199,7 @@ class ArchiveRepository:
         """`publicado -> avalado` (RF-TRD-07, fase 3).
 
         La condición que de verdad importa está en el `WHERE`, no en la capa de
-        servicio: **`publicado_hasta < CURRENT_DATE`**. Avalar mientras el
+        servicio: **`publicado_hasta < hoy`**. Avalar mientras el
         plazo sigue abierto vacía de sentido la publicidad previa -- se estaría
         autorizando la destrucción antes de que venza el tiempo que la propia
         entidad dio para oponerse. Va aquí, en la MISMA sentencia que la
@@ -2199,8 +2207,10 @@ class ArchiveRepository:
         deja una ventana en la que el plazo se lee abierto y se escribe cerrado
         (o al revés, en el cambio de día).
 
-        `CURRENT_DATE` y no una fecha del cliente: el plazo lo mide el
-        servidor.
+        `$7` (`local_today`) y no una fecha del cliente: el plazo lo mide el
+        servidor, en el día de Colombia — no con el `CURRENT_DATE` de la
+        sesión, que es UTC y cerraría el plazo a las 19:00. Por lo mismo, el
+        día de publicación es el de `publicado_at` en esa zona (`$8`).
 
         **Separación de funciones (AREA-06-01)**: `creado_por <> $5` -- quien
         propuso el lote no lo avala. Va en la MISMA sentencia por la misma
@@ -2227,20 +2237,21 @@ class ArchiveRepository:
                    avalado_at = now()
              WHERE l.id = $1
                AND l.estado = 'publicado'
-               AND l.publicado_hasta < CURRENT_DATE
+               AND l.publicado_hasta < $7::date
                -- ADR-035: la ventanilla es el canal de oposicion y estuvo cerrada
                -- mientras la entidad no fue operativa. El plazo se cuenta en dias
                -- OPERATIVOS: un dia tocado por una no-operatividad no corre.
                AND (
                    SELECT count(*)
                      FROM generate_series(
-                              l.publicado_at::date, CURRENT_DATE - 1, interval '1 day'
+                              (l.publicado_at AT TIME ZONE $8)::date, $7::date - 1,
+                              interval '1 day'
                           ) g(d)
                     WHERE NOT EXISTS (
                         SELECT 1 FROM noop n
                          WHERE n.desde < g.d::date + 1 AND n.hasta > g.d::date
                     )
-               ) >= l.publicado_hasta - l.publicado_at::date + 1
+               ) >= l.publicado_hasta - (l.publicado_at AT TIME ZONE $8)::date + 1
                AND l.creado_por <> $5
             RETURNING l.*
             """,
@@ -2250,6 +2261,8 @@ class ArchiveRepository:
             acto_administrativo,
             avalado_por,
             self._tenant_slug,
+            local_today(),
+            str(local_zone()),
         )
 
     async def plazo_oposicion_efectivo(self, lote_id: uuid.UUID) -> asyncpg.Record | None:
@@ -2266,8 +2279,8 @@ class ArchiveRepository:
             f"""
             WITH {_noop_cte(2)},
             l AS (
-                SELECT publicado_at::date AS d0, publicado_hasta,
-                       publicado_hasta - publicado_at::date + 1 AS plazo
+                SELECT (publicado_at AT TIME ZONE $4)::date AS d0, publicado_hasta,
+                       publicado_hasta - (publicado_at AT TIME ZONE $4)::date + 1 AS plazo
                   FROM eliminacion_lotes
                  WHERE id = $1 AND publicado_at IS NOT NULL
             ),
@@ -2278,7 +2291,7 @@ class ArchiveRepository:
                             WHERE n.desde < g.d::date + 1 AND n.hasta > g.d::date
                        ) AS operativo
                   FROM l, generate_series(
-                           l.d0, GREATEST(l.publicado_hasta, CURRENT_DATE) + l.plazo,
+                           l.d0, GREATEST(l.publicado_hasta, $3::date) + l.plazo,
                            interval '1 day'
                        ) g(d)
             ),
@@ -2294,6 +2307,8 @@ class ArchiveRepository:
             """,
             lote_id,
             self._tenant_slug,
+            local_today(),
+            str(local_zone()),
         )
 
     async def anular_lote_eliminacion(
@@ -2333,11 +2348,12 @@ class ArchiveRepository:
         return await self._conn.fetchrow(
             """
             SELECT estado, publicado_hasta, creado_por, avalado_por,
-                   (publicado_hasta IS NOT NULL AND publicado_hasta >= CURRENT_DATE)
+                   (publicado_hasta IS NOT NULL AND publicado_hasta >= $2::date)
                        AS publicidad_abierta
               FROM eliminacion_lotes WHERE id = $1
             """,
             lote_id,
+            local_today(),
         )
 
     # ------------------------------------------------------------------
@@ -2951,14 +2967,15 @@ class ArchiveRepository:
                AND e.disposition IS NOT NULL
                AND e.disposition->>'fin_archivo_central' IS NOT NULL
                AND (e.disposition->>'fin_archivo_central')::date
-                   <= CURRENT_DATE - make_interval(days => $2)
+                   <= $3::date - make_interval(days => $2)
                AND (
                     d.decision IS NULL
-                    OR (d.decision = 'aplazada' AND d.revisar_de_nuevo_el <= CURRENT_DATE)
+                    OR (d.decision = 'aplazada' AND d.revisar_de_nuevo_el <= $3::date)
                )
             """,
             max_clearance,
             dias,
+            local_today(),
         )
         return total
 

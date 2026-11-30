@@ -30,6 +30,7 @@ import pytest
 
 from archive.services.index_service import IndexService
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 from storage.api import WormRenewalOutcome
 
 TENANT = "demo"
@@ -121,7 +122,7 @@ async def test_renovar_worm_indice_success_marks_and_audits_when_renovado() -> N
     assert mock_client.await_args.kwargs["tipo"] == "indice"
     assert mock_client.await_args.kwargs["retencion_anios"] == 25
     # ventana RODANTE: `fecha_inicio=hoy`, NUNCA una fecha lejana/9999.
-    assert mock_client.await_args.kwargs["fecha_inicio"] == datetime.now(tz=UTC).date()
+    assert mock_client.await_args.kwargs["fecha_inicio"] == local_today()
 
     mark_calls = _renovado_update_calls(conn)
     assert len(mark_calls) == 1

@@ -30,6 +30,7 @@ import pytest
 
 from archive.services.transferencia_service import TransferenciaService
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 from storage.api import WormRenewalOutcome
 
 TENANT = "demo"
@@ -120,7 +121,7 @@ async def test_renovar_worm_acta_success_marks_and_audits_when_renovado() -> Non
     assert mock_client.await_args.kwargs["expediente_id"] == str(expediente_id)
     assert mock_client.await_args.kwargs["tipo"] == "acta_transferencia"
     assert mock_client.await_args.kwargs["retencion_anios"] == 25
-    assert mock_client.await_args.kwargs["fecha_inicio"] == datetime.now(tz=UTC).date()
+    assert mock_client.await_args.kwargs["fecha_inicio"] == local_today()
 
     mark_calls = _renovado_update_calls(conn)
     assert len(mark_calls) == 1

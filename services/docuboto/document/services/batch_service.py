@@ -60,19 +60,18 @@ lo encoló siga vivo:
 """
 
 import json
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 import asyncpg
 from orpycamcp_common import audit
 
+from docuboto.core.local_time import local_now, local_today
 from document.core.constants import SYSTEM_RECONCILER_ID
 from document.core.tipos import exigir_tipo_documental, plazo_por_defecto
 from document.repositories.borrador_repository import BorradorRepository
 from document.repositories.metadata_repository import MetadataRepository
 from document.schemas.batch import BatchDocumentCreate, BatchDocumentsRequest
-from document.services.document_service import _zona_de_radicacion
 from document.services.metadata_service import validate_metadata
 
 _SERVICE = "document-service"
@@ -315,7 +314,7 @@ class BatchService:
                                 )
                             due_date = await self._tenant_client.calculate_due_date(
                                 tenant_slug=self.tenant_slug,
-                                from_date=datetime.now(tz=_zona_de_radicacion()).date(),
+                                from_date=local_today(),
                                 business_days=dias,
                             )
 
@@ -345,7 +344,7 @@ class BatchService:
                     # El año se decide en la zona de radicación, como en
                     # `DocumentService.create`: en UTC, un lote entre las 19:00 y
                     # las 24:00 del 31-dic en Bogotá numeraba en el año siguiente.
-                    year = datetime.now(tz=_zona_de_radicacion()).year
+                    year = local_now().year
                     sequence = await self._get_next_sequence(year, doc_data.doc_type)
 
                     # Create radicado

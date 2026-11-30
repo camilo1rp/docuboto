@@ -42,6 +42,7 @@ from orpycamcp_common.database import tenant_schema
 from archive.schemas.archive import ExpedienteCreate, TrdSerieCreate, TvdAgrupacionCreate
 from archive.services.archive_service import ArchiveService
 from archive.services.retention_math import RetencionDiferida
+from docuboto.core.local_time import local_today
 
 from .conftest import convalidate_for_test
 
@@ -148,7 +149,7 @@ async def test_close_fondo_acumulado_usa_fecha_extrema_final_y_calendario_vencid
     # el test NO pasaría con la base equivocada.
     fin_archivo_central = date.fromisoformat(disposition["fin_archivo_central"])
     assert fin_archivo_central == date(1990, 6, 30)  # 1985-06-30 + 5 años
-    assert fin_archivo_central < date.today()
+    assert fin_archivo_central < local_today()
 
     # (4) El expediente queda listo para disposición final desde su
     # registro (D4.4) -- no se redondea hacia adelante, se ve tal cual.
