@@ -24,8 +24,8 @@ describe("Drawer — accesibilidad del panel lateral (foco, Escape)", () => {
   });
 
   it("al abrir, el foco entra al drawer (foco inicial en el botón de cerrar)", async () => {
-    const { component } = render(DrawerHarness, { props: { open: false } });
-    await component.$set({ open: true });
+    const { rerender } = render(DrawerHarness, { props: { open: false } });
+    await rerender({ open: true });
     await tick();
 
     const dialog = screen.getByRole("dialog", { name: "Detalle" });
@@ -49,11 +49,11 @@ describe("Drawer — accesibilidad del panel lateral (foco, Escape)", () => {
   });
 
   it("Escape cierra el drawer y devuelve el foco al disparador externo", async () => {
-    const { component } = render(DrawerHarness, { props: { open: false } });
+    const { rerender } = render(DrawerHarness, { props: { open: false } });
     const trigger = screen.getByTestId("trigger");
     trigger.focus();
 
-    await component.$set({ open: true });
+    await rerender({ open: true });
     await tick();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 

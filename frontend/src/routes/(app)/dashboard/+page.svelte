@@ -32,8 +32,9 @@
 -->
 <script>
   import { onMount } from "svelte";
-  import { browser } from "$app/environment";
-  import { navigating } from "$app/stores";
+  import { browser } from "$app/env";
+  import { navigating } from "$app/state";
+  import { toStore } from "svelte/store";
   import {
     sessionUser,
     tenantSlug,
@@ -69,7 +70,9 @@
 
   // Muestra un indicador de carga breve mientras SvelteKit re-ejecuta el load
   // de esta misma ruta (p. ej. al volver a "Panel principal" desde el breadcrumb).
-  $: isReloading = $navigating?.to?.url?.pathname === "/dashboard";
+  // `$:` no sigue el estado de `$app/state`: se envuelve en un store.
+  const navigatingTo = toStore(() => navigating.to);
+  $: isReloading = $navigatingTo?.url?.pathname === "/dashboard";
 
   // Etiquetas legibles
   const DOC_TYPE_LABELS = { E: "Entrada", S: "Salida", I: "Interno" };

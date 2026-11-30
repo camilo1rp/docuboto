@@ -288,13 +288,16 @@ describe("WorkflowBoard — Ver detalle (A3, revisión UX)", () => {
       ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
     ]);
 
-    const { component } = render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
-    await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
-
     let detail = null;
-    component.$on("verDetalle", (e) => {
-      detail = e.detail;
+    render(WorkflowBoard, {
+      props: { source: "inbox", dependencias: [] },
+      events: {
+        verDetalle: (e) => {
+          detail = e.detail;
+        },
+      },
     });
+    await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
     await fireEvent.click(screen.getByRole("button", { name: /ver detalle/i }));
 
     expect(detail?.radicado_id).toBe(RAD_ID);

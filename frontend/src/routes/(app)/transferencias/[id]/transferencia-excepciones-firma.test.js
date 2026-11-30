@@ -13,13 +13,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
-vi.mock("$app/stores", () => ({
-  page: writable({ url: new URL("http://localhost/transferencias/t-1"), params: { id: "t-1" } }),
-  navigating: writable(null),
-  updated: writable(false),
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/transferencias/t-1"), params: { id: "t-1" } },
+  navigating: { to: null },
+  updated: { current: false },
 }));
 
 const { default: DetallePage } = await import("./+page.svelte");

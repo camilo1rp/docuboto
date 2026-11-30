@@ -27,7 +27,7 @@
   publicar.
 -->
 <script>
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
 
   /** Los códigos que sí merecen un texto propio, más útil que el genérico. */
   const TEXTOS = {
@@ -48,13 +48,15 @@
     },
   };
 
-  $: status = $page.status;
-  $: propio = TEXTOS[status];
-  $: titulo = propio?.titulo ?? "Ocurrió un error";
+  const status = $derived(page.status);
+  const propio = $derived(TEXTOS[status]);
+  const titulo = $derived(propio?.titulo ?? "Ocurrió un error");
   // Para lo que no tiene texto propio se usa el mensaje del servidor, que
   // `handleError` ya dejó libre de detalle interno.
-  $: cuerpo = propio?.cuerpo ?? $page.error?.message ?? "Error inesperado del servidor.";
-  $: referencia = $page.error?.referencia;
+  const cuerpo = $derived(
+    propio?.cuerpo ?? page.error?.message ?? "Error inesperado del servidor.",
+  );
+  const referencia = $derived(page.error?.referencia);
 </script>
 
 <svelte:head>

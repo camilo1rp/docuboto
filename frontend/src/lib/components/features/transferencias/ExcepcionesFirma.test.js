@@ -99,9 +99,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const montar = (props = {}) =>
+const montar = (props = {}, events = {}) =>
   render(ExcepcionesFirma, {
     props: { transferencia: T, acta: null, verificacion: verif(), radicados: RADICADOS, ...props },
+    events,
   });
 
 const botonDeclarar = () => screen.queryByRole("button", { name: /declarar firma inobtenible/i });
@@ -219,9 +220,8 @@ describe("ExcepcionesFirma — declarar", () => {
       "/api/anexos/": { body: [{ file_id: ANEXO, filename: "defuncion.pdf" }] },
       "/firma-inobtenible": { status: 201, body: { id: "x" } },
     });
-    const { component } = montar();
     const cambio = vi.fn();
-    component.$on("changed", cambio);
+    montar({}, { changed: cambio });
     await llenarYConfirmar({ anexo: true });
     await confirmar();
     await enviar();
@@ -387,9 +387,8 @@ describe("ExcepcionesFirma — lista y revocación", () => {
   it("revocar pide fundamento de 20+ caracteres y confirmación, y envía rol y fundamento", async () => {
     sesion();
     respuestas({ "/revocar": { status: 201, body: {} } });
-    const { component } = montar({ verificacion: verif({ excepciones: [exc("recibe")] }) });
     const cambio = vi.fn();
-    component.$on("changed", cambio);
+    montar({ verificacion: verif({ excepciones: [exc("recibe")] }) }, { changed: cambio });
     await fireEvent.click(screen.getByRole("button", { name: /revocar excepción/i }));
     const boton = () => screen.getAllByRole("button", { name: /revocar excepción/i }).at(-1);
     expect(boton()).toBeDisabled();
@@ -749,11 +748,13 @@ describe("ExcepcionesFirma — foco, jerga y accesibilidad", () => {
     respuestas({
       "/worm/reintentar": { body: { repuestos: 1, artefactos: { sobre: "protegido" } } },
     });
-    const { component } = montar({
-      verificacion: verif({ excepciones: [exc("recibe", { worm_protegido: false })] }),
-    });
     const cambio = vi.fn();
-    component.$on("changed", cambio);
+    montar(
+      {
+        verificacion: verif({ excepciones: [exc("recibe", { worm_protegido: false })] }),
+      },
+      { changed: cambio },
+    );
     await fireEvent.click(
       screen.getByRole("button", { name: /reintentar protección de la constancia/i }),
     );

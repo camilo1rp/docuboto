@@ -115,7 +115,7 @@ server {
 
     # Las demás cabeceras de seguridad (CSP, nosniff, referrer-policy,
     # X-Frame-Options, permissions-policy) las emite el propio SSR
-    # (frontend/src/lib/server/securityHeaders.js y la CSP de svelte.config.js).
+    # (frontend/src/lib/server/securityHeaders.js y la CSP de vite.config.js).
     # No las dupliques aquí: dos valores distintos de la misma cabecera dan un
     # comportamiento que depende del navegador.
 

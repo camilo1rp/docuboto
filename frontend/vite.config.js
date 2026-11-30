@@ -8,7 +8,9 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /// <reference types="vitest/config" />
+import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
 import { resolve } from "path";
 
@@ -50,8 +52,79 @@ if (Number.isFinite(mayorActual) && mayorActual < MAYOR_MINIMA) {
   );
 }
 
+// Configuración SvelteKit — SSR con adapter-node (igual que sgdINTI).
+// El servidor Node renderiza HTML; sigue siendo capa de presentación, no un
+// microservicio de dominio (ver ADR-011 y ADR-001).
+//
+// Desde SvelteKit 3 la configuración se pasa al plugin `sveltekit(...)`;
+// `svelte.config.js` ya no se admite.
+/** @type {import('@sveltejs/kit/vite').Config} */
+const svelteKitConfig = {
+  preprocess: vitePreprocess(),
+  adapter: adapter({
+    out: "build",
+    precompress: false,
+    envPrefix: "",
+  }),
+  // SvelteKit 3 retiró `$lib` en favor de `#lib`; se conserva el alias para no
+  // reescribir cada import.
+  alias: {
+    $lib: "src/lib",
+  },
+  prerender: {
+    handleMissingId: "warn",
+  },
+
+  // ── Content-Security-Policy ───────────────────────────────────────────
+  //
+  // No había ninguna. La única barrera contra XSS era `sanitizeHtml.js`,
+  // aplicado en las superficies que hacen `{@html}`: las observaciones del
+  // radicado en el drawer de la bandeja y el cuerpo de los borradores y las
+  // plantillas. Es una lista de permitidos y funciona — pero es una sola
+  // capa, escrita a mano, sobre contenido que puede venir de otra persona
+  // (el remitente de un documento). Un fallo del
+  // saneador es ejecución de guion con la sesión del funcionario, y las
+  // cookies son `httpOnly` pero el guion no las necesita: puede pedirle al
+  // gateway lo que quiera desde el propio navegador.
+  //
+  // La CSP es la segunda capa: aunque un guion se cuele en el HTML, el
+  // navegador se niega a ejecutarlo por no llevar el `nonce`.
+  //
+  // Se declara aquí y no en `hooks.server.js` porque SvelteKit inyecta el
+  // script de hidratación en línea y necesita añadirle su propio `nonce`;
+  // una cabecera escrita a mano obligaría a `unsafe-inline`.
+  csp: {
+    mode: "auto",
+    directives: {
+      "default-src": ["self"],
+      // Sin `unsafe-inline`: SvelteKit añade el `nonce` a sus scripts.
+      "script-src": ["self"],
+      // CON `unsafe-inline`, y es deliberado: Svelte emite atributos
+      // `style="..."` para los bindings de estilo, y un atributo en línea no
+      // se puede firmar con hash ni con nonce. Declararlo es lo que impide
+      // que SvelteKit meta un nonce aquí — si lo metiera, el navegador
+      // IGNORARÍA `unsafe-inline` y la interfaz se rompería en silencio.
+      "style-src": ["self", "unsafe-inline"],
+      // `data:` para los iconos embebidos; `blob:` para las vistas previas
+      // generadas en el cliente.
+      "img-src": ["self", "data:", "blob:"],
+      "font-src": ["self", "data:"],
+      // El navegador NUNCA llama al gateway directamente: todas las llamadas
+      // pasan por los proxies del propio SSR (regla D-05). Por eso `self`
+      // basta y no hay que enumerar el dominio del API.
+      "connect-src": ["self"],
+      "object-src": ["none"],
+      "base-uri": ["self"],
+      // Los formularios envían solo a este origen, login y logout incluidos:
+      // la identidad la emite la app detrás del SSR (ADR-048).
+      "form-action": ["self"],
+      "frame-ancestors": ["none"],
+    },
+  },
+};
+
 export default defineConfig({
-  plugins: [sveltekit()],
+  plugins: [sveltekit(svelteKitConfig)],
   server: {
     host: true,
     port: 5173,
@@ -93,12 +166,28 @@ export default defineConfig({
     // Por defecto los tests de componentes/stores corren con DOM (jsdom).
     // `src/lib/server/**` es código server-only (D-05: nunca se bundlea al
     // cliente) y corre en entorno 'node', igual que en producción.
-    environment: "jsdom",
-    environmentMatchGlobs: [["src/lib/server/**", "node"]],
     setupFiles: ["./vitest-setup.js"],
-    include: ["src/**/*.{test,spec}.js"],
     // El suite Playwright (e2e/) vive fuera de src/ y NUNCA debe ser recogido
     // por Vitest (son procesos de test distintos con runners distintos).
     exclude: ["node_modules/**", ".svelte-kit/**", "build/**", "e2e/**"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          environment: "jsdom",
+          include: ["src/**/*.{test,spec}.js"],
+          exclude: ["src/lib/server/**"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "server",
+          environment: "node",
+          include: ["src/lib/server/**/*.{test,spec}.js"],
+        },
+      },
+    ],
   },
 });

@@ -55,9 +55,9 @@
 -->
 <script>
   import { onMount } from "svelte";
-  import { browser } from "$app/environment";
+  import { browser } from "$app/env";
   import { goto } from "$app/navigation";
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { formatearFecha } from "$lib/utils/fecha.js";
   import { notifyError } from "$lib/stores/notifications.js";
@@ -93,7 +93,7 @@
    * usa su propio espacio de nombres de query params, así que cambiar de
    * pestaña y volver no descarta lo que el operador ya había buscado). */
   function tabHref(targetTab) {
-    const params = new URLSearchParams($page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     params.set("tab", targetTab);
     return `?${params.toString()}`;
   }
@@ -274,7 +274,7 @@
       return;
     }
     currentPage = 1;
-    await goto(`/busqueda?${buildSearchParams(1).toString()}`, { keepFocus: true });
+    await goto(`/busqueda?${buildSearchParams(1).toString()}`, { reset: false });
   }
 
   function clearFilters() {
@@ -287,7 +287,7 @@
     dateRangeError = "";
     currentPage = 1;
     if (q.trim().length >= 2) {
-      goto(`/busqueda?${buildSearchParams(1).toString()}`, { keepFocus: true });
+      goto(`/busqueda?${buildSearchParams(1).toString()}`, { reset: false });
     }
   }
 
@@ -352,7 +352,7 @@
    * memoria) — `history.replaceState` nativo, no `goto()`. */
   function syncUrlReplace(paramSetter) {
     if (!browser) return;
-    const params = new URLSearchParams($page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     paramSetter(params);
     const qs = params.toString();
     window.history.replaceState(window.history.state, "", qs ? `?${qs}` : "?");

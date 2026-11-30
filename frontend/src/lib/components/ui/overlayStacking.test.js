@@ -44,13 +44,13 @@ describe("Modal apilado sobre Drawer abierto — solo el tope reacciona a Escape
   });
 
   it("Drawer abierto + Modal lanzado desde dentro: Escape cierra SOLO el Modal, el Drawer sigue abierto", async () => {
-    const { component } = render(StackedOverlaysHarness, {
+    const { rerender } = render(StackedOverlaysHarness, {
       props: { drawerOpen: true, modalOpen: false },
     });
     await tick();
 
     // El Modal se lanza desde dentro del Drawer sin cerrarlo (patrón real de bandeja).
-    await component.$set({ modalOpen: true });
+    await rerender({ modalOpen: true });
     await tick();
 
     expect(screen.getByRole("dialog", { name: "Detalle" })).toBeInTheDocument();

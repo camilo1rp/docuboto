@@ -16,14 +16,14 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 import { plantillaMetadatos } from "$lib/testing/plantillaMetadatos.js";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/bandeja") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/bandeja") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: BandejaPage } = await import("./+page.svelte");
 const { clearSession } = await import("$lib/stores/auth.js");

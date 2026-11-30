@@ -164,11 +164,11 @@ describe("SchemaField — array de escalares (AREA-12-05)", () => {
   });
 
   it("repuebla desde `value` y se vacía cuando el padre lo limpia (reabrir el formulario)", async () => {
-    const { component } = render(SchemaField, {
+    const { rerender } = render(SchemaField, {
       props: { propKey: "tags", schema, value: '["x","y"]' },
     });
     expect(screen.getByLabelText("Etiquetas 2")).toHaveValue("y");
-    component.$set({ value: "" });
+    await rerender({ value: "" });
     await Promise.resolve();
     expect(screen.queryByLabelText("Etiquetas 2")).toBeNull();
     expect(screen.getByLabelText("Etiquetas 1")).toHaveValue("");

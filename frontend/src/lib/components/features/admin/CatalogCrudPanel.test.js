@@ -40,9 +40,8 @@ const BASE_PROPS = {
 
 describe("CatalogCrudPanel — evento create", () => {
   it("pulsar «Nuevo» emite create y abre el modal de creación", async () => {
-    const { component } = render(CatalogCrudPanel, { props: BASE_PROPS });
     const onCreate = vi.fn();
-    component.$on("create", onCreate);
+    render(CatalogCrudPanel, { events: { create: onCreate }, props: BASE_PROPS });
 
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -53,11 +52,11 @@ describe("CatalogCrudPanel — evento create", () => {
   });
 
   it("sin canCreate no se ofrece el botón (el RBAC lo resuelve la página)", () => {
-    const { component } = render(CatalogCrudPanel, {
+    const onCreate = vi.fn();
+    render(CatalogCrudPanel, {
+      events: { create: onCreate },
       props: { ...BASE_PROPS, canCreate: false },
     });
-    const onCreate = vi.fn();
-    component.$on("create", onCreate);
 
     expect(screen.queryByRole("button", { name: /nuevo usuario/i })).toBeNull();
     expect(onCreate).not.toHaveBeenCalled();

@@ -36,7 +36,7 @@
  * proceso Node. Emitirla desde aquí en un despliegue de desarrollo por HTTP
  * dejaría el navegador clavado en HTTPS para ese host.
  *
- * La CSP no está aquí sino en `svelte.config.js` (`kit.csp`): SvelteKit inyecta
+ * La CSP no está aquí sino en `vite.config.js` (`csp` del plugin `sveltekit`): SvelteKit inyecta
  * un script en línea con los datos de hidratación y necesita añadir su propio
  * `nonce` a la directiva. Escribir la cabecera a mano en este punto obligaría a
  * `unsafe-inline` en `script-src`, que es tanto como no tener CSP.

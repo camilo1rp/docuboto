@@ -38,7 +38,8 @@
   } from "$lib/utils/radicado.js";
   import { onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
+  import { toStore } from "svelte/store";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { crearContextoDependencias } from "$lib/stores/dependencias.js";
   import { mapaNombres } from "$lib/utils/dependenciaNombre.js";
@@ -142,7 +143,7 @@
    * @param {string} targetVista
    */
   function vistaHref(targetVista) {
-    const params = new URLSearchParams($page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     params.set("vista", targetVista);
     return `?${params.toString()}`;
   }
@@ -175,7 +176,7 @@
    * @param {{docType: string, status: string, page: number}} filters
    */
   function buildFilterUrl({ docType, status, page: pageNum }) {
-    const params = new URLSearchParams($page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     if (docType) params.set("doc_type", docType);
     else params.delete("doc_type");
     if (status) params.set("status", status);
@@ -190,9 +191,9 @@
   function syncUrl(filters) {
     // replaceState: no llenar el historial con cada tecleo de filtro/página
     // (el usuario esperaría que "Atrás" lo saque de la bandeja, no que lo
-    // pasee por sus propios filtros). keepFocus/noScroll: la escritura de la
+    // pasee por sus propios filtros). reset: false: la escritura de la
     // URL no debe robarle el foco al operador ni saltar el scroll.
-    goto(buildFilterUrl(filters), { replaceState: true, keepFocus: true, noScroll: true });
+    goto(buildFilterUrl(filters), { replaceState: true, reset: false });
   }
 
   // ---------------------------------------------------------------------------
@@ -1404,8 +1405,10 @@
   // `ultimoRadicadoAbierto` evita reabrir el drawer en cada actualización del
   // store (y por tanto releer el detalle) cuando el parámetro no ha cambiado.
   let ultimoRadicadoAbierto = null;
+  // `$:` no sigue el estado de `$app/state`: se envuelve en un store.
+  const pageUrl = toStore(() => page.url);
   $: {
-    const idPedido = $page.url.searchParams.get("radicado");
+    const idPedido = $pageUrl.searchParams.get("radicado");
     if (idPedido && idPedido !== ultimoRadicadoAbierto) {
       ultimoRadicadoAbierto = idPedido;
       // El drawer se alimenta de `/bandeja/api/{id}`, que resuelve cualquier

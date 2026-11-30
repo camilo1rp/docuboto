@@ -74,7 +74,7 @@
 
   function onFiltroChange() {
     goto(estadoFiltro ? `/admin/pinar?estado=${estadoFiltro}` : "/admin/pinar", {
-      keepFocus: true,
+      reset: false,
     });
   }
 

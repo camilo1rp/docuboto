@@ -23,15 +23,15 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 const gotoMock = vi.fn();
-let currentPageStore;
+let currentPage;
 
 vi.mock("$app/navigation", () => ({ goto: (...args) => gotoMock(...args) }));
-vi.mock("$app/stores", () => {
-  currentPageStore = writable({ url: new URL("http://localhost/bandeja") });
-  return { page: currentPageStore, navigating: writable(null), updated: writable(false) };
+vi.mock("$app/state", async () => {
+  const { paginaReactiva } = await import("$lib/testing/estadoApp.svelte.js");
+  currentPage = paginaReactiva("http://localhost/bandeja");
+  return { page: currentPage, navigating: { to: null }, updated: { current: false } };
 });
 
 const { default: BandejaPage } = await import("./+page.svelte");
@@ -126,7 +126,7 @@ async function elegirReservada(nivel) {
 
 /** Abre el drawer y el modal de reclasificación sobre el radicado. */
 async function abrirModal() {
-  currentPageStore.set({ url: new URL(`http://localhost/bandeja?radicado=${DOC.id}`) });
+  Object.assign(currentPage, { url: new URL(`http://localhost/bandeja?radicado=${DOC.id}`) });
   render(BandejaPage, { props: { data: baseData() } });
   const boton = await screen.findByRole("button", { name: /reclasificar nivel/i });
   await fireEvent.click(boton);

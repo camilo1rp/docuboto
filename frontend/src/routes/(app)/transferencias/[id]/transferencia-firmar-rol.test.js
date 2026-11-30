@@ -31,13 +31,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
-vi.mock("$app/stores", () => ({
-  page: writable({ url: new URL("http://localhost/transferencias/t-1"), params: { id: "t-1" } }),
-  navigating: writable(null),
-  updated: writable(false),
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/transferencias/t-1"), params: { id: "t-1" } },
+  navigating: { to: null },
+  updated: { current: false },
 }));
 
 const { default: DetallePage } = await import("./+page.svelte");
@@ -168,10 +167,10 @@ describe("detalle de transferencia — firmar como el rol propio", () => {
       acta: { data: null, error: null },
       verificacion: { data: null, error: null },
     };
-    const { component } = render(DetallePage, { props: { data: vacio } });
+    const { rerender } = render(DetallePage, { props: { data: vacio } });
     expect(screen.queryByRole("button", { name: /firmar como/i })).toBeNull();
 
-    await component.$set({ data: datos() });
+    await rerender({ data: datos() });
 
     await waitFor(() =>
       expect(screen.getAllByRole("button", { name: /firmar como/i }).length).toBeGreaterThan(0),
