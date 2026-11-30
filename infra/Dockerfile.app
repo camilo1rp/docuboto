@@ -96,7 +96,11 @@ ENV PYTHONPATH=/app \
 
 RUN groupadd --system orpycamcp \
     && useradd --system --gid orpycamcp --home-dir /app --shell /usr/sbin/nologin orpycamcp \
-    && chown -R orpycamcp:orpycamcp /app
+    && chown -R orpycamcp:orpycamcp /app \
+    && mkdir -p /data/blobs && chown -R orpycamcp:orpycamcp /data
+# Nivel caliente (ADR-050): un volumen con nombre montado en `/data` hereda este
+# dueño la primera vez que se monta, así que la app puede escribir sin root.
+ENV DATA_DIR=/data/blobs
 USER orpycamcp
 
 # XSD junto a los paquetes, no dentro: `archive.services.index_xsd` y

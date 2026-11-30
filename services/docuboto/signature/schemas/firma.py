@@ -147,10 +147,10 @@ class FirmaResponse(BaseModel):
     created_at: datetime
 
     # --- Campos XAdES-B (Inc.1, E06/ADR-016) — None para firmas 'nativa' ---
-    minio_key_firmado: str | None = None
-    # B10 §8: el XML que representa HOY a la firma. Es `minio_key_firmado` (el original, que no
+    firmado_file_id: uuid.UUID | None = None
+    # B10 §8: el XML que representa HOY a la firma. Es `firmado_file_id` (el original, que no
     # se toca) mientras no haya renovaciones; tras renovar el ATS, el de la última renovación.
-    minio_key_vigente: str | None = None
+    xml_file_id_vigente: uuid.UUID | None = None
     archive_timestamp_ordinal: int = 0
     xades_level: str | None = None
     nivel_conformidad: str | None = None
@@ -210,7 +210,7 @@ class VerifyRequest(BaseModel):
 
     Para firmas ``provider='xades_local'`` debe ser el XML **FIRMADO**
     completo (con el ``<ds:Signature>`` enveloped incluido — el que se
-    descargó de ``minio_key_firmado``). Para firmas ``provider='nativa'``
+    descargó de ``firmado_file_id``). Para firmas ``provider='nativa'``
     sigue siendo el payload original sin firmar, como antes del Incremento 1
     (el HMAC no se incrusta en el documento).
     """
@@ -364,7 +364,7 @@ class ArtefactosVigentesRequest(BaseModel):
 class ArtefactoVigenteItem(BaseModel):
     firma_id: uuid.UUID
     file_id: uuid.UUID
-    minio_key: str
+    xml_file_id: uuid.UUID
     xml_sha256: str
     ordinal: int
 

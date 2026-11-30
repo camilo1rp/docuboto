@@ -95,11 +95,11 @@ def _safe_nombre(radicado_id: uuid.UUID, idx: int, filename: str) -> str:
     return nombre[:_MAX_NOMBRE_LEN]
 
 
-async def _huella_indice_original(tenant_slug: str, minio_key_firmado: str) -> str | None:
+async def _huella_indice_original(tenant_slug: str, firmado_file_id: uuid.UUID) -> str | None:
     """SHA-256 (hex) de los bytes del XML firmado ORIGINAL del índice, o ``None`` si no se pudo
     descargar. Es la identidad de la versión 1 del AIP cuando la firma no tiene renovaciones."""
     data = await storage_api.read_signed_bytes(
-        tenant_slug=tenant_slug, object_key=minio_key_firmado
+        tenant_slug=tenant_slug, file_id=firmado_file_id
     )
     return hashlib.sha256(data).hexdigest() if data else None
 
@@ -248,14 +248,14 @@ class AipWiringService:
                 indice_row is None
                 or indice_row["estado"] != "firmado"
                 or indice_row["worm_protegido_at"] is None
-                or not indice_row["minio_key_firmado"]
+                or not indice_row["firmado_file_id"]
             ):
                 return await self._bump_backoff(
                     expediente_id,
                     intentos_previos=int(row["intentos"]),
                     motivo="indice_no_worm_protegido",
                 )
-            indice_file_id = uuid.UUID(indice_row["minio_key_firmado"].split("/", 1)[0])
+            indice_file_id = indice_row["firmado_file_id"]
             # B10 §8 / C-6: si el ArchiveTimeStamp del índice se renovó, el AIP embebe el XML
             # VIGENTE (que contiene todos los sellos), no el original. Tri-estado: un ERROR de
             # signature-service NO es «sin renovación» -- antes se empaquetaba el original en
@@ -277,7 +277,7 @@ class AipWiringService:
             if indice_xml_sha256 is None:
                 # Sin renovación: la huella del AIP v1 es la del XML firmado original.
                 indice_xml_sha256 = await _huella_indice_original(
-                    self._tenant_slug, indice_row["minio_key_firmado"]
+                    self._tenant_slug, indice_row["firmado_file_id"]
                 )
                 if indice_xml_sha256 is None:
                     return await self._bump_backoff(
@@ -351,7 +351,7 @@ class AipWiringService:
             # `documentos` puede llegar vacía aquí (expediente 100% físico,
             # kill-switch índice-only en ON -- default): `indice_file_id`
             # SIEMPRE está disponible en este punto (la precondición
-            # firmado+worm_protegido_at+minio_key_firmado ya pasó más arriba
+            # firmado+worm_protegido_at+firmado_file_id ya pasó más arriba
             # -- si no, se salió por `_bump_backoff` antes de llegar aquí),
             # así que el AIP índice-only SIEMPRE es construible
             # (`AipCreate` acepta `documentos=[]` con `indice_file_id`

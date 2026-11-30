@@ -671,7 +671,7 @@ class IndexService:
             return None
         async with self._conn.transaction():
             affected = await self._index.mark_signed(
-                current["id"], signed.firma_id, signed.minio_key_firmado
+                current["id"], signed.firma_id, signed.firmado_file_id
             )
             if affected:
                 await audit.append(
@@ -762,7 +762,7 @@ class IndexService:
             if outcome.signed is not None:
                 async with self._conn.transaction():
                     affected = await self._index.mark_signed(
-                        current["id"], outcome.signed.firma_id, outcome.signed.minio_key_firmado
+                        current["id"], outcome.signed.firma_id, outcome.signed.firmado_file_id
                     )
                     if affected:
                         await audit.append(
@@ -1225,12 +1225,12 @@ class IndexService:
             from storage import api as storage_api
 
             signed_xml: str | None = None
-            if row["minio_key_firmado"]:
+            if row["firmado_file_id"]:
                 # B10 (R2-1, EN 319 102-1 §5.6.3): la prueba vigente es la cadena COMPLETA, que
                 # vive en el XML renovado, no en el original (cuyo último sello caduca). Se
                 # verifica el artefacto VIGENTE, resuelto igual que el AIP; si no se puede
                 # resolver, se cae al original y se AVISA (no se calla la degradación).
-                clave_xml = row["minio_key_firmado"]
+                clave_xml = row["firmado_file_id"]
                 vigente = await signature_api.artefacto_vigente(
                     tenant_slug=self._tenant_slug, firma_id=str(row["firma_id"])
                 )
@@ -1240,7 +1240,7 @@ class IndexService:
                     advertencias.append("artefacto_vigente_no_resuelto")
                 signed_xml = await storage_api.read_signed_xml(
                     tenant_slug=self._tenant_slug,
-                    object_key=clave_xml,
+                    file_id=clave_xml,
                 )
             if signed_xml is None:
                 motivo = "signed_xml_unavailable"
@@ -1467,7 +1467,7 @@ class IndexService:
         durante la latencia HTTP).
 
         Frontera de confianza (D-02): `file_id` se deriva SIEMPRE de
-        `expediente_indice.minio_key_firmado` (formato `"{file_id}/
+        `expediente_indice.firmado_file_id` (formato `"{file_id}/
         {filename}"`, ver `storage_api.read_signed_xml`) — nunca de
         una entrada externa al servicio.
 
@@ -1480,15 +1480,15 @@ class IndexService:
                 return "omitido"
             if row["worm_protegido_at"] is not None:
                 return "omitido"
-            if not row["minio_key_firmado"]:
+            if not row["firmado_file_id"]:
                 logger.warning(
                     "Cableado WORM: índice %s (expediente_id=%s) sin "
-                    "minio_key_firmado, se omite",
+                    "firmado_file_id, se omite",
                     indice_id,
                     expediente_id,
                 )
                 return "omitido"
-            file_id = row["minio_key_firmado"].split("/", 1)[0]
+            file_id = str(row["firmado_file_id"])
 
             from archive.services.valoracion_service import ValoracionHoldError
 

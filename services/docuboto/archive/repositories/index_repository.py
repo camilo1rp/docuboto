@@ -26,7 +26,7 @@ from archive.services.index_builder import XSD_VERSION, IndiceItemData
 
 _INDICE_COLS = (
     "id, expediente_id, version, xml, xml_sha256, content_hash, algoritmo, "
-    "xsd_version, num_documentos, estado, firma_id, minio_key_firmado, "
+    "xsd_version, num_documentos, estado, firma_id, firmado_file_id, "
     "generado_por, generado_ts"
 )
 
@@ -81,7 +81,7 @@ class IndexRepository:
         self,
         indice_id: uuid.UUID,
         firma_id: uuid.UUID,
-        minio_key_firmado: str | None = None,
+        firmado_file_id: uuid.UUID | None = None,
     ) -> int:
         """Marca la versión del índice como firmada e inmutable (E06 Inc.1).
 
@@ -113,12 +113,12 @@ class IndexRepository:
         """
         tag = await self._conn.execute(
             "UPDATE expediente_indice SET estado='firmado', firma_id=$2, "
-            "minio_key_firmado=$3, reconcile_intentos=0, reconcile_agotado=FALSE, "
+            "firmado_file_id=$3, reconcile_intentos=0, reconcile_agotado=FALSE, "
             "reconcile_proximo_at=NULL, reconcile_ultimo_error=NULL "
             "WHERE id=$1 AND estado <> 'firmado'",
             indice_id,
             firma_id,
-            minio_key_firmado,
+            firmado_file_id,
         )
         try:
             return int(tag.split()[-1])
@@ -397,7 +397,7 @@ class IndexRepository:
         """Fila del índice por `id`, con las columnas del cableado WORM
         (`_WORM_COLS`) incluidas — usada por
         `IndexService.proteger_worm_indice` (disparo síncrono del cierre Y
-        3ra fase de reconciliación) para leer `minio_key_firmado`/`estado`/
+        3ra fase de reconciliación) para leer `firmado_file_id`/`estado`/
         `worm_protegido_at` de la MISMA versión que se acaba de firmar, sin
         asumir que sigue siendo la vigente de `expediente_id` (aunque en la
         práctica lo es: `estado='firmado'` es terminal, ver `regenerate`)."""
@@ -485,7 +485,7 @@ class IndexRepository:
         return list(
             await self._conn.fetch(
                 """
-                SELECT ei.id, ei.expediente_id, ei.minio_key_firmado,
+                SELECT ei.id, ei.expediente_id, ei.firmado_file_id,
                        ei.worm_reconcile_intentos, ei.worm_reconcile_agotado,
                        ei.worm_reconcile_ultimo_error, e.code AS expediente_code
                 FROM expediente_indice ei

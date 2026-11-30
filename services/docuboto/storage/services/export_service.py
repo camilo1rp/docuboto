@@ -38,12 +38,11 @@ import zipfile
 from dataclasses import dataclass
 
 import asyncpg
-from miniopy_async.error import S3Error
 from orpycamcp_common import audit
 
 from docuboto.config import storage as settings
+from storage.core import blobs
 from storage.core.constants import canal_del_acto
-from storage.core.minio_client import get_minio
 from storage.models.file_record import FileRecord
 from storage.repositories.file_repository import FileRepository
 from storage.schemas.preservacion import ExportZipCreate
@@ -186,22 +185,21 @@ class ExportService:
                 await _en_hilo(zf.writestr, arcname, datos)
                 digests[arcname] = hashlib.sha256(datos).hexdigest()
             if payload.items:
-                minio = get_minio()
                 for item in payload.items:
                     record = records[item.file_id]
                     try:
-                        obj = await minio.get_object(record.bucket, record.object_key)
-                    except S3Error as exc:
-                        if exc.code in ("NoSuchKey", "NoSuchBucket"):
-                            # La fila existe pero el binario no: inconsistencia real,
-                            # mismo veredicto que un `file_id` ausente (404, no 500).
-                            raise FileNotFoundForPreservationError(str(item.file_id)) from exc
-                        raise
+                        trozos = await blobs.stream(
+                            record.sha256, slug=self._tenant_slug, trozo=CHUNK_SIZE
+                        )
+                    except blobs.BlobNoEncontrado as exc:
+                        # La fila existe pero el binario no: inconsistencia real,
+                        # mismo veredicto que un `file_id` ausente (404, no 500).
+                        raise FileNotFoundForPreservationError(str(item.file_id)) from exc
                     try:
                         sha = hashlib.sha256()
                         member = zf.open(item.arcname, "w", force_zip64=True)
                         try:
-                            async for chunk in obj.content.iter_chunked(CHUNK_SIZE):
+                            async for chunk in trozos:
                                 total += len(chunk)
                                 if total > tope:
                                     raise ExportDemasiadoGrandeError(total, tope)
@@ -210,9 +208,9 @@ class ExportService:
                         finally:
                             member.close()
                     finally:
-                        close = getattr(obj, "close", None)
-                        if close is not None:
-                            close()
+                        aclose = getattr(trozos, "aclose", None)
+                        if aclose is not None:
+                            await aclose()
                     obtenido = sha.hexdigest()
                     if obtenido != record.sha256:
                         await self._asentar_fixity(item.file_id, record.sha256, obtenido)

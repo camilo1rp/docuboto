@@ -11,8 +11,6 @@ CREATE TABLE files (
     mime_type character varying(100),
     file_size bigint NOT NULL,
     sha256 character varying(64) NOT NULL,
-    bucket character varying(255) NOT NULL,
-    object_key character varying(500) NOT NULL,
     uploaded_by uuid,
     uploaded_at timestamp with time zone DEFAULT now() NOT NULL,
     version integer DEFAULT 1 NOT NULL,
@@ -34,6 +32,8 @@ COMMENT ON COLUMN files.pdfa_status IS 'Veredicto PDF/A durable del objeto (E10 
 COMMENT ON COLUMN files.pdfa_profile IS 'Perfil PDF/A (p. ej. "2b") contra el que se evaluó pdfa_status -- permite al empaquetado del AIP detectar divergencia de perfil y re-validar solo si difiere.';
 
 COMMENT ON COLUMN files.pdfa_checked_at IS 'Instante en que pdfa_status quedó en un estado TERMINAL. NULL mientras esté en NULL o "pendiente".';
+
+COMMENT ON COLUMN files.sha256 IS 'Huella del contenido y, a la vez, su dirección en disco: {DATA_DIR}/{slug}/{aa}/{sha256} (ADR-050). Varias filas pueden nombrar el mismo blob.';
 
 COMMENT ON COLUMN files.dedup_hit_at IS 'Última vez que un upload devolvió este objeto por deduplicación SHA-256. La purga de huérfanos nunca borra un objeto con la marca.';
 

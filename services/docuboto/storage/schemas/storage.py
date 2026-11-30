@@ -26,18 +26,6 @@ class FileResponse(BaseModel):
     is_current: bool = True
 
 
-class PresignedUrlResponse(BaseModel):
-    url: str
-    expires_in: int
-
-
-class IntegrityResponse(BaseModel):
-    file_id: uuid.UUID
-    expected_sha256: str
-    actual_sha256: str
-    integrity_ok: bool
-
-
 class HealthResponse(BaseModel):
     status: str
     database: str

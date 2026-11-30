@@ -32,7 +32,8 @@
 # ## Qué DESTRUYE
 #
 # `docker compose down -v` borra los volúmenes: Postgres (con las personas y
-# las claves de firma de los JWT, y el bus de eventos) y MinIO.
+# las claves de firma de los JWT, y el bus de eventos), los archivos
+# (`app-data`, ADR-050) y MinIO.
 # Todo lo que hubiera en la instalación se pierde. Por eso pide confirmación
 # tecleada y no acepta un simple «sí»: la frase nombra el acto.
 #
@@ -77,7 +78,7 @@ if [[ "$CONFIRMADO" -ne 1 ]]; then
   cat <<'AVISO'
 
   ┌──────────────────────────────────────────────────────────────────────┐
-  │  Esto DESTRUYE los volúmenes de Postgres y MinIO.                    │
+  │  Esto DESTRUYE los volúmenes de Postgres, archivos y MinIO.          │
   │  Se pierde todo: documentos, expedientes, usuarios y el audit_log.   │
   │  Es irreversible y no hay copia.                                     │
   └──────────────────────────────────────────────────────────────────────┘
@@ -247,7 +248,8 @@ cat <<FIN
 
   Interfaz     http://localhost:19300
   MailHog      http://localhost:8025      (los OTP por correo llegan aquí)
-  Almacén S3   http://localhost:19900  (RustFS, sin consola web — ver ADR-027)
+  Archivos     volumen app-data          (ADR-050: {slug}/{aa}/{sha256})
+  Almacén S3   http://localhost:19900  (RustFS, solo preservación — ver ADR-027)
 
   Los perfiles y sus secretos TOTP están en la tarjeta de arriba.
   El recorrido funcional completo: docs/es/plan-pruebas.md

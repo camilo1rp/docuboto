@@ -2563,7 +2563,7 @@ class ArchiveRepository:
         return list(
             await self._conn.fetch(
                 """
-                SELECT lote_id, minio_key_firmado, worm_reconcile_intentos
+                SELECT lote_id, firmado_file_id, worm_reconcile_intentos
                   FROM eliminacion_acta_firma
                  WHERE estado = 'firmado'
                    AND worm_protegido_at IS NULL
@@ -2651,7 +2651,7 @@ class ArchiveRepository:
         await self._set_search_path()
         return await self._conn.fetchrow(
             """
-            SELECT a.*, f.estado AS firma_estado, f.firma_id, f.minio_key_firmado,
+            SELECT a.*, f.estado AS firma_estado, f.firma_id, f.firmado_file_id,
                    f.xades_level, f.acreditado, f.last_error, f.firmado_at,
                    f.worm_protegido_at, f.worm_object_id, f.worm_retain_until,
                    f.worm_last_error, f.worm_reconcile_intentos,
@@ -2668,7 +2668,7 @@ class ArchiveRepository:
         lote_id: uuid.UUID,
         *,
         firma_id: uuid.UUID,
-        minio_key: str,
+        xml_file_id: uuid.UUID,
         xades_level: str | None,
         acreditado: bool,
     ) -> int:
@@ -2680,14 +2680,14 @@ class ArchiveRepository:
         resultado: str = await self._conn.execute(
             """
             UPDATE eliminacion_acta_firma
-               SET estado = 'firmado', firma_id = $2, minio_key_firmado = $3,
+               SET estado = 'firmado', firma_id = $2, firmado_file_id = $3,
                    xades_level = $4, acreditado = $5, firmado_at = now(),
                    last_error = NULL, reconcile_proximo_at = NULL
              WHERE lote_id = $1 AND estado <> 'firmado'
             """,
             lote_id,
             firma_id,
-            minio_key,
+            xml_file_id,
             xades_level,
             acreditado,
         )

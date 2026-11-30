@@ -253,7 +253,7 @@ async def sign_payload(
             },
         ) from exc
 
-    minio_key_firmado: str | None = None
+    firmado_file_id: uuid.UUID | None = None
     firma_id: uuid.UUID | None = None
     if provider_name == "xades_local":
         # Generado ACÁ (no dejado al DEFAULT de columna en el INSERT de más
@@ -261,7 +261,7 @@ async def sign_payload(
         # ANTES de subir (S1, corrección de verify bajo carrera): dos
         # sellados exitosos concurrentes de la misma entidad (intento
         # síncrono post-commit vs. job de reconciliación) ya NO compiten por
-        # la misma key — cada firma sube su PROPIO XML y `minio_key_firmado`
+        # la misma key — cada firma sube su PROPIO XML y `firmado_file_id`
         # queda coherente con el `id` real de su fila (ver
         # FirmaRepository.insert, que usa este valor en vez de
         # `gen_random_uuid()` cuando se provee).
@@ -269,7 +269,7 @@ async def sign_payload(
         prefix = _MINIO_FILENAME_PREFIX[payload.objeto_tipo]
         filename = f"{prefix}-{payload.objeto_id}-v{payload.version or 0}-{firma_id}-firmado.xml"
         try:
-            minio_key_firmado = await storage_api.upload_signed_xml(
+            firmado_file_id = await storage_api.upload_signed_xml(
                 tenant_slug=tenant_slug,
                 filename=filename,
                 content=signed.signed_xml,
@@ -358,7 +358,7 @@ async def sign_payload(
                 "provider": signed.provider,
                 "sello_tiempo": sello_tiempo_dt,
                 "certificado_pem": signed.certificado_pem or None,
-                "minio_key_firmado": minio_key_firmado,
+                "firmado_file_id": firmado_file_id,
                 "nivel_conformidad": signed.nivel_conformidad,
                 "xades_level": signed.xades_level,
                 "tipo_firma": signer_ref.tipo_firma,
@@ -393,7 +393,7 @@ async def sign_payload(
         # MISMA tx que la fila `firma`: una firma LTA sin su eslabón 0 no sería renovable.
         if (
             signed.extra.get("archive_timestamp_present")
-            and minio_key_firmado
+            and firmado_file_id
             and signed_xml_sha256
             and archive_timestamp_at_dt is not None
         ):
@@ -442,7 +442,7 @@ async def sign_payload(
                 await FirmaRepository(conn).insert_sello_archivo(
                     firma_id=row["id"],
                     ordinal=0,
-                    minio_key=minio_key_firmado,
+                    xml_file_id=firmado_file_id,
                     xml_sha256=signed_xml_sha256,
                     gen_time=archive_timestamp_at_dt,
                     tsa_cert_fingerprint=huella_ats,
@@ -590,7 +590,7 @@ async def sign_payload(
                 expediente_id=payload.objeto_id,
                 indice_id=payload.indice_id,
                 version=payload.version,
-                minio_key_firmado=minio_key_firmado,
+                firmado_file_id=firmado_file_id,
                 nivel_conformidad=signed.nivel_conformidad,
                 xades_level=signed.xades_level,
             )
@@ -622,7 +622,7 @@ async def sign_payload(
         provider=d["provider"],
         sello_tiempo=d["sello_tiempo"],
         created_at=d["created_at"],
-        minio_key_firmado=d.get("minio_key_firmado"),
+        firmado_file_id=d.get("firmado_file_id"),
         xades_level=d.get("xades_level"),
         nivel_conformidad=d.get("nivel_conformidad"),
         tipo_firma=d.get("tipo_firma"),

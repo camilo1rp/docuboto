@@ -1262,7 +1262,7 @@ class IndiceFirmarResult(BaseModel):
 
     firma_id: uuid.UUID
     estado: str = "firmado"
-    minio_key_firmado: str | None = None
+    firmado_file_id: uuid.UUID | None = None
     nivel_conformidad: str | None = None
     xades_level: str | None = None
     acreditado: bool = False

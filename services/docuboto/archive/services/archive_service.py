@@ -5689,9 +5689,9 @@ class ArchiveService:
                 version=1,
             )
             if outcome.signed is not None:
-                if not outcome.signed.minio_key_firmado:
+                if not outcome.signed.firmado_file_id:
                     # Firma sin artefacto: el CHECK de la migración 048 exige
-                    # `minio_key_firmado` para admitir 'firmado', y con razón —
+                    # `firmado_file_id` para admitir 'firmado', y con razón —
                     # un acta «firmada» cuyo XML firmado no está en ninguna
                     # parte no se puede verificar nunca más. Se trata como
                     # fallo del sellado, con su motivo, en vez de dejar que la
@@ -5705,7 +5705,7 @@ class ArchiveService:
                     afectadas = await self._repo.mark_acta_eliminacion_firmada(
                         lote_id,
                         firma_id=outcome.signed.firma_id,
-                        minio_key=outcome.signed.minio_key_firmado,
+                        xml_file_id=outcome.signed.firmado_file_id,
                         xades_level=outcome.signed.xades_level,
                         acreditado=outcome.signed.acreditado,
                     )
@@ -5785,12 +5785,12 @@ class ArchiveService:
                 return "omitido"
             if acta["worm_protegido_at"] is not None:
                 return "omitido"
-            if not acta["minio_key_firmado"]:
+            if not acta["firmado_file_id"]:
                 return "omitido"
             # `file_id` se DERIVA de la clave del artefacto firmado
             # (`"{file_id}/{filename}"`), nunca de una entrada externa — misma
             # frontera de confianza que el acta de transferencia.
-            file_id = acta["minio_key_firmado"].split("/", 1)[0]
+            file_id = str(acta["firmado_file_id"])
 
             outcome = await storage_api.protect_artifact(
                 tenant_slug=self._tenant_slug,

@@ -9,8 +9,9 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 #
 #
-# backup.sh — Respaldo completo de OrpycaMCP (PostgreSQL + MinIO + el paquete de
-# secretos sellado por `seal-secrets.sh`, ADR-053 §5).
+# backup.sh — Respaldo completo de OrpycaMCP (PostgreSQL + los archivos del volumen
+# `app-data` + el almacén de preservación + el paquete de secretos sellado por
+# `seal-secrets.sh`, ADR-053 §5).
 #
 # Uso:
 #   ENV_FILE=infra/.env BACKUP_DIR=/srv/orpyca/backups ./infra/backup.sh
@@ -218,15 +219,16 @@ s3api() {
 # lo que este script trata de impedir— y encima no editable ni purgable sin
 # privilegios. Se comprobó ejecutándolo: los anexos salían `-rw-r--r-- root`.
 # Dárselo al usuario que invoca hace que hereden su umask y su propiedad.
-# El espejo tiene que contener el bucket de documentos de CADA tenant que no esté dado de
+# Los archivos tienen que contener el directorio de CADA tenant que no esté dado de
 # baja (`active` Y `suspended`: suspender no borra datos y su evidencia sigue obligando
-# a conservarla). $1: buckets del almacén (uno por línea); $2: slugs (uno por línea). Sale 1 si falta alguno.
-exigir_espejo_completo() {
+# a conservarla). $1: directorios del volumen (uno por línea); $2: slugs (uno por línea).
+# Sale 1 si falta alguno. Los bytes viven en disco desde ADR-050: `{slug}/{aa}/{sha256}`.
+exigir_archivos_completos() {
     local slug
     for slug in $2; do
-        if ! printf '%s\n' "$1" | grep -qx "orpycamcp-$slug-documents"; then
-            echo "ERROR: el espejo no contiene orpycamcp-$slug-documents (tenant activo)." >&2
-            echo "       El almacén no respondió o la red/credenciales son incorrectas." >&2
+        if ! printf '%s\n' "$1" | grep -qx "$slug"; then
+            echo "ERROR: los archivos respaldados no contienen el directorio de $slug (tenant activo)." >&2
+            echo "       El volumen app-data no se leyó o está incompleto." >&2
             return 1
         fi
     done
@@ -252,12 +254,21 @@ for B in $BUCKETS_ESPEJO; do
         s3 sync "s3://$B" /respaldo --only-show-errors
 done
 
-# Cobertura mínima del espejo: el bucket de documentos de CADA tenant no dado de baja (activo o suspendido) tiene
-# que estar en lo copiado. Una lista vacía o recortada (almacén sin responder, red
-# equivocada, credencial sin permiso de listado) ya no pasa por respaldo bueno.
+# Los archivos (ADR-050): el volumen `app-data` sale como un tar por la salida
+# estándar del contenedor de la app, que es quien puede leerlo; el fichero lo
+# escribe este script, con su umask. Va DESPUÉS del volcado, igual que el espejo:
+# un blob más nuevo que el volcado sobra, uno que falte no.
+echo "── Archivos (volumen app-data)..."
+"${COMPOSE[@]}" exec -T app tar -C /data/blobs -cf - . > "$DESTINO/archivos.tar"
+chmod 600 "$DESTINO/archivos.tar"
+
+# Cobertura mínima: el directorio de CADA tenant no dado de baja (activo o
+# suspendido) tiene que estar en lo copiado. Un tar vacío o recortado (contenedor
+# caído, volumen sin montar) ya no pasa por respaldo bueno.
+DIRS_ARCHIVOS="$(tar -tf "$DESTINO/archivos.tar" | awk -F/ 'NF>=2 && $2!="" {print $2}' | sort -u)"
 SLUGS_ACTIVOS="$("${COMPOSE[@]}" exec -T postgres \
     psql -U "$DB_USER" -d "$DB_NAME" -Atc "SELECT slug FROM public.tenants WHERE status <> 'inactive'")"
-exigir_espejo_completo "$BUCKETS_ESPEJO" "$SLUGS_ACTIVOS" || exit 1
+exigir_archivos_completos "$DIRS_ARCHIVOS" "$SLUGS_ACTIVOS" || exit 1
 
 # Cinturón y tirantes: si una versión futura del cliente volviera a escribir con
 # otro umask, esto lo corrige en vez de dejarlo pasar en silencio.
@@ -455,12 +466,12 @@ if [ -n "${BACKUP_GPG_RECIPIENT:-}" ]; then
     [ -s "$DESTINO/postgres.dump.gpg" ] || { echo "ERROR: el cifrado del volcado falló." >&2; exit 1; }
     rm -f "$DESTINO/postgres.dump"
 
-    tar -C "$DESTINO" -cf - minio minio-versiones \
+    tar -C "$DESTINO" -cf - minio minio-versiones archivos.tar \
       | gpg --batch --yes --trust-model always --encrypt \
             --recipient "$BACKUP_GPG_RECIPIENT" \
             --output "$DESTINO/minio.tar.gpg"
     [ -s "$DESTINO/minio.tar.gpg" ] || { echo "ERROR: el cifrado del almacén falló." >&2; exit 1; }
-    rm -rf "$DESTINO/minio" "$DESTINO/minio-versiones"
+    rm -rf "$DESTINO/minio" "$DESTINO/minio-versiones" "$DESTINO/archivos.tar"
 
     chmod 600 "$DESTINO"/*.gpg
     CIFRADO="gpg:$BACKUP_GPG_RECIPIENT"

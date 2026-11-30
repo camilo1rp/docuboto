@@ -21,7 +21,7 @@ from orpycamcp_common.database import get_vetted_conn as get_db_conn
 from orpycamcp_common.usuario import id_opcional, username_de
 
 from docuboto.config import storage as settings
-from storage.core.minio_client import get_minio
+from storage.core import blobs
 from storage.repositories.preservacion_repository import PreservacionRepository
 from storage.schemas.preservacion import (
     EstadoResponse,
@@ -220,14 +220,7 @@ async def migrar_formato(
     storage = StorageService(conn, tenant_slug)
 
     async def _descargar(record) -> bytes:
-        minio = get_minio()
-        respuesta = await minio.get_object(record.bucket, record.object_key)
-        try:
-            return await respuesta.read()
-        finally:
-            close = getattr(respuesta, "close", None)
-            if close:
-                close()
+        return await blobs.get(record.sha256, slug=tenant_slug)
 
     async def _subir(origen, contenido: bytes, formato: str) -> uuid.UUID:
         # El derivado entra como ARTEFACTO DE SISTEMA, no como anexo: nadie lo

@@ -527,7 +527,11 @@ class StorageSettings(CommonSettings):
     minio_access_key: str = ""
     minio_secret_key: str = ""
     minio_use_ssl: bool = False
-    presigned_url_expiry: int = 3600  # seconds
+
+    # Nivel caliente (ADR-050 §1): los bytes de cada archivo viven aquí, en
+    # `{data_dir}/{slug}/{aa}/{sha256}`. Es un volumen propio del contenedor y
+    # entra en el respaldo; el almacén S3 queda solo para la preservación.
+    data_dir: str = "/data/blobs"
 
     # Entorno de despliegue ("development" | "production"); no hay indicador común
     # en el proyecto, así que storage-service define el suyo (autocontenido). Solo

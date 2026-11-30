@@ -49,6 +49,9 @@ volumes:
   # decisión de la entidad, después de migrar y con acta.
   minio-data:
   objectstore-data:
+  # Los bytes de cada archivo (ADR-050), direccionados por contenido. Entra en el
+  # respaldo (`infra/backup.sh`): sin él, la base nombra archivos que no existen.
+  app-data:
 
 # Migraciones al arrancar (AREA-13-08, ADR-053). Todo servicio espera a
 # `migrate-docuboto`, el único migrador (imagen `app`,
@@ -227,6 +230,7 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       MINIO_USE_SSL: "false"
+      DATA_DIR: /data/blobs
       PRESERVATION_ENABLED: "true"
       PRESERVATION_REPLICA_ENABLED: "true"
       MINIO_SECONDARY_ENDPOINT: ${MINIO_SECONDARY_ENDPOINT:?almacén de preservación fuera del servidor requerido}
@@ -272,6 +276,7 @@ services:
       SIGNER_OCSP_ENABLED: ${SIGNER_OCSP_ENABLED:-true}
       SIGNER_OCSP_REQUIRE: ${SIGNER_OCSP_REQUIRE:-false}
     volumes:
+      - app-data:/data
       - ../secrets/ca-users-public:/run/secrets/ca-users-public:ro
       - ../secrets/signing:/run/secrets/signing:ro
       - ../secrets/tsa:/run/secrets/tsa:ro

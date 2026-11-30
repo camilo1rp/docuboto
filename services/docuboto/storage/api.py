@@ -39,8 +39,8 @@ from orpycamcp_common.database import get_pool
 from pydantic import ValidationError
 
 from docuboto.config import storage as settings
+from storage.core import blobs
 from storage.core.constants import SYSTEM_RECONCILER_ID
-from storage.core.minio_client import get_minio
 from storage.repositories.file_repository import FileRepository
 from storage.repositories.preservacion_repository import PreservacionRepository
 from storage.schemas.preservacion import (
@@ -239,21 +239,21 @@ class FileStream:
     Quien lo abre lo cierra con `aclose()`; `aiter_bytes()` lo cierra solo al
     terminar o si el consumidor se va a mitad."""
 
-    def __init__(self, response: Any, content_type: str | None) -> None:
-        self._response = response
+    def __init__(self, trozos: AsyncIterator[bytes], content_type: str | None) -> None:
+        self._trozos = trozos
         self.content_type = content_type
 
     async def aiter_bytes(self) -> AsyncIterator[bytes]:
         try:
-            async for chunk in self._response.content.iter_chunked(_CHUNK_SIZE):
+            async for chunk in self._trozos:
                 yield chunk
         finally:
             await self.aclose()
 
     async def aclose(self) -> None:
-        close = getattr(self._response, "close", None)
-        if close is not None:
-            close()
+        aclose = getattr(self._trozos, "aclose", None)
+        if aclose is not None:
+            await aclose()
 
 
 class ExportZipStream:
@@ -380,13 +380,11 @@ async def upload_signed_xml(
     filename: str,
     content: bytes,
     uploaded_by: uuid.UUID | None = None,
-) -> str:
-    """Guarda un XML firmado como artefacto de sistema y devuelve su clave
-    `{file_id}/{filename}`, el mismo esquema que `StorageService.upload`.
+) -> uuid.UUID:
+    """Guarda un XML firmado como artefacto de sistema y devuelve su `file_id`.
 
-    El nombre de un XML firmado es determinista, así que la deduplicación por
-    SHA-256 solo junta re-subidas del mismo contenido con el mismo nombre y la
-    clave reconstruida sigue siendo la real."""
+    Los demás dominios guardan ese id (columnas `*_file_id`, con FK a `files`)
+    y leen después con :func:`read_object`."""
     archivo = await upload_system_artifact(
         tenant_slug=tenant_slug,
         filename=filename,
@@ -394,15 +392,10 @@ async def upload_signed_xml(
         data=content,
         uploaded_by=uploaded_by,
     )
-    return f"{archivo.file_id}/{filename}"
+    return archivo.file_id
 
 
 # ── Lecturas ─────────────────────────────────────────────────────────────────
-
-
-def _file_id_of(object_key: str) -> uuid.UUID:
-    """`{file_id}/{filename}` -> `file_id`."""
-    return uuid.UUID(object_key.split("/", 1)[0])
 
 
 async def _read_bytes(tenant_slug: str, file_id: uuid.UUID) -> bytes | None:
@@ -410,40 +403,34 @@ async def _read_bytes(tenant_slug: str, file_id: uuid.UUID) -> bytes | None:
         record = await FileRepository(conn, tenant_slug).get_by_id(file_id)
     if record is None:
         return None
-    respuesta = await get_minio().get_object(record.bucket, record.object_key)
-    try:
-        return await respuesta.read()
-    finally:
-        close = getattr(respuesta, "close", None)
-        if close:
-            close()
+    return await blobs.get(record.sha256, slug=tenant_slug)
 
 
-async def read_object(*, tenant_slug: str, object_key: str) -> bytes:
-    """Los bytes de `object_key` tal cual salen del almacén. Lanza `StorageError`
+async def read_object(*, tenant_slug: str, file_id: uuid.UUID) -> bytes:
+    """Los bytes de `file_id` tal cual están en disco. Lanza `StorageError`
     si no existe o no se pudo leer."""
     try:
-        data = await _read_bytes(tenant_slug, _file_id_of(object_key))
+        data = await _read_bytes(tenant_slug, file_id)
     except Exception as exc:
-        raise StorageError(f"no se pudo leer {object_key}: {exc}") from exc
+        raise StorageError(f"no se pudo leer {file_id}: {exc}") from exc
     if data is None:
-        raise StorageError(f"no existe {object_key}")
+        raise StorageError(f"no existe {file_id}")
     return data
 
 
-async def read_signed_bytes(*, tenant_slug: str, object_key: str) -> bytes | None:
+async def read_signed_bytes(*, tenant_slug: str, file_id: uuid.UUID) -> bytes | None:
     """Best-effort: los bytes sin decodificar (para recotejar una huella) o `None`."""
     try:
-        return await read_object(tenant_slug=tenant_slug, object_key=object_key)
+        return await read_object(tenant_slug=tenant_slug, file_id=file_id)
     except StorageError as exc:
         logger.warning("No se pudo leer un componente firmado: %s", exc)
         return None
 
 
-async def read_signed_xml(*, tenant_slug: str, object_key: str) -> str | None:
+async def read_signed_xml(*, tenant_slug: str, file_id: uuid.UUID) -> str | None:
     """Best-effort: el XML firmado como texto, o `None`. Quien llama no declara
     conforme una firma que no pudo verificar (RF-FIR-15)."""
-    data = await read_signed_bytes(tenant_slug=tenant_slug, object_key=object_key)
+    data = await read_signed_bytes(tenant_slug=tenant_slug, file_id=file_id)
     return None if data is None else data.decode("utf-8", errors="replace")
 
 
@@ -457,10 +444,10 @@ async def open_file_stream(*, tenant_slug: str, file_id: uuid.UUID) -> FileStrea
             record = await FileRepository(conn, tenant_slug).get_by_id(file_id)
         if record is None:
             return None
-        response = await get_minio().get_object(record.bucket, record.object_key)
+        trozos = await blobs.stream(record.sha256, slug=tenant_slug, trozo=_CHUNK_SIZE)
     except Exception as exc:
         raise StorageError(f"no se pudo abrir el contenido de {file_id}: {exc}") from exc
-    return FileStream(response, record.mime_type or "application/octet-stream")
+    return FileStream(trozos, record.mime_type or "application/octet-stream")
 
 
 async def read_file(
@@ -528,6 +515,16 @@ async def get_file_sha256(*, tenant_slug: str, file_id: uuid.UUID) -> str | None
     return hashes.get(str(file_id))
 
 
+async def get_filename(*, tenant_slug: str, file_id: uuid.UUID) -> str | None:
+    """El nombre con que se subió `file_id`; `None` si no existe. Lanza `StorageError`."""
+    try:
+        async with _tenant_conn() as conn:
+            meta = await StorageService(conn, tenant_slug).get_metadata(file_id)
+    except Exception as exc:
+        raise StorageError(f"no se pudo leer el nombre de {file_id}: {exc}") from exc
+    return None if meta is None else meta.filename
+
+
 async def get_file_provenance(
     *, tenant_slug: str, file_id: uuid.UUID
 ) -> FileProvenance | None:
@@ -591,6 +588,15 @@ async def purge_for_disposition(
     except Exception as exc:  # candado WORM, constancia, fallo del almacén
         raise StoragePurgeError(f"purga no completada: {exc}") from exc
     return purgados
+
+
+async def purge_unreferenced_blobs(*, tenant_slug: str) -> int:
+    """Borra del disco los blobs que ninguna fila de `files` nombra (ADR-050).
+
+    Los deja una subida cuya transacción revirtió, o una purga cuya recolección
+    falló. Respeta la edad mínima de `blobs.EDAD_MINIMA_S`. Devuelve cuántos borró."""
+    async with _tenant_conn() as conn:
+        return await blobs.huerfanos(conn, slug=tenant_slug)
 
 
 async def purge_orphans(

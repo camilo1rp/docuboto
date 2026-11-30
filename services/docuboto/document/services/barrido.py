@@ -12,7 +12,9 @@
 Una pasada por TODOS los tenants activos que, por cada uno:
 
 1. reintenta la purga de los binarios huérfanos de importaciones fallidas que storage
-   no pudo borrar en el momento (`import_binario_huerfano`);
+   no pudo borrar en el momento (`import_binario_huerfano`), y borra del disco los
+   blobs que ninguna fila de `files` nombra (`storage_api.purge_unreferenced_blobs`,
+   ADR-050);
 2. reanuda los lotes de radicados `pending`/`processing` que nadie está procesando
    (el servicio se reinició a media carga): el advisory lock por lote evita el doble
    procesamiento entre réplicas, y cada ítem es idempotente (sin doble numeración);
@@ -48,6 +50,7 @@ from document.schemas.postal import PostalCallbackPayload
 from document.services.batch_service import BatchService
 from document.services.import_huerfanos_service import ImportHuerfanosService
 from document.services.postal_service import PostalService
+from storage import api as storage_api
 from tenant import api as tenant_api
 
 logger = logging.getLogger(__name__)
@@ -201,6 +204,7 @@ async def barrer_tenant(slug: str) -> dict[str, int]:
     """Las cinco fases sobre un tenant. Cada una aislada de las otras."""
     resumen = {
         "huerfanos": 0,
+        "blobs_huerfanos": 0,
         "lotes_reanudados": 0,
         "lotes_retirados": 0,
         "eventos_purgados": 0,
@@ -217,6 +221,12 @@ async def barrer_tenant(slug: str) -> dict[str, int]:
                 raise
             except Exception:
                 logger.exception("barrido: purga de huérfanos falló en tenant=%s", slug)
+            try:
+                resumen["blobs_huerfanos"] = await storage_api.purge_unreferenced_blobs(
+                    tenant_slug=slug
+                )
+            except Exception:
+                logger.exception("barrido: recolección de blobs falló en tenant=%s", slug)
             finally:
                 await conn.fetchval(
                     "SELECT pg_advisory_unlock($1::int, hashtext(current_schema()))", _ESPACIO_LOCK_PURGA

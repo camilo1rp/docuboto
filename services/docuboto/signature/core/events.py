@@ -24,6 +24,7 @@ así que existe si y solo si el hecho existe (ADR-049).
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from orpycamcp_common import events
@@ -69,7 +70,7 @@ async def publish_indice_firmado(
     expediente_id: str | None,
     indice_id: str | None,
     version: int | None,
-    minio_key_firmado: str | None,
+    firmado_file_id: uuid.UUID | None,
     nivel_conformidad: str,
     xades_level: str | None,
 ) -> None:
@@ -86,7 +87,7 @@ async def publish_indice_firmado(
             "expediente_id": expediente_id,
             "indice_id": indice_id,
             "version": version,
-            "minio_key_firmado": minio_key_firmado,
+            "firmado_file_id": str(firmado_file_id) if firmado_file_id else None,
             "nivel_conformidad": nivel_conformidad,
             "xades_level": xades_level,
         },
@@ -99,7 +100,7 @@ async def publish_lta_renovada(
     tenant_slug: str,
     firma_id: str,
     ordinal: int,
-    minio_key: str,
+    xml_file_id: uuid.UUID,
     xml_sha256: str,
     gen_time: str,
 ) -> None:
@@ -120,7 +121,7 @@ async def publish_lta_renovada(
         payload={
             "firma_id": firma_id,
             "ordinal": ordinal,
-            "minio_key": minio_key,
+            "xml_file_id": str(xml_file_id),
             "xml_sha256": xml_sha256,
             "gen_time": gen_time,
         },

@@ -1372,7 +1372,7 @@ class TransferenciaService:
                     affected = await self._repo.mark_acta_firmada(
                         transferencia_id,
                         firma_id=outcome.signed.firma_id,
-                        minio_key=outcome.signed.minio_key_firmado,
+                        xml_file_id=outcome.signed.firmado_file_id,
                         xades_level=outcome.signed.xades_level,
                         acreditado=outcome.signed.acreditado,
                     )
@@ -1729,10 +1729,10 @@ class TransferenciaService:
         from storage import api as storage_api
 
         signed_xml: str | None = None
-        if firma_row["minio_key_firmado"]:
+        if firma_row["firmado_file_id"]:
             signed_xml = await storage_api.read_signed_xml(
                 tenant_slug=self._tenant,
-                object_key=firma_row["minio_key_firmado"],
+                file_id=firma_row["firmado_file_id"],
             )
         if signed_xml is None:
             info.valida = False
@@ -2104,7 +2104,7 @@ class TransferenciaService:
                     "rol": rol,
                     "firmante_id": actor.id,
                     "firma_id": signed.firma_id,
-                    "minio_key_firmado": signed.minio_key_firmado,
+                    "firmado_file_id": signed.firmado_file_id,
                     "xades_level": signed.xades_level,
                     "ca_fingerprint": None,
                     "acreditado": signed.acreditado,
@@ -2241,7 +2241,7 @@ class TransferenciaService:
             worm_protegido=row.get("worm_protegido"),
             worm_personal_protegido=row.get("worm_personal_protegido"),
             worm_retain_until=row.get("worm_retain_until"),
-            sobre=row.get("sobre_minio_key") is not None,
+            sobre=row.get("sobre_file_id") is not None,
             sobre_sha256=row.get("sobre_sha256"),
             sobre_xades_level=row.get("sobre_xades_level"),
             worm_sobre_protegido=row.get("worm_sobre_protegido"),
@@ -2271,7 +2271,7 @@ class TransferenciaService:
             revocacion_worm_protegido=row.get("revocacion_worm_protegido"),
             revocacion_worm_personal_protegido=row.get("revocacion_worm_personal_protegido"),
             revocacion_worm_retain_until=row.get("revocacion_worm_retain_until"),
-            revocacion_sobre=row.get("revocacion_sobre_minio_key") is not None,
+            revocacion_sobre=row.get("revocacion_sobre_file_id") is not None,
             revocacion_sobre_sha256=row.get("revocacion_sobre_sha256"),
             revocacion_sobre_xades_level=row.get("revocacion_sobre_xades_level"),
             revocacion_worm_sobre_protegido=row.get("revocacion_worm_sobre_protegido"),
@@ -2512,7 +2512,7 @@ class TransferenciaService:
         if ultima.get("revocacion_worm_protegido") is not True:
             return False
         if (
-            ultima.get("revocacion_sobre_minio_key") is not None
+            ultima.get("revocacion_sobre_file_id") is not None
             and ultima.get("revocacion_worm_sobre_protegido") is not True
         ):
             return False
@@ -2610,7 +2610,7 @@ class TransferenciaService:
         return (
             {
                 "sobre_firma_id": sello.signed.firma_id,
-                "sobre_minio_key": sello.signed.minio_key_firmado,
+                "sobre_file_id": sello.signed.firmado_file_id,
                 "sobre_sha256": sha256_c14n(sobre_xml),
                 "sobre_xades_level": sello.signed.xades_level,
             },
@@ -2626,7 +2626,7 @@ class TransferenciaService:
         try:
             from storage import api as storage_api
 
-            file_id = uuid.UUID(str(sobre["sobre_minio_key"]).split("/", 1)[0])
+            file_id = sobre["sobre_file_id"]
             resultados = await storage_api.purge_orphans(
                 tenant_slug=self._tenant,
                 file_ids=[file_id],
@@ -2642,7 +2642,7 @@ class TransferenciaService:
     async def purgar_sobres_huerfanos(self, *, limite: int = 50) -> dict[str, int]:
         """Barrido de reconciliación: ficheros del almacén con el nombre de un sobre
         (`acta-transferencia-sobre-…-firmado.xml`), más viejos que la gracia y que NINGUNA
-        constancia ni revocación referencia en `sobre_minio_key`. La purga la decide storage
+        constancia ni revocación referencia en `sobre_file_id`. La purga la decide storage
         (referencias del tenant, WORM); aquí solo se recogen los candidatos."""
         from storage import api as storage_api
 
@@ -2924,10 +2924,10 @@ class TransferenciaService:
             # `constancia_xml` YA es la C14N exclusiva: es lo que se firma y lo que se huella (A2).
             "constancia_sha256": sha256_c14n(constancia_xml),
             "firma_id": sello.signed.firma_id,
-            "minio_key_firmado": sello.signed.minio_key_firmado,
+            "firmado_file_id": sello.signed.firmado_file_id,
             "xades_level": sello.signed.xades_level,
             "firma_personal_id": personal.firma_id if personal else None,
-            "minio_key_firmado_personal": personal.minio_key_firmado if personal else None,
+            "firmado_personal_file_id": personal.firmado_file_id if personal else None,
             "xades_level_personal": personal.xades_level if personal else None,
             "firma_personal_requerida": personal_requerida,
             **sobre,
@@ -3276,10 +3276,10 @@ class TransferenciaService:
             "revocacion_sha256": sha256_c14n(revocacion_xml),
             "causa": payload.causa,
             "firma_id": sello.signed.firma_id,
-            "minio_key_firmado": sello.signed.minio_key_firmado,
+            "firmado_file_id": sello.signed.firmado_file_id,
             "xades_level": sello.signed.xades_level,
             "firma_personal_id": personal.firma_id if personal else None,
-            "minio_key_firmado_personal": personal.minio_key_firmado if personal else None,
+            "firmado_personal_file_id": personal.firmado_file_id if personal else None,
             "xades_level_personal": personal.xades_level if personal else None,
             "revocante_nombre": revocante.nombre,
             "revocante_cargo": revocante.cargo,
@@ -3382,7 +3382,7 @@ class TransferenciaService:
                     "fundamento_compromiso_algoritmo"
                 ],
                 "revocacion_sobre_firma_id": revocacion["sobre_firma_id"],
-                "revocacion_sobre_minio_key": revocacion["sobre_minio_key"],
+                "revocacion_sobre_file_id": revocacion["sobre_file_id"],
                 "revocacion_sobre_sha256": revocacion["sobre_sha256"],
                 "revocacion_sobre_xades_level": revocacion["sobre_xades_level"],
                 # Item 2 (Baja, seguridad): la respuesta de REVOCAR no devuelve el fundamento ni
@@ -3473,12 +3473,12 @@ class TransferenciaService:
             valida: bool | None = None
             revocacion_status: str | None = None
             avisos: list[str] = []
-            if pr["minio_key_firmado"]:
+            if pr["firmado_file_id"]:
                 import signature.api as signature_api
                 from storage import api as storage_api
 
                 signed_xml = await storage_api.read_signed_xml(
-                    tenant_slug=self._tenant, object_key=pr["minio_key_firmado"]
+                    tenant_slug=self._tenant, file_id=pr["firmado_file_id"]
                 )
                 if signed_xml is not None:
                     resultado = await signature_api.verify(
@@ -3574,7 +3574,7 @@ class TransferenciaService:
                     constancias_ok = False
             else:
                 sello_ok, aviso_s, huellas_firmadas["sello"] = await self._verificar_xml_firmado(
-                    e.get("minio_key_firmado"), e["firma_id"]
+                    e.get("firmado_file_id"), e["firma_id"]
                 )
                 avisos_e += aviso_s
                 constancias_ok = constancias_ok and bool(sello_ok)
@@ -3584,7 +3584,7 @@ class TransferenciaService:
                         aviso_p,
                         huellas_firmadas["personal"],
                     ) = await self._verificar_xml_firmado(
-                        e.get("minio_key_firmado_personal"), e["firma_personal_id"]
+                        e.get("firmado_personal_file_id"), e["firma_personal_id"]
                     )
                     avisos_e += aviso_p
                     constancias_ok = constancias_ok and bool(personal_ok)
@@ -3594,7 +3594,7 @@ class TransferenciaService:
                     aviso_rs,
                     huellas_firmadas["rev_sello"],
                 ) = await self._verificar_xml_firmado(
-                    e.get("revocacion_minio_key_firmado"), e["revocacion_firma_id"]
+                    e.get("revocacion_firmado_file_id"), e["revocacion_firma_id"]
                 )
                 avisos_e += aviso_rs
                 constancias_ok = constancias_ok and bool(rev_sello_ok)
@@ -3604,7 +3604,7 @@ class TransferenciaService:
                         aviso_rp,
                         huellas_firmadas["rev_personal"],
                     ) = await self._verificar_xml_firmado(
-                        e.get("revocacion_minio_key_firmado_personal"),
+                        e.get("revocacion_firmado_personal_file_id"),
                         e["revocacion_firma_personal_id"],
                     )
                     avisos_e += aviso_rp
@@ -3680,20 +3680,20 @@ class TransferenciaService:
         )
 
     async def _verificar_xml_firmado(
-        self, minio_key_firmado: str | None, firma_id: uuid.UUID
+        self, firmado_file_id: uuid.UUID | None, firma_id: uuid.UUID
     ) -> tuple[bool, builtins.list[str], str | None]:
         """Descarga el XML firmado y lo verifica contra signature-service (on-demand). Devuelve
         `(valida, advertencias, huella)`; `huella` es la C14N-SHA256 del contenido firmado sin la
         firma envolvente (A2), `None` si no se pudo obtener. Todo lo que no se pudo comprobar (sin
         XML, servicio caído) es `valida=False`: nunca se declara conforme lo que no se verificó
         (RF-FIR-15)."""
-        if not minio_key_firmado:
+        if not firmado_file_id:
             return False, [], None
         import signature.api as signature_api
         from storage import api as storage_api
 
         signed_xml = await storage_api.read_signed_xml(
-            tenant_slug=self._tenant, object_key=minio_key_firmado
+            tenant_slug=self._tenant, file_id=firmado_file_id
         )
         if signed_xml is None:
             return False, [], None
@@ -3953,7 +3953,7 @@ class TransferenciaService:
         una tx.
 
         Frontera de confianza (D-02, igual que el índice): `file_id` se
-        deriva SIEMPRE de `transferencia_acta_firma.minio_key_firmado`
+        deriva SIEMPRE de `transferencia_acta_firma.firmado_file_id`
         (formato ``"{file_id}/{filename}"``), nunca de una entrada externa.
 
         Devuelve el desenlace para que el llamador (job de reconciliación)
@@ -3966,14 +3966,14 @@ class TransferenciaService:
                 return "omitido"
             if firma_row["worm_protegido_at"] is not None:
                 return "omitido"
-            if not firma_row["minio_key_firmado"]:
+            if not firma_row["firmado_file_id"]:
                 logger.warning(
-                    "Cableado WORM: acta de transferencia_id=%s sin minio_key_firmado, "
+                    "Cableado WORM: acta de transferencia_id=%s sin firmado_file_id, "
                     "se omite",
                     transferencia_id,
                 )
                 return "omitido"
-            file_id = firma_row["minio_key_firmado"].split("/", 1)[0]
+            file_id = str(firma_row["firmado_file_id"])
 
             transferencia = await self._repo.get(transferencia_id)
             if transferencia is None:
@@ -4120,7 +4120,7 @@ class TransferenciaService:
     ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
         """Object-Lock del XML de UNA firma personal del acta (AREA-07-10) — gemelo de
         `proteger_worm_acta`: best-effort, NUNCA lanza, fuera de toda `conn.transaction()`
-        (HTTP), `file_id` derivado SIEMPRE de `minio_key_firmado` (nunca de una entrada
+        (HTTP), `file_id` derivado SIEMPRE de `firmado_file_id` (nunca de una entrada
         externa) y `tipo` = `acta_firma_<rol>` (storage, migración 018: un tipo por rol, porque
         la protección es singleton por (expediente, tipo)).
 
@@ -4133,12 +4133,12 @@ class TransferenciaService:
             fila = await self._repo.get_firma_personal_worm(firma_personal_id)
             if fila is None or fila["worm_protegido_at"] is not None:
                 return "omitido"
-            if not fila["minio_key_firmado"]:
+            if not fila["firmado_file_id"]:
                 logger.warning(
-                    "WORM de firma personal %s sin minio_key_firmado, se omite", firma_personal_id
+                    "WORM de firma personal %s sin firmado_file_id, se omite", firma_personal_id
                 )
                 return "omitido"
-            file_id = fila["minio_key_firmado"].split("/", 1)[0]
+            file_id = str(fila["firmado_file_id"])
             retention = await self._resolve_worm_retention_acta(
                 fila["transferencia_id"], fila["expediente_id"], firmado_at=fila["creada_en"]
             )
@@ -4464,7 +4464,7 @@ class TransferenciaService:
     # EXACTO de `proteger_worm_firma_personal` / `renovar_worm_firma_personal`, con una diferencia
     # que importa: son tipos MULTI-ARTEFACTO (una cadena de constancias y revocaciones por rol),
     # así que en storage se identifican por `(expediente, tipo, file_id)` y el `file_id` viaja
-    # siempre —también en la renovación—, derivado de `minio_key_firmado`.
+    # siempre —también en la renovación—, derivado de `firmado_file_id`.
 
     @staticmethod
     def _tipo_worm_excepcion(artefacto: str, rol: str, acto: str = "excepcion") -> str:
@@ -4575,7 +4575,7 @@ class TransferenciaService:
         origen: Literal["close", "reconciliation"],
     ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
         """Gemelo de `proteger_worm_firma_personal`: best-effort, NUNCA lanza, fuera de toda
-        `conn.transaction()` (HTTP), `file_id` derivado SIEMPRE de `minio_key_firmado`. La
+        `conn.transaction()` (HTTP), `file_id` derivado SIEMPRE de `firmado_file_id`. La
         retención es la del acta (misma serie TRD, mismo clamp para un fondo acumulado) con la
         fecha del acto (declaración o revocación) como base."""
         kw = {} if acto == "excepcion" else {"acto": acto}
@@ -4584,12 +4584,12 @@ class TransferenciaService:
             fila = await self._repo.get_firma_excepcion_worm(acto_id, artefacto, **kw)
             if fila is None or fila["worm_protegido_at"] is not None:
                 return "omitido"
-            if not fila["minio_key_firmado"]:
+            if not fila["firmado_file_id"]:
                 logger.warning(
-                    "WORM de %s %s (%s) sin minio_key_firmado, se omite", acto, acto_id, artefacto
+                    "WORM de %s %s (%s) sin firmado_file_id, se omite", acto, acto_id, artefacto
                 )
                 return "omitido"
-            file_id = fila["minio_key_firmado"].split("/", 1)[0]
+            file_id = str(fila["firmado_file_id"])
             intentos = int(fila["worm_reconcile_intentos"] or 0)
             # A3: ancla COMÚN de la cadena del rol (el mayor entre el sellado del acta y el último
             # acto de la cadena), no la fecha de este acto: así ningún eslabón vence antes que el
@@ -4812,7 +4812,7 @@ class TransferenciaService:
                     expediente_id,
                     rol,
                     intentos_previos=int(p["worm_renovacion_intentos"] or 0),
-                    minio_key_firmado=p["minio_key_firmado"],
+                    firmado_file_id=p["firmado_file_id"],
                     alineacion=(retencion_anios, fecha_inicio),
                     actor_id=actor_id,
                 )
@@ -4886,7 +4886,7 @@ class TransferenciaService:
         rol: str,
         *,
         intentos_previos: int,
-        minio_key_firmado: str | None,
+        firmado_file_id: uuid.UUID | None,
     ) -> Literal["renovado", "omitido", "pendiente", "agotado"]:
         """Extiende la retención WORM CT del XML de UNA constancia antes de que venza. Ver
         `_renovar_worm_acto`."""
@@ -4898,7 +4898,7 @@ class TransferenciaService:
             expediente_id,
             rol,
             intentos_previos=intentos_previos,
-            minio_key_firmado=minio_key_firmado,
+            firmado_file_id=firmado_file_id,
         )
 
     async def renovar_worm_revocacion(
@@ -4910,7 +4910,7 @@ class TransferenciaService:
         rol: str,
         *,
         intentos_previos: int,
-        minio_key_firmado: str | None,
+        firmado_file_id: uuid.UUID | None,
     ) -> Literal["renovado", "omitido", "pendiente", "agotado"]:
         """Extiende la retención WORM CT del XML de UNA revocación. Ver `_renovar_worm_acto`."""
         return await self._renovar_worm_acto(
@@ -4921,7 +4921,7 @@ class TransferenciaService:
             expediente_id,
             rol,
             intentos_previos=intentos_previos,
-            minio_key_firmado=minio_key_firmado,
+            firmado_file_id=firmado_file_id,
         )
 
     async def _renovar_worm_acto(
@@ -4934,7 +4934,7 @@ class TransferenciaService:
         rol: str,
         *,
         intentos_previos: int,
-        minio_key_firmado: str | None,
+        firmado_file_id: uuid.UUID | None,
         alineacion: tuple[int, date] | None = None,
         actor_id: str | None = None,
     ) -> Literal["renovado", "omitido", "pendiente", "agotado"]:
@@ -4943,18 +4943,18 @@ class TransferenciaService:
         provocó la alineación de la cadena, A3) atómico con el espejo. Con `alineacion=(años,
         fecha_inicio)` usa ESA retención (la del eslabón recién protegido) en vez de la ventana
         rodante desde hoy. El
-        `file_id` (de `minio_key_firmado`) es OBLIGATORIO: hay N objetos por (expediente, tipo)
+        `file_id` (de `firmado_file_id`) es OBLIGATORIO: hay N objetos por (expediente, tipo)
         y sin él storage extendería solo el más reciente, dejando las demás constancias vencer."""
         kw = {} if acto == "excepcion" else {"acto": acto}
         meta = self._meta_acto(acto)
         try:
-            file_id = (minio_key_firmado or "").split("/", 1)[0]
+            file_id = str(firmado_file_id) if firmado_file_id else ""
             if not file_id:
                 return await self._bump_worm_renovacion_backoff_firma_excepcion(
                     acto_id,
                     artefacto,
                     intentos_previos=intentos_previos,
-                    motivo="sin_minio_key_firmado",
+                    motivo="sin_firmado_file_id",
                     acto=acto,
                 )
             anios: int | None
@@ -5128,7 +5128,7 @@ class TransferenciaService:
         await self._cargar_acta_recibida(transferencia_id, actor.id)  # 404 neutros
         e = await self._repo.get_excepcion_por_id(transferencia_id, excepcion_id)
         clave = "revocacion_sobre" if acto == "revocacion" else "sobre"
-        if e is None or e.get(f"{clave}_minio_key") is None:
+        if e is None or e.get(f"{clave}_file_id") is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={
@@ -5140,7 +5140,7 @@ class TransferenciaService:
         from storage import api as storage_api
 
         xml = await storage_api.read_signed_xml(
-            tenant_slug=self._tenant, object_key=e[f"{clave}_minio_key"]
+            tenant_slug=self._tenant, file_id=e[f"{clave}_file_id"]
         )
         if xml is None:
             raise HTTPException(
@@ -5220,7 +5220,7 @@ class TransferenciaService:
         sello_key: str | None = None
         sello_lock = False
         if af is not None and af["estado"] == "firmado":
-            sello_key = af["minio_key_firmado"]
+            sello_key = af["firmado_file_id"]
             sello_lock = af["worm_protegido_at"] is not None
         specs.append(
             {
@@ -5240,7 +5240,7 @@ class TransferenciaService:
         specs.append(
             {
                 "ruta": "indice/indice-electronico.xades.xml",
-                "key": fi["minio_key_firmado"] if fi is not None and fi["estado"] == "firmado" else None,
+                "key": fi["firmado_file_id"] if fi is not None and fi["estado"] == "firmado" else None,
                 "protegido": bool(fiw is not None and fiw["worm_protegido_at"] is not None),
                 "acto": "indice_electronico",
             }
@@ -5250,7 +5250,7 @@ class TransferenciaService:
             specs.append(
                 {
                     "ruta": f"acta/firma-personal-{fp['rol']}.xml",
-                    "key": fp["minio_key_firmado"],
+                    "key": fp["firmado_file_id"],
                     "protegido": bool(w is not None and w["worm_protegido_at"] is not None),
                     "acto": "firma_personal_acta",
                     "rol": fp["rol"],
@@ -5264,13 +5264,13 @@ class TransferenciaService:
             ):
                 if not existe:
                     continue
-                sello = e["revocacion_minio_key_firmado"] if acto == "revocacion" else e["minio_key_firmado"]
+                sello = e["revocacion_firmado_file_id"] if acto == "revocacion" else e["firmado_file_id"]
                 personal = (
-                    e["revocacion_minio_key_firmado_personal"]
+                    e["revocacion_firmado_personal_file_id"]
                     if acto == "revocacion"
-                    else e["minio_key_firmado_personal"]
+                    else e["firmado_personal_file_id"]
                 )
-                sobre = e.get("revocacion_sobre_minio_key") if acto == "revocacion" else e.get("sobre_minio_key")
+                sobre = e.get("revocacion_sobre_file_id") if acto == "revocacion" else e.get("sobre_file_id")
                 protegidos = (
                     (
                         e["revocacion_worm_protegido"],
@@ -5402,7 +5402,7 @@ class TransferenciaService:
         # certificarían la copia que se entrega, no el original.
         capturas = await storage_api.get_file_hashes(
             tenant_slug=self._tenant,
-            file_ids=sorted({sp["key"].split("/", 1)[0] for sp in specs}),
+            file_ids=sorted({str(sp["key"]) for sp in specs}),
         )
         if not capturas:
             raise HTTPException(
@@ -5416,7 +5416,7 @@ class TransferenciaService:
         componentes = [pe.Componente(ruta="acta/acta-fuid.xml", contenido=acta_bytes, acto="acta")]
         for sp in specs:
             contenido = await storage_api.read_signed_bytes(
-                tenant_slug=self._tenant, object_key=sp["key"]
+                tenant_slug=self._tenant, file_id=sp["key"]
             )
             if contenido is None:
                 raise HTTPException(
@@ -5432,7 +5432,7 @@ class TransferenciaService:
                     },
                 )
             observado = hashlib.sha256(contenido).hexdigest()
-            esperado = capturas.get(sp["key"].split("/", 1)[0])
+            esperado = capturas.get(str(sp["key"]))
             if esperado != observado:
                 await self._incidente_paquete(
                     transferencia_id, actor, ruta=sp["ruta"], clasificado=bool(sp.get("clasificado")),
@@ -5522,17 +5522,17 @@ class TransferenciaService:
         return paquete, tamano
 
     async def _cotejar_sobre(
-        self, minio_key: str | None, e, *, acto: str
+        self, xml_file_id: uuid.UUID | None, e, *, acto: str
     ) -> bool | None:
         """Cuarta copia del fundamento: el sobre sellado y bajo Object-Lock. `None` si el acto no
         tiene sobre (anterior a la 064) o no se pudo descargar; `True`/`False` si el texto, la sal
         y el compromiso del sobre coinciden con la fila."""
-        if not minio_key:
+        if not xml_file_id:
             return None
         from storage import api as storage_api
 
         xml = await storage_api.read_signed_xml(
-            tenant_slug=self._tenant, object_key=minio_key
+            tenant_slug=self._tenant, file_id=xml_file_id
         )
         campos = leer_sobre(xml)
         if campos is None:
@@ -5631,13 +5631,13 @@ class TransferenciaService:
             comparables += [rev_col, rev_xml, rev_asiento]
         # Cuarta copia (064): solo se exige si el acto TIENE sobre; si existe y no se pudo leer o
         # no coincide, no hay coincidencia.
-        sobre = await self._cotejar_sobre(e.get("sobre_minio_key"), e, acto="constancia")
-        if e.get("sobre_minio_key") is not None:
+        sobre = await self._cotejar_sobre(e.get("sobre_file_id"), e, acto="constancia")
+        if e.get("sobre_file_id") is not None:
             comparables.append(sobre)
         rev_sobre = None
-        if e.get("revocacion_sobre_minio_key") is not None:
+        if e.get("revocacion_sobre_file_id") is not None:
             rev_sobre = await self._cotejar_sobre(
-                e.get("revocacion_sobre_minio_key"), e, acto="revocacion"
+                e.get("revocacion_sobre_file_id"), e, acto="revocacion"
             )
             comparables.append(rev_sobre)
         return FundamentoVerificacion(

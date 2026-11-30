@@ -113,7 +113,7 @@ CREATE TABLE firma (
     sello_tiempo timestamp with time zone DEFAULT now() NOT NULL,
     tipo_firma character varying(30) DEFAULT 'nativa'::character varying NOT NULL,
     certificado_pem text,
-    minio_key_firmado text,
+    firmado_file_id uuid,
     nivel_conformidad text,
     xades_level text,
     certificado_fingerprint text,
@@ -153,7 +153,7 @@ COMMENT ON COLUMN firma.tipo_firma IS 'Tipo de acto de firma: ''nativa'' (HMAC d
 
 COMMENT ON COLUMN firma.certificado_pem IS 'Certificado X.509 PÚBLICO (PEM) del sello institucional usado para firmar. NUNCA la clave privada — esa nunca se persiste ni se loguea (RT-16).';
 
-COMMENT ON COLUMN firma.minio_key_firmado IS 'object_key en MinIO (storage-service, bucket orpycamcp-{slug}-documents) del XML COMPLETO ya firmado (XAdES-B). NULL para firmas nativa (el HMAC no se incrusta en un documento separado).';
+COMMENT ON COLUMN firma.firmado_file_id IS 'files.id del XML COMPLETO ya firmado (XAdES-B). NULL para firmas nativa (el HMAC no se incrusta en un documento separado).';
 
 COMMENT ON COLUMN firma.nivel_conformidad IS 'Perfil de conformidad de la firma. ''firma_electronica_nativa'' = HMAC de retrocompatibilidad; ''xades_b_*''/''xades_lt_*''/''xades_lta_*'' = sello INSTITUCIONAL del tenant; ''xades_personal_no_acreditado'' = firma PERSONAL por-usuario (E17), con certificado de la sub-CA de usuarios y segundo factor TOTP. El sufijo ''_acreditado'' lo produce ÚNICAMENTE un sello institucional cuyo directorio declara la acreditación en acreditacion.json (material de un operador acreditado ONAC aportado por la entidad); el sello de DESARROLLO nunca lo alcanza. La firma personal no tiene variante acreditada: con custodia en servidor no hay control exclusivo del firmante (art. 28), independientemente del certificado. Cuando el firmador añade material LT/LTA promueve el valor a ''xades_lta_*'' (app/providers/local.py), también en la firma personal: la distinción personal/institucional se conserva en `firma.tipo_firma`.';
 
@@ -175,7 +175,7 @@ COMMENT ON COLUMN firma.lt_material_present IS 'True cuando la firma incluye xad
 
 COMMENT ON COLUMN firma.ca_fingerprint IS 'Huella SHA-256 (hex) del certificado de la CA local embebido en xades:CertificateValues al momento de firmar — ancla de confianza persistida para /verify (mismo patrón de pinning que firma.tsa_cert_fingerprint, migración 012): sin cotejar contra este valor, cualquiera podría anexar CertificateValues de su propia CA.';
 
-COMMENT ON COLUMN firma.crl_fingerprint IS 'Huella SHA-256 (hex) de la CRL (crl.der) embebida al momento de firmar — trazabilidad/auditoría; la autoridad para /verify es la CRL REALMENTE embebida en el XML firmado (MinIO), no esta columna.';
+COMMENT ON COLUMN firma.crl_fingerprint IS 'Huella SHA-256 (hex) de la CRL (crl.der) embebida al momento de firmar — trazabilidad/auditoría; la autoridad para /verify es la CRL REALMENTE embebida en el XML firmado, no esta columna.';
 
 COMMENT ON COLUMN firma.crl_this_update IS 'thisUpdate declarado por la CRL de la CA local al momento de firmar.';
 
@@ -189,7 +189,7 @@ COMMENT ON COLUMN firma.archive_tsa_cert_fingerprint IS 'Huella SHA-256 (hex) de
 
 COMMENT ON COLUMN firma.revocation_provenance IS 'Procedencia del material de revocación embebido: SIEMPRE ''dev'' en este incremento (CRL de una CA local de desarrollo, jamás de una PKI acreditada) — RF-FIR-15, no ocultar la procedencia. NULL si lt_material_present=false.';
 
-COMMENT ON COLUMN firma.archive_timestamp_token IS 'TimeStampToken RFC 3161 del ArchiveTimeStamp (CMS SignedData, DER en base64) — material PÚBLICO (igual que firma.tsa_token, migración 012), persistido por conveniencia de consulta; la autoridad es el XML firmado en MinIO. NULL si archive_timestamp_present=false.';
+COMMENT ON COLUMN firma.archive_timestamp_token IS 'TimeStampToken RFC 3161 del ArchiveTimeStamp (CMS SignedData, DER en base64) — material PÚBLICO (igual que firma.tsa_token, migración 012), persistido por conveniencia de consulta; la autoridad es el XML firmado guardado. NULL si archive_timestamp_present=false.';
 
 COMMENT ON COLUMN firma.ocsp_present IS 'True cuando la firma incluye xades:RevocationValues/xades:OCSPValues (OCSP stapled, responder delegado emitido por la CA local de DESARROLLO, scripts/gen-dev-ocsp-responder.sh) — siempre false para firmas nativa/XAdES-B/XAdES-T/XAdES-LT/XAdES-LTA sin OCSP o cuando settings.signer_ocsp_enabled=false / el tenant no tiene ocsp.crt/ocsp.key montado junto a su sello (degradación observable, ver firma.ocsp_downgrade_no_responder en audit_log).';
 
@@ -203,7 +203,7 @@ COMMENT ON COLUMN firma.ocsp_this_update IS 'thisUpdate declarado por la respues
 
 COMMENT ON COLUMN firma.ocsp_next_update IS 'nextUpdate declarado por la respuesta OCSP al momento de firmar (settings.signer_ocsp_validity_days desde thisUpdate) — un vencimiento NO invalida por sí solo una verificación posterior en este perfil no acreditado (se expone para diagnóstico, mismo criterio que firma.crl_next_update).';
 
-COMMENT ON COLUMN firma.ocsp_response_der IS 'BasicOCSPResponse (RFC 6960, DER en base64) — material PÚBLICO (igual que firma.tsa_token/archive_timestamp_token), persistido por conveniencia de consulta; la autoridad es el XML firmado en MinIO. NULL si ocsp_present=false. NUNCA la clave privada del responder OCSP (RT-16, misma regla no-fuga que seal.key).';
+COMMENT ON COLUMN firma.ocsp_response_der IS 'BasicOCSPResponse (RFC 6960, DER en base64) — material PÚBLICO (igual que firma.tsa_token/archive_timestamp_token), persistido por conveniencia de consulta; la autoridad es el XML firmado guardado. NULL si ocsp_present=false. NUNCA la clave privada del responder OCSP (RT-16, misma regla no-fuga que seal.key).';
 
 COMMENT ON COLUMN firma.key_version IS 'Esquema del HMAC de la firma NATIVA: 1 = clave HKDF por entidad y mensaje que ata entidad+tipo+objeto. 0 = sin HMAC de servicio (firmas no nativas). Una fila nativa con 0 (esquema anterior a la 020, retirado en B9) no verifica.';
 
@@ -243,7 +243,7 @@ CREATE TABLE firma_sello_archivo (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     firma_id uuid NOT NULL,
     ordinal smallint NOT NULL,
-    minio_key text NOT NULL,
+    xml_file_id uuid NOT NULL,
     xml_sha256 character(64) NOT NULL,
     gen_time timestamp with time zone NOT NULL,
     tsa_cert_fingerprint character(64) NOT NULL,
@@ -273,7 +273,7 @@ CREATE INDEX ix_fsa_vencimiento ON firma_sello_archivo USING btree (tsa_cert_not
 
 CREATE VIEW firma_artefacto_vigente AS
  SELECT DISTINCT ON (f.id) f.id AS firma_id,
-    COALESCE(s.minio_key, f.minio_key_firmado) AS minio_key,
+    COALESCE(s.xml_file_id, f.firmado_file_id) AS xml_file_id,
     COALESCE(s.xml_sha256, (f.signed_xml_sha256)::bpchar) AS xml_sha256,
     COALESCE((s.ordinal)::integer, 0) AS ordinal
    FROM (firma f

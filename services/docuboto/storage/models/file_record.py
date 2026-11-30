@@ -19,8 +19,6 @@ class FileRecord:
     mime_type: str | None
     file_size: int
     sha256: str
-    bucket: str
-    object_key: str
     uploaded_by: uuid.UUID | None
     uploaded_at: datetime
     version: int = 1
