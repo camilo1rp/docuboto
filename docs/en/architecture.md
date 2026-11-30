@@ -47,7 +47,7 @@ graph TB
 ADR-047 targets four containers (`app`, `postgres`, `edge`, `frontend`). **That target isn't
 reached yet**: Keycloak is gone ([ADR-048](adr/ADR-048-identidad-emitida-por-docuboto.md): the
 app issues identity itself) and so is Redis ([ADR-049](adr/ADR-049-eventos-en-postgresql-sin-redis.md):
-events live in PostgreSQL), but the object store stays in the manifests until
+events live in PostgreSQL), but the object store stays in the manifests, holding only preservation since the first ADR-050 PR (working files live on disk, in the `app-data` volume) until
 [ADR-050](adr/ADR-050-bytes-en-disco-y-archivo-sellado.md) removes it.
 
 Docuboto does not call any language model
@@ -89,7 +89,7 @@ The nine packages live side by side (`services/docuboto/<package>/`), with their
 | `migrate-docuboto` | — | — | Applies the migration chain (ADR-053) and exits; `app` waits for it |
 | `frontend` | 3000 | **19300** | SvelteKit SSR — presentation layer (E22) |
 | PostgreSQL | 5432 | **15432** | Single database, multi-schema |
-| RustFS (`minio`) | 9000 | **19900** | S3 object store (replaces MinIO, ADR-027; until ADR-050). No web console: inspect it with `aws-cli` |
+| RustFS (`minio`) | 9000 | **19900** | S3 object store (replaces MinIO, ADR-027): preservation only since ADR-050; working files are in the `app-data` volume. No web console: inspect it with `aws-cli` |
 | Mailpit | 1025 (SMTP) / 8025 (web) | 1025 / 8025 | Email capture in development (`dev` profile) |
 | `edge` | 80 / 443 | 80 / 443 | Production only: nginx with TLS, per-IP rate limiting, and proxying to `app` and `frontend` |
 
@@ -101,7 +101,7 @@ The nine packages live side by side (`services/docuboto/<package>/`), with their
 | `tenant` | Configuration of the installation's entity, dependencias, catalogs, PINAR |
 | `document` | E/S/I registration, attachments, replies, annulment, import/export, IMAP ingestion, OAI-PMH/CMIS |
 | `archive` | Case files, TRD/CCD, electronic index, physical archive, transfers, disposal |
-| `storage` | Upload and read of files in the object store, preservation (WORM/Object-Lock) |
+| `storage` | Upload and read of files on disk, content-addressed (`storage/core/blobs.py`, ADR-050); preservation (WORM/Object-Lock) in the object store |
 | `workflow` | Distribution flows, approvals (vistos buenos), rules, dead-letter |
 | `notification` | Email/alerts, outgoing webhooks, dead-letter |
 | `signature` | XAdES-B/T/LT/LTA electronic signature verifiable by third parties (ADR-034): personal, institutional seal of the index/record, and LTA archive-timestamp renewal |
@@ -275,8 +275,9 @@ One installation serves **one entity** (ADR-047 §3), and that entity keeps its 
 `tenant_{slug}`. On every request, `get_tenant_conn` (`orpycamcp_common.database`) sets the
 asyncpg connection's `search_path` from the JWT's `tenant_slug` — the tenant never comes from
 the body or from a client-controlled header. `public.tenants` is the entity's configuration
-row, with no lifecycle states. The object store still uses per-entity bucket names
-(`orpycamcp-{slug}-documents`) until ADR-050.
+row, with no lifecycle states. Files live in a per-entity tree,
+`{DATA_DIR}/{slug}/{aa}/{sha256}` (ADR-050); preservation uses per-entity buckets
+(`orpycamcp-{slug}-preservation`).
 
 ## Authentication flow
 

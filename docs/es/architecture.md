@@ -47,8 +47,9 @@ graph TB
 El objetivo de ADR-047 son cuatro contenedores (`app`, `postgres`, `edge`, `frontend`).
 **Todavía no se alcanza**: Keycloak ya salió ([ADR-048](adr/ADR-048-identidad-emitida-por-docuboto.md):
 la identidad la emite la app) y Redis también ([ADR-049](adr/ADR-049-eventos-en-postgresql-sin-redis.md):
-los eventos viven en PostgreSQL), pero el almacén de objetos sigue en los manifiestos hasta
-que lo retire [ADR-050](adr/ADR-050-bytes-en-disco-y-archivo-sellado.md).
+los eventos viven en PostgreSQL), pero el almacén de objetos sigue en los manifiestos. Desde el
+primer PR de [ADR-050](adr/ADR-050-bytes-en-disco-y-archivo-sellado.md) los archivos de trabajo
+viven en disco (volumen `app-data`) y el almacén guarda solo la preservación.
 
 Docuboto no llama a ningún modelo de lenguaje
 ([ADR-046](adr/ADR-046-conocimiento-sin-modelos.md)) y **no es un servidor de herramientas
@@ -89,7 +90,7 @@ Los nueve paquetes viven al lado (`services/docuboto/<paquete>/`), con sus prueb
 | `migrate-docuboto` | — | — | Aplica la cadena de migraciones (ADR-053) y termina; `app` lo espera |
 | `frontend` | 3000 | **19300** | SvelteKit SSR — capa de presentación (E22) |
 | PostgreSQL | 5432 | **15432** | Base de datos única, multi-schema |
-| RustFS (`minio`) | 9000 | **19900** | Almacén de objetos S3 (sustituye a MinIO, ADR-027; hasta ADR-050). Sin consola web: se inspecciona con `aws-cli` |
+| RustFS (`minio`) | 9000 | **19900** | Almacén de objetos S3 (sustituye a MinIO, ADR-027): desde ADR-050 solo preservación; los archivos de trabajo están en el volumen `app-data`. Sin consola web: se inspecciona con `aws-cli` |
 | Mailpit | 1025 (SMTP) / 8025 (web) | 1025 / 8025 | Captura de correos en desarrollo (perfil `dev`) |
 | `edge` | 80 / 443 | 80 / 443 | Solo producción: nginx con TLS, límite de tasa por IP y proxy a `app` y `frontend` |
 
@@ -101,7 +102,7 @@ Los nueve paquetes viven al lado (`services/docuboto/<paquete>/`), con sus prueb
 | `tenant` | Configuración de la entidad de la instalación, dependencias, catálogos, PINAR |
 | `document` | Radicación E/S/I, anexos, respuestas, anulación, import/export, ingesta IMAP, OAI-PMH/CMIS |
 | `archive` | Expedientes, TRD/CCD, índice electrónico, archivo físico, transferencias, eliminación |
-| `storage` | Subida y lectura de archivos en el almacén de objetos, preservación (WORM/Object-Lock) |
+| `storage` | Subida y lectura de archivos en disco, direccionados por contenido (`storage/core/blobs.py`, ADR-050); preservación (WORM/Object-Lock) en el almacén de objetos |
 | `workflow` | Flujos de distribución, vistos buenos, reglas, dead-letter |
 | `notification` | Correo/alertas, webhooks salientes, dead-letter |
 | `signature` | Firma electrónica XAdES-B/T/LT/LTA verificable por terceros (ADR-034): personal, sello institucional del índice/acta y renovación del sello de archivo LTA |
@@ -275,8 +276,9 @@ Una instalación sirve a **una entidad** (ADR-047 §3), y esa entidad conserva s
 `tenant_{slug}`. En cada request, `get_tenant_conn` (`orpycamcp_common.database`) fija el
 `search_path` de la conexión asyncpg según el `tenant_slug` del JWT — nunca se recibe el tenant
 desde el body ni desde un header manipulable por el cliente. `public.tenants` es la fila de
-configuración de la entidad, sin estados de ciclo de vida. El almacén sigue usando buckets
-prefijados por entidad (`orpycamcp-{slug}-documents`) hasta ADR-050.
+configuración de la entidad, sin estados de ciclo de vida. Los archivos viven en un
+árbol por entidad, `{DATA_DIR}/{slug}/{aa}/{sha256}` (ADR-050); la preservación usa buckets
+prefijados por entidad (`orpycamcp-{slug}-preservation`).
 
 ## Flujo de autenticación
 

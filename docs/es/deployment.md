@@ -473,7 +473,10 @@ contenedor `worker` (`infra/Dockerfile.worker` se retiró), ni perfil `split`, n
 
 **La meta de ADR-047 —cuatro contenedores: `app`, `postgres`, `edge`, `frontend`— todavía no se
 cumple.** Keycloak salió con ADR-048 y Redis con ADR-049 (los eventos viven en PostgreSQL); el almacén
-de objetos sigue en el manifiesto hasta que lo retire ADR-050 (bytes en disco).
+de objetos sigue en el manifiesto: desde el primer PR de ADR-050 los archivos de trabajo viven
+en el volumen `app-data` (montado en `/data` del contenedor `app`), y el almacén guarda solo la
+preservación (WORM, AIP, réplica). El segundo PR lo convierte en el almacén de la entidad en la
+nube (réplica y sellado), fuera de la máquina.
 
 ### Usando docker-compose.prod.yml
 
@@ -650,7 +653,9 @@ ENV_FILE=infra/.env BACKUP_DIR=/srv/orpyca/backups ./infra/backup.sh
 ```
 
 Vuelca PostgreSQL (todos los schemas: `public` con la fila de la entidad y el
-`audit_log`, más un `tenant_*` por institución) y espeja el almacén. Tres garantías que
+`audit_log`, más un `tenant_*` por institución), copia los **archivos** del volumen
+`app-data` (`archivos.tar`; desde ADR-050 los bytes de cada anexo viven en disco, en
+`{slug}/{aa}/{sha256}`) y espeja el almacén de preservación. Garantías que
 conviene conocer porque cambian cómo se opera:
 
 1. **El volcado se verifica antes de darse por bueno** (`pg_restore --list` parsea
@@ -665,6 +670,9 @@ conviene conocer porque cambian cómo se opera:
 5. **La retención del almacén** (Object-Lock) se guarda por **cada versión** de cada
    objeto —instante exacto de `RetainUntilDate` y retención legal (`LegalHold`)— en
    `minio-retencion.tsv`.
+6. **Los archivos tienen que estar completos**: el tar debe contener el directorio de
+   cada entidad no dada de baja. Con la app caída o el volumen sin montar, el
+   respaldo **falla** en vez de salir «correcto» sin bytes.
 
 Formato `custom` (`-Fc`): ya viene comprimido, permite restauración selectiva y
 paralela, y —lo que hace posible el punto 1— puede inspeccionarse sin restaurarlo.
@@ -718,7 +726,8 @@ RESTORE_OPERADOR="Nombre Apellido" ENV_FILE=infra/.env ./infra/restore.sh /srv/o
 `RESTORE_OPERADOR` es **obligatorio** (la persona que ejecuta la restauración; el script termina antes de confirmar o parar nada si falta): el acta `storage.restauracion` de `audit_log` se atribuye a `operador:<nombre>` y declara, por tenant, la **ventana de traza perdida** —el extremo de `audit_log` (conteo, id y hash del último asiento) se anota *antes* de `pg_restore` y se compara con el restaurado—. Restaurar un respaldo anterior al estado vivo suprime legalmente los asientos posteriores; el acta dice cuáles `(desde_id, hasta_id]` y cuántos.
 
 Para las aplicaciones pero **deja en pie Postgres y el almacén**, que son el
-destino del trabajo. Exige confirmación escrita: restaurar destruye el estado
+destino del trabajo; los archivos del volumen `app-data` se reponen con un
+contenedor de un solo uso. Exige confirmación escrita: restaurar destruye el estado
 actual y es irreversible.
 
 **El paso que convierte esto en una restauración probada** es el último: recalcula
@@ -770,9 +779,11 @@ parar servicios y de `pg_restore`** (pre-vuelo) crea o comprueba cada bucket pro
 `get-object-lock-configuration` y exige `Enabled`; si no (el bucket existía sin bloqueo y eso no se
 puede habilitar a posteriori), **aborta sin haber parado ni restaurado nada**: «no se ha tocado ningún
 dato» es cierto. `backup.sh` ya
-no se traga un fallo al listar los buckets: exige que el espejo contenga
-`orpycamcp-<slug>-documents` de cada entidad registrada en `public.tenants`; con el almacén sin responder o la red
-equivocada el respaldo **falla** en vez de salir «correcto» con el espejo vacío. Ambos scripts toman
+no se traga un fallo al listar los buckets, y exige que `archivos.tar` contenga el
+directorio de cada entidad registrada en `public.tenants`; con el volumen sin leer el
+respaldo **falla** en vez de salir «correcto» sin archivos. `restore.sh` repone el volumen
+`app-data` desde `archivos.tar` con un contenedor de un solo uso de la imagen `app`
+(la app está parada) y se niega a seguir si el respaldo no lo trae. Ambos scripts toman
 la red del servicio `minio` y usan `amazon/aws-cli` por tag y digest (`S3_CLI_IMAGEN` lo sobrescribe).
 
 Dos cosas que no son evidentes:

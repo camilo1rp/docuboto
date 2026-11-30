@@ -1,6 +1,6 @@
 # ADR-050: Los bytes viven en disco; el archivo sellado vive en la nube de la entidad
 
-**Estado**: Aceptado
+**Estado**: **En implementación**. PR 1 (2026-11-28): los bytes de trabajo viven en disco, direccionados por contenido (`storage/core/blobs.py`, volumen `app-data`); el bucket `-documents` desaparece; las columnas que guardaban una clave del almacén (`minio_key*`) pasan a `*_file_id uuid`. La preservación (WORM, AIP, réplica) sigue en el almacén S3 hasta el PR 2, que trae la réplica, el sellado y el manifiesto firmado. Ver «Implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-023](ADR-023-worm-object-lock-preservacion.md) (WORM / Object Lock; **se reubica**), [ADR-027](ADR-027-sustitucion-almacen-objetos-rustfs.md) (sustitución del almacén; **deja de aplicar al almacén local**), [ADR-042](ADR-042-el-aip-se-versiona-no-se-reescribe.md) (el AIP se versiona; **se conserva la regla**), [ADR-043](ADR-043-retencion-legal-por-motivo-prestamo-identificado-y-soporte-citado.md) (retención legal; **se conserva**), [ADR-047](ADR-047-un-proceso-y-cuatro-contenedores.md)
@@ -99,3 +99,13 @@ Se difiere: empaquetado BagIt, PREMIS v3 completo y migración de formato contra
 1. **¿Bloquea el cierre de un expediente cuando la nube no responde?** Recomendación: sí para el sello (el cierre se completa, el sello queda pendiente y el estado lo dice), no para el cierre en sí. Necesita confirmación del responsable de producto porque cambia lo que ve el funcionario.
 2. **Verificar las garantías reales de retención de Oracle Object Storage.** Que una regla de retención bloqueada resista a un administrador de la cuenta es la afirmación que hay que probar antes de escribirla en una declaración de conformidad, igual que se hizo con la batería WORM contra RustFS. Sin esa prueba, este ADR deja la conformidad sin evidencia.
 3. **Confirmar región y residencia por defecto.** Bogotá es la razón de elegir Oracle; hay que verificar que el tipo de cuenta que se va a usar la incluye y que los datos no salen del país por defecto.
+
+## Implementación
+
+### PR 1 — los bytes en disco
+
+- **`storage/core/blobs.py`.** `put`/`get` como fija §2, más `stream`, `exists`, `recolectar` y `huerfanos`. Escritura atómica (temporal en el mismo directorio, `fsync`, `os.replace`); el slug y el hash se validan antes de formar la ruta. `DATA_DIR` (por defecto `/data/blobs`), un volumen `app-data` en los dos manifiestos.
+- **Filas y bloques.** Cada subida sigue creando su fila en `files` y la deduplicación por autor (AREA-08-09) no cambia; dos filas con el mismo contenido comparten un bloque en disco. Por eso un blob solo se borra cuando ninguna fila lo nombra: la purga borra la fila, confirma y recolecta después; un blob más joven que una hora no se recolecta (cierra la carrera con una subida del mismo contenido cuya fila aún no ha confirmado), y el barrido recoge lo que quede.
+- **Claves → ids.** `firmado_file_id`, `firmado_personal_file_id`, `sobre_file_id` y `xml_file_id` (antes `minio_key*`, texto `{file_id}/{nombre}`) son `uuid`, y están en la lista de referencias que impide purgar un archivo citado. `storage_api.read_object`/`read_signed_*` toman `file_id`; `upload_signed_xml` lo devuelve.
+- **Respaldo.** `backup.sh` saca `archivos.tar` del volumen y exige el directorio de cada entidad activa; `restore.sh` lo repone con la app parada.
+- **Hallazgo de paso.** `auth/ops/registrar_restauracion.py` remapeaba versiones solo en buckets `-documents`, pero las filas de `preservacion_worm_objeto` apuntan al bucket `-preservation`: el remapeo nunca alcanzaba un objeto protegido. Ahora reconoce `-preservation` y `-preservation-replica`.
