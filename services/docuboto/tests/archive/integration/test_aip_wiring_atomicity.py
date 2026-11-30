@@ -87,10 +87,10 @@ async def _promote_indice_firmado(
     file_id = uuid.uuid4()
     await conn.execute(
         f'UPDATE "{schema}".expediente_indice SET estado = \'firmado\', firma_id = $2, '
-        f"minio_key_firmado = $3 WHERE expediente_id = $1 AND estado <> 'firmado'",
+        f"firmado_file_id = $3 WHERE expediente_id = $1 AND estado <> 'firmado'",
         expediente_id,
         uuid.uuid4(),
-        f"{file_id}/indice-{expediente_id}.xml",
+        file_id,
     )
     if worm_protegido:
         await conn.execute(

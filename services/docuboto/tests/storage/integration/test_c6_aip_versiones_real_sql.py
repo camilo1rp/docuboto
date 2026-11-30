@@ -32,6 +32,7 @@ import pytest
 import storage.services.aip_service as aip_service_module
 import storage.services.preservation_worm_service as worm_service_module
 from docuboto import config as config_module
+from storage.core import blobs
 from storage.repositories.preservacion_repository import PreservacionRepository
 from storage.repositories.preservacion_worm_repository import PreservacionWormRepository
 from storage.schemas.preservacion import AipCreate, AipReempaquetarRequest, RenovarRetencionRequest
@@ -86,13 +87,14 @@ class _Almacen:
         self.minio = m
 
 
-async def _seed_file(conn, slug, *, content: bytes, nombre: str, mime: str, bucket: str = "b") -> uuid.UUID:
+async def _seed_file(conn, slug, *, content: bytes, nombre: str, mime: str) -> uuid.UUID:
     fid = uuid.uuid4()
     await conn.execute(f'SET search_path = "tenant_{slug.replace("-", "_")}"')
+    await blobs.put(content, slug=slug)
     await conn.execute(
-        "INSERT INTO files (id, filename, mime_type, file_size, sha256, bucket, object_key) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        fid, nombre, mime, len(content), _sha(content), bucket, f"{fid}/{nombre}",
+        "INSERT INTO files (id, filename, mime_type, file_size, sha256) "
+        "VALUES ($1, $2, $3, $4, $5)",
+        fid, nombre, mime, len(content), _sha(content),
     )
     return fid
 

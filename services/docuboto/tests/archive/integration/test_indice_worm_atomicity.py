@@ -88,13 +88,13 @@ async def _seed_expediente_firmado(
     row = await conn.fetchrow(
         f"""
         UPDATE "{schema}".expediente_indice
-        SET estado = 'firmado', firma_id = $2, minio_key_firmado = $3
+        SET estado = 'firmado', firma_id = $2, firmado_file_id = $3
         WHERE expediente_id = $1 AND estado <> 'firmado'
-        RETURNING id, expediente_id, minio_key_firmado, worm_reconcile_intentos
+        RETURNING id, expediente_id, firmado_file_id, worm_reconcile_intentos
         """,
         created.id,
         uuid.uuid4(),
-        f"{file_id}/indice-{created.id}.xml",
+        file_id,
     )
     assert row is not None
     return created.id, row

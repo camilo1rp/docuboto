@@ -74,7 +74,6 @@ def _doc_record(file_id: uuid.UUID) -> dict:
         filename="oficio.pdf",
         mime_type="application/pdf",
         sha256=_DOC_SHA256,
-        object_key=f"{file_id}/oficio.pdf",
     )
 
 
@@ -84,7 +83,6 @@ def _indice_record(file_id: uuid.UUID) -> dict:
         filename="indice.xml",
         mime_type="application/xml",
         sha256=_INDICE_SHA256,
-        object_key=f"{file_id}/indice.xml",
     )
 
 
@@ -545,7 +543,6 @@ async def test_empaquetar_aip_multiple_documentos_payload_oxum_and_manifest(
             filename="anexo2.pdf",
             mime_type="application/pdf",
             sha256=sha2,
-            object_key=f"{doc2_id}/anexo2.pdf",
         ),  # get_by_id_any_state (doc 2)
         None,  # get_aip_by_expediente_and_sha256 (idempotencia: sin duplicado previo)
         {  # insert_aip RETURNING

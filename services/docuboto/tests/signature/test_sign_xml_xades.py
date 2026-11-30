@@ -353,7 +353,7 @@ class _FakeFirmaTable:
                 provider,
                 sello_tiempo,
                 certificado_pem,
-                minio_key_firmado,
+                firmado_file_id,
                 nivel_conformidad,
                 xades_level,
                 tipo_firma,
@@ -399,7 +399,7 @@ class _FakeFirmaTable:
                 "sello_tiempo": sello_tiempo,
                 "created_at": datetime.now(UTC),
                 "certificado_pem": certificado_pem,
-                "minio_key_firmado": minio_key_firmado,
+                "firmado_file_id": firmado_file_id,
                 "nivel_conformidad": nivel_conformidad,
                 "xades_level": xades_level,
                 "tipo_firma": tipo_firma,
@@ -450,7 +450,7 @@ class _FakeFirmaTable:
             # B10 §8: `GET /firmas/{id}` pregunta por el XML vigente; sin renovaciones es el original.
             row = self.rows.get(str(args[0]))
             return None if row is None else {
-                "firma_id": args[0], "minio_key": row["minio_key_firmado"],
+                "firma_id": args[0], "xml_file_id": row["firmado_file_id"],
                 "xml_sha256": row["signed_xml_sha256"], "ordinal": 0,
             }
         if q.startswith("INSERT INTO firma_sello_archivo"):
@@ -489,7 +489,7 @@ async def signature_env(client_with_conn, monkeypatch):
     uploads: list[dict] = []
 
     async def _fake_upload(*, tenant_slug, filename, content, uploaded_by=None):
-        object_key = f"fake-file-id-{len(uploads) + 1}/{filename}"
+        object_key = uuid.uuid4()
         uploads.append(
             {
                 "tenant_slug": tenant_slug,
@@ -571,7 +571,7 @@ async def test_sign_xml_xades_round_trip(signature_env) -> None:
     assert body["acreditado"] is False
     assert body["certificado_fingerprint"] == cert_fingerprint(cert_pem)
     assert len(body["certificado_fingerprint"]) == 64
-    assert body["minio_key_firmado"] == uploads[0]["object_key"]
+    assert body["firmado_file_id"] == str(uploads[0]["object_key"])
     # firmante_id atribuido por X-User-Id (RF-FIR-11), no por el sello institucional.
     assert body["firmante_id"] == str(USER)
     # (Baja, hallazgo de revisión Inc.4) tsa_acreditado viaja SIEMPRE junto a

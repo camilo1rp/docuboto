@@ -58,8 +58,6 @@ def make_file_record(
     mime_type: str | None = "application/pdf",
     file_size: int = 12345,
     sha256: str = SHA256,
-    bucket: str = f"orpycamcp-{TENANT_SLUG}-documents",
-    object_key: str | None = None,
     uploaded_by: uuid.UUID | None = None,
     uploaded_at: datetime | None = None,
     version: int = 1,
@@ -83,8 +81,6 @@ def make_file_record(
         "mime_type": mime_type,
         "file_size": file_size,
         "sha256": sha256,
-        "bucket": bucket,
-        "object_key": object_key or f"{fid}/carta.pdf",
         "uploaded_by": uploaded_by or uuid.uuid4(),
         "uploaded_at": uploaded_at or NOW,
         "version": version,
@@ -279,7 +275,6 @@ def _make_mock_minio() -> MagicMock:
     minio.make_bucket = AsyncMock()
     # Server-side copy for the LOCAL AIP replica target (E10 Increment C1b).
     minio.copy_object = AsyncMock(return_value=MagicMock(version_id="v1"))
-    minio.presigned_get_object = AsyncMock(return_value="http://minio/presigned-url")
     minio.remove_object = AsyncMock()
     minio.list_buckets = AsyncMock(return_value=[])
     # WORM (E10 Increment A): default = bucket ya existe CON Object Lock (no
@@ -359,15 +354,9 @@ def minio_get_object(content: bytes) -> AsyncMock:
 
 
 def minio_get_object_stream(content: bytes) -> AsyncMock:
-    """Mock de `Minio.get_object` para el streaming real (`iter_chunked`).
+    """Variante de `minio_get_object` que se consume por trozos (`iter_chunked`).
 
-    Distinto de `minio_get_object` (que mockea `.read()`, usado por
-    `verify_integrity` para recalcular el hash del objeto ENTERO):
-    `StorageService.get_object_stream` (D-02, `GET /files/{id}/content`)
-    consume `.content.iter_chunked(...)`, la superficie real de
-    `aiohttp.ClientResponse` que devuelve miniopy_async — se mockea aparte
-    porque `async for chunk in response.content.iter_chunked(n)` exige que
-    la llamada devuelva un async-iterator, no una corrutina.
+    El puente de `_disco` (abajo) la sirve como `blobs.stream`.
     """
 
     async def _iter_chunked(_chunk_size: int):
@@ -392,14 +381,100 @@ def _minio_patches(mock_minio: MagicMock):
     """
     return (
         patch("storage.core.minio_client.get_minio", return_value=mock_minio),
-        patch("storage.services.storage_service.get_minio", return_value=mock_minio),
         patch("storage.services.preservation_worm_service.get_minio", return_value=mock_minio),
         patch("storage.services.aip_service.get_minio", return_value=mock_minio),
-        patch("storage.services.export_service.get_minio", return_value=mock_minio),
         # C-5/C7: el servicio de holds por motivo importa `get_minio` por su cuenta.
         patch("storage.services.legal_hold_service.get_minio", return_value=mock_minio),
-        patch("storage.api.get_minio", return_value=mock_minio),
     )
+
+
+# ── El nivel caliente en las pruebas (ADR-050) ───────────────────────────────
+#
+# Los bytes viven en disco (`storage.core.blobs`). Cada prueba tiene su propio
+# `DATA_DIR` en `tmp_path`, así que lo que sube una prueba lo lee de verdad del
+# disco.
+#
+# Muchas pruebas de preservación fabrican los bytes del ORIGEN con el doble de
+# `get_object` (p. ej. bytes que no casan con la huella de la fila, para probar
+# la fixity). En vez de reescribir cada una, `_disco` sirve `blobs.get` y
+# `blobs.stream` así: primero el disco real; si el blob no está y la prueba
+# configuró un `get_object` en el doble del almacén, ese doble hace de disco
+# (cualquier ruta devuelve los bytes que la prueba fijó, igual que antes). Un
+# `S3Error` NoSuchKey del doble es un blob ausente. Sin doble configurado, el
+# blob ausente es `BlobNoEncontrado`, como en producción.
+_BUCKET_DEL_DISCO = "nivel-caliente"
+
+from storage.core import blobs as _blobs  # noqa: E402
+
+#: `get`/`stream` sin el puente, para las pruebas del propio módulo (`test_blobs.py`).
+BLOBS_REALES = (_blobs.get, _blobs.stream)
+
+
+def _doble_del_disco():
+    from storage.core import minio_client
+
+    try:
+        cliente = minio_client.get_minio()
+    except RuntimeError:
+        return None
+    return cliente.get_object if isinstance(cliente.get_object, AsyncMock) else None
+
+
+async def _objeto_del_doble(get_object, sha256: str):
+    from miniopy_async.error import S3Error
+
+    from storage.core.blobs import BlobNoEncontrado
+
+    try:
+        return await get_object(_BUCKET_DEL_DISCO, sha256)
+    except S3Error as exc:
+        if exc.code in ("NoSuchKey", "NoSuchBucket"):
+            raise BlobNoEncontrado(sha256) from exc
+        raise
+
+
+@pytest.fixture(autouse=True)
+def _disco(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    from docuboto.config import storage as storage_settings
+    from storage.core import blobs
+
+    monkeypatch.setattr(storage_settings, "data_dir", str(tmp_path / "blobs"))
+    get_real, stream_real = BLOBS_REALES
+
+    async def _get(sha256: str, *, slug: str) -> bytes:
+        try:
+            return await get_real(sha256, slug=slug)
+        except blobs.BlobNoEncontrado:
+            doble = _doble_del_disco()
+            if doble is None:
+                raise
+        obj = await _objeto_del_doble(doble, sha256)
+        if getattr(obj.content.iter_chunked, "side_effect", None) is not None:
+            return b"".join([c async for c in obj.content.iter_chunked(64 * 1024)])
+        return await obj.read()
+
+    async def _stream(sha256: str, *, slug: str, trozo: int = 64 * 1024):
+        try:
+            return await stream_real(sha256, slug=slug, trozo=trozo)
+        except blobs.BlobNoEncontrado:
+            doble = _doble_del_disco()
+            if doble is None:
+                raise
+        obj = await _objeto_del_doble(doble, sha256)
+
+        async def _trozos():
+            # Un doble de streaming (`iter_chunked` configurado) se consume por trozos.
+            if getattr(obj.content.iter_chunked, "side_effect", None) is not None:
+                async for c in obj.content.iter_chunked(trozo):
+                    yield c
+            else:
+                yield await obj.read()
+
+        return _trozos()
+
+    monkeypatch.setattr(blobs, "get", _get)
+    monkeypatch.setattr(blobs, "stream", _stream)
+    return tmp_path / "blobs"
 
 
 def patch_api_conn(monkeypatch: pytest.MonkeyPatch, mock_conn: AsyncMock) -> None:

@@ -50,7 +50,7 @@ SHA_V2 = "b" * 64
 def _vigente(sha: str = SHA_V2) -> ArtefactoVigente:
     fid = uuid.uuid4()
     return ArtefactoVigente(
-        firma_id=str(FIRMA), file_id=fid, minio_key=f"{fid}/x.xml", xml_sha256=sha, ordinal=2
+        firma_id=str(FIRMA), file_id=fid, xml_file_id=fid, xml_sha256=sha, ordinal=2
     )
 
 

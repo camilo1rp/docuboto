@@ -56,7 +56,7 @@ def _fila_worm(**kw) -> dict:
         "id": uuid.uuid4(),
         "transferencia_id": uuid.uuid4(),
         "rol": "recibe",
-        "minio_key_firmado": "file-id-1/acta-personal-firmado.xml",
+        "firmado_file_id": uuid.UUID("97f980c9-d491-50b2-9fae-35d10215f749"),
         "creada_en": datetime(2026, 10, 1, tzinfo=UTC),
         "expediente_id": uuid.uuid4(),
         "worm_protegido_at": None,
@@ -130,8 +130,8 @@ async def test_la_proteccion_pide_el_tipo_del_rol_y_marca_el_asiento(rol: str) -
     assert resultado == "protegido"
     kw = proteger.await_args.kwargs
     assert kw["tipo"] == f"acta_firma_{rol}"
-    # file_id derivado de la fila (minio_key_firmado), nunca de una entrada externa
-    assert kw["file_id"] == "file-id-1"
+    # file_id derivado de la fila (firmado_file_id), nunca de una entrada externa
+    assert kw["file_id"] == "97f980c9-d491-50b2-9fae-35d10215f749"
     assert kw["expediente_id"] == str(fila["expediente_id"])
     assert kw["retencion_anios"] == 10
     marca = [c for c in conn.execute.call_args_list if "worm_protegido_at = now()" in str(c.args[0])]
@@ -217,7 +217,7 @@ async def test_ya_protegida_o_sin_archivo_se_omite() -> None:
     svc._conn.fetchrow.return_value = _fila_worm(worm_protegido_at=datetime.now(tz=UTC))  # type: ignore[attr-defined]
     with patch("storage.api.protect_artifact", new=AsyncMock()) as proteger:
         assert await PROTEGER_WORM_FIRMA_PERSONAL_REAL(svc, uuid.uuid4(), actor_id="x", origen="close") == "omitido"
-        svc._conn.fetchrow.return_value = _fila_worm(minio_key_firmado=None)  # type: ignore[attr-defined]
+        svc._conn.fetchrow.return_value = _fila_worm(firmado_file_id=None)  # type: ignore[attr-defined]
         assert await PROTEGER_WORM_FIRMA_PERSONAL_REAL(svc, uuid.uuid4(), actor_id="x", origen="close") == "omitido"
     proteger.assert_not_awaited()
 

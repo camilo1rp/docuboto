@@ -89,7 +89,6 @@ def _pdf_record(file_id: uuid.UUID) -> dict:
         filename="oficio.pdf",
         mime_type="application/pdf",
         sha256=_PDF_SHA256,
-        object_key=f"{file_id}/oficio.pdf",
     )
 
 
@@ -295,7 +294,6 @@ async def test_pdfa_validation_skips_non_pdf_document(client_with_conn, monkeypa
             filename="nota.txt",
             mime_type="text/plain",
             sha256=_NON_PDF_SHA256,
-            object_key=f"{doc_file_id}/nota.txt",
         ),
         None,  # get_aip_by_expediente_and_sha256 (idempotencia: sin duplicado previo)
         _aip_insert_row(aip_id, retain_until),
@@ -335,7 +333,6 @@ async def test_pdfa_validation_ignores_declared_mime_type_uses_sniff(
             filename="disfrazado.pdf",
             mime_type="application/pdf",  # MIENTE: el contenido real no es PDF
             sha256=_FAKE_PDF_MIME_SHA256,
-            object_key=f"{doc_file_id}/disfrazado.pdf",
         ),
         None,  # get_aip_by_expediente_and_sha256 (idempotencia: sin duplicado previo)
         _aip_insert_row(aip_id, retain_until),

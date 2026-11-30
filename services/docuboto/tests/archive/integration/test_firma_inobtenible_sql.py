@@ -76,20 +76,20 @@ def _rev(rol: str = "recibe", **kw) -> RevocarFirmaInobtenibleRequest:
 
 
 #: Almacén simulado: lo que se SELLÓ, por clave. Es lo que «descarga» storage al leer el sobre.
-_ALMACEN: dict[str, str] = {}
+_ALMACEN: dict[uuid.UUID, str] = {}
 
 
-async def _descarga(*, tenant_slug: str, object_key: str) -> str | None:
-    return _ALMACEN.get(object_key)
+async def _descarga(*, tenant_slug: str, file_id: uuid.UUID) -> str | None:
+    return _ALMACEN.get(uuid.UUID(str(file_id)))
 
 
 def _sello(*_a, **k) -> SignOutcome:
-    clave = f"{uuid.uuid4()}/constancia-firmada.xml"
+    clave = uuid.uuid4()
     _ALMACEN[clave] = k.get("payload_xml", "")
     return SignOutcome(
         signed=SignedIndice(
             firma_id=uuid.uuid4(),
-            minio_key_firmado=clave,
+            firmado_file_id=clave,
             nivel_conformidad="xades_t_no_acreditado",
             xades_level="XAdES-T",
             tipo_firma="xades_local",
@@ -166,8 +166,8 @@ async def _anexo_en_almacen(conn: asyncpg.Connection, slug: str, anexo_id: uuid.
     """storage-service guarda el anexo de soporte: la constancia lo bloquea `FOR SHARE` en
     `files` (C14) y, si no está, la declaración es `referencia_documental_invalida`."""
     await conn.execute(
-        f'INSERT INTO "{tenant_schema(slug)}".files (id, filename, file_size, sha256, bucket, object_key) '
-        "VALUES ($1, 'anexo-soporte.pdf', 1, repeat('0', 64), 'itest', 'anexo-soporte.pdf') "
+        f'INSERT INTO "{tenant_schema(slug)}".files (id, filename, file_size, sha256) '
+        "VALUES ($1, 'anexo-soporte.pdf', 1, repeat('0', 64)) "
         "ON CONFLICT (id) DO NOTHING",
         anexo_id,
     )
@@ -233,7 +233,7 @@ async def test_declarar_deja_constancia_firmada_y_asiento_atomicos_y_la_cadena_i
     assert fila["parte_id"] == recibe.id and fila["fundamento"] == FUNDAMENTO
     assert fila["referencia_documental"] == f"radicado:{RAD}#anexo:{ANEXO}" and fila["referencia_radicado_id"] == RAD
     # lo persistido es exactamente lo que se firmó, y su huella
-    assert fila["firma_id"] is not None and fila["minio_key_firmado"]
+    assert fila["firma_id"] is not None and fila["firmado_file_id"]
     assert fila["constancia_sha256"] == sha256_c14n(fila["constancia_xml"])
     assert fila["constancia_xml"] == canonicalizar(fila["constancia_xml"])  # lo firmado ES la C14N
     # el fundamento viaja como compromiso con sal por registro: ni su texto, ni su SHA-256 plano,
@@ -677,14 +677,14 @@ async def test_la_proteccion_worm_de_la_constancia_espeja_y_asienta_y_la_barrida
     ]
     # el sobre es un objeto propio: su file_id sale de SU clave, no de la del sello
     llave_sobre = await conn.fetchval(
-        f'SELECT sobre_minio_key FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid
+        f'SELECT sobre_file_id FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid
     )
-    assert st.await_args_list[2].kwargs["file_id"] == llave_sobre.split("/", 1)[0]
+    assert st.await_args_list[2].kwargs["file_id"] == str(llave_sobre)
     # el file_id sale de la clave del XML guardado, nunca de una entrada externa
     llave = await conn.fetchval(
-        f'SELECT minio_key_firmado FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid
+        f'SELECT firmado_file_id FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid
     )
-    assert st.await_args_list[0].kwargs["file_id"] == llave.split("/", 1)[0]
+    assert st.await_args_list[0].kwargs["file_id"] == str(llave)
     assert await repo.list_firma_excepcion_worm_pending(10) == []
     assert await _n_asientos(conn, slug, "archive.acta_firma_excepcion_worm_protegido") == 3
 
@@ -696,7 +696,7 @@ async def test_la_proteccion_worm_de_la_constancia_espeja_y_asienta_y_la_barrida
     ren = await repo.list_firma_excepcion_renovacion_pending(ventana_dias=400, ct_codes=["CT"], limit=10)
     assert sorted(r["artefacto"] for r in ren) == ["personal", "sello", "sobre"]
     # la renovación del sobre usa SU file_id (el del objeto sellado del sobre)
-    assert next(r for r in ren if r["artefacto"] == "sobre")["minio_key_firmado"] == llave_sobre
+    assert next(r for r in ren if r["artefacto"] == "sobre")["firmado_file_id"] == llave_sobre
     assert await repo.list_firma_excepcion_renovacion_pending(ventana_dias=400, ct_codes=["E"], limit=10) == []
     assert await repo.list_firma_excepcion_renovacion_pending(ventana_dias=10, ct_codes=["CT"], limit=10) == []
     await conn.execute(f'UPDATE "{schema}".expedientes SET nivel_seguridad = 3')
@@ -725,13 +725,13 @@ async def test_renovar_la_constancia_extiende_asienta_y_nunca_retrocede_el_espej
         new=AsyncMock(return_value=WormRenewalOutcome(ok=True, retain_until=nueva, renovado=True)),
     ) as st:
         llave = await conn.fetchval(
-            f'SELECT minio_key_firmado FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid
+            f'SELECT firmado_file_id FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid
         )
         res = await svc.renovar_worm_firma_excepcion(
-            eid, "sello", tid, created.id, "recibe", intentos_previos=0, minio_key_firmado=llave
+            eid, "sello", tid, created.id, "recibe", intentos_previos=0, firmado_file_id=llave
         )
     assert res == "renovado" and st.await_args.kwargs["tipo"] == "acta_firma_excepcion_recibe"
-    assert st.await_args.kwargs["file_id"] == llave.split("/", 1)[0]
+    assert st.await_args.kwargs["file_id"] == str(llave)
     espejo = await conn.fetchval(
         f'SELECT worm_retain_until FROM "{schema}".transferencia_acta_firma_excepcion_worm '
         "WHERE excepcion_id = $1 AND artefacto = 'sello'", eid,
@@ -884,9 +884,9 @@ async def _insert_v2(conn, schema, tid, *, parte, declarante, ordinal, sustituye
         " ordinal, sustituye_a, constancia_version, referencia_radicado_id, referencia_anexo_id, "
         " referencia_radicado_numero, referencia_anexo_sha256, fundamento_sal, "
         " fundamento_compromiso, fundamento_compromiso_algoritmo, declarante_fuente, parte_fuente, "
-        " constancia_xml, constancia_sha256, firma_id, minio_key_firmado) "
+        " constancia_xml, constancia_sha256, firma_id, firmado_file_id) "
         "VALUES ($1, $2, $3, 'retiro', $4, 'ref', $5, $6, $7, 3, $8, $9, $10, $11, $12, $15, "
-        "        'SHA-256-salted', 'usuario', 'usuario', $13, $14, gen_random_uuid(), 'k/x.xml') "
+        "        'SHA-256-salted', 'usuario', 'usuario', $13, $14, gen_random_uuid(), gen_random_uuid()) "
         "RETURNING id",
         tid, rol, parte, FUNDAMENTO, declarante, ordinal, sustituye_a, RAD, ANEXO, NUMERO_RAD,
         SHA_ANEXO, bytes(32), xml, sha256_hex(xml), "ab" * 32,
@@ -1093,10 +1093,10 @@ async def test_el_object_lock_de_la_revocacion_se_confirma_y_destraba_la_cadena_
         res = await svc.proteger_worm_revocacion(rid, "sello", actor_id=None, origen="reconciliation")
     assert res == "protegido"
     llave = await conn.fetchval(
-        f'SELECT minio_key_firmado FROM "{schema}".transferencia_acta_firma_excepcion_revocacion WHERE id = $1', rid
+        f'SELECT firmado_file_id FROM "{schema}".transferencia_acta_firma_excepcion_revocacion WHERE id = $1', rid
     )
     assert st.await_args.kwargs["tipo"] == "acta_firma_revocacion_recibe"
-    assert st.await_args.kwargs["file_id"] == llave.split("/", 1)[0]
+    assert st.await_args.kwargs["file_id"] == str(llave)
     assert await _n_asientos(conn, slug, "archive.acta_firma_revocacion_worm_protegido") == 1
     # el sobre de la revocación sigue pendiente y SIN él el motor no admite la nueva constancia
     assert [p["artefacto"] for p in await repo.list_firma_excepcion_worm_pending(10, acto="revocacion")] == ["sobre"]
@@ -1164,7 +1164,7 @@ async def test_el_motor_exige_la_v2_completa_y_la_coherencia_del_ordinal(
         referencia_anexo_sha256="s", fundamento_sal=bytes(32), fundamento_compromiso="h",
         fundamento_compromiso_algoritmo="SHA-256-salted", declarante_fuente="usuario",
         parte_fuente="usuario",
-        constancia_xml="<x/>", constancia_sha256="a", firma_id=uuid.uuid4(), minio_key_firmado="k/x",
+        constancia_xml="<x/>", constancia_sha256="a", firma_id=uuid.uuid4(), firmado_file_id=uuid.uuid4(),
     )
 
     async def _crudo(rol: str, **valores) -> None:
@@ -1340,7 +1340,7 @@ async def test_proteger_la_revocacion_alinea_la_retencion_de_la_constancia_anter
         assert await svc.proteger_worm_firma_excepcion(c1, "sello", actor_id=None, origen="reconciliation") == "protegido"
     rev = await _revocar(svc, tid, Actor(id=uuid.uuid4()), _rev())
     llave = await conn.fetchval(
-        f'SELECT minio_key_firmado FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', c1
+        f'SELECT firmado_file_id FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', c1
     )
 
     with (
@@ -1359,7 +1359,7 @@ async def test_proteger_la_revocacion_alinea_la_retencion_de_la_constancia_anter
 
     renovar.assert_awaited_once()  # la revocación recién protegida NO se renueva a sí misma
     kw = renovar.await_args.kwargs
-    assert kw["tipo"] == "acta_firma_excepcion_recibe" and kw["file_id"] == llave.split("/", 1)[0]
+    assert kw["tipo"] == "acta_firma_excepcion_recibe" and kw["file_id"] == str(llave)
     espejo = await conn.fetchval(
         f'SELECT worm_retain_until FROM "{schema}".transferencia_acta_firma_excepcion_worm '
         "WHERE excepcion_id = $1 AND artefacto = 'sello'", c1,
@@ -1385,13 +1385,13 @@ async def test_el_sobre_se_sella_se_guarda_aparte_y_solo_se_lee_mediado_con_asie
     c1 = await _declarar(svc, tid, admin)
 
     fila = await conn.fetchrow(
-        "SELECT sobre_firma_id, sobre_minio_key, sobre_sha256, sobre_xades_level, minio_key_firmado, "
+        "SELECT sobre_firma_id, sobre_file_id, sobre_sha256, sobre_xades_level, firmado_file_id, "
         f'constancia_xml, fundamento_sal FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1',
         c1.id,
     )
     assert fila["sobre_firma_id"] and fila["sobre_xades_level"] == "XAdES-T"
-    assert fila["sobre_minio_key"] and fila["sobre_minio_key"] != fila["minio_key_firmado"]  # objeto propio
-    xml = _ALMACEN[fila["sobre_minio_key"]]
+    assert fila["sobre_file_id"] and fila["sobre_file_id"] != fila["firmado_file_id"]  # objeto propio
+    xml = _ALMACEN[fila["sobre_file_id"]]
     assert fila["sobre_sha256"] == sha256_c14n(xml)
     campos = leer_sobre(xml)
     sal = bytes(fila["fundamento_sal"])
@@ -1431,10 +1431,10 @@ async def test_el_sobre_se_sella_se_guarda_aparte_y_solo_se_lee_mediado_con_asie
     assert rev.fundamento is None and rev.fundamento_sal is None
     assert rev.revocacion_sobre is True and rev.revocacion_fundamento == FUNDAMENTO_REV
     rfila = await conn.fetchrow(
-        f'SELECT sobre_minio_key, sobre_sha256, fundamento_sal FROM "{schema}".'
+        f'SELECT sobre_file_id, sobre_sha256, fundamento_sal FROM "{schema}".'
         "transferencia_acta_firma_excepcion_revocacion WHERE id = $1", rev.revocacion_id,
     )
-    rcampos = leer_sobre(_ALMACEN[rfila["sobre_minio_key"]])
+    rcampos = leer_sobre(_ALMACEN[rfila["sobre_file_id"]])
     assert rcampos["acto"] == "revocacion" and rcampos["texto"] == FUNDAMENTO_REV
     assert rcampos["id"] == str(rev.revocacion_id) and rcampos["sal_hex"] == bytes(rfila["fundamento_sal"]).hex()
     with _externos():
@@ -1454,19 +1454,19 @@ async def test_el_barrido_recoge_solo_los_sobres_sin_referencia_y_vencida_la_gra
     svc = TransferenciaService(conn, slug)
     c1 = await _declarar(svc, tid, Actor(id=uuid.uuid4()))
     ref = await conn.fetchval(
-        f'SELECT sobre_minio_key FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', c1.id
+        f'SELECT sobre_file_id FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', c1.id
     )
     huerfano, reciente, otro = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     nombre = lambda: f"acta-transferencia-sobre-{uuid.uuid4()}-v1-{uuid.uuid4()}-firmado.xml"  # noqa: E731
     for fid, fname, edad in (
-        (uuid.UUID(ref.split("/", 1)[0]), nombre(), timedelta(hours=3)),  # referenciado por la constancia
+        (ref, nombre(), timedelta(hours=3)),  # referenciado por la constancia
         (huerfano, nombre(), timedelta(hours=3)),
         (reciente, nombre(), timedelta(minutes=5)),  # dentro de la gracia
         (otro, f"acta-transferencia-{uuid.uuid4()}-v1-{uuid.uuid4()}-firmado.xml", timedelta(hours=3)),
     ):
         await conn.execute(
-            f'INSERT INTO "{schema}".files (id, filename, file_size, sha256, bucket, object_key, uploaded_at) '
-            "VALUES ($1, $2, 1, repeat('0', 64), 'itest', $2, now() - $3::interval)",
+            f'INSERT INTO "{schema}".files (id, filename, file_size, sha256, uploaded_at) '
+            "VALUES ($1, $2, 1, repeat('0', 64), now() - $3::interval)",
             fid, fname, edad,
         )
     with patch(

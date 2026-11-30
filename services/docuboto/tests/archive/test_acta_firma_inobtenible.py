@@ -151,10 +151,10 @@ def _excepcion_row(tid: uuid.UUID, **kw) -> dict:
         "declarada_en": datetime.now(tz=UTC),
         "constancia_sha256": "c" * 64,
         "firma_id": uuid.uuid4(),
-        "minio_key_firmado": "file-id/constancia-firmada.xml",
+        "firmado_file_id": uuid.UUID("3edd9b79-aade-5901-9f39-919e1d569269"),
         "xades_level": "XAdES-T",
         "firma_personal_id": None,
-        "minio_key_firmado_personal": None,
+        "firmado_personal_file_id": None,
         "xades_level_personal": None,
         "firma_personal_requerida": False,
         "revocacion_id": None,
@@ -164,10 +164,10 @@ def _excepcion_row(tid: uuid.UUID, **kw) -> dict:
         "revocacion_version": None,
         "revocacion_sha256": None,
         "revocacion_firma_id": None,
-        "revocacion_minio_key_firmado": None,
+        "revocacion_firmado_file_id": None,
         "revocacion_xades_level": None,
         "revocacion_firma_personal_id": None,
-        "revocacion_minio_key_firmado_personal": None,
+        "revocacion_firmado_personal_file_id": None,
         "revocacion_xades_level_personal": None,
         "revocante_nombre": None,
         "revocante_cargo": None,
@@ -198,7 +198,7 @@ def _revocada(tid: uuid.UUID, *, protegida: bool = True, personal: bool = False,
         revocacion_version=3,
         revocacion_sha256="d" * 64,
         revocacion_firma_id=uuid.uuid4(),
-        revocacion_minio_key_firmado="file-id/revocacion-firmada.xml",
+        revocacion_firmado_file_id=uuid.UUID("73817830-11dd-5793-9801-c8817c8c66f9"),
         revocacion_xades_level="XAdES-T",
         revocante_nombre="admin.user",
         revocante_fuente="usuario",
@@ -211,7 +211,7 @@ def _revocada(tid: uuid.UUID, *, protegida: bool = True, personal: bool = False,
     if personal:
         base.update(
             revocacion_firma_personal_id=uuid.uuid4(),
-            revocacion_minio_key_firmado_personal="file-id/revocacion-personal.xml",
+            revocacion_firmado_personal_file_id=uuid.UUID("32d9208c-aeeb-5768-87cd-f8fc46039024"),
             revocacion_xades_level_personal="XAdES-T",
             revocacion_worm_personal_protegido=protegida,
         )
@@ -223,7 +223,7 @@ def _sello_ok() -> SignOutcome:
     return SignOutcome(
         signed=SignedIndice(
             firma_id=uuid.uuid4(),
-            minio_key_firmado="file-id/constancia-firmada.xml",
+            firmado_file_id=uuid.UUID("3edd9b79-aade-5901-9f39-919e1d569269"),
             nivel_conformidad="xades_t_no_acreditado",
             xades_level="XAdES-T",
             tipo_firma="xades_local",
@@ -437,10 +437,10 @@ async def test_el_xml_firmado_ata_el_acta_la_parte_y_la_huella_pero_no_lleva_el_
 async def test_con_totp_y_credencial_el_declarante_tambien_firma_y_se_protegen_los_dos_xml() -> None:
     conn = _conn()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
-    pers = _signed_personal(minio_key_firmado="file-id/constancia-personal.xml")
+    pers = _signed_personal(firmado_file_id=uuid.UUID("c883d54d-2d85-5324-8447-8649d452ab1d"))
     fila = _excepcion_row(
         tid, firma_personal_id=pers.firma_id,
-        minio_key_firmado_personal=pers.minio_key_firmado, xades_level_personal="XAdES-T",
+        firmado_personal_file_id=pers.firmado_file_id, xades_level_personal="XAdES-T",
     )
     _secuencia(conn, tid, exp_id, final=[None, None, fila])
 
@@ -613,9 +613,9 @@ async def test_con_certificado_activo_el_declarante_siempre_firma_personalmente(
     assert _asientos(conn) == []
 
     conn = _conn(usuarios=usuarios)
-    pers = _signed_personal(minio_key_firmado="file-id/constancia-personal.xml")
+    pers = _signed_personal(firmado_file_id=uuid.UUID("c883d54d-2d85-5324-8447-8649d452ab1d"))
     fila = _excepcion_row(tid, firma_personal_id=pers.firma_id,
-                          minio_key_firmado_personal=pers.minio_key_firmado,
+                          firmado_personal_file_id=pers.firmado_file_id,
                           xades_level_personal="XAdES-T", firma_personal_requerida=True)
     _secuencia(conn, tid, exp_id, final=[None, None, fila])
     with _externos(personal=SignPersonalOutcome(signed=pers)) as (sign_xml, sign_pers, _w):
@@ -1032,13 +1032,13 @@ def _fila_revocacion(previa: dict, **kw) -> dict:
         "id": uuid.uuid4(), "excepcion_id": previa["id"], "revocada_por": ADMIN,
         "fundamento": FUNDAMENTO_REVOCACION, "revocada_en": datetime.now(tz=UTC),
         "revocacion_version": 3, "revocacion_sha256": "d" * 64, "firma_id": uuid.uuid4(),
-        "minio_key_firmado": "file-id/revocacion-firmada.xml", "xades_level": "XAdES-T",
-        "firma_personal_id": None, "minio_key_firmado_personal": None,
+        "firmado_file_id": uuid.UUID("73817830-11dd-5793-9801-c8817c8c66f9"), "xades_level": "XAdES-T",
+        "firma_personal_id": None, "firmado_personal_file_id": None,
         "xades_level_personal": None, "revocante_nombre": "admin.user", "revocante_cargo": None,
         "revocante_fuente": "usuario", "causa": "error_de_declaracion",
         "fundamento_sal": SAL_REV, "fundamento_compromiso": COMPROMISO_REV,
         "fundamento_compromiso_algoritmo": "SHA-256-salted",
-        "sobre_firma_id": uuid.uuid4(), "sobre_minio_key": "file-id/sobre-revocacion.xml",
+        "sobre_firma_id": uuid.uuid4(), "sobre_file_id": uuid.UUID("e1b91bf7-4aad-5f78-b740-1e8a73984cde"),
         "sobre_sha256": "f" * 64, "sobre_xades_level": "XAdES-T",
     }
     base.update(kw)
@@ -1145,9 +1145,9 @@ async def test_quien_revoca_con_certificado_activo_firma_personalmente() -> None
 
     conn = _conn(usuarios=usuarios)
     previa = _excepcion_row(tid)
-    pers = _signed_personal(minio_key_firmado="file-id/revocacion-personal.xml")
+    pers = _signed_personal(firmado_file_id=uuid.UUID("32d9208c-aeeb-5768-87cd-f8fc46039024"))
     rev = _fila_revocacion(previa, firma_personal_id=pers.firma_id,
-                           minio_key_firmado_personal=pers.minio_key_firmado,
+                           firmado_personal_file_id=pers.firmado_file_id,
                            xades_level_personal="XAdES-T", revocante_nombre="Ana Admin",
                            revocante_fuente="certificado")
     _secuencia(conn, tid, exp_id, final=[previa, rev])
@@ -1327,7 +1327,7 @@ async def _verificar(
         _acta_row(transferencia_id=tid),
         _acta_firma_row(
             transferencia_id=tid, estado="firmado", xades_level="XAdES-T",
-            minio_key_firmado="file-id/acta-firmado.xml",
+            firmado_file_id=uuid.UUID("b0105ba4-ea78-598f-bf12-d92653869aab"),
         ),
     ]
     conn.fetch.side_effect = [
@@ -1474,11 +1474,11 @@ async def test_una_constancia_legada_sin_firma_se_declara_y_no_se_da_por_valida(
         make_expediente_record(exp_id=exp_id, nivel_seguridad=1),
         _acta_row(transferencia_id=tid),
         _acta_firma_row(transferencia_id=tid, estado="firmado", xades_level="XAdES-T",
-                        minio_key_firmado="file-id/acta-firmado.xml"),
+                        firmado_file_id=uuid.UUID("b0105ba4-ea78-598f-bf12-d92653869aab")),
     ]
     conn.fetch.side_effect = [
         [], [],
-        [_excepcion_row(tid, firma_id=None, minio_key_firmado=None, constancia_sha256=None)],
+        [_excepcion_row(tid, firma_id=None, firmado_file_id=None, constancia_sha256=None)],
         [],  # XML de la cadena
     ]
     ok = VerifyResult(valida=True, nivel_conformidad="x", acreditado=False, motivo=None)

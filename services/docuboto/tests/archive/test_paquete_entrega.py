@@ -58,7 +58,7 @@ class _Tx:
 
 
 def _con_sobre(tid, **kw) -> dict:
-    base = {"sobre_minio_key": "f-sobre/sobre.xml", "worm_sobre_protegido": True, "worm_protegido": True}
+    base = {"sobre_file_id": F_SOBRE, "worm_sobre_protegido": True, "worm_protegido": True}
     return _excepcion_row(tid, **{**base, **kw})
 
 
@@ -92,7 +92,7 @@ def _svc(
     repo.get_acta_firma_worm = AsyncMock(
         return_value={
             "estado": "firmado",
-            "minio_key_firmado": "f-acta/acta.xml",
+            "firmado_file_id": F_ACTA,
             "worm_protegido_at": NOW if sello_lock else None,
         }
     )
@@ -102,7 +102,7 @@ def _svc(
     svc._repo = repo
     svc._index_repo = MagicMock()
     svc._index_repo.get_version = AsyncMock(
-        return_value={"id": uuid.uuid4(), "estado": "firmado", "minio_key_firmado": "f-idx/indice.xml"}
+        return_value={"id": uuid.uuid4(), "estado": "firmado", "firmado_file_id": F_IDX}
     )
     svc._index_repo.get_by_id = AsyncMock(
         return_value={"worm_protegido_at": NOW if indice_lock else None}
@@ -122,6 +122,11 @@ def _svc(
     return svc, tid, eventos, archive
 
 
+F_ACTA = uuid.uuid5(uuid.NAMESPACE_URL, "f-acta/acta.xml")
+F_IDX = uuid.uuid5(uuid.NAMESPACE_URL, "f-idx/indice.xml")
+F_SOBRE = uuid.uuid5(uuid.NAMESPACE_URL, "f-sobre/sobre.xml")
+F_SOBREC = uuid.uuid5(uuid.NAMESPACE_URL, "f-sobrec/c.xml")
+F_SOBRER = uuid.uuid5(uuid.NAMESPACE_URL, "f-sobrer/r.xml")
 ACTA = b"<fuid>acta</fuid>"
 AIP = {
     "bucket": "orpycamcp-t-documents",
@@ -149,14 +154,14 @@ def _externos(
     contenidos = contenidos or {}
 
     def _original(fid: str) -> bytes:
-        return ACTA if fid == "f-acta" else f"<c k='{fid}'/>".encode()
+        return ACTA if fid == str(F_ACTA) else f"<c k='{fid}'/>".encode()
 
     def _bytes(fid: str) -> bytes:
         return contenidos.get(fid, _original(fid))
 
-    async def _dl(*, tenant_slug, object_key):
-        eventos.append(("descarga", object_key))
-        return _bytes(object_key.split("/", 1)[0])
+    async def _dl(*, tenant_slug, file_id):
+        eventos.append(("descarga", file_id))
+        return _bytes(str(file_id))
 
     async def _audit(conn, **kw):
         if audit_error is not None:
@@ -209,8 +214,8 @@ async def test_el_paquete_trae_acta_cadena_completa_y_nota_con_huellas() -> None
     svc, tid, eventos, _ = _svc()
     revocada = _revocada(tid, protegida=True)
     revocada.update(
-        sobre_minio_key="f-sobrec/c.xml", worm_sobre_protegido=True, worm_protegido=True,
-        revocacion_sobre_minio_key="f-sobrer/r.xml", revocacion_worm_sobre_protegido=True,
+        sobre_file_id=F_SOBREC, worm_sobre_protegido=True, worm_protegido=True,
+        revocacion_sobre_file_id=F_SOBRER, revocacion_worm_sobre_protegido=True,
         rol="recibe", ordinal=1,
     )
     vigente = _con_sobre(tid, rol="recibe", ordinal=2)
@@ -266,7 +271,7 @@ async def test_el_paquete_trae_acta_cadena_completa_y_nota_con_huellas() -> None
 @pytest.mark.asyncio
 async def test_sobre_ausente_se_declara_en_la_nota_y_no_se_inventa() -> None:
     svc, tid, eventos, _ = _svc()
-    legada = _excepcion_row(tid, worm_protegido=True, sobre_minio_key=None)
+    legada = _excepcion_row(tid, worm_protegido=True, sobre_file_id=None)
     svc._repo.list_acta_firma_excepciones.return_value = [legada]
     dl, au, _m = _externos(eventos)
     with dl, au:
@@ -325,10 +330,10 @@ async def test_sin_asiento_no_hay_paquete() -> None:
     "mutar",
     [
         pytest.param(lambda s, t: setattr(s._repo.get_acta_firma_worm, "return_value",
-                     {"estado": "firmado", "minio_key_firmado": "k", "worm_protegido_at": None}),
+                     {"estado": "firmado", "firmado_file_id": "k", "worm_protegido_at": None}),
                      id="sello-del-acta-sin-lock"),
         pytest.param(lambda s, t: setattr(s._repo.get_acta_firma_worm, "return_value",
-                     {"estado": "pendiente_firma", "minio_key_firmado": None, "worm_protegido_at": None}),
+                     {"estado": "pendiente_firma", "firmado_file_id": None, "worm_protegido_at": None}),
                      id="acta-sin-sellar"),
         pytest.param(lambda s, t: setattr(s._repo.list_acta_firma_excepciones, "return_value",
                      [_con_sobre(t, worm_protegido=False)]), id="constancia-sin-lock"),
@@ -341,7 +346,7 @@ async def test_sin_asiento_no_hay_paquete() -> None:
         pytest.param(lambda s, t: setattr(s._index_repo.get_by_id, "return_value",
                      {"worm_protegido_at": None}), id="indice-firmado-sin-lock"),
         pytest.param(lambda s, t: setattr(s._index_repo.get_version, "return_value",
-                     {"id": uuid.uuid4(), "estado": "pendiente_firma", "minio_key_firmado": None}),
+                     {"id": uuid.uuid4(), "estado": "pendiente_firma", "firmado_file_id": None}),
                      id="indice-sin-firmar"),
         pytest.param(lambda s, t: setattr(s._aip_repo.get_empaquetado, "return_value",
                      {"estado": "pendiente", "aip_worm_object_id": None}), id="aip-sin-empaquetar"),
@@ -428,8 +433,8 @@ async def test_sello_del_acta_que_no_firma_el_acta_congelada_es_incidente() -> N
     otro = b"<fuid>otra acta</fuid>"
     dl, au, _m = _externos(
         eventos,
-        contenidos={"f-acta": otro},
-        capturas={"f-acta": hashlib.sha256(otro).hexdigest()},  # la captura ya es la del otro
+        contenidos={str(F_ACTA): otro},
+        capturas={str(F_ACTA): hashlib.sha256(otro).hexdigest()},  # la captura ya es la del otro
     )
     with dl, au, pytest.raises(HTTPException) as exc:
         await svc.paquete_entrega(tid, Actor(id=ADMIN))
@@ -442,9 +447,9 @@ async def test_sello_del_acta_que_no_firma_el_acta_congelada_es_incidente() -> N
 @pytest.mark.parametrize(
     ("contenidos", "capturas", "motivo"),
     [
-        pytest.param({"f-idx": b"<alterado/>"}, None, "contenido_distinto_de_la_captura", id="bytes-distintos"),
-        pytest.param(None, {"f-idx": None}, "huella_de_captura_ausente", id="sin-huella-de-captura"),
-        pytest.param(None, {"f-idx": "0" * 64}, "contenido_distinto_de_la_captura", id="captura-distinta"),
+        pytest.param({str(F_IDX): b"<alterado/>"}, None, "contenido_distinto_de_la_captura", id="bytes-distintos"),
+        pytest.param(None, {str(F_IDX): None}, "huella_de_captura_ausente", id="sin-huella-de-captura"),
+        pytest.param(None, {str(F_IDX): "0" * 64}, "contenido_distinto_de_la_captura", id="captura-distinta"),
     ],
 )
 async def test_componente_que_no_reproduce_su_huella_de_captura_es_incidente(
@@ -466,7 +471,7 @@ async def test_componente_que_no_reproduce_su_huella_de_captura_es_incidente(
 async def test_un_componente_clasificado_discrepante_no_se_nombra_en_la_respuesta() -> None:
     svc, tid, eventos, _ = _svc()
     svc._repo.list_acta_firma_excepciones.return_value = [_con_sobre(tid)]
-    dl, au, _m = _externos(eventos, contenidos={"f-sobre": b"<manipulado/>"})
+    dl, au, _m = _externos(eventos, contenidos={str(F_SOBRE): b"<manipulado/>"})
     with dl, au, pytest.raises(HTTPException) as exc:
         await svc.paquete_entrega(tid, Actor(id=ADMIN))
     assert exc.value.detail["componente"] == "clasificado"
@@ -479,7 +484,7 @@ async def test_los_componentes_viajan_como_bytes_sin_decodificar() -> None:
     svc, tid, eventos, _ = _svc()
     latin = "<c>año</c>".encode("latin-1")
     dl, au, _m = _externos(
-        eventos, contenidos={"f-idx": latin}, capturas={"f-idx": hashlib.sha256(latin).hexdigest()}
+        eventos, contenidos={str(F_IDX): latin}, capturas={str(F_IDX): hashlib.sha256(latin).hexdigest()}
     )
     with dl, au:
         paquete, _ = await svc.paquete_entrega(tid, Actor(id=ADMIN))
@@ -576,7 +581,7 @@ async def test_el_endpoint_sirve_un_zip_con_su_longitud(
 # --- guardián: ni OAI, ni EAD, ni CMIS ven la cadena de excepciones ---------------------------
 
 _APP = Path(__file__).resolve().parents[2] / "archive"
-_PROHIBIDO = re.compile(r"transferencia_acta_firma_excepcion|paquete_entrega|nota-entrega|sobre_minio_key")
+_PROHIBIDO = re.compile(r"transferencia_acta_firma_excepcion|paquete_entrega|nota-entrega|sobre_file_id")
 
 
 def _interop() -> list[Path]:

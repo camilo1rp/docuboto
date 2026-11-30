@@ -98,7 +98,7 @@ def _indice_by_id_row(**overrides) -> dict:
         "id": uuid.uuid4(),
         "estado": "firmado",
         "worm_protegido_at": NOW,
-        "minio_key_firmado": f"{uuid.uuid4()}/indice.xml",
+        "firmado_file_id": uuid.uuid4(),
     }
     base.update(overrides)
     return base
@@ -239,8 +239,8 @@ async def test_intentar_empaquetar_backoff_when_no_indice_current() -> None:
     [
         {"estado": "pendiente_firma"},
         {"worm_protegido_at": None},
-        {"minio_key_firmado": None},
-        {"minio_key_firmado": ""},
+        {"firmado_file_id": None},
+        {"firmado_file_id": ""},
     ],
 )
 async def test_intentar_empaquetar_backoff_when_indice_not_worm_protegido(overrides: dict) -> None:
@@ -312,7 +312,7 @@ async def test_intentar_empaquetar_builds_unique_nombres_across_radicados_same_f
     assert nombres[1].startswith(f"{radicado_2.radicado_id}__0__")
     assert nombres[0].endswith("oficio.pdf")
 
-    expected_indice_file_id = uuid.UUID(indice_row["minio_key_firmado"].split("/", 1)[0])
+    expected_indice_file_id = indice_row["firmado_file_id"]
     assert mock_storage.await_args.kwargs["indice_file_id"] == expected_indice_file_id
     service._aip.mark_empaquetado.assert_awaited_once()
     _a, _k = service._aip.mark_empaquetado.await_args

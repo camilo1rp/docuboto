@@ -68,7 +68,6 @@ def _file_record(file_id: uuid.UUID) -> dict:
         filename="acta-fuid.xml",
         mime_type="application/xml",
         sha256=_ACTA_SHA256,
-        object_key=f"{file_id}/acta-fuid.xml",
     )
 
 
@@ -126,7 +125,7 @@ async def test_proteger_artefacto_happy_path_acta_transferencia(client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
     worm_row = make_worm_row(
-        expediente_id="EXP-1", tipo="acta_transferencia", object_key=record["object_key"]
+        expediente_id="EXP-1", tipo="acta_transferencia", object_key=f"{record['id']}/{record['filename']}"
     )
 
     _grant_permission(mock_conn)
@@ -152,7 +151,7 @@ async def test_proteger_artefacto_happy_path_acta_transferencia(client_with_conn
 
     put_call = mock_minio.put_object.await_args
     assert put_call.args[0] == f"orpycamcp-{TENANT_SLUG}-preservation"
-    assert put_call.args[1] == record["object_key"]
+    assert put_call.args[1] == f"{record['id']}/{record['filename']}"
 
     insert_call = [
         c
@@ -231,7 +230,7 @@ async def test_proteger_artefacto_default_tipo_is_indice_when_omitted(client_wit
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-5", tipo="indice", object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-5", tipo="indice", object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     payload = _base_payload(file_id, expediente_id="EXP-5")
@@ -268,10 +267,10 @@ async def test_proteger_artefacto_indice_and_acta_same_expediente_do_not_collide
     record_indice = _file_record(file_id_indice)
     record_acta = _file_record(file_id_acta)
     worm_indice = make_worm_row(
-        expediente_id="EXP-9", tipo="indice", object_key=record_indice["object_key"]
+        expediente_id="EXP-9", tipo="indice", object_key=f"{record_indice['id']}/{record_indice['filename']}"
     )
     worm_acta = make_worm_row(
-        expediente_id="EXP-9", tipo="acta_transferencia", object_key=record_acta["object_key"]
+        expediente_id="EXP-9", tipo="acta_transferencia", object_key=f"{record_acta['id']}/{record_acta['filename']}"
     )
 
     _grant_permission(mock_conn)
@@ -332,7 +331,7 @@ async def test_protect_artifact_as_system_uses_system_actor(client_with_conn) ->
     file_id = uuid.uuid4()
     record = _file_record(file_id)
     worm_row = make_worm_row(
-        expediente_id="EXP-3", tipo="acta_transferencia", object_key=record["object_key"]
+        expediente_id="EXP-3", tipo="acta_transferencia", object_key=f"{record['id']}/{record['filename']}"
     )
 
     mock_conn.fetchrow.side_effect = [
@@ -392,7 +391,7 @@ async def test_protect_index_forces_tipo_indice_and_records_the_person(
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-7", tipo="indice", object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-7", tipo="indice", object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [
@@ -420,7 +419,7 @@ async def test_protect_index_as_system_forces_tipo_indice(client_with_conn) -> N
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-8", tipo="indice", object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-8", tipo="indice", object_key=f"{record['id']}/{record['filename']}")
 
     mock_conn.fetchrow.side_effect = [
         None, record, worm_row, {"id": uuid.uuid4()}, {"id": uuid.uuid4()}
@@ -482,7 +481,7 @@ async def test_proteger_artefacto_firma_personal_por_rol(client_with_conn, tipo:
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-1", tipo=tipo, object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-1", tipo=tipo, object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [
@@ -534,7 +533,7 @@ async def test_proteger_artefacto_constancia_firma_inobtenible_por_rol(
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-1", tipo=tipo, object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-1", tipo=tipo, object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [

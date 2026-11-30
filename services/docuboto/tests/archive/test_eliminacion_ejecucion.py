@@ -65,7 +65,7 @@ def _acta(firma_estado="firmado", last_error=None, *, worm=True) -> dict:
         "generado_at": datetime(2026, 8, 29, tzinfo=UTC),
         "firma_estado": firma_estado,
         "firma_id": uuid.uuid4() if firma_estado == "firmado" else None,
-        "minio_key_firmado": "k",
+        "firmado_file_id": "k",
         "xades_level": "XAdES-B",
         "acreditado": False,
         "last_error": last_error,

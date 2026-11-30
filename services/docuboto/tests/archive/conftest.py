@@ -587,6 +587,6 @@ def _artefacto_vigente_por_defecto(request: pytest.FixtureRequest):
 
     with patch(
         "signature.api.artefacto_vigente",
-        new=AsyncMock(return_value="00000000-0000-0000-0000-0000000000aa/vigente.xml"),
+        new=AsyncMock(return_value=uuid.UUID("00000000-0000-0000-0000-0000000000aa")),
     ):
         yield

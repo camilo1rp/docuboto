@@ -30,7 +30,7 @@ como texto:
 
 Mutaciones: `-gt 0` -> `-ge 0` (R2), quitar `[ "${2:-}" = "1" ]` (SEG-M2), mover el
 pre-vuelo tras `pg_restore` (ARC-M3), quitar el chequeo de `RESTORE_OPERADOR` (ARC-M4), quitar el `|| exit 1` o el chequeo del estado
-(R5b), añadir `|| true` a `list-buckets` o vaciar `exigir_espejo_completo` (R5).
+(R5b), añadir `|| true` a `list-buckets` o vaciar `exigir_archivos_completos` (R5).
 """
 
 from __future__ import annotations
@@ -212,22 +212,22 @@ def test_el_extremo_se_anota_antes_de_pg_restore_y_viaja_al_acta() -> None:
 # ── R5 ────────────────────────────────────────────────────────────────────────
 
 
-def _espejo(buckets: str, slugs: str) -> subprocess.CompletedProcess[str]:
+def _archivos(dirs: str, slugs: str) -> subprocess.CompletedProcess[str]:
     return _bash(
-        f'{_funcion(BACKUP, "exigir_espejo_completo")}\n'
-        f'exigir_espejo_completo "{buckets}" "{slugs}"'
+        f'{_funcion(BACKUP, "exigir_archivos_completos")}\n'
+        f'exigir_archivos_completos "{dirs}" "{slugs}"'
     )
 
 
-def test_el_espejo_con_el_bucket_de_cada_tenant_activo_pasa() -> None:
-    assert _espejo("orpycamcp-demo-documents\norpycamcp-b-documents\notro", "demo\nb").returncode == 0
+def test_los_archivos_con_el_directorio_de_cada_tenant_activo_pasan() -> None:
+    assert _archivos("demo\nb\notro", "demo\nb").returncode == 0
 
 
-def test_un_espejo_vacio_o_incompleto_falla_el_respaldo() -> None:
-    for buckets in ("", "orpycamcp-demo-documents", "orpycamcp-demo-documents-viejo"):
-        r = _espejo(buckets, "demo\nb")
-        assert r.returncode == 1, buckets
-        assert "el espejo no contiene" in r.stderr
+def test_unos_archivos_vacios_o_incompletos_fallan_el_respaldo() -> None:
+    for dirs in ("", "demo", "demo-viejo"):
+        r = _archivos(dirs, "demo\nb")
+        assert r.returncode == 1, dirs
+        assert "no contienen el directorio" in r.stderr
 
 
 def test_backup_no_se_traga_el_fallo_de_listar_los_buckets() -> None:
@@ -235,9 +235,21 @@ def test_backup_no_se_traga_el_fallo_de_listar_los_buckets() -> None:
     [linea] = [l for l in texto.splitlines() if l.startswith("BUCKETS_ESPEJO=")]
     assert "list-buckets" in linea
     assert "|| true" not in linea, "un almacén sin responder dejaba el espejo vacío con el respaldo OK"
-    assert 'exigir_espejo_completo "$BUCKETS_ESPEJO" "$SLUGS_ACTIVOS" || exit 1' in texto
+    assert 'exigir_archivos_completos "$DIRS_ARCHIVOS" "$SLUGS_ACTIVOS" || exit 1' in texto
     # ARC-B3: también los `suspended`; solo se excluye la baja (`inactive`).
     assert "status <> 'inactive'" in texto and "status = 'active'" not in texto
+
+
+def test_los_archivos_viajan_en_el_respaldo_y_vuelven_en_la_restauracion() -> None:
+    """ADR-050: sin el volumen `app-data`, la base restaurada nombra archivos que no existen."""
+    backup = _sin_comentarios(BACKUP)
+    assert "tar -C /data/blobs -cf -" in backup
+    assert "minio minio-versiones archivos.tar" in backup, "el tar cifrado tiene que llevar los archivos"
+    restore = _sin_comentarios(RESTORE)
+    i = restore.index("archivos.tar")
+    assert "exit 1" in restore[i : i + 200], "sin archivos.tar la restauración no sigue"
+    assert "tar -C /data/blobs -xf -" in restore
+    assert restore.index(" stop \\") < restore.index("tar -C /data/blobs -xf -")
 
 
 def test_los_scripts_siguen_siendo_validos() -> None:

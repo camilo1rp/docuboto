@@ -112,14 +112,14 @@ async def _seed_acta_firmada(
     row = await conn.fetchrow(
         f"""
         UPDATE "{schema}".transferencia_acta_firma
-        SET estado = 'firmado', firma_id = $2, minio_key_firmado = $3,
+        SET estado = 'firmado', firma_id = $2, firmado_file_id = $3,
             xades_level = 'XAdES-T', acreditado = false, firmado_at = now()
         WHERE transferencia_id = $1 AND estado <> 'firmado'
-        RETURNING transferencia_id, minio_key_firmado, worm_reconcile_intentos
+        RETURNING transferencia_id, firmado_file_id, worm_reconcile_intentos
         """,
         resp.id,
         uuid.uuid4(),
-        f"{file_id}/acta-{resp.id}.xml",
+        file_id,
     )
     assert row is not None
     return resp.id, row

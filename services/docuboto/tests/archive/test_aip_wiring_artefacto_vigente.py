@@ -33,11 +33,11 @@ from tests.archive.test_aip_wiring_service_indice_only import (
 pytestmark = pytest.mark.asyncio
 
 
-def _vig(minio_key: str) -> ArtefactoVigente:
+def _vig(xml_file_id: str) -> ArtefactoVigente:
     return ArtefactoVigente(
         firma_id=str(uuid.uuid4()),
-        file_id=uuid.UUID(minio_key.split("/", 1)[0]),
-        minio_key=minio_key,
+        file_id=xml_file_id,
+        xml_file_id=xml_file_id,
         xml_sha256="b" * 64,
         ordinal=1,
     )
@@ -47,7 +47,7 @@ async def _empaquetar(vigente: str | None, original: str, firma_id: uuid.UUID | 
     service = _service(_mock_conn())
     exp = _expediente(radicados=[])
     _wire_happy_path_prereqs(
-        service, exp=exp, indice_row=_indice_by_id_row(minio_key_firmado=original, firma_id=firma_id)
+        service, exp=exp, indice_row=_indice_by_id_row(firmado_file_id=original, firma_id=firma_id)
     )
     service._resolve_aip_retention = AsyncMock(return_value=(5, __import__("datetime").date(2026, 1, 1)))
     service._aip.mark_empaquetado = AsyncMock(return_value=1)
@@ -73,19 +73,19 @@ async def _empaquetar(vigente: str | None, original: str, firma_id: uuid.UUID | 
 async def test_el_aip_embebe_el_xml_renovado() -> None:
     original, renovado = uuid.uuid4(), uuid.uuid4()
     firma = uuid.uuid4()
-    file_id, consulta = await _empaquetar(f"{renovado}/ind-lta1.xml", f"{original}/ind.xml", firma)
+    file_id, consulta = await _empaquetar(renovado, original, firma)
     assert file_id == renovado
     assert consulta.await_args.kwargs["firma_id"] == str(firma)
 
 
 async def test_sin_renovacion_se_conserva_el_original() -> None:
     original = uuid.uuid4()
-    file_id, _ = await _empaquetar(None, f"{original}/ind.xml", uuid.uuid4())
+    file_id, _ = await _empaquetar(None, original, uuid.uuid4())
     assert file_id == original
 
 
 async def test_sin_firma_id_no_se_consulta() -> None:
     original = uuid.uuid4()
-    file_id, consulta = await _empaquetar(f"{uuid.uuid4()}/x.xml", f"{original}/ind.xml", None)
+    file_id, consulta = await _empaquetar(uuid.uuid4(), original, None)
     assert file_id == original
     consulta.assert_not_awaited()

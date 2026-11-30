@@ -46,7 +46,7 @@ def _mock_conn() -> AsyncMock:
 def _worm_pending_acta_row(**overrides) -> dict:
     base = {
         "transferencia_id": uuid.uuid4(),
-        "minio_key_firmado": f"{uuid.uuid4()}/acta-transferencia.xml",
+        "firmado_file_id": uuid.uuid4(),
         "expediente_id": uuid.uuid4(),
         "worm_reconcile_intentos": 0,
         "worm_reconcile_agotado": False,

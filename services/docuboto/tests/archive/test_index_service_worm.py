@@ -48,7 +48,7 @@ def _indice_row(**overrides) -> dict:
         "id": uuid.uuid4(),
         "expediente_id": uuid.uuid4(),
         "estado": "firmado",
-        "minio_key_firmado": f"{uuid.uuid4()}/indice.xml",
+        "firmado_file_id": uuid.uuid4(),
         "worm_protegido_at": None,
         "worm_object_id": None,
         "worm_reconcile_intentos": 0,
@@ -211,10 +211,10 @@ async def test_proteger_worm_indice_omitted_when_already_protected() -> None:
 
 
 @pytest.mark.asyncio
-async def test_proteger_worm_indice_omitted_when_no_minio_key() -> None:
+async def test_proteger_worm_indice_omitted_when_no_xml_file_id() -> None:
     conn = _mock_conn()
     index = IndexService(conn, TENANT)
-    conn.fetchrow.return_value = _indice_row(minio_key_firmado=None)
+    conn.fetchrow.return_value = _indice_row(firmado_file_id=None)
 
     resultado = await index.proteger_worm_indice(
         uuid.uuid4(), uuid.uuid4(), actor_id=str(USER_ID), origen="close"
@@ -253,7 +253,7 @@ async def test_proteger_worm_indice_close_uses_public_client_with_actor() -> Non
     mock_public.assert_awaited_once()
     mock_internal.assert_not_awaited()
     assert mock_public.await_args.kwargs["actor_id"] == str(USER_ID)
-    assert mock_public.await_args.kwargs["file_id"] == row["minio_key_firmado"].split("/", 1)[0]
+    assert mock_public.await_args.kwargs["file_id"] == str(row["firmado_file_id"])
     assert mock_public.await_args.kwargs["retencion_anios"] == 5
 
 

@@ -20,7 +20,7 @@ from tests._compose import COMPOSE_PROD, RAIZ, servicios
 
 BACKUP = RAIZ / "infra" / "backup.sh"
 POLITICA = RAIZ / "infra" / "politica-s3-app.json"
-STORAGE = RAIZ / "services" / "docuboto" / "storage" / "services" / "storage_service.py"
+STORAGE_API = RAIZ / "services" / "docuboto" / "storage" / "api.py"
 REPLICA = RAIZ / "services" / "docuboto" / "storage" / "services" / "aip_replica_service.py"
 
 
@@ -54,6 +54,7 @@ def test_el_cron_del_respaldo_es_horario_y_la_prueba_semanal_existe() -> None:
 def test_el_volcado_termina_antes_de_copiar_archivos() -> None:
     t = _sin_comentarios(BACKUP)
     assert t.index("pg_dump") < t.index("s3 sync")
+    assert t.index("pg_dump") < t.index("tar -C /data/blobs -cf -")
     etapa_pg = t.index("PostgreSQL (pg_dump")
     etapa_obj = t.index("Almacén de objetos")
     assert etapa_pg < etapa_obj
@@ -73,11 +74,12 @@ def test_la_politica_niega_borrar_preservacion_y_cambiar_el_cubo() -> None:
     assert allow, "tiene que poder escribir y retener"
 
 
-def test_la_descarga_lee_el_almacen_de_trabajo() -> None:
-    for nombre in ("get_object_stream", "get_presigned_url"):
-        nombres = _nombres(_metodo(STORAGE, nombre))
-        assert "get_minio" in nombres, nombre
-        assert "_get_secondary_minio" not in nombres, nombre
+def test_la_descarga_lee_el_disco() -> None:
+    """ADR-050: los bytes de trabajo viven en disco; el almacén S3 es solo preservación."""
+    for nombre in ("open_file_stream", "_read_bytes"):
+        nombres = _nombres(_metodo(STORAGE_API, nombre))
+        assert "blobs" in nombres, nombre
+        assert "get_minio" not in nombres and "_get_secondary_minio" not in nombres, nombre
 
 
 def test_la_replica_usa_el_mismo_cliente_minio() -> None:

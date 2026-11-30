@@ -53,7 +53,7 @@ def _fila(artefacto: str = "sello", **kw) -> dict:
         "transferencia_id": uuid.uuid4(),
         "rol": "recibe",
         "actuada_en": datetime(2026, 10, 1, tzinfo=UTC),
-        "minio_key_firmado": f"{uuid.uuid4()}/constancia-firmada.xml",
+        "firmado_file_id": uuid.uuid4(),
         "expediente_id": uuid.uuid4(),
         "artefacto": artefacto,
         "worm_protegido_at": None,
@@ -112,7 +112,7 @@ async def test_protege_con_el_tipo_del_rol_y_el_artefacto_y_el_file_id_sale_de_l
     assert any(tabla + " SET worm_protegido_at" in str(c.args[0]) for c in conn.execute.call_args_list)
     kw = st.await_args.kwargs
     assert kw["tipo"] == f"{prefijo}{rol}"
-    assert kw["file_id"] == fila["minio_key_firmado"].split("/", 1)[0]  # nunca de una entrada externa
+    assert kw["file_id"] == str(fila["firmado_file_id"])  # nunca de una entrada externa
     assert kw["expediente_id"] == str(fila["expediente_id"]) and kw["retencion_anios"] == 25
     marca = _sql(conn, "worm_protegido_at = now()")
     assert len(marca) == 1 and marca[0].args[1:4] == (fila["id"], artefacto, worm_id)
@@ -147,7 +147,7 @@ async def test_ya_protegida_o_sin_clave_se_omite_y_nunca_lanza() -> None:
     with patch("storage.api.protect_artifact", new=AsyncMock()) as st:
         conn.fetchrow.return_value = _fila(worm_protegido_at=datetime.now(tz=UTC))
         assert await svc.proteger_worm_firma_excepcion(uuid.uuid4(), "sello", actor_id="x", origen="close") == "omitido"
-        conn.fetchrow.return_value = _fila(minio_key_firmado=None)
+        conn.fetchrow.return_value = _fila(firmado_file_id=None)
         assert await svc.proteger_worm_firma_excepcion(uuid.uuid4(), "sello", actor_id="x", origen="close") == "omitido"
         conn.fetchrow.return_value = None
         assert await svc.proteger_worm_firma_excepcion(uuid.uuid4(), "sello", actor_id="x", origen="close") == "omitido"
@@ -206,7 +206,7 @@ async def test_al_agotar_los_reintentos_deja_asiento_de_sistema() -> None:
 
 
 def _clave() -> str:
-    return f"{uuid.uuid4()}/constancia-firmada.xml"
+    return uuid.uuid4()
 
 
 @pytest.mark.asyncio
@@ -226,14 +226,14 @@ async def test_renueva_con_el_tipo_marca_el_espejo_monotonico_y_asienta(
         new=AsyncMock(return_value=WormRenewalOutcome(ok=True, retain_until=nueva, renovado=True)),
     ) as st:
         res = await getattr(_svc(conn), renovar)(
-            eid, artefacto, tid, xid, rol, intentos_previos=0, minio_key_firmado=clave
+            eid, artefacto, tid, xid, rol, intentos_previos=0, firmado_file_id=clave
         )
 
     assert res == "renovado"
     kw = st.await_args.kwargs
     assert kw["tipo"] == f"{prefijo}{rol}" and kw["expediente_id"] == str(xid)
     # multi-artefacto: sin `file_id` storage extendería solo el más reciente
-    assert kw["file_id"] == clave.split("/", 1)[0]
+    assert kw["file_id"] == str(clave)
     assert kw["fecha_inicio"] == datetime.now(tz=UTC).date()  # ventana rodante desde HOY
     marca = _sql(conn, "worm_renovacion_intentos = 0")
     assert len(marca) == 1 and marca[0].args[1:] == (eid, artefacto, nueva)
@@ -256,12 +256,12 @@ async def test_sin_la_clave_del_artefacto_no_se_renueva_a_ciegas(renovar: str) -
     with patch("storage.api.renew_retention", new=AsyncMock()) as st:
         res = await getattr(_svc(conn), renovar)(
             uuid.uuid4(), "sello", uuid.uuid4(), uuid.uuid4(), "recibe",
-            intentos_previos=0, minio_key_firmado=None,
+            intentos_previos=0, firmado_file_id=None,
         )
     assert res == "pendiente"
     st.assert_not_awaited()
     assert _sql(conn, "worm_renovacion_intentos = worm_renovacion_intentos + 1")[0].args[4] == (
-        "sin_minio_key_firmado"
+        "sin_firmado_file_id"
     )
 
 
@@ -274,7 +274,7 @@ async def test_el_no_op_confirmado_marca_pero_no_asienta() -> None:
     ):
         res = await _svc(conn).renovar_worm_firma_excepcion(
             uuid.uuid4(), "sello", uuid.uuid4(), uuid.uuid4(), "recibe",
-            intentos_previos=0, minio_key_firmado=_clave(),
+            intentos_previos=0, firmado_file_id=_clave(),
         )
     assert res == "omitido"
     assert len(_sql(conn, "worm_renovacion_intentos = 0")) == 1
@@ -295,7 +295,7 @@ async def test_los_fallos_de_la_renovacion_programan_backoff(outcome, motivo) ->
     with patch("storage.api.renew_retention", new=AsyncMock(return_value=outcome)):
         res = await _svc(conn).renovar_worm_firma_excepcion(
             uuid.uuid4(), "personal", uuid.uuid4(), uuid.uuid4(), "entrega",
-            intentos_previos=0, minio_key_firmado=_clave(),
+            intentos_previos=0, firmado_file_id=_clave(),
         )
     assert res == "pendiente"
     bump = _sql(conn, "worm_renovacion_intentos = worm_renovacion_intentos + 1")
@@ -312,7 +312,7 @@ async def test_la_renovacion_agotada_deja_asiento_urgente() -> None:
         res = await _svc(conn).renovar_worm_firma_excepcion(
             uuid.uuid4(), "sello", uuid.uuid4(), uuid.uuid4(), "recibe",
             intentos_previos=settings.indice_reconciliation_max_intentos - 1,
-            minio_key_firmado=_clave(),
+            firmado_file_id=_clave(),
         )
     assert res == "agotado"
     assert _sql(conn, "INSERT INTO public.audit_log")[0].args[5] == (
@@ -340,7 +340,7 @@ async def test_el_job_renueva_constancias_y_revocaciones_con_el_file_id_y_libera
     base = {
         "artefacto": "personal", "transferencia_id": uuid.uuid4(), "expediente_id": uuid.uuid4(),
         "rol": "recibe", "worm_retain_until": None, "worm_renovacion_intentos": 3,
-        "minio_key_firmado": clave,
+        "firmado_file_id": clave,
     }
     fila_exc = {**base, "excepcion_id": uuid.uuid4()}
     fila_rev = {**base, "revocacion_id": uuid.uuid4()}
@@ -376,7 +376,7 @@ async def test_el_job_renueva_constancias_y_revocaciones_con_el_file_id_y_libera
         args = renovar.await_args
         assert args.args[0] == id_esperado
         assert args.args[1] == "personal" and args.args[4] == "recibe"
-        assert args.kwargs == {"intentos_previos": 3, "minio_key_firmado": clave}
+        assert args.kwargs == {"intentos_previos": 3, "firmado_file_id": clave}
     unlock = [
         c for c in conn.execute.call_args_list
         if c.args and "worm_renovacion_firma_excepcion" in c.args[0] and "unlock" in c.args[0]

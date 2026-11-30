@@ -29,6 +29,7 @@ from lxml import etree
 
 from docuboto import config as config_module
 from storage import api as storage_api
+from storage.core import blobs
 from storage.core.constants import SYSTEM_RECONCILER_ID
 from storage.schemas.preservacion import AipReempaquetarRequest
 from storage.services.aip_builder import (
@@ -181,7 +182,7 @@ class _Mundo:
         )
         svc._file_repo = SimpleNamespace(
             get_by_id_any_state=AsyncMock(return_value=SimpleNamespace(
-                sha256=_sha(_IDX2), bucket="bi", object_key="idx.xml", mime_type="application/xml")),
+                sha256=_sha(_IDX2), mime_type="application/xml")),
         )
         return svc
 
@@ -192,6 +193,12 @@ class _Mundo:
         )
         base.update(kw)
         return AipReempaquetarRequest(**base)
+
+
+@pytest.fixture(autouse=True)
+async def _indice_en_disco(_disco):
+    """El índice firmado nuevo está en el nivel caliente (ADR-050), por su huella."""
+    await blobs.put(_IDX2, slug=TENANT_SLUG)
 
 
 @pytest.fixture(autouse=True)

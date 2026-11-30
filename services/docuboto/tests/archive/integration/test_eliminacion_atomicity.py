@@ -184,9 +184,9 @@ async def _sembrar_lote_avalado_con_acta_protegida(
         "a" * 64,
     )
     await conn.execute(
-        "INSERT INTO eliminacion_acta_firma (lote_id, estado, firma_id, minio_key_firmado, "
+        "INSERT INTO eliminacion_acta_firma (lote_id, estado, firma_id, firmado_file_id, "
         "firmado_at, worm_protegido_at) "
-        "VALUES ($1, 'firmado', gen_random_uuid(), 'k/acta.xml', now(), now())",
+        "VALUES ($1, 'firmado', gen_random_uuid(), gen_random_uuid(), now(), now())",
         lote_id,
     )
     return lote_id

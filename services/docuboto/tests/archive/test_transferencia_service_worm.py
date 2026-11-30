@@ -52,7 +52,7 @@ def _acta_firma_row(**overrides) -> dict:
         "transferencia_id": uuid.uuid4(),
         "estado": "firmado",
         "firma_id": uuid.uuid4(),
-        "minio_key_firmado": f"{uuid.uuid4()}/acta-transferencia.xml",
+        "firmado_file_id": uuid.uuid4(),
         "xades_level": "XAdES-T",
         "acreditado": False,
         "last_error": None,
@@ -287,10 +287,10 @@ async def test_proteger_worm_acta_omitted_when_already_protected() -> None:
 
 
 @pytest.mark.asyncio
-async def test_proteger_worm_acta_omitted_when_no_minio_key() -> None:
+async def test_proteger_worm_acta_omitted_when_no_xml_file_id() -> None:
     conn = _mock_conn()
     service = TransferenciaService(conn, TENANT)
-    conn.fetchrow.return_value = _acta_firma_row(minio_key_firmado=None)
+    conn.fetchrow.return_value = _acta_firma_row(firmado_file_id=None)
 
     resultado = await service.proteger_worm_acta(
         uuid.uuid4(), actor_id=str(USER_ID), origen="close"
@@ -351,7 +351,7 @@ async def test_proteger_worm_acta_close_uses_public_client_with_actor() -> None:
     assert mock_public.await_args.kwargs["tipo"] == "acta_transferencia"
     assert (
         mock_public.await_args.kwargs["file_id"]
-        == firma_row["minio_key_firmado"].split("/", 1)[0]
+        == str(firma_row["firmado_file_id"])
     )
     assert mock_public.await_args.kwargs["expediente_id"] == str(expediente_id)
     assert mock_public.await_args.kwargs["retencion_anios"] == 5

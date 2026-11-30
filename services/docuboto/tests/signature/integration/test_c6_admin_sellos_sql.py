@@ -58,7 +58,7 @@ async def _eslabon(  # noqa: ANN202
     cadena_en_dias: float | None = None, fuente: str = "crl", aviso: str | None = None,
 ):
     r = await FirmaRepository(conn).insert_sello_archivo(
-        firma_id=firma_id, ordinal=ordinal, minio_key=f"{uuid.uuid4()}/x-lta{ordinal}.xml",
+        firma_id=firma_id, ordinal=ordinal, xml_file_id=uuid.uuid4(),
         xml_sha256=uuid.uuid4().hex * 2, gen_time=AHORA - timedelta(days=100 - ordinal),
         tsa_cert_fingerprint="ab" * 32, tsa_cert_not_after=AHORA + timedelta(days=vence_en_dias),
         tsa_cadena_not_after=None if cadena_en_dias is None else AHORA + timedelta(days=cadena_en_dias),
@@ -263,9 +263,9 @@ async def test_el_check_exige_la_revocacion_previa_solo_en_los_renovados(tenant_
     slug, conn = tenant_ctx
     await conn.execute(f'SET search_path TO "{tenant_schema(slug)}"')
     f = await _firma(conn)
-    base = (f, "k", "h" * 64, AHORA, "ab" * 32, AHORA + timedelta(days=9), None, "crl")
+    base = (f, uuid.uuid4(), "h" * 64, AHORA, "ab" * 32, AHORA + timedelta(days=9), None, "crl")
     sql = (
-        "INSERT INTO firma_sello_archivo (firma_id, minio_key, xml_sha256, gen_time, tsa_cert_fingerprint, "
+        "INSERT INTO firma_sello_archivo (firma_id, xml_file_id, xml_sha256, gen_time, tsa_cert_fingerprint, "
         "tsa_cert_not_after, tsa_cadena_not_after, tsa_revocacion_fuente, ordinal, revocacion_tsa_previa) "
         "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"
     )
