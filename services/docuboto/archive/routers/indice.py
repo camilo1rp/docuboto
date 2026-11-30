@@ -189,7 +189,7 @@ async def firmar_indice(
     )
     return IndiceFirmarResult(
         firma_id=signed.firma_id,
-        minio_key_firmado=signed.minio_key_firmado,
+        firmado_file_id=signed.firmado_file_id,
         nivel_conformidad=signed.nivel_conformidad,
         xades_level=signed.xades_level,
         acreditado=signed.acreditado,

@@ -14,7 +14,7 @@ AGN 001/2024 Art. 4.3.2.6).
 Sube una copia INMUTABLE (MinIO Object Lock) de un artefacto YA FIRMADO — el
 índice electrónico (E15/E06, `tipo="indice"`) o, desde E10 Inc.2 wiring, el
 acta de transferencia (H-H/E06, `tipo="acta_transferencia"`) — ya presente en
-el bucket `-documents` vía el flujo normal de subida, a un bucket dedicado por
+el disco (`storage.core.blobs`, ADR-050) vía el flujo normal de subida, a un bucket dedicado por
 tenant con retención por-objeto. storage-service NO conoce la TRD: el
 llamador (archive-service, dueño de la TRD/RF-04) aporta `retain_until` ya
 calculado (o los insumos para derivarlo).
@@ -44,6 +44,7 @@ from miniopy_async.retention import Retention
 from orpycamcp_common import audit
 
 from docuboto.config import storage as settings
+from storage.core import blobs
 from storage.core.constants import canal_del_acto
 from storage.core.minio_client import (
     ObjectLockNotEnabledError,
@@ -52,6 +53,7 @@ from storage.core.minio_client import (
     verificar_legal_hold_aplicado,
     verificar_retencion_aplicada,
 )
+from storage.models.file_record import FileRecord
 from storage.repositories.file_repository import FileRepository
 from storage.repositories.preservacion_repository import PreservacionRepository
 from storage.repositories.preservacion_worm_repository import PreservacionWormRepository
@@ -187,6 +189,14 @@ def _iso(valor: datetime | None) -> str | None:
     return valor.isoformat() if valor is not None else None
 
 
+def clave_worm(record: FileRecord) -> str:
+    """Clave de la copia en el bucket WORM: `{file_id}/{filename}`.
+
+    El nivel caliente direcciona por huella (ADR-050); la copia de preservación
+    sigue nombrándose por archivo, una por fila de `files`."""
+    return f"{record.id}/{record.filename}"
+
+
 class PreservationWormService:
     def __init__(self, conn: asyncpg.Connection, tenant_slug: str) -> None:
         self._conn = conn
@@ -314,13 +324,7 @@ class PreservationWormService:
         minio = get_minio()
 
         # --- Fixity: recalcula el SHA-256 ANTES de fijar nada en WORM ----------
-        obj = await minio.get_object(record.bucket, record.object_key)
-        try:
-            data = await obj.read()
-        finally:
-            close = getattr(obj, "close", None)
-            if close is not None:
-                close()
+        data = await blobs.get(record.sha256, slug=self._tenant_slug)
         actual_sha256 = hashlib.sha256(data).hexdigest()
 
         if actual_sha256 != record.sha256:
@@ -382,7 +386,7 @@ class PreservationWormService:
         retention = (
             Retention(mode, retain_until) if retain_until is not None and mode is not None else None
         )
-        object_key = record.object_key
+        object_key = clave_worm(record)
 
         write_result = await minio.put_object(
             bucket,
@@ -869,13 +873,7 @@ class PreservationWormService:
         if protege:
             assert fila_anterior is not None
             minio = get_minio()
-            obj = await minio.get_object(nuevo.bucket, nuevo.object_key)
-            try:
-                data = await obj.read()
-            finally:
-                close = getattr(obj, "close", None)
-                if close is not None:
-                    close()
+            data = await blobs.get(nuevo.sha256, slug=self._tenant_slug)
             actual = hashlib.sha256(data).hexdigest()
             if actual != nuevo.sha256:
                 raise FixityMismatchError(
@@ -885,7 +883,7 @@ class PreservationWormService:
             await ensure_object_lock_bucket(minio, bucket)
             write_result = await minio.put_object(
                 bucket,
-                nuevo.object_key,
+                clave_worm(nuevo),
                 io.BytesIO(data),
                 length=len(data),
                 content_type="application/xml",
@@ -901,14 +899,14 @@ class PreservationWormService:
                 await verificar_retencion_aplicada(
                     minio,
                     bucket,
-                    nuevo.object_key,
+                    clave_worm(nuevo),
                     version_id=version_id,
                     modo_esperado=fila_anterior["retention_mode"],
                     hasta_esperado=retain_heredado,
                 )
             if hold_heredado:
                 await verificar_legal_hold_aplicado(
-                    minio, bucket, nuevo.object_key, version_id=version_id
+                    minio, bucket, clave_worm(nuevo), version_id=version_id
                 )
 
         async with self._conn.transaction():
@@ -918,7 +916,7 @@ class PreservationWormService:
                     expediente_id=fila_anterior["expediente_id"],
                     tipo="firma_lta_renovada",
                     bucket=bucket or "",
-                    object_key=nuevo.object_key,
+                    object_key=clave_worm(nuevo),
                     version_id=version_id,
                     sha256=nuevo.sha256,
                     retain_until=retain_heredado,

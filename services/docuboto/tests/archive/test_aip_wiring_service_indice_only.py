@@ -104,7 +104,7 @@ def _indice_by_id_row(**overrides) -> dict:
         "id": uuid.uuid4(),
         "estado": "firmado",
         "worm_protegido_at": NOW,
-        "minio_key_firmado": f"{uuid.uuid4()}/indice.xml",
+        "firmado_file_id": uuid.uuid4(),
     }
     base.update(overrides)
     return base

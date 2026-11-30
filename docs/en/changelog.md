@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Changed
 
+- `refactor(docuboto,storage,archive,signature,infra)!`: **ADR-050 (PR 1) — working bytes live on disk.**
+  Every file's bytes now live at `{DATA_DIR}/{slug}/{aa}/{sha256}` (the `app-data` volume), written atomically; the per-tenant `-documents` bucket is gone. Rows with the same content share one block, so a purge removes the row and collects the blob only when no row names it; the barrido collects orphans older than one hour. The `minio_key*` columns become `*_file_id uuid` (`firmado_file_id`, `firmado_personal_file_id`, `sobre_file_id`, `xml_file_id`) and count as references that block purging. `backup.sh` adds `archivos.tar` and requires each active tenant's directory; `restore.sh` restores it. Also fixed: `registrar_restauracion` now remaps versions in the preservation buckets. Preservation (WORM, AIP, replica) stays on S3 until PR 2. Breaking: schema edited in place (run `reset-entorno.sh`).
+
 - `refactor(docuboto,workflow,signature,notification,knowledge,frontend,shared)!`: **ADR-049 §4 — one dead-letter implementation and one console.**
   *Why*: the repository, retention job, console and parking write were copied in workflow, signature and notification (plus a fourth write in the intelligence gateway); the intelligence group had no console at all.
   *What changes*: `docuboto/core/dead_letter.py` holds the repository, `persistir` (every consumer's `on_dead_letter`) and `purgar_terminales`; `docuboto/routers/admin_deadletter.py` serves `/api/v1/admin/deadletter/{grupo}` for `workflow`, `notification`, `signature` and `inteligencia`, with replay dispatched to each domain's `replay` (intelligence: view and discard only, replay → `409`). Replay and discard need `PERM_DLQ_ADMIN` at level 2. One retention pass in the barrido (`DEADLETTER_RETENCION_DIAS`, 90). The DLQ metric now counts `intelligence-gateway` too. `/admin/colas` uses the new routes.

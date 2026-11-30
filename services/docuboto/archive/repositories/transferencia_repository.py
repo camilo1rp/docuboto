@@ -76,7 +76,7 @@ _ACTA_JOIN_NOMBRES = (
 # NO fusionada en `_ACTA_COLS`: `transferencia_acta` sigue siendo append-only,
 # esta tabla es la ÚNICA que admite UPDATE.
 _ACTA_FIRMA_COLS = (
-    "transferencia_id, estado, firma_id, minio_key_firmado, xades_level, acreditado, "
+    "transferencia_id, estado, firma_id, firmado_file_id, xades_level, acreditado, "
     "last_error, reconcile_intentos, reconcile_proximo_at, reconcile_agotado, "
     "created_at, firmado_at"
 )
@@ -99,15 +99,15 @@ _ACTA_FIRMA_WORM_COLS = (
 # la firma personal exige un TOTP interactivo, nunca se reconcilia en
 # background).
 _ACTA_FIRMA_PERSONAL_COLS = (
-    "id, transferencia_id, rol, firmante_id, firma_id, minio_key_firmado, "
+    "id, transferencia_id, rol, firmante_id, firma_id, firmado_file_id, "
     "xades_level, ca_fingerprint, acreditado, creada_en"
 )
 
 _ACTA_FIRMA_EXCEPCION_COLS = (
     "id, transferencia_id, rol, parte_id, motivo, fundamento, referencia_documental, "
     "declarada_por, declarada_en, referencia_radicado_id, referencia_anexo_id, "
-    "constancia_sha256, firma_id, minio_key_firmado, xades_level, firma_personal_id, "
-    "minio_key_firmado_personal, xades_level_personal, firma_personal_requerida, "
+    "constancia_sha256, firma_id, firmado_file_id, xades_level, firma_personal_id, "
+    "firmado_personal_file_id, xades_level_personal, firma_personal_requerida, "
     # Migración 062 (FIRMA-2): cadena e instantánea de identidad/soporte. Migración 063: el
     # fundamento se huella con un compromiso con sal por registro (las columnas `fundamento_hmac*`
     # de la 062 quedan como dato legado: no se proyectan).
@@ -116,7 +116,7 @@ _ACTA_FIRMA_EXCEPCION_COLS = (
     "parte_nombre, parte_cargo, parte_fuente, fundamento_sal, fundamento_compromiso, "
     "fundamento_compromiso_algoritmo, "
     # Migración 064: sobre de revelación del fundamento (objeto sellado y bajo Object-Lock).
-    "sobre_firma_id, sobre_minio_key, sobre_sha256, sobre_xades_level"
+    "sobre_firma_id, sobre_file_id, sobre_sha256, sobre_xades_level"
 )
 
 # Constancia + revocación (hecho posterior, fila aparte) + estado WORM de los artefactos de ambas
@@ -130,10 +130,10 @@ _ACTA_FIRMA_EXCEPCION_SELECT = (
        r.id AS revocacion_id, r.revocada_por, r.revocada_en, r.fundamento AS revocacion_fundamento,
        r.revocacion_version, r.revocacion_sha256,
        r.firma_id AS revocacion_firma_id,
-       r.minio_key_firmado AS revocacion_minio_key_firmado,
+       r.firmado_file_id AS revocacion_firmado_file_id,
        r.xades_level AS revocacion_xades_level,
        r.firma_personal_id AS revocacion_firma_personal_id,
-       r.minio_key_firmado_personal AS revocacion_minio_key_firmado_personal,
+       r.firmado_personal_file_id AS revocacion_firmado_personal_file_id,
        r.xades_level_personal AS revocacion_xades_level_personal,
        r.revocante_nombre, r.revocante_cargo, r.revocante_fuente,
        r.fundamento_sal AS revocacion_fundamento_sal,
@@ -141,7 +141,7 @@ _ACTA_FIRMA_EXCEPCION_SELECT = (
        r.fundamento_compromiso_algoritmo AS revocacion_fundamento_compromiso_algoritmo,
        r.causa AS revocacion_causa,
        r.sobre_firma_id AS revocacion_sobre_firma_id,
-       r.sobre_minio_key AS revocacion_sobre_minio_key,
+       r.sobre_file_id AS revocacion_sobre_file_id,
        r.sobre_sha256 AS revocacion_sobre_sha256,
        r.sobre_xades_level AS revocacion_sobre_xades_level,
        ws.worm_retain_until AS worm_retain_until,
@@ -557,7 +557,7 @@ class TransferenciaRepository:
         transferencia_id: uuid.UUID,
         *,
         firma_id: uuid.UUID,
-        minio_key: str | None,
+        xml_file_id: uuid.UUID | None,
         xades_level: str | None,
         acreditado: bool,
     ) -> int:
@@ -572,13 +572,13 @@ class TransferenciaRepository:
         await self._sp()
         tag = await self._conn.execute(
             "UPDATE transferencia_acta_firma SET estado='firmado', firma_id=$2, "
-            "minio_key_firmado=$3, xades_level=$4, acreditado=$5, "
+            "firmado_file_id=$3, xades_level=$4, acreditado=$5, "
             "reconcile_intentos=0, reconcile_agotado=false, reconcile_proximo_at=NULL, "
             "last_error=NULL, firmado_at=now() "
             "WHERE transferencia_id=$1 AND estado <> 'firmado'",
             transferencia_id,
             firma_id,
-            minio_key,
+            xml_file_id,
             xades_level,
             acreditado,
         )
@@ -785,18 +785,18 @@ class TransferenciaRepository:
             await self._conn.fetch(
                 """
                 SELECT 'excepcion' AS acto, e.id AS acto_id, w.artefacto, e.rol,
-                       CASE w.artefacto WHEN 'personal' THEN e.minio_key_firmado_personal
-                            WHEN 'sobre' THEN e.sobre_minio_key
-                            ELSE e.minio_key_firmado END AS minio_key_firmado,
+                       CASE w.artefacto WHEN 'personal' THEN e.firmado_personal_file_id
+                            WHEN 'sobre' THEN e.sobre_file_id
+                            ELSE e.firmado_file_id END AS firmado_file_id,
                        w.worm_retain_until, w.worm_renovacion_intentos
                   FROM transferencia_acta_firma_excepcion e
                   JOIN transferencia_acta_firma_excepcion_worm w ON w.excepcion_id = e.id
                  WHERE e.transferencia_id = $1 AND e.rol = $2 AND w.worm_protegido_at IS NOT NULL
                 UNION ALL
                 SELECT 'revocacion' AS acto, rv.id AS acto_id, w.artefacto, e.rol,
-                       CASE w.artefacto WHEN 'personal' THEN rv.minio_key_firmado_personal
-                            WHEN 'sobre' THEN rv.sobre_minio_key
-                            ELSE rv.minio_key_firmado END AS minio_key_firmado,
+                       CASE w.artefacto WHEN 'personal' THEN rv.firmado_personal_file_id
+                            WHEN 'sobre' THEN rv.sobre_file_id
+                            ELSE rv.firmado_file_id END AS firmado_file_id,
                        w.worm_retain_until, w.worm_renovacion_intentos
                   FROM transferencia_acta_firma_excepcion e
                   JOIN transferencia_acta_firma_excepcion_revocacion rv ON rv.excepcion_id = e.id
@@ -861,7 +861,7 @@ class TransferenciaRepository:
         self, *, limit: int, gracia_horas: int
     ) -> builtins.list[asyncpg.Record]:
         """Ficheros del almacén con el nombre de un sobre de revelación (objeto_id `sobre-<uuid>`,
-        migración 064) que NINGUNA constancia ni revocación referencia en `sobre_minio_key` y que
+        migración 064) que NINGUNA constancia ni revocación referencia en `sobre_file_id` y que
         llevan más de `gracia_horas` subidos. `files` es de storage-service pero vive en el mismo
         esquema del tenant; si no existe (esquema parcial) no hay candidatos."""
         await self._sp()
@@ -874,9 +874,9 @@ class TransferenciaRepository:
                  WHERE f.filename ~ '^acta-transferencia-sobre-[0-9a-f-]{36}-v[0-9]+-[0-9a-f-]{36}-firmado\.xml$'
                    AND f.uploaded_at < now() - ($1 * INTERVAL '1 hour')
                    AND NOT EXISTS (SELECT 1 FROM transferencia_acta_firma_excepcion e
-                                    WHERE e.sobre_minio_key LIKE f.id::text || '/%')
+                                    WHERE e.sobre_file_id = f.id)
                    AND NOT EXISTS (SELECT 1 FROM transferencia_acta_firma_excepcion_revocacion r
-                                    WHERE r.sobre_minio_key LIKE f.id::text || '/%')
+                                    WHERE r.sobre_file_id = f.id)
                  ORDER BY f.uploaded_at
                  LIMIT $2
                 """,
@@ -1020,11 +1020,11 @@ class TransferenciaRepository:
             f"INSERT INTO transferencia_acta_firma_excepcion_revocacion ({', '.join(cols)}) "
             f"VALUES ({ph}) ON CONFLICT DO NOTHING "
             "RETURNING id, excepcion_id, revocada_por, fundamento, revocada_en, "
-            "revocacion_version, revocacion_sha256, firma_id, minio_key_firmado, xades_level, "
-            "firma_personal_id, minio_key_firmado_personal, xades_level_personal, "
+            "revocacion_version, revocacion_sha256, firma_id, firmado_file_id, xades_level, "
+            "firma_personal_id, firmado_personal_file_id, xades_level_personal, "
             "revocante_nombre, revocante_cargo, revocante_fuente, fundamento_sal, "
             "fundamento_compromiso, fundamento_compromiso_algoritmo, causa, "
-            "sobre_firma_id, sobre_minio_key, sobre_sha256, sobre_xades_level",
+            "sobre_firma_id, sobre_file_id, sobre_sha256, sobre_xades_level",
             *data.values(),
         )
 
@@ -1070,7 +1070,7 @@ class TransferenciaRepository:
         await self._sp()
         return await self._conn.fetchrow(
             """
-            SELECT fp.id, fp.transferencia_id, fp.rol, fp.minio_key_firmado, fp.creada_en,
+            SELECT fp.id, fp.transferencia_id, fp.rol, fp.firmado_file_id, fp.creada_en,
                    t.expediente_id,
                    w.worm_protegido_at, w.worm_reconcile_intentos
               FROM transferencia_acta_firma_personal fp
@@ -1292,9 +1292,9 @@ class TransferenciaRepository:
         if acto == "excepcion":
             sql = f"""
                 SELECT e.id, e.transferencia_id, e.rol, e.declarada_en AS actuada_en,
-                       CASE w.artefacto WHEN 'personal' THEN e.minio_key_firmado_personal
-                            WHEN 'sobre' THEN e.sobre_minio_key
-                            ELSE e.minio_key_firmado END AS minio_key_firmado,
+                       CASE w.artefacto WHEN 'personal' THEN e.firmado_personal_file_id
+                            WHEN 'sobre' THEN e.sobre_file_id
+                            ELSE e.firmado_file_id END AS firmado_file_id,
                        tr.expediente_id, w.artefacto,
                        w.worm_protegido_at, w.worm_reconcile_intentos
                   FROM {t['worm']} w
@@ -1305,9 +1305,9 @@ class TransferenciaRepository:
         else:
             sql = f"""
                 SELECT rv.id, e.transferencia_id, e.rol, rv.revocada_en AS actuada_en,
-                       CASE w.artefacto WHEN 'personal' THEN rv.minio_key_firmado_personal
-                            WHEN 'sobre' THEN rv.sobre_minio_key
-                            ELSE rv.minio_key_firmado END AS minio_key_firmado,
+                       CASE w.artefacto WHEN 'personal' THEN rv.firmado_personal_file_id
+                            WHEN 'sobre' THEN rv.sobre_file_id
+                            ELSE rv.firmado_file_id END AS firmado_file_id,
                        tr.expediente_id, w.artefacto,
                        w.worm_protegido_at, w.worm_reconcile_intentos
                   FROM {t['worm']} w
@@ -1401,28 +1401,28 @@ class TransferenciaRepository:
         acto: str = "excepcion",
     ) -> builtins.list[asyncpg.Record]:
         """Artefactos YA protegidos, de expediente CT, cuyo `worm_retain_until` vence dentro de
-        `ventana_dias` y con el backoff cumplido. Trae `minio_key_firmado` del artefacto: storage
+        `ventana_dias` y con el backoff cumplido. Trae `firmado_file_id` del artefacto: storage
         identifica estos tipos (multi-artefacto) por `file_id`, no por (expediente, tipo)."""
         await self._sp()
         t = self._acto(acto)
         if acto == "excepcion":
             origen = (
                 "JOIN transferencia_acta_firma_excepcion e ON e.id = w.excepcion_id",
-                "CASE w.artefacto WHEN 'personal' THEN e.minio_key_firmado_personal "
-                "WHEN 'sobre' THEN e.sobre_minio_key ELSE e.minio_key_firmado END",
+                "CASE w.artefacto WHEN 'personal' THEN e.firmado_personal_file_id "
+                "WHEN 'sobre' THEN e.sobre_file_id ELSE e.firmado_file_id END",
             )
         else:
             origen = (
                 "JOIN transferencia_acta_firma_excepcion_revocacion rv ON rv.id = w.revocacion_id "
                 "JOIN transferencia_acta_firma_excepcion e ON e.id = rv.excepcion_id",
-                "CASE w.artefacto WHEN 'personal' THEN rv.minio_key_firmado_personal "
-                "WHEN 'sobre' THEN rv.sobre_minio_key ELSE rv.minio_key_firmado END",
+                "CASE w.artefacto WHEN 'personal' THEN rv.firmado_personal_file_id "
+                "WHEN 'sobre' THEN rv.sobre_file_id ELSE rv.firmado_file_id END",
             )
         return list(
             await self._conn.fetch(
                 f"""
                 SELECT w.{t['fk']}, w.artefacto, e.transferencia_id, e.rol, tr.expediente_id,
-                       {origen[1]} AS minio_key_firmado,
+                       {origen[1]} AS firmado_file_id,
                        w.worm_retain_until, w.worm_renovacion_intentos
                 FROM {t['worm']} w
                 {origen[0]}
@@ -1575,7 +1575,7 @@ class TransferenciaRepository:
         WORM (`_ACTA_FIRMA_WORM_COLS`) incluidas -- usada por
         `TransferenciaService.proteger_worm_acta` (disparo síncrono
         post-commit Y 4ª fase de reconciliación) para leer
-        `minio_key_firmado`/`estado`/`firmado_at`/`worm_protegido_at` de la
+        `firmado_file_id`/`estado`/`firmado_at`/`worm_protegido_at` de la
         MISMA fila que se acaba de firmar (gemela de `IndexRepository.
         get_by_id`)."""
         await self._sp()
@@ -1663,7 +1663,7 @@ class TransferenciaRepository:
         return list(
             await self._conn.fetch(
                 """
-                SELECT taf.transferencia_id, taf.minio_key_firmado, t.expediente_id,
+                SELECT taf.transferencia_id, taf.firmado_file_id, t.expediente_id,
                        taf.worm_reconcile_intentos, taf.worm_reconcile_agotado,
                        taf.worm_reconcile_ultimo_error
                 FROM transferencia_acta_firma taf

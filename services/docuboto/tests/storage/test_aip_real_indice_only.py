@@ -67,7 +67,6 @@ def _indice_record(file_id: uuid.UUID) -> dict:
         filename="indice.xml",
         mime_type="application/xml",
         sha256=_INDICE_SHA256,
-        object_key=f"{file_id}/indice.xml",
     )
 
 

@@ -125,28 +125,28 @@ def _cadena(
     sha2 = sha256_c14n(xml2)
     f1 = _excepcion_row(
         tid, id=c1, ordinal=1, constancia_sha256=sha1, fundamento_sal=h1.sal,
-        fundamento_compromiso=h1.compromiso, minio_key_firmado="k/c1.xml",
+        fundamento_compromiso=h1.compromiso, firmado_file_id=uuid.UUID("5cd5cb4e-2311-522e-9bbd-16bfab92f341"),
         revocada_en=ahora, revocacion_id=r1, revocacion_version=3, revocacion_sha256=rsha,
         revocacion_causa="error_de_declaracion", revocacion_fundamento_sal=hr.sal,
         revocacion_fundamento_compromiso=hr.compromiso, revocacion_firma_id=uuid.uuid4(),
-        revocacion_minio_key_firmado="k/r1.xml", revocante_fuente="usuario",
+        revocacion_firmado_file_id=uuid.UUID("16646fdd-0204-587a-a9b5-eb4a4a29923c"), revocante_fuente="usuario",
         revocacion_worm_protegido=not revocacion_sin_worm,
     )
     f2 = _excepcion_row(
         tid, id=c2, ordinal=2, sustituye_a=c1, constancia_sha256=sha2, fundamento_sal=h2.sal,
-        fundamento_compromiso=h2.compromiso, minio_key_firmado="k/c2.xml",
+        fundamento_compromiso=h2.compromiso, firmado_file_id=uuid.UUID("c148774e-e571-581f-9088-bd6bae469ce6"),
     )
     xml_cadena = [
         {"id": c1, "constancia_xml": xml1, "revocacion_xml": rxml},
         {"id": c2, "constancia_xml": xml2, "revocacion_xml": None},
     ]
-    firmados = {"k/c1.xml": _firmado(xml1), "k/r1.xml": _firmado(rxml), "k/c2.xml": _firmado(xml2)}
+    firmados = {uuid.UUID("5cd5cb4e-2311-522e-9bbd-16bfab92f341"): _firmado(xml1), uuid.UUID("16646fdd-0204-587a-a9b5-eb4a4a29923c"): _firmado(rxml), uuid.UUID("c148774e-e571-581f-9088-bd6bae469ce6"): _firmado(xml2)}
     return [f1, f2], xml_cadena, firmados
 
 
 def _descarga(firmados: dict[str, str]) -> AsyncMock:
-    async def _d(*, tenant_slug: str, object_key: str) -> str:
-        return firmados.get(object_key, "<xml/>")
+    async def _d(*, tenant_slug: str, file_id: uuid.UUID) -> str:
+        return firmados.get(file_id, "<xml/>")
 
     return AsyncMock(side_effect=_d)
 
@@ -201,7 +201,7 @@ async def test_un_xml_guardado_alterado_no_coincide_con_su_huella() -> None:
 async def test_un_artefacto_firmado_sobre_otro_contenido_invalida_el_acta() -> None:
     tid = uuid.uuid4()
     filas, xml_cadena, firmados = _cadena(tid)
-    firmados["k/c2.xml"] = _firmado(firmados["k/c1.xml"])  # el sello del 2.º firma OTRO XML
+    firmados[uuid.UUID("c148774e-e571-581f-9088-bd6bae469ce6")] = _firmado(firmados[uuid.UUID("5cd5cb4e-2311-522e-9bbd-16bfab92f341")])  # el sello del 2.º firma OTRO XML
     res = await _verificar([], [], filas=filas, xml_cadena=xml_cadena, descarga=_descarga(firmados))
     assert res.valida is False
     assert any("artefacto_sello_no_firma_el_xml_guardado" in m for m in res.cadena_motivos)
@@ -250,11 +250,11 @@ async def test_al_proteger_un_eslabon_nuevo_se_renuevan_los_anteriores_a_la_mism
     conn.fetch.return_value = [
         # el eslabón anterior, con retención más corta: se alinea
         {"acto": "revocacion", "acto_id": previo_id, "artefacto": "sello", "rol": "recibe",
-         "minio_key_firmado": previo_clave, "worm_retain_until": datetime(2052, 1, 1, tzinfo=UTC),
+         "firmado_file_id": previo_clave, "worm_retain_until": datetime(2052, 1, 1, tzinfo=UTC),
          "worm_renovacion_intentos": 0},
         # otro que ya llega igual de lejos: no se toca
         {"acto": "excepcion", "acto_id": uuid.uuid4(), "artefacto": "sello", "rol": "recibe",
-         "minio_key_firmado": _clave(), "worm_retain_until": nueva, "worm_renovacion_intentos": 0},
+         "firmado_file_id": _clave(), "worm_retain_until": nueva, "worm_renovacion_intentos": 0},
     ]
     svc = _svc(conn, retencion=(25, date(2027, 3, 1)))
     ok = WormProtectionOutcome(ok=True, worm_object_id=uuid.uuid4(), retain_until=nueva)
@@ -270,7 +270,7 @@ async def test_al_proteger_un_eslabon_nuevo_se_renuevan_los_anteriores_a_la_mism
     renovar.assert_awaited_once()  # solo el anterior que se quedaba corto
     kw = renovar.await_args.kwargs
     assert kw["tipo"] == "acta_firma_revocacion_recibe"
-    assert kw["file_id"] == previo_clave.split("/", 1)[0]
+    assert kw["file_id"] == str(previo_clave)
     assert kw["fecha_inicio"] == date(2027, 3, 1) and kw["retencion_anios"] == 25
     # la extensión real deja su asiento, a nombre de quien provocó el acto
     asientos = [c for c in conn.execute.call_args_list if c.args and "INSERT INTO public.audit_log" in str(c.args[0])]

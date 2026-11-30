@@ -49,11 +49,11 @@ pytestmark = pytest.mark.asyncio
 
 
 async def _sembrar(conn, slug, monkeypatch, *, xml_alterado=None):
-    """Firma LTA real + su fila `firma` + el eslabón 0. Devuelve (doc, firma_id, minio_key, xml)."""
+    """Firma LTA real + su fila `firma` + el eslabón 0. Devuelve (doc, firma_id, xml_file_id, xml)."""
     doc, _cert_sello, _ca = await _firmar_lta(monkeypatch)
     await conn.execute(f'SET search_path TO "{tenant_schema(slug)}"')
     firma_id = uuid.uuid4()
-    minio_key = f"{uuid.uuid4()}/indice-X-v1-{firma_id}-firmado.xml"
+    xml_file_id = uuid.uuid4()
     xml = xml_alterado or doc.signed_xml
     xml_sha = hashlib.sha256(xml).hexdigest()
     ex = doc.extra
@@ -63,7 +63,7 @@ async def _sembrar(conn, slug, monkeypatch, *, xml_alterado=None):
             "firmante_id": uuid.uuid4(), "payload_sha256": doc.payload_sha256,
             "firma_blob": doc.signature_value_b64, "provider": doc.provider,
             "sello_tiempo": datetime.now(UTC), "certificado_pem": doc.certificado_pem,
-            "minio_key_firmado": minio_key, "nivel_conformidad": doc.nivel_conformidad,
+            "firmado_file_id": xml_file_id, "nivel_conformidad": doc.nivel_conformidad,
             "xades_level": doc.xades_level, "tipo_firma": "sello_sistema",
             "certificado_fingerprint": doc.certificado_fingerprint, "signed_xml_sha256": xml_sha,
             "tsa_token": ex.get("tsa_token"),
@@ -80,7 +80,7 @@ async def _sembrar(conn, slug, monkeypatch, *, xml_alterado=None):
     )
     cert_tsa = tsa.certificados_de_token(b64decode(ex["archive_timestamp_token"]))[0]
     await FirmaRepository(conn).insert_sello_archivo(
-        firma_id=firma_id, ordinal=0, minio_key=minio_key, xml_sha256=xml_sha,
+        firma_id=firma_id, ordinal=0, xml_file_id=xml_file_id, xml_sha256=xml_sha,
         gen_time=datetime.fromisoformat(ex["archive_timestamp_at"]),
         tsa_cert_fingerprint=ex["archive_tsa_cert_fingerprint"],
         tsa_cert_not_after=cert_tsa.not_valid_after_utc,
@@ -88,7 +88,7 @@ async def _sembrar(conn, slug, monkeypatch, *, xml_alterado=None):
         tsa_revocacion_fuente="autofirmada",
         revocacion_tsa_previa=None,
     )
-    return doc, firma_id, minio_key, xml
+    return doc, firma_id, xml_file_id, xml
 
 
 def _tsa_larga(monkeypatch) -> None:
@@ -119,11 +119,14 @@ def storage(monkeypatch):
     """Dobles de storage: descarga lo que el test fije, sube con una clave nueva."""
     est = type("E", (), {})()
     est.descargar = AsyncMock()
-    est.subir = AsyncMock(side_effect=lambda **kw: f"{uuid.uuid4()}/{kw['filename']}")
+    est.subir = AsyncMock(side_effect=lambda **kw: uuid.uuid4())
+    # El nombre del XML original sale de `files` (ADR-050: la clave ya no lo lleva).
+    est.nombre = AsyncMock(side_effect=lambda **kw: "indice-X-v1-firmado.xml")
     est.renovar = AsyncMock(return_value={"protegido": True})
     monkeypatch.setattr(storage_api, "read_object", est.descargar)
     monkeypatch.setattr(storage_api, "upload_signed_xml", est.subir)
     monkeypatch.setattr(storage_api, "renew_artifact", est.renovar)
+    monkeypatch.setattr(storage_api, "get_filename", est.nombre)
     monkeypatch.setattr(settings, "lta_renovacion_margen_dias", 400)  # el sello de pruebas vence en 365 d
     return est
 
@@ -140,7 +143,7 @@ async def _asientos(conn, slug, action):
 
 async def test_renueva_y_la_cadena_verifica_con_la_tsa_nueva_anclada(tenant_ctx, monkeypatch, storage) -> None:
     slug, conn = tenant_ctx
-    doc, firma_id, minio_key, xml = await _sembrar(conn, slug, monkeypatch)
+    doc, firma_id, xml_file_id, xml = await _sembrar(conn, slug, monkeypatch)
     storage.descargar.return_value = xml
     _tsa_larga(monkeypatch)
 
@@ -152,7 +155,7 @@ async def test_renueva_y_la_cadena_verifica_con_la_tsa_nueva_anclada(tenant_ctx,
     storage.renovar.assert_awaited_once()
     kw = storage.renovar.await_args.kwargs
     assert kw["firma_id"] == firma_id and kw["ordinal"] == 1
-    assert str(kw["file_id_anterior"]) == minio_key.split("/")[0]
+    assert kw["file_id_anterior"] == xml_file_id
     assert storage.subir.await_args.kwargs["filename"].endswith("-firmado-lta1.xml")
     assert await _asientos(conn, slug, "firma.lta_renovada") == 1
     # El XML subido es una cadena LTA de 2 sellos que verifica con la TSA nueva anclada.
@@ -164,7 +167,7 @@ async def test_renueva_y_la_cadena_verifica_con_la_tsa_nueva_anclada(tenant_ctx,
     assert salida.valida and salida.archive_timestamp_count == 2, salida.motivo
     # La vista resuelve el artefacto del último eslabón vigente.
     vigente = await FirmaRepository(conn).artefacto_vigente(firma_id)
-    assert vigente["ordinal"] == 1 and vigente["minio_key"] == sellos[1]["minio_key"]
+    assert vigente["ordinal"] == 1 and vigente["xml_file_id"] == sellos[1]["xml_file_id"]
     # Una segunda pasada no renueva: el último sello ya vence a 5 años.
     assert (await renovacion_lta.renovar_tenant(conn, slug))["renovadas"] == 0
 

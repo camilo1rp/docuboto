@@ -434,7 +434,7 @@ class TransferenciaActaFirmaPersonalResponse(BaseModel):
     rol: Literal["recibe", "entrega", "elabora"]
     firmante_id: uuid.UUID
     firma_id: uuid.UUID
-    minio_key_firmado: str | None = None
+    firmado_file_id: uuid.UUID | None = None
     xades_level: str | None = None
     # RF-FIR-15: SIEMPRE False en este incremento (art. 7 Ley 527/1999, no
     # acreditada ONAC) -- nunca insinúa firma digital cualificada (art. 28).

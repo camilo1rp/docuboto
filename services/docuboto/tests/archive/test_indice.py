@@ -54,7 +54,7 @@ def _indice_row(*, version=1, estado="vigente", content="x" * 64, num=1, xsd_ver
         "num_documentos": num,
         "estado": estado,
         "firma_id": None,
-        "minio_key_firmado": None,
+        "firmado_file_id": None,
         "generado_por": "system",
         "generado_ts": NOW,
     }
@@ -1085,11 +1085,11 @@ async def test_rebuild_open_and_closed_no_lector_acks_are_indistinguishable(clie
 # ---------------------------------------------------------------------------
 
 
-def _indice_row_with_firma(firma_id: uuid.UUID, *, minio_key_firmado: str | None = "file-id/indice.xml") -> dict:
+def _indice_row_with_firma(firma_id: uuid.UUID, *, firmado_file_id: str | None = uuid.UUID("4b8e445a-436d-5121-9a69-444459a3adae")) -> dict:
     """Devuelve un indice_row con firma_id no nulo para los tests de verify."""
     row = _indice_row(version=1, num=1)
     row["firma_id"] = firma_id
-    row["minio_key_firmado"] = minio_key_firmado
+    row["firmado_file_id"] = firmado_file_id
     return row
 
 
@@ -1301,8 +1301,8 @@ async def test_verify_with_firma_invalid_signature(client_with_conn) -> None:
 
 
 @pytest.mark.asyncio
-async def test_verify_with_firma_but_minio_key_null_reports_unavailable(client_with_conn) -> None:
-    """firma_id presente pero minio_key_firmado NULL (firma antigua/legado o
+async def test_verify_with_firma_but_xml_file_id_null_reports_unavailable(client_with_conn) -> None:
+    """firma_id presente pero firmado_file_id NULL (firma antigua/legado o
     fallo previo al persistir): no se intenta descargar ni verificar — se
     reporta 'signed_xml_unavailable' sin declarar conforme (RF-FIR-15)."""
     client, mock_conn = client_with_conn
@@ -1311,7 +1311,7 @@ async def test_verify_with_firma_but_minio_key_null_reports_unavailable(client_w
     rad_id = uuid.uuid4()
     firma_id = uuid.uuid4()
     h = "1" * 64
-    indice = _indice_row_with_firma(firma_id, minio_key_firmado=None)
+    indice = _indice_row_with_firma(firma_id, firmado_file_id=None)
     exp = make_expediente_record(exp_id=exp_id)
     link = make_radicado_link_record(radicado_id=rad_id, content_hash=h)
 
@@ -1341,7 +1341,7 @@ async def test_verify_with_firma_but_minio_key_null_reports_unavailable(client_w
 
 @pytest.mark.asyncio
 async def test_verify_with_firma_storage_download_fails_reports_unavailable(client_with_conn) -> None:
-    """minio_key_firmado presente pero storage-service no pudo servir el XML
+    """firmado_file_id presente pero storage-service no pudo servir el XML
     firmado (best-effort → None): 'signed_xml_unavailable', no se llega a
     llamar a signature_api.verify."""
     client, mock_conn = client_with_conn
@@ -1517,7 +1517,7 @@ async def test_firmar_endpoint_exito_devuelve_firma(client_with_conn) -> None:
 
     signed = SignedIndice(
         firma_id=firma_id,
-        minio_key_firmado="file-id/indice.xml",
+        firmado_file_id=uuid.UUID("4b8e445a-436d-5121-9a69-444459a3adae"),
         nivel_conformidad="xades_b_no_acreditado",
         xades_level="XAdES-B",
         tipo_firma="sello_sistema",
@@ -1536,7 +1536,7 @@ async def test_firmar_endpoint_exito_devuelve_firma(client_with_conn) -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["firma_id"] == str(firma_id)
-    assert body["minio_key_firmado"] == "file-id/indice.xml"
+    assert body["firmado_file_id"] == "4b8e445a-436d-5121-9a69-444459a3adae"
     assert body["acreditado"] is False
 
 
@@ -1564,7 +1564,7 @@ async def test_firmar_indice_lost_race_raises_409_no_phantom_audit(client_with_c
 
     signed = SignedIndice(
         firma_id=uuid.uuid4(),
-        minio_key_firmado="file-id/indice.xml",
+        firmado_file_id=uuid.UUID("4b8e445a-436d-5121-9a69-444459a3adae"),
         nivel_conformidad="xades_b_no_acreditado",
         xades_level="XAdES-B",
         tipo_firma="sello_sistema",
@@ -1602,7 +1602,7 @@ async def test_firmar_endpoint_exito_audit_origen_manual(client_with_conn) -> No
 
     signed = SignedIndice(
         firma_id=uuid.uuid4(),
-        minio_key_firmado="file-id/indice.xml",
+        firmado_file_id=uuid.UUID("4b8e445a-436d-5121-9a69-444459a3adae"),
         nivel_conformidad="xades_b_no_acreditado",
         xades_level="XAdES-B",
         tipo_firma="sello_sistema",
@@ -2312,7 +2312,7 @@ async def test_verify_propaga_las_advertencias_de_signature(client_with_conn) ->
 @pytest.mark.asyncio
 async def test_verify_verifica_el_artefacto_vigente_y_no_el_original(client_with_conn) -> None:
     """R2-1 (EN 319 102-1 §5.6.3): tras renovar el ArchiveTimeStamp, la prueba vigente es el XML
-    renovado. Mutación: descargar siempre `minio_key_firmado` -> cae."""
+    renovado. Mutación: descargar siempre `firmado_file_id` -> cae."""
     client, mock_conn = client_with_conn
     mock_conn.fetchval.return_value = True
     exp_id, rad_id, firma_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -2324,7 +2324,7 @@ async def test_verify_verifica_el_artefacto_vigente_y_no_el_original(client_with
 
     descargar = AsyncMock(return_value="<renovado/>")
     with (
-        patch("signature.api.artefacto_vigente", new=AsyncMock(return_value="vigente-id/renovado.xml")),
+        patch("signature.api.artefacto_vigente", new=AsyncMock(return_value=uuid.UUID("92d20027-bb6c-5c76-8454-0146f0215231"))),
         patch("storage.api.read_signed_xml", new=descargar),
         patch(
             "signature.api.verify",
@@ -2333,7 +2333,7 @@ async def test_verify_verifica_el_artefacto_vigente_y_no_el_original(client_with
     ):
         resp = await client.get(f"/api/v1/expedientes/{exp_id}/indice/verify", headers=TENANT_HEADERS)
 
-    assert descargar.await_args.kwargs["object_key"] == "vigente-id/renovado.xml"
+    assert descargar.await_args.kwargs["file_id"] == uuid.UUID("92d20027-bb6c-5c76-8454-0146f0215231")
     assert resp.json()["firma"]["lta_vigente"] is True
     assert "artefacto_vigente_no_resuelto" not in resp.json()["firma"]["advertencias"]
 
@@ -2361,5 +2361,5 @@ async def test_verify_sin_resolver_el_vigente_cae_al_original_y_lo_avisa(client_
     ):
         resp = await client.get(f"/api/v1/expedientes/{exp_id}/indice/verify", headers=TENANT_HEADERS)
 
-    assert descargar.await_args.kwargs["object_key"] == indice["minio_key_firmado"]
+    assert descargar.await_args.kwargs["file_id"] == indice["firmado_file_id"]
     assert "artefacto_vigente_no_resuelto" in resp.json()["firma"]["advertencias"]

@@ -44,6 +44,7 @@ import pytest
 
 import storage.services.aip_service as aip_service_module
 from docuboto import config as config_module
+from storage.core import blobs
 from storage.schemas.preservacion import AipCreate
 from storage.services.aip_service import AipService
 from storage.services.preservation_worm_service import _worm_lock_key
@@ -115,18 +116,17 @@ def _make_mock_minio() -> MagicMock:
 async def _seed_file(conn: asyncpg.Connection, slug: str, *, file_id: uuid.UUID) -> None:
     schema = _schema_name(slug)
     await conn.execute(f'SET search_path = "{schema}"')
+    await blobs.put(_DOC_CONTENT, slug=slug)
     await conn.execute(
         """
-        INSERT INTO files (id, filename, mime_type, file_size, sha256, bucket, object_key)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO files (id, filename, mime_type, file_size, sha256)
+        VALUES ($1, $2, $3, $4, $5)
         """,
         file_id,
         "oficio.pdf",
         "application/pdf",
         len(_DOC_CONTENT),
         _DOC_SHA256,
-        f"orpycamcp-{slug}-documents",
-        f"{file_id}/oficio.pdf",
     )
 
 

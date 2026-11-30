@@ -57,12 +57,11 @@ async def _en_el_tenant(conn: asyncpg.Connection, slug: str) -> None:
 async def _fichero(conn: asyncpg.Connection, *, mime: str = _EN_RIESGO) -> uuid.UUID:
     return await conn.fetchval(
         """
-        INSERT INTO files (filename, mime_type, file_size, sha256, bucket, object_key)
-        VALUES ('oficio.doc', $1, 10, $2, 'b', $3) RETURNING id
+        INSERT INTO files (filename, mime_type, file_size, sha256)
+        VALUES ('oficio.doc', $1, 10, $2) RETURNING id
         """,
         mime,
         _SHA,
-        uuid.uuid4().hex,
     )
 
 

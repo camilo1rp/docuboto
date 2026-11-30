@@ -84,7 +84,7 @@ async def _format_migration() -> None:
         try:
             async with heavy_slot():
                 await _format_migration_once(
-                    descargar=_descargar_para_migracion,
+                    descargar_factory=_descargar_para_migracion,
                     subir_factory=_subir_para_migracion,
                 )
         except Exception:

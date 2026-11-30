@@ -26,7 +26,8 @@
 #
 # Tres cosas que este script hace y el anterior no:
 #   1. Para las APLICACIONES pero deja en pie Postgres y MinIO, que son
-#      exactamente los que necesita para trabajar.
+#      exactamente los que necesita para trabajar. Los archivos del volumen
+#      `app-data` se reponen con un contenedor de un solo uso.
 #   2. Exige confirmación escrita: restaurar DESTRUYE el estado actual, y es
 #      irreversible.
 #   3. Verifica la CADENA DE HASH del `audit_log` restaurado, por tenant. Una
@@ -344,6 +345,24 @@ if [ "$PG_RC" -ne 0 ]; then
     echo "   (ignoradas $(grep -c 'cannot drop inherited constraint' "$ERRORES_PG") PK heredadas de particiones: inocuo)"
 fi
 rm -f "$ERRORES_PG"
+
+# ---------------------------------------------------------------------------
+# 3a. Archivos (volumen app-data, ADR-050)
+# ---------------------------------------------------------------------------
+# Igual que el almacén: el volumen queda EXACTAMENTE como el respaldo, sin los
+# blobs creados después. La app está parada, así que se usa un contenedor de un
+# solo uso con su imagen (es quien tiene permiso sobre el volumen). Sin el tar no
+# se sigue: una base restaurada que nombra archivos que no existen parece sana y
+# no lo está.
+if [ ! -f "$ORIGEN/archivos.tar" ]; then
+    echo "ERROR: el respaldo no trae archivos.tar (los bytes del volumen app-data)." >&2
+    exit 1
+fi
+echo "── Restaurando los archivos..."
+"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh app \
+    -c 'find /data/blobs -mindepth 1 -delete && tar -C /data/blobs -xf -' \
+    < "$ORIGEN/archivos.tar" \
+    || { echo "ERROR: no se pudieron restaurar los archivos." >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
 # 3. MinIO

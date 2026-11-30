@@ -22,7 +22,7 @@ from signature.core.secret_derivation import KEY_VERSION_HKDF, KEY_VERSION_SIN_H
 _COLS = (
     "id, objeto_tipo, objeto_id, formato_solicitado, firmante_id, "
     "payload_sha256, firma_blob, provider, sello_tiempo, created_at, "
-    "certificado_pem, minio_key_firmado, nivel_conformidad, xades_level, "
+    "certificado_pem, firmado_file_id, nivel_conformidad, xades_level, "
     "tipo_firma, certificado_fingerprint, signed_xml_sha256, "
     "tsa_token, tsa_timestamp, tsa_cert_fingerprint, tsa_acreditado, "
     "lt_material_present, ca_fingerprint, crl_fingerprint, crl_this_update, "
@@ -34,7 +34,7 @@ _COLS = (
 
 
 _SELLO_COLS = (
-    "id, firma_id, ordinal, minio_key, xml_sha256, gen_time, tsa_cert_fingerprint, "
+    "id, firma_id, ordinal, xml_file_id, xml_sha256, gen_time, tsa_cert_fingerprint, "
     "tsa_cert_not_after, tsa_cadena_not_after, tsa_revocacion_fuente, revocacion_tsa_previa, "
     "estado, ultimo_aviso, created_at"
 )
@@ -55,7 +55,7 @@ class FirmaRepository:
     async def insert(self, data: dict) -> asyncpg.Record:
         """Inserta una fila `firma`.
 
-        Los campos XAdES (``certificado_pem``, ``minio_key_firmado``,
+        Los campos XAdES (``certificado_pem``, ``firmado_file_id``,
         ``nivel_conformidad``, ``xades_level``, ``certificado_fingerprint``)
         son ``None`` para firmas ``nativa`` — las columnas admiten NULL
         (migración 008, aditiva). ``tipo_firma`` **se resuelve aquí**
@@ -119,7 +119,7 @@ class FirmaRepository:
         row = await self._conn.fetchrow(
             f"""INSERT INTO firma (id, objeto_tipo, objeto_id, formato_solicitado,
                 firmante_id, payload_sha256, firma_blob, provider, sello_tiempo,
-                certificado_pem, minio_key_firmado, nivel_conformidad, xades_level,
+                certificado_pem, firmado_file_id, nivel_conformidad, xades_level,
                 tipo_firma, certificado_fingerprint, signed_xml_sha256,
                 tsa_token, tsa_timestamp, tsa_cert_fingerprint, tsa_acreditado,
                 lt_material_present, ca_fingerprint, crl_fingerprint,
@@ -144,7 +144,7 @@ class FirmaRepository:
             data["provider"],
             data["sello_tiempo"],
             data.get("certificado_pem"),
-            data.get("minio_key_firmado"),
+            data.get("firmado_file_id"),
             data.get("nivel_conformidad"),
             data.get("xades_level"),
             # `or "nativa"`, y no `.get(...)` a secas: la columna es NOT NULL
@@ -305,7 +305,7 @@ class FirmaRepository:
         *,
         firma_id: uuid.UUID,
         ordinal: int,
-        minio_key: str,
+        xml_file_id: uuid.UUID,
         xml_sha256: str,
         gen_time: datetime,
         tsa_cert_fingerprint: str,
@@ -324,14 +324,14 @@ class FirmaRepository:
         (lo exige el CHECK ``fsa_previa_solo_renovados``)."""
         row = await self._conn.fetchrow(
             f"""INSERT INTO firma_sello_archivo
-                    (firma_id, ordinal, minio_key, xml_sha256, gen_time,
+                    (firma_id, ordinal, xml_file_id, xml_sha256, gen_time,
                      tsa_cert_fingerprint, tsa_cert_not_after, tsa_cadena_not_after,
                      tsa_revocacion_fuente, revocacion_tsa_previa, estado)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                 RETURNING {_SELLO_COLS}""",
             firma_id,
             ordinal,
-            minio_key,
+            xml_file_id,
             xml_sha256,
             gen_time,
             tsa_cert_fingerprint,
@@ -387,7 +387,7 @@ class FirmaRepository:
         eslabón ANTERIOR (lo que storage necesita para heredar la política)."""
         return list(
             await self._conn.fetch(
-                f"""SELECT {_SELLO_COLS_S}, a.minio_key AS minio_key_anterior
+                f"""SELECT {_SELLO_COLS_S}, a.xml_file_id AS xml_file_id_anterior
                       FROM firma_sello_archivo s
                       JOIN firma_sello_archivo a
                         ON a.firma_id = s.firma_id AND a.ordinal = s.ordinal - 1
@@ -424,7 +424,7 @@ class FirmaRepository:
     async def artefacto_vigente(self, firma_id: uuid.UUID) -> asyncpg.Record | None:
         """El XML que representa HOY a la firma (vista ``firma_artefacto_vigente``)."""
         return await self._conn.fetchrow(
-            "SELECT firma_id, minio_key, xml_sha256, ordinal FROM firma_artefacto_vigente"
+            "SELECT firma_id, xml_file_id, xml_sha256, ordinal FROM firma_artefacto_vigente"
             " WHERE firma_id = $1",
             firma_id,
         )
@@ -435,7 +435,7 @@ class FirmaRepository:
         vigente (la vista lo excluye): aún no hereda la política WORM y storage no lo reempaquetaría."""
         return list(
             await self._conn.fetch(
-                "SELECT firma_id, minio_key, xml_sha256, ordinal FROM firma_artefacto_vigente"
+                "SELECT firma_id, xml_file_id, xml_sha256, ordinal FROM firma_artefacto_vigente"
                 " WHERE firma_id = ANY($1::uuid[])",
                 firma_ids,
             )

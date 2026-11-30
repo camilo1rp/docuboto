@@ -26,7 +26,7 @@ It is a fork of [OrpycaMCP](https://gitlab.com/orpyca/orfeo_mcp) under AGPL-3.0.
 | Frontend | SvelteKit 2 (Svelte 4), `adapter-node`, Bulma, SSR only, acts as backend-for-frontend |
 | Database | PostgreSQL 15, one database, one schema per tenant |
 | Messaging | Per-tenant PostgreSQL event tables, published in the domain transaction; `LISTEN/NOTIFY` wake-up (ADR-049) |
-| Object storage | RustFS (S3-compatible) with Object Lock / WORM for preservation |
+| File storage | Local disk, content-addressed by SHA-256 (`app-data` volume, ADR-050); RustFS (S3-compatible) with Object Lock / WORM for preservation |
 | Identity | Issued by the app (ADR-048): argon2id, ES256 JWTs, JWKS, OIDC discovery and `client_credentials`; TOTP 2FA as a signing step-up |
 | Intelligence | No in-process models (ADR-046). knowledge-service answers from document-service FTS, or delegates to a provider over PPI v1.4.0 when the tenant is on `ppi` (ADR-051). No MCP layer, no generation route |
 | Packaging and CI | Docker Compose (dev and prod), GitLab CI, MkDocs bilingual docs |
@@ -237,11 +237,11 @@ Registry of institutions and their per-tenant configuration: holidays and busine
 
 ### storage-service
 
-Stores bytes in RustFS with versioning, fixity and soft delete, and owns long-term preservation: BagIt + PREMIS AIPs, WORM objects, legal holds, PDF/A validation, format migration and HTML-to-PDF/A rendering. 128 Python files, 67 test files.
+Stores bytes on local disk, content-addressed (`storage/core/blobs.py`, ADR-050), with fixity and soft delete, and owns long-term preservation: BagIt + PREMIS AIPs, WORM objects, legal holds, PDF/A validation, format migration and HTML-to-PDF/A rendering. 128 Python files, 67 test files.
 
 | Router | Prefix | Capabilities |
 | --- | --- | --- |
-| `storage.py` | `/api/v1/storage` | `POST /upload` (only route the gateway exposes), versions, replace, `verify` fixity; `[int]` content, purge on disposal, orphan purge |
+| `storage.py` | `/api/v1/storage` | `POST /upload` (the only route); reads, disposal purge and orphan purge are `storage/api.py` calls |
 | `preservacion.py` | `/api/v1/preservacion` | Plan and events, AIP create and versions, WORM protect index/artifact, format migration; `[int]` legal holds, retention renewal, export ZIP, AIP repackaging |
 | `render.py` | `/api/v1/render` | `[int] POST /documento-internal` renders HTML to PDF/A |
 

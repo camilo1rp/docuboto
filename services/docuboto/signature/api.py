@@ -81,7 +81,7 @@ class SignedIndice:
     """Lo que el llamante guarda de un sello XAdES (índice o acta). Nunca material de clave."""
 
     firma_id: uuid.UUID
-    minio_key_firmado: str | None
+    firmado_file_id: uuid.UUID | None
     nivel_conformidad: str | None
     xades_level: str | None
     tipo_firma: str | None
@@ -107,7 +107,7 @@ class SignOutcome:
 def _signed_indice(r: FirmaResponse) -> SignedIndice:
     return SignedIndice(
         firma_id=r.firma_id,
-        minio_key_firmado=r.minio_key_firmado,
+        firmado_file_id=r.firmado_file_id,
         nivel_conformidad=r.nivel_conformidad,
         xades_level=r.xades_level,
         tipo_firma=r.tipo_firma,
@@ -299,7 +299,7 @@ class ArtefactoVigente:
 
     firma_id: str
     file_id: uuid.UUID
-    minio_key: str
+    xml_file_id: uuid.UUID
     xml_sha256: str
     ordinal: int
 
@@ -338,8 +338,8 @@ async def artefactos_vigentes(
     return {
         str(f["firma_id"]): ArtefactoVigente(
             firma_id=str(f["firma_id"]),
-            file_id=uuid.UUID(f["minio_key"].split("/", 1)[0]),
-            minio_key=f["minio_key"],
+            file_id=f["xml_file_id"],
+            xml_file_id=f["xml_file_id"],
             xml_sha256=f["xml_sha256"],
             ordinal=f["ordinal"],
         )
@@ -357,13 +357,13 @@ async def resolver_artefacto_vigente(
     return lote.get(firma_id) or SIN_RENOVACION
 
 
-async def artefacto_vigente(*, tenant_slug: str, firma_id: str) -> str | None:
-    """``minio_key`` del XML vigente de la firma, o ``None`` (sin renovación O error).
+async def artefacto_vigente(*, tenant_slug: str, firma_id: str) -> uuid.UUID | None:
+    """``xml_file_id`` del XML vigente de la firma, o ``None`` (sin renovación O error).
 
     Solo para lectores que ya degradan con aviso (``IndexService.verify``). El cableado del AIP
     NO debe usarla: distingue error de «sin renovación» con ``resolver_artefacto_vigente``."""
     r = await resolver_artefacto_vigente(tenant_slug=tenant_slug, firma_id=firma_id)
-    return r.minio_key if isinstance(r, ArtefactoVigente) else None
+    return r.xml_file_id if isinstance(r, ArtefactoVigente) else None
 
 
 # --- Firma personal -----------------------------------------------------------
@@ -374,7 +374,7 @@ class SignedPersonal:
     """Lo que el llamante guarda de una firma personal (``provider='xades_personal'``)."""
 
     firma_id: uuid.UUID
-    minio_key_firmado: str | None
+    firmado_file_id: uuid.UUID | None
     xades_level: str | None
     acreditado: bool
     certificado_fingerprint: str | None
@@ -464,7 +464,7 @@ async def sign_personal(
     return SignPersonalOutcome(
         signed=SignedPersonal(
             firma_id=firma.firma_id,
-            minio_key_firmado=firma.minio_key_firmado,
+            firmado_file_id=firma.firmado_file_id,
             xades_level=firma.xades_level,
             acreditado=bool(firma.acreditado),
             certificado_fingerprint=firma.certificado_fingerprint,

@@ -125,7 +125,7 @@ CREATE TABLE eliminacion_acta_firma (
     lote_id uuid NOT NULL,
     estado text DEFAULT 'pendiente_firma'::text NOT NULL,
     firma_id uuid,
-    minio_key_firmado text,
+    firmado_file_id uuid,
     xades_level text,
     acreditado boolean DEFAULT false NOT NULL,
     last_error text,
@@ -142,7 +142,7 @@ CREATE TABLE eliminacion_acta_firma (
     worm_reconcile_proximo_at timestamp with time zone,
     worm_reconcile_agotado boolean DEFAULT false NOT NULL,
     CONSTRAINT eliminacion_acta_firma_estado_check CHECK ((estado = ANY (ARRAY['pendiente_firma'::text, 'firmado'::text]))),
-    CONSTRAINT eliminacion_acta_firma_forma_check CHECK (((estado <> 'firmado'::text) OR ((firma_id IS NOT NULL) AND (minio_key_firmado IS NOT NULL) AND (firmado_at IS NOT NULL)))),
+    CONSTRAINT eliminacion_acta_firma_forma_check CHECK (((estado <> 'firmado'::text) OR ((firma_id IS NOT NULL) AND (firmado_file_id IS NOT NULL) AND (firmado_at IS NOT NULL)))),
     CONSTRAINT eliminacion_acta_firma_pkey PRIMARY KEY (lote_id),
     CONSTRAINT eliminacion_acta_firma_lote_id_fkey FOREIGN KEY (lote_id) REFERENCES eliminacion_acta(lote_id) ON DELETE CASCADE
 );

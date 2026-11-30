@@ -208,7 +208,6 @@ def _pdf_record(file_id: uuid.UUID) -> dict:
         filename="oficio.pdf",
         mime_type="application/pdf",
         sha256=_PDF_SHA256,
-        object_key=f"{file_id}/oficio.pdf",
     )
 
 

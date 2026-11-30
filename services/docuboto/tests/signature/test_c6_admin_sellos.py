@@ -93,7 +93,7 @@ async def test_lista_con_total_y_campos_content_free(client_with_conn, _clearanc
     assert item["situaciones"] == ["por_vencer", "sin_revocacion"] and item["dias_restantes"] == 72
     assert item["objeto_reservado"] is False and item["objeto_tipo"] == "indice"
     # content-free: ni asunto ni XML ni clave de storage
-    assert not {"asunto", "minio_key", "payload_xml", "xml"} & set(item)
+    assert not {"asunto", "xml_file_id", "payload_xml", "xml"} & set(item)
 
 
 @pytest.mark.asyncio

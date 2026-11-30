@@ -58,7 +58,7 @@ import uuid
 import asyncpg
 
 from docuboto.config import storage as settings
-from storage.core.minio_client import get_minio
+from storage.core import blobs
 from storage.repositories.file_repository import FileRepository, InvalidTenantSlugError
 from storage.repositories.preservacion_repository import PreservacionRepository
 from storage.services.pdfa import (
@@ -95,17 +95,7 @@ def looks_like_pdf(content: bytes) -> bool:
 class PdfaNonConformantError(Exception):
     """Modo estricto (`PRESERVATION_PDFA_INGEST_MODE=strict`): el contenido
     subido no es PDF/A conforme contra el perfil de ingesta -- la subida se
-    rechaza ANTES de tocar MinIO/BD. El router traduce esto a HTTP 422."""
-
-
-async def _download_object(minio, bucket: str, object_key: str) -> bytes:
-    obj = await minio.get_object(bucket, object_key)
-    try:
-        return await obj.read()
-    finally:
-        close = getattr(obj, "close", None)
-        if close is not None:
-            close()
+    rechaza ANTES de tocar disco/BD. El router traduce esto a HTTP 422."""
 
 
 async def validate_ingest_content(content: bytes) -> PdfaResult:
@@ -220,8 +210,7 @@ async def _run_ingest_validation(
         # corrida del worker -- nada que validar ni que persistir.
         return
 
-    minio = get_minio()
-    content = await _download_object(minio, record.bucket, record.object_key)
+    content = await blobs.get(record.sha256, slug=tenant_slug)
     if not looks_like_pdf(content):
         # Defensa en profundidad: ya se comprobó antes de programar la
         # tarea (`StorageService.upload`), pero el objeto pudo cambiar

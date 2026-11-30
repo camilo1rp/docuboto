@@ -69,7 +69,7 @@ def _barrer(conn: AsyncMock, *, worm):
 def _fila_pendiente(**extra) -> dict:
     return {
         "lote_id": LOTE,
-        "minio_key_firmado": "k",
+        "firmado_file_id": "k",
         "worm_reconcile_intentos": 0,
         **extra,
     }

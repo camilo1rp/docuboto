@@ -17,7 +17,7 @@ CREATE TABLE expediente_indice (
     num_documentos integer NOT NULL,
     estado text DEFAULT 'vigente'::text NOT NULL,
     firma_id uuid,
-    minio_key_firmado text,
+    firmado_file_id uuid,
     generado_por text,
     generado_ts timestamp with time zone DEFAULT now() NOT NULL,
     reconcile_intentos integer DEFAULT 0 NOT NULL,

@@ -72,9 +72,12 @@ async def test_una_fase_que_falla_no_impide_las_siguientes(monkeypatch) -> None:
     monkeypatch.setattr(barrido, "drenar_callbacks_diferidos", AsyncMock(return_value=0))
     monkeypatch.setattr(barrido.events, "purgar", AsyncMock(return_value=0))
     monkeypatch.setattr(barrido.dead_letter, "purgar_terminales", AsyncMock(return_value=0))
+    blobs = AsyncMock(return_value=3)
+    monkeypatch.setattr(barrido.storage_api, "purge_unreferenced_blobs", blobs)
     r = await barrido.barrer_tenant("demo")
     assert r == {
         "huerfanos": 0,
+        "blobs_huerfanos": 3,
         "lotes_reanudados": 2,
         "lotes_retirados": 5,
         "eventos_purgados": 0,
@@ -82,6 +85,7 @@ async def test_una_fase_que_falla_no_impide_las_siguientes(monkeypatch) -> None:
         "callbacks_diferidos": 0,
     }
     purga.assert_awaited_once()
+    blobs.assert_awaited_once_with(tenant_slug="demo")
     reanuda.assert_awaited_once()
 
 
@@ -91,8 +95,11 @@ async def test_si_otra_replica_tiene_la_purga_no_se_purga_pero_si_se_reanudan_lo
     monkeypatch.setattr(barrido, "acquire_tenant", _acquire(conn))
     purga = AsyncMock()
     monkeypatch.setattr(barrido.ImportHuerfanosService, "purgar", purga)
+    blobs = AsyncMock()
+    monkeypatch.setattr(barrido.storage_api, "purge_unreferenced_blobs", blobs)
     monkeypatch.setattr(barrido.BatchService, "reanudar_interrumpidos", AsyncMock(return_value=1))
     monkeypatch.setattr(barrido.BatchService, "purgar_lotes_antiguos", AsyncMock(return_value=0))
     r = await barrido.barrer_tenant("demo")
     purga.assert_not_awaited()
+    blobs.assert_not_awaited()
     assert r["lotes_reanudados"] == 1

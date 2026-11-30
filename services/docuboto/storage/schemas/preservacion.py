@@ -246,7 +246,7 @@ class RetentionMixin(BaseModel):
 class AipDocInput(BaseModel):
     """Un documento a incluir en el AIP.
 
-    `file_id` localiza el objeto REAL en `files` (bucket -documents) — storage
+    `file_id` localiza el objeto REAL en `files` (blob en disco) — storage
     resuelve `object_key`/`sha256` registrado a partir de él. `valor_huella` NO
     existe en este esquema: la fixity del AIP real (Increment B) SIEMPRE se
     recalcula sobre los bytes descargados de MinIO, nunca se confía en un hash
@@ -504,7 +504,7 @@ class ProtegerIndiceRequest(RetentionMixin):
     `tipo='indice'`) aunque hoy sirve a ambos artefactos vía `/proteger-artefacto`.
 
     El `object_key`/bucket/hash conocido se resuelven internamente a partir de
-    `file_id` (la fila de `files` en el bucket -documents) — el llamador NO puede
+    `file_id` (la fila de `files`, su blob en disco) — el llamador NO puede
     declarar un hash arbitrario; storage-service recalcula el SHA-256 y lo
     contrasta contra el registrado al momento de la subida original (fixity).
 

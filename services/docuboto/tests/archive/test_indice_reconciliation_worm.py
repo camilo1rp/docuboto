@@ -44,7 +44,7 @@ def _worm_pending_row(**overrides) -> dict:
     base = {
         "id": uuid.uuid4(),
         "expediente_id": uuid.uuid4(),
-        "minio_key_firmado": f"{uuid.uuid4()}/indice.xml",
+        "firmado_file_id": uuid.uuid4(),
         "worm_reconcile_intentos": 0,
         "worm_reconcile_agotado": False,
         "worm_reconcile_ultimo_error": None,

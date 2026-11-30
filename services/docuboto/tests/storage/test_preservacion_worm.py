@@ -69,7 +69,6 @@ def _file_record(file_id: uuid.UUID) -> dict:
         filename="indice.xml",
         mime_type="application/xml",
         sha256=_INDICE_SHA256,
-        object_key=f"{file_id}/indice.xml",
     )
 
 
@@ -105,7 +104,7 @@ async def test_proteger_indice_happy_path(client_with_conn) -> None:
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-1", object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-1", object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [
@@ -134,7 +133,7 @@ async def test_proteger_indice_happy_path(client_with_conn) -> None:
 
     put_call = mock_minio.put_object.await_args
     assert put_call.args[0] == f"orpycamcp-{TENANT_SLUG}-preservation"
-    assert put_call.args[1] == record["object_key"]
+    assert put_call.args[1] == f"{record['id']}/{record['filename']}"
     retention = put_call.kwargs["retention"]
     assert retention.mode == "COMPLIANCE"
     assert retention.retain_until_date == datetime(2031, 1, 1, tzinfo=UTC)
@@ -178,7 +177,7 @@ async def test_proteger_indice_happy_path_direct_retain_until(client_with_conn) 
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-1", object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-1", object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [
@@ -240,7 +239,7 @@ async def test_proteger_indice_provisions_bucket_when_absent(client_with_conn) -
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(object_key=record["object_key"])
+    worm_row = make_worm_row(object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [
@@ -335,7 +334,7 @@ async def test_proteger_indice_canonicalizes_expediente_id_whitespace(client_wit
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP  RARO", object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP  RARO", object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [
@@ -419,7 +418,7 @@ async def test_proteger_indice_bucket_name_derived_from_tenant_arg_not_body(clie
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(object_key=record["object_key"])
+    worm_row = make_worm_row(object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [
@@ -502,7 +501,7 @@ async def test_proteger_indice_second_call_different_expediente_is_not_idempoten
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-2", object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-2", object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [
@@ -530,7 +529,7 @@ async def test_protect_index_as_system_uses_system_actor(client_with_conn) -> No
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-3", object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-3", object_key=f"{record['id']}/{record['filename']}")
 
     mock_conn.fetchrow.side_effect = [
         None,
@@ -609,7 +608,7 @@ async def test_proteger_indice_acquires_and_releases_advisory_lock(client_with_c
     _client, mock_conn, mock_minio = client_with_conn
     file_id = uuid.uuid4()
     record = _file_record(file_id)
-    worm_row = make_worm_row(expediente_id="EXP-1", object_key=record["object_key"])
+    worm_row = make_worm_row(expediente_id="EXP-1", object_key=f"{record['id']}/{record['filename']}")
 
     _grant_permission(mock_conn)
     mock_conn.fetchrow.side_effect = [

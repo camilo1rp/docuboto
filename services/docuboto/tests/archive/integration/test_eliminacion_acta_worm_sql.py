@@ -66,9 +66,9 @@ async def _acta(
     )
     if estado == "firmado":
         await conn.execute(
-            "INSERT INTO eliminacion_acta_firma (lote_id, estado, firma_id, minio_key_firmado, "
+            "INSERT INTO eliminacion_acta_firma (lote_id, estado, firma_id, firmado_file_id, "
             "firmado_at, worm_protegido_at, worm_reconcile_agotado, worm_reconcile_proximo_at) "
-            "VALUES ($1, 'firmado', gen_random_uuid(), 'k/a.xml', now(), "
+            "VALUES ($1, 'firmado', gen_random_uuid(), gen_random_uuid(), now(), "
             "CASE WHEN $2 THEN now() END, $3, $4)",
             lote_id,
             protegido,

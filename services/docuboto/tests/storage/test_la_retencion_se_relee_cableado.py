@@ -86,7 +86,7 @@ async def test_proteger_aborta_y_no_asienta_si_el_almacen_no_cumple(
         None,  # sin protección previa
         make_file_record(
             file_id=file_id, filename="acta.xml", mime_type="application/xml",
-            sha256=_SHA, object_key=f"{file_id}/acta.xml",
+            sha256=_SHA,
         ),
         make_worm_row(expediente_id="EXP-1", tipo="acta_transferencia"),  # NO debe consumirse
     ]
@@ -151,7 +151,7 @@ async def test_empaquetar_aip_aborta_y_no_asienta_si_el_almacen_no_cumple(
     mock_conn.fetchrow.side_effect = [
         make_file_record(
             file_id=doc_id, filename="oficio.pdf", mime_type="application/pdf",
-            sha256=hashlib.sha256(contenido).hexdigest(), object_key=f"{doc_id}/oficio.pdf",
+            sha256=hashlib.sha256(contenido).hexdigest(),
         ),
         None,  # idempotencia
     ]

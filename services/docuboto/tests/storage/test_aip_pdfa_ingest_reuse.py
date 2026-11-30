@@ -80,7 +80,6 @@ def _pdf_record(
         filename="oficio.pdf",
         mime_type="application/pdf",
         sha256=_PDF_SHA256,
-        object_key=f"{file_id}/oficio.pdf",
         pdfa_status=pdfa_status,
         pdfa_profile=pdfa_profile,
         pdfa_checked_at=pdfa_checked_at,

@@ -103,7 +103,7 @@ def _acta_row(*, firma_estado="pendiente_firma", last_error=None) -> dict:
         "generado_at": datetime(2026, 8, 29, tzinfo=UTC),
         "firma_estado": firma_estado,
         "firma_id": uuid.uuid4() if firma_estado == "firmado" else None,
-        "minio_key_firmado": "k" if firma_estado == "firmado" else None,
+        "firmado_file_id": "k" if firma_estado == "firmado" else None,
         "xades_level": "XAdES-B" if firma_estado == "firmado" else None,
         "acreditado": False,
         "last_error": last_error,
@@ -121,7 +121,7 @@ def _acta_row(*, firma_estado="pendiente_firma", last_error=None) -> dict:
 
 class _Firmada:
     firma_id = uuid.uuid4()
-    minio_key_firmado = "acta-eliminacion-x-firmado.xml"
+    firmado_file_id = "acta-eliminacion-x-firmado.xml"
     xades_level = "XAdES-B"
     acreditado = False
 
@@ -512,7 +512,7 @@ async def test_un_lote_sin_acta_todavia_da_404(client_with_conn) -> None:
 
 @pytest.mark.asyncio
 async def test_una_firma_SIN_artefacto_no_se_marca_firmada(client_with_conn) -> None:
-    """Lo destapó mypy, no un test: `minio_key_firmado` es `str | None` y el
+    """Lo destapó mypy, no un test: `firmado_file_id` es `str | None` y el
     código lo daba por presente. Un acta «firmada» cuyo XML firmado no está en
     ninguna parte no se podría verificar nunca más — y el CHECK de la 048 la
     rechazaría con un error opaco. Se trata como fallo del sellado, con motivo.
@@ -520,7 +520,7 @@ async def test_una_firma_SIN_artefacto_no_se_marca_firmada(client_with_conn) -> 
 
     class _SinArtefacto:
         firma_id = uuid.uuid4()
-        minio_key_firmado = None
+        firmado_file_id = None
         xades_level = "XAdES-B"
         acreditado = False
 
@@ -625,7 +625,7 @@ async def test_el_acta_firmada_se_protege_bajo_WORM_como_propiedad_del_LOTE(
 
 @pytest.mark.asyncio
 async def test_el_file_id_se_DERIVA_del_artefacto_firmado(client_with_conn) -> None:
-    """Frontera de confianza: sale de `minio_key_firmado` (`"{file_id}/…"`),
+    """Frontera de confianza: sale de `firmado_file_id` (`"{file_id}/…"`),
     nunca de una entrada externa."""
     client, mock_conn = client_with_conn
     _entorno_firmada(mock_conn)
@@ -745,12 +745,12 @@ async def test_la_guarda_del_cableado_no_protege_un_acta_sin_firmar() -> None:
 
     servicio = ArchiveService(MagicMock(), "demo")
     servicio._repo = MagicMock()
-    # La fila lleva `minio_key_firmado` A PROPÓSITO: sin él, el que corta es
+    # La fila lleva `firmado_file_id` A PROPÓSITO: sin él, el que corta es
     # otro guard ("no hay artefacto") y este test pasaría aunque la condición
     # sobre el estado de la firma desapareciera — que es justo lo que pasó la
     # primera vez que lo escribí.
     fila = _acta_row(firma_estado="pendiente_firma")
-    fila["minio_key_firmado"] = "k"
+    fila["firmado_file_id"] = "k"
     servicio._repo.get_acta_eliminacion = AsyncMock(return_value=fila)
 
     with _worm(_WormOk()) as proteger:

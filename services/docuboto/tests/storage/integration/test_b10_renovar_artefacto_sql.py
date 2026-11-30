@@ -25,6 +25,7 @@ import asyncpg
 import pytest
 
 import storage.services.preservation_worm_service as svc_module
+from storage.core import blobs
 from storage.repositories.preservacion_repository import PreservacionRepository
 from storage.repositories.preservacion_worm_repository import PreservacionWormRepository
 from storage.schemas.preservacion import RenovarArtefactoRequest
@@ -77,10 +78,11 @@ async def _file(
     conn: asyncpg.Connection, slug: str, file_id: uuid.UUID, nombre: str, mime: str = "application/xml"
 ) -> None:
     await conn.execute(f'SET search_path = "{_schema(slug)}"')
+    await blobs.put(_XML, slug=slug)
     await conn.execute(
-        "INSERT INTO files (id, filename, mime_type, file_size, sha256, bucket, object_key)"
-        " VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        file_id, nombre, mime, len(_XML), _SHA, f"orpycamcp-{slug}-documents", f"{file_id}/{nombre}",
+        "INSERT INTO files (id, filename, mime_type, file_size, sha256)"
+        " VALUES ($1, $2, $3, $4, $5)",
+        file_id, nombre, mime, len(_XML), _SHA,
     )
 
 

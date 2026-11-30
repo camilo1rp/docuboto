@@ -12,15 +12,15 @@ storage-service — FastAPI application factory.
 
 Responsibilities:
 - File upload/download for radicado anexos (attachments)
-- SHA-256 deduplication per tenant to avoid redundant MinIO storage
-- Presigned URL generation — the service never proxies file bytes
-- Tenant-isolated storage: PostgreSQL schema per tenant + MinIO bucket per tenant
+- SHA-256 deduplication per author; the bytes live on local disk,
+  content-addressed (`storage.core.blobs`, ADR-050)
+- Tenant-isolated storage: PostgreSQL schema per tenant + a disk tree per tenant
 """
 
 import logging
 
 from docuboto.config import storage as settings
-from storage.core.minio_client import get_minio
+from storage.core import blobs
 from storage.routers.preservacion import router as preservacion_router
 from storage.routers.storage import router as storage_router
 from storage.services.storage_service import StorageService
@@ -28,17 +28,14 @@ from storage.services.storage_service import StorageService
 logger = logging.getLogger(__name__)
 
 
-async def _descargar_para_migracion(record) -> bytes:
+def _descargar_para_migracion(slug: str):
     """Los bytes del origen. Mismo camino que la ruta manual del router: el job
-    decide a QUIÉN le toca migrar, no cómo se hablan MinIO y la tabla."""
-    minio = get_minio()
-    respuesta = await minio.get_object(record.bucket, record.object_key)
-    try:
-        return await respuesta.read()
-    finally:
-        close = getattr(respuesta, "close", None)
-        if close:
-            close()
+    decide a QUIÉN le toca migrar, no cómo se lee el disco."""
+
+    async def _descargar(record) -> bytes:
+        return await blobs.get(record.sha256, slug=slug)
+
+    return _descargar
 
 
 def _subir_para_migracion(conn, slug: str):

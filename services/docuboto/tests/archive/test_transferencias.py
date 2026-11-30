@@ -821,7 +821,7 @@ def _acta_firma_row(**kw) -> dict:
         "transferencia_id": uuid.uuid4(),
         "estado": "pendiente_firma",
         "firma_id": None,
-        "minio_key_firmado": None,
+        "firmado_file_id": None,
         "xades_level": None,
         "acreditado": False,
         "last_error": None,

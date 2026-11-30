@@ -34,12 +34,13 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from pathlib import Path
 
 import asyncpg
 import pytest
 from orpycamcp_common.database import tenant_schema
 
+from docuboto.config import storage as storage_settings
 from storage.repositories.file_repository import FileRepository
 from storage.services.storage_service import StorageService
 
@@ -49,14 +50,6 @@ pytestmark = pytest.mark.integration
 
 _CONTENT = b"contenido real de un anexo (itest slug guionado)"
 _SHA256 = hashlib.sha256(_CONTENT).hexdigest()
-
-
-def _make_mock_minio() -> MagicMock:
-    minio = MagicMock()
-    minio.bucket_exists = AsyncMock(return_value=True)
-    minio.make_bucket = AsyncMock()
-    minio.put_object = AsyncMock(return_value=MagicMock(version_id="v1"))
-    return minio
 
 
 @pytest.mark.integration
@@ -74,8 +67,6 @@ async def test_file_repository_accepts_hyphenated_slug_and_writes_normalized_sch
         mime_type="application/pdf",
         file_size=len(_CONTENT),
         sha256=_SHA256,
-        bucket=f"orpycamcp-{slug}-documents",
-        object_key=f"{file_id}/oficio.pdf",
         uploaded_by=None,
     )
 
@@ -94,7 +85,7 @@ async def test_file_repository_accepts_hyphenated_slug_and_writes_normalized_sch
         assert "-" not in schema, "el schema normalizado no debe conservar guiones"
         await verify_conn.execute(f'SET search_path = "{schema}"')
         row = await verify_conn.fetchrow(
-            "SELECT sha256, bucket FROM files WHERE id = $1", file_id
+            "SELECT sha256 FROM files WHERE id = $1", file_id
         )
     finally:
         await verify_conn.execute("SET search_path = public")
@@ -102,7 +93,6 @@ async def test_file_repository_accepts_hyphenated_slug_and_writes_normalized_sch
 
     assert row is not None
     assert row["sha256"] == _SHA256
-    assert row["bucket"] == f"orpycamcp-{slug}-documents"
 
 
 @pytest.mark.integration
@@ -111,33 +101,29 @@ async def test_storage_service_upload_end_to_end_with_hyphenated_tenant(
 ) -> None:
     """`StorageService.upload` (el camino REAL que ejercita `POST
     /storage/upload`, ver `storage/routers/storage.py::upload_file`) de punta a
-    punta para un tenant con slug guionado. MinIO mockeado -- lo que se
-    prueba aquí es que `FileRepository` (envuelto por `StorageService`) ya
-    no rechaza el slug crudo, y que la fila aterriza en el schema correcto,
-    no la subida física a un MinIO real."""
+    punta para un tenant con slug guionado: `FileRepository` (envuelto por
+    `StorageService`) no rechaza el slug crudo, la fila aterriza en el schema
+    correcto y el blob en el directorio del slug CRUDO (ADR-050)."""
     slug, conn = tenant_ctx
     assert "-" in slug
 
-    mock_minio = _make_mock_minio()
     service = StorageService(conn, slug)  # no debe lanzar InvalidTenantSlugError
 
-    with patch("storage.services.storage_service.get_minio", return_value=mock_minio):
-        response, created, schedule_pdfa = await service.upload(
-            filename="contrato.docx",
-            mime_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            content=_CONTENT,
-            uploaded_by=None,
-        )
+    response, created, schedule_pdfa = await service.upload(
+        filename="contrato.docx",
+        mime_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        content=_CONTENT,
+        uploaded_by=None,
+    )
 
     assert created is True
     assert schedule_pdfa is False  # no es PDF -- el gate PDF/A nunca se activa
     assert response.sha256 == _SHA256
 
-    # `put_object` se llamó con el bucket derivado del slug CRUDO (el bucket
-    # de MinIO, a diferencia del schema de Postgres, no se normaliza).
-    mock_minio.put_object.assert_awaited_once()
-    bucket_arg = mock_minio.put_object.await_args.args[0]
-    assert bucket_arg == f"orpycamcp-{slug}-documents"
+    # El blob vive bajo el slug CRUDO (el directorio, a diferencia del schema
+    # de Postgres, no se normaliza).
+    ruta = Path(storage_settings.data_dir) / slug / _SHA256[:2] / _SHA256
+    assert ruta.read_bytes() == _CONTENT
 
     # La fila vive en el schema NORMALIZADO -- confirmación end-to-end de
     # que `StorageService`/`FileRepository` quedan reparados para tenants

@@ -11,7 +11,7 @@
 Tests del gate WORM en `StorageService.purge_for_disposition` (E10 Increment A,
 PIEZA 5). `purge_for_disposition` todavía no está expuesto por ningún router (E04
 disposición final es un roadmap item pendiente de integrar) — se ejercita
-directamente vía la capa de servicio, con `conn`/MinIO mockeados por completo.
+directamente vía la capa de servicio, con `conn` mockeado y la recolección del blob interceptada.
 """
 
 from __future__ import annotations
@@ -47,16 +47,15 @@ async def test_purge_blocked_while_retain_until_is_future() -> None:
     )
     conn.fetchrow.side_effect = [record, active_lock]
 
-    with patch("storage.services.storage_service.get_minio") as get_minio_mock:
-        minio = MagicMock()
-        minio.remove_object = AsyncMock()
-        get_minio_mock.return_value = minio
+    with patch(
+        "storage.services.storage_service.blobs.recolectar", new_callable=AsyncMock
+    ) as recolectar:
 
         service = StorageService(conn, TENANT_SLUG)
         with pytest.raises(WormLockActiveError):
             await service.purge_for_disposition(file_id, "EXP-1", reason="disposicion_final")
 
-        minio.remove_object.assert_not_awaited()
+        recolectar.assert_not_awaited()
 
     # Traza en audit_log de la purga bloqueada.
     insert_calls = [
@@ -80,16 +79,15 @@ async def test_purge_blocked_by_legal_hold_even_if_retain_until_past() -> None:
     )
     conn.fetchrow.side_effect = [record, active_lock]
 
-    with patch("storage.services.storage_service.get_minio") as get_minio_mock:
-        minio = MagicMock()
-        minio.remove_object = AsyncMock()
-        get_minio_mock.return_value = minio
+    with patch(
+        "storage.services.storage_service.blobs.recolectar", new_callable=AsyncMock
+    ) as recolectar:
 
         service = StorageService(conn, TENANT_SLUG)
         with pytest.raises(WormLockActiveError):
             await service.purge_for_disposition(file_id, "EXP-2", reason="disposicion_final")
 
-        minio.remove_object.assert_not_awaited()
+        recolectar.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -108,16 +106,15 @@ async def test_purge_blocked_by_aip_type_worm_row() -> None:
     )
     conn.fetchrow.side_effect = [record, active_lock]
 
-    with patch("storage.services.storage_service.get_minio") as get_minio_mock:
-        minio = MagicMock()
-        minio.remove_object = AsyncMock()
-        get_minio_mock.return_value = minio
+    with patch(
+        "storage.services.storage_service.blobs.recolectar", new_callable=AsyncMock
+    ) as recolectar:
 
         service = StorageService(conn, TENANT_SLUG)
         with pytest.raises(WormLockActiveError):
             await service.purge_for_disposition(file_id, "EXP-AIP", reason="disposicion_final")
 
-        minio.remove_object.assert_not_awaited()
+        recolectar.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -131,16 +128,17 @@ async def test_purge_allowed_once_worm_lock_expired() -> None:
     conn.execute.side_effect = None
     conn.execute.return_value = "DELETE 1"
 
-    with patch("storage.services.storage_service.get_minio") as get_minio_mock:
-        minio = MagicMock()
-        minio.remove_object = AsyncMock()
-        get_minio_mock.return_value = minio
+    with patch(
+        "storage.services.storage_service.blobs.recolectar", new_callable=AsyncMock
+    ) as recolectar:
 
         service = StorageService(conn, TENANT_SLUG)
         purged = await service.purge_for_disposition(file_id, "EXP-3", reason="disposicion_final")
 
         assert purged is True
-        minio.remove_object.assert_awaited_once_with(record["bucket"], record["object_key"])
+        # El blob se recolecta tras el commit, por su huella (ADR-050).
+        recolectar.assert_awaited_once()
+        assert recolectar.await_args.args[1] == record["sha256"]
 
 
 @pytest.mark.asyncio
@@ -157,10 +155,9 @@ async def test_purge_canonicalizes_expediente_id_before_gate_query() -> None:
     )
     conn.fetchrow.side_effect = [record, active_lock]
 
-    with patch("storage.services.storage_service.get_minio") as get_minio_mock:
-        minio = MagicMock()
-        minio.remove_object = AsyncMock()
-        get_minio_mock.return_value = minio
+    with patch(
+        "storage.services.storage_service.blobs.recolectar", new_callable=AsyncMock
+    ):
 
         service = StorageService(conn, TENANT_SLUG)
         with pytest.raises(WormLockActiveError):
@@ -179,10 +176,9 @@ async def test_purge_not_found_returns_false_without_worm_query() -> None:
     conn = _mock_conn()
     conn.fetchrow.return_value = None
 
-    with patch("storage.services.storage_service.get_minio") as get_minio_mock:
-        minio = MagicMock()
-        minio.remove_object = AsyncMock()
-        get_minio_mock.return_value = minio
+    with patch(
+        "storage.services.storage_service.blobs.recolectar", new_callable=AsyncMock
+    ) as recolectar:
 
         service = StorageService(conn, TENANT_SLUG)
         purged = await service.purge_for_disposition(
@@ -190,7 +186,7 @@ async def test_purge_not_found_returns_false_without_worm_query() -> None:
         )
 
         assert purged is False
-        minio.remove_object.assert_not_awaited()
+        recolectar.assert_not_awaited()
 
     # Solo 1 fetchrow (get_by_id_any_state) — active_lock_for_expediente no se llamó.
     assert conn.fetchrow.call_count == 1
@@ -211,10 +207,9 @@ async def test_purge_passes_control_instrument_tipos_to_gate_query() -> None:
     vista_de_citas(conn)
     conn.execute.return_value = "DELETE 1"
 
-    with patch("storage.services.storage_service.get_minio") as get_minio_mock:
-        minio = MagicMock()
-        minio.remove_object = AsyncMock()
-        get_minio_mock.return_value = minio
+    with patch(
+        "storage.services.storage_service.blobs.recolectar", new_callable=AsyncMock
+    ):
 
         service = StorageService(conn, TENANT_SLUG)
         purged = await service.purge_for_disposition(file_id, "EXP-CI", reason="disposicion_final")
@@ -244,10 +239,9 @@ async def test_purge_blocked_by_acta_transferencia_legal_hold() -> None:
     )
     conn.fetchrow.side_effect = [record, active_lock]
 
-    with patch("storage.services.storage_service.get_minio") as get_minio_mock:
-        minio = MagicMock()
-        minio.remove_object = AsyncMock()
-        get_minio_mock.return_value = minio
+    with patch(
+        "storage.services.storage_service.blobs.recolectar", new_callable=AsyncMock
+    ) as recolectar:
 
         service = StorageService(conn, TENANT_SLUG)
         with pytest.raises(WormLockActiveError):
@@ -255,4 +249,4 @@ async def test_purge_blocked_by_acta_transferencia_legal_hold() -> None:
                 file_id, "EXP-ACTA-HOLD", reason="disposicion_final"
             )
 
-        minio.remove_object.assert_not_awaited()
+        recolectar.assert_not_awaited()

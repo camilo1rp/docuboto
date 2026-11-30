@@ -42,7 +42,10 @@ def _patch_audit(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     return mock_append
 
 
-def _patch_upload(monkeypatch: pytest.MonkeyPatch, *, key: str = "file-id/acta-firmado.xml") -> AsyncMock:
+_FILE_ID = uuid.UUID("00000000-0000-0000-0000-0000000000f1")
+
+
+def _patch_upload(monkeypatch: pytest.MonkeyPatch, *, key: uuid.UUID = _FILE_ID) -> AsyncMock:
     mock = AsyncMock(return_value=key)
     monkeypatch.setattr("signature.services.personal_signing.storage_api.upload_signed_xml", mock)
     return mock
@@ -111,7 +114,7 @@ async def test_sign_personal_ok_produces_xades_personal_and_uploads(
     async def _fetchrow_router(query, *args, **kwargs):
         if "INSERT INTO firma" in query:
             captured_insert["provider"] = args[7]
-            captured_insert["minio_key_firmado"] = args[10]
+            captured_insert["firmado_file_id"] = args[10]
             captured_insert["tipo_firma"] = args[13]
             row = {
                 "id": args[0],
@@ -125,7 +128,7 @@ async def test_sign_personal_ok_produces_xades_personal_and_uploads(
                 "sello_tiempo": args[8],
                 "created_at": args[8],
                 "certificado_pem": args[9],
-                "minio_key_firmado": args[10],
+                "firmado_file_id": args[10],
                 "nivel_conformidad": args[11],
                 "xades_level": args[12],
                 "tipo_firma": args[13],
@@ -156,7 +159,7 @@ async def test_sign_personal_ok_produces_xades_personal_and_uploads(
     assert body["provider"] == "xades_personal"
     assert body["tipo_firma"] == "personal"
     assert body["acreditado"] is False
-    assert body["minio_key_firmado"] == "file-id/acta-firmado.xml"
+    assert body["firmado_file_id"] == str(_FILE_ID)
 
     assert captured_insert["provider"] == "xades_personal"
     assert captured_insert["tipo_firma"] == "personal"

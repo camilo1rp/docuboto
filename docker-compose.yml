@@ -21,6 +21,8 @@ volumes:
   # cuando la migración a RustFS esté asentada y alguien lo decida a sabiendas.
   minio-data:
   objectstore-data:
+  # Los bytes de cada archivo (ADR-050): `{slug}/{aa}/{sha256}`.
+  app-data:
 
 # Migraciones al arrancar en DESARROLLO (C19, ADR-041, ADR-053): la app
 # espera a `migrate-docuboto`, el único migrador (imagen `app`,
@@ -129,7 +131,8 @@ services:
   # ─── Aplicación (ADR-047) ─────────────────────────────────────────────────────
   # Un proceso: los nueve paquetes de dominio, sus bucles de fondo y los
   # consumidores de eventos sobre PostgreSQL (ADR-049), y el emisor de
-  # identidad (ADR-048). El almacén sigue hasta ADR-050.
+  # identidad (ADR-048). Los bytes viven en el volumen `app-data` (ADR-050);
+  # el almacén S3 queda para la preservación.
 
   app:
     image: orpycamcp/app:dev
@@ -150,6 +153,7 @@ services:
       - MINIO_ACCESS_KEY=orpycamcp
       - MINIO_SECRET_KEY=orpycamcp_dev
       - MINIO_USE_SSL=false
+      - DATA_DIR=/data/blobs
       - RENDER_ENGINE=${RENDER_ENGINE:-weasyprint}
       # Bucles que antes corrían en el `worker` (ADR-047).
       - FORMAT_MIGRATION_ENABLED=${FORMAT_MIGRATION_ENABLED:-true}
@@ -183,6 +187,7 @@ services:
       - SIGNER_OCSP_ENABLED=${SIGNER_OCSP_ENABLED:-true}
       - SIGNER_OCSP_REQUIRE=${SIGNER_OCSP_REQUIRE:-false}
     volumes:
+      - app-data:/data
       - ./secrets/signing:/run/secrets/signing:ro
       - ./secrets/tsa:/run/secrets/tsa:ro
       - ./secrets/ca-users-public:/run/secrets/ca-users-public:ro

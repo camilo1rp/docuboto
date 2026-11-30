@@ -56,7 +56,7 @@ def _personal_row(**kw) -> dict:
         "rol": "recibe",
         "firmante_id": USER_ID,
         "firma_id": uuid.uuid4(),
-        "minio_key_firmado": "file-id/acta-personal-firmado.xml",
+        "firmado_file_id": uuid.UUID("4e1193fb-aa62-5c86-8cff-bfa835d6f41c"),
         "xades_level": "XAdES-T",
         "ca_fingerprint": None,
         "acreditado": False,
@@ -69,7 +69,7 @@ def _personal_row(**kw) -> dict:
 def _signed_personal(**kw) -> SignedPersonal:
     base = dict(
         firma_id=uuid.uuid4(),
-        minio_key_firmado="file-id/acta-personal-firmado.xml",
+        firmado_file_id=uuid.UUID("4e1193fb-aa62-5c86-8cff-bfa835d6f41c"),
         xades_level="XAdES-T",
         acreditado=False,
         certificado_fingerprint="ab:cd",
@@ -127,7 +127,7 @@ async def test_insert_acta_firma_personal_uses_on_conflict_do_nothing() -> None:
             "rol": "recibe",
             "firmante_id": USER_ID,
             "firma_id": uuid.uuid4(),
-            "minio_key_firmado": "k/x.xml",
+            "firmado_file_id": uuid.UUID("973aef98-186a-5b05-ae94-af61f0030568"),
             "xades_level": "XAdES-T",
             "ca_fingerprint": None,
             "acreditado": False,
@@ -151,7 +151,7 @@ async def test_insert_acta_firma_personal_lost_race_returns_none() -> None:
             "rol": "recibe",
             "firmante_id": USER_ID,
             "firma_id": uuid.uuid4(),
-            "minio_key_firmado": None,
+            "firmado_file_id": None,
             "xades_level": None,
             "ca_fingerprint": None,
             "acreditado": False,
@@ -532,7 +532,7 @@ async def test_acta_verificacion_firmada_receptor_when_personal_present() -> Non
             transferencia_id=tid,
             estado="firmado",
             xades_level="XAdES-T",
-            minio_key_firmado="file-id/acta-firmado.xml",
+            firmado_file_id=uuid.UUID("b0105ba4-ea78-598f-bf12-d92653869aab"),
         ),
     ]
     # `get_expediente_by_id` consume `conn.fetch` PRIMERO (radicados del
@@ -841,7 +841,7 @@ async def test_acta_verificacion_firmada_remitente_only_entrega() -> None:
             transferencia_id=tid,
             estado="firmado",
             xades_level="XAdES-T",
-            minio_key_firmado="file-id/acta-firmado.xml",
+            firmado_file_id=uuid.UUID("b0105ba4-ea78-598f-bf12-d92653869aab"),
         ),
     ]
     conn.fetch.side_effect = [[], [_personal_row(transferencia_id=tid, rol="entrega")], []]  # + list_acta_firma_excepciones
@@ -888,7 +888,7 @@ async def test_acta_verificacion_firmada_completa_ambos_roles() -> None:
             transferencia_id=tid,
             estado="firmado",
             xades_level="XAdES-T",
-            minio_key_firmado="file-id/acta-firmado.xml",
+            firmado_file_id=uuid.UUID("b0105ba4-ea78-598f-bf12-d92653869aab"),
         ),
     ]
     conn.fetch.side_effect = [
@@ -949,7 +949,7 @@ async def test_acta_verificacion_auto_traslado_flag_cuando_mismo_firmante() -> N
             transferencia_id=tid,
             estado="firmado",
             xades_level="XAdES-T",
-            minio_key_firmado="file-id/acta-firmado.xml",
+            firmado_file_id=uuid.UUID("b0105ba4-ea78-598f-bf12-d92653869aab"),
         ),
     ]
     conn.fetch.side_effect = [
@@ -1077,7 +1077,7 @@ async def test_acta_verificacion_elaborador_firmado_ortogonal_a_completitud() ->
             transferencia_id=tid,
             estado="firmado",
             xades_level="XAdES-T",
-            minio_key_firmado="file-id/acta-firmado.xml",
+            firmado_file_id=uuid.UUID("b0105ba4-ea78-598f-bf12-d92653869aab"),
         ),
     ]
     conn.fetch.side_effect = [[], [_personal_row(transferencia_id=tid, rol="elabora")], []]  # + list_acta_firma_excepciones

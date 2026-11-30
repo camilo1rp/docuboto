@@ -205,14 +205,15 @@ graph LR
   `public.` in SQL.
 - Background tasks never reuse a request-scoped connection; they use `acquire_tenant(slug)`
   to get their own, so a pooled connection can't leak into another tenant.
-- Object storage mirrors the split with per-tenant buckets
-  (`…-{slug}-documents`, `…-{slug}-preservation`, `…-preservation-replica`).
+- File bytes mirror the split on disk: `{DATA_DIR}/{slug}/{aa}/{sha256}` (ADR-050,
+  `storage/core/blobs.py`). Preservation keeps per-tenant buckets
+  (`…-{slug}-preservation`, `…-preservation-replica`) until ADR-050's second PR.
 - `public.tenants` is the configuration row of the installation's entity. It has no lifecycle
   states (`status`, `provisioning_status` were removed with ADR-047): no suspended-entity veto,
   no conservation exemptions.
 - The entity is provisioned with `scripts/init-tenant.sh` / `scripts/init_tenant.py`, which
   apply the tenant migrations to the new schema and register the intelligence service account
-  in `public.auth_service_accounts`. The per-tenant buckets stay until ADR-050.
+  in `public.auth_service_accounts`. The per-tenant preservation buckets stay until ADR-050's second PR.
 
 ### 5.2 Authentication and identity (ADR-013, ADR-036, ADR-047, ADR-048)
 

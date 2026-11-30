@@ -81,7 +81,7 @@ CREATE TABLE transferencia_acta_firma (
     transferencia_id uuid NOT NULL,
     estado text DEFAULT 'pendiente_firma'::text NOT NULL,
     firma_id uuid,
-    minio_key_firmado text,
+    firmado_file_id uuid,
     xades_level text,
     acreditado boolean DEFAULT false NOT NULL,
     last_error text,
@@ -165,7 +165,7 @@ CREATE TABLE transferencia_acta_firma_personal (
     rol text NOT NULL,
     firmante_id uuid NOT NULL,
     firma_id uuid NOT NULL,
-    minio_key_firmado text,
+    firmado_file_id uuid,
     xades_level text,
     ca_fingerprint text,
     acreditado boolean DEFAULT false NOT NULL,
@@ -238,10 +238,10 @@ CREATE TABLE transferencia_acta_firma_excepcion (
     constancia_xml text,
     constancia_sha256 text,
     firma_id uuid,
-    minio_key_firmado text,
+    firmado_file_id uuid,
     xades_level text,
     firma_personal_id uuid,
-    minio_key_firmado_personal text,
+    firmado_personal_file_id uuid,
     xades_level_personal text,
     firma_personal_requerida boolean DEFAULT false NOT NULL,
     ordinal integer DEFAULT 1 NOT NULL,
@@ -262,13 +262,13 @@ CREATE TABLE transferencia_acta_firma_excepcion (
     fundamento_compromiso text,
     fundamento_compromiso_algoritmo text,
     sobre_firma_id uuid,
-    sobre_minio_key text,
+    sobre_file_id uuid,
     sobre_sha256 text,
     sobre_xades_level text,
     CONSTRAINT ck_firma_excepcion_declarante_no_es_la_parte CHECK ((declarada_por <> parte_id)),
-    CONSTRAINT ck_firma_excepcion_firma_personal_coherente CHECK ((((firma_personal_id IS NULL) = (minio_key_firmado_personal IS NULL)) AND ((NOT firma_personal_requerida) OR (firma_personal_id IS NOT NULL)))),
+    CONSTRAINT ck_firma_excepcion_firma_personal_coherente CHECK ((((firma_personal_id IS NULL) = (firmado_personal_file_id IS NULL)) AND ((NOT firma_personal_requerida) OR (firma_personal_id IS NOT NULL)))),
     CONSTRAINT ck_firma_excepcion_ordinal_coherente CHECK (((ordinal >= 1) AND ((ordinal = 1) = (sustituye_a IS NULL)))),
-    CONSTRAINT ck_firma_excepcion_sello_coherente CHECK ((((firma_id IS NULL) = (minio_key_firmado IS NULL)) AND ((firma_id IS NULL) = (constancia_xml IS NULL)) AND ((firma_id IS NULL) = (constancia_sha256 IS NULL)))),
+    CONSTRAINT ck_firma_excepcion_sello_coherente CHECK ((((firma_id IS NULL) = (firmado_file_id IS NULL)) AND ((firma_id IS NULL) = (constancia_xml IS NULL)) AND ((firma_id IS NULL) = (constancia_sha256 IS NULL)))),
     CONSTRAINT ck_firma_excepcion_v2_completa CHECK ((((ordinal = 1) OR (constancia_version >= 2)) AND ((constancia_version < 2) OR ((referencia_anexo_id IS NOT NULL) AND (referencia_radicado_numero IS NOT NULL) AND (referencia_anexo_sha256 IS NOT NULL) AND (declarante_fuente IS NOT NULL) AND (parte_fuente IS NOT NULL) AND (firma_id IS NOT NULL) AND ((constancia_version >= 3) OR ((fundamento_hmac IS NOT NULL) AND (fundamento_hmac_key_version IS NOT NULL) AND (fundamento_hmac_algoritmo IS NOT NULL))) AND ((constancia_version < 3) OR ((fundamento_sal IS NOT NULL) AND (octet_length(fundamento_sal) = 32) AND (fundamento_compromiso IS NOT NULL) AND (fundamento_compromiso_algoritmo = 'SHA-256-salted'::text))))))),
     CONSTRAINT transferencia_acta_firma_excepcion_fundamento_check CHECK ((length(btrim(fundamento)) >= 20)),
     CONSTRAINT transferencia_acta_firma_excepcion_motivo_check CHECK ((motivo = ANY (ARRAY['fallecimiento'::text, 'retiro'::text, 'incapacidad'::text, 'otro'::text]))),
@@ -307,7 +307,7 @@ COMMENT ON COLUMN transferencia_acta_firma_excepcion.fundamento_sal IS 'Sal alea
 
 COMMENT ON COLUMN transferencia_acta_firma_excepcion.fundamento_compromiso IS 'SHA-256(sal || texto_utf8) en hex (constancia v3). NULL en constancias v1/v2 (v2 usa fundamento_hmac, legado).';
 
-COMMENT ON COLUMN transferencia_acta_firma_excepcion.sobre_minio_key IS 'Clave en el almacén del sobre de revelación sellado (texto+sal del fundamento). NULL en constancias anteriores a la 064. Acceso solo mediado por archive-service (administración nivel 3, con asiento de lectura).';
+COMMENT ON COLUMN transferencia_acta_firma_excepcion.sobre_file_id IS 'files.id del sobre de revelación sellado (texto+sal del fundamento). NULL en constancias anteriores a la 064. Acceso solo mediado por archive-service (administración nivel 3, con asiento de lectura).';
 
 CREATE INDEX ix_transferencia_acta_firma_excepcion_transferencia ON transferencia_acta_firma_excepcion USING btree (transferencia_id);
 
@@ -352,10 +352,10 @@ CREATE TABLE transferencia_acta_firma_excepcion_revocacion (
     revocacion_xml text,
     revocacion_sha256 text,
     firma_id uuid,
-    minio_key_firmado text,
+    firmado_file_id uuid,
     xades_level text,
     firma_personal_id uuid,
-    minio_key_firmado_personal text,
+    firmado_personal_file_id uuid,
     xades_level_personal text,
     revocante_nombre text,
     revocante_cargo text,
@@ -368,11 +368,11 @@ CREATE TABLE transferencia_acta_firma_excepcion_revocacion (
     fundamento_compromiso_algoritmo text,
     causa text,
     sobre_firma_id uuid,
-    sobre_minio_key text,
+    sobre_file_id uuid,
     sobre_sha256 text,
     sobre_xades_level text,
     CONSTRAINT ck_firma_excepcion_revocacion_causa CHECK (((causa IS NULL) OR (causa = ANY (ARRAY['error_de_declaracion'::text, 'parte_puede_firmar'::text, 'otro'::text])))),
-    CONSTRAINT ck_firma_excepcion_revocacion_sello_coherente CHECK ((((firma_id IS NULL) = (minio_key_firmado IS NULL)) AND ((firma_id IS NULL) = (revocacion_xml IS NULL)) AND ((firma_id IS NULL) = (revocacion_sha256 IS NULL)) AND ((firma_personal_id IS NULL) = (minio_key_firmado_personal IS NULL)) AND ((firma_personal_id IS NULL) OR (firma_id IS NOT NULL)))),
+    CONSTRAINT ck_firma_excepcion_revocacion_sello_coherente CHECK ((((firma_id IS NULL) = (firmado_file_id IS NULL)) AND ((firma_id IS NULL) = (revocacion_xml IS NULL)) AND ((firma_id IS NULL) = (revocacion_sha256 IS NULL)) AND ((firma_personal_id IS NULL) = (firmado_personal_file_id IS NULL)) AND ((firma_personal_id IS NULL) OR (firma_id IS NOT NULL)))),
     CONSTRAINT ck_firma_excepcion_revocacion_v2_completa CHECK (((revocacion_version < 2) OR ((firma_id IS NOT NULL) AND (revocante_fuente IS NOT NULL) AND ((revocacion_version >= 3) OR ((fundamento_hmac IS NOT NULL) AND (fundamento_hmac_key_version IS NOT NULL) AND (fundamento_hmac_algoritmo IS NOT NULL))) AND ((revocacion_version < 3) OR ((fundamento_sal IS NOT NULL) AND (octet_length(fundamento_sal) = 32) AND (fundamento_compromiso IS NOT NULL) AND (fundamento_compromiso_algoritmo = 'SHA-256-salted'::text) AND (causa IS NOT NULL)))))),
     CONSTRAINT transferencia_acta_firma_excepcion_revocacion_fundamento_check CHECK ((length(btrim(fundamento)) >= 20)),
     CONSTRAINT transferencia_acta_firma_excepcion_revocacion_excepcion_id_key UNIQUE (excepcion_id),
@@ -386,7 +386,7 @@ COMMENT ON COLUMN transferencia_acta_firma_excepcion_revocacion.revocacion_xml I
 
 COMMENT ON COLUMN transferencia_acta_firma_excepcion_revocacion.causa IS 'Causa de la revocación (vocabulario cerrado): error_de_declaracion | parte_puede_firmar | otro. NULL en revocaciones anteriores a la 063.';
 
-COMMENT ON COLUMN transferencia_acta_firma_excepcion_revocacion.sobre_minio_key IS 'Clave en el almacén del sobre de revelación sellado de la revocación. NULL en revocaciones anteriores a la 064.';
+COMMENT ON COLUMN transferencia_acta_firma_excepcion_revocacion.sobre_file_id IS 'files.id del sobre de revelación sellado de la revocación. NULL en revocaciones anteriores a la 064.';
 
 -- Append-only for the application role.
 REVOKE UPDATE, DELETE ON TABLE transferencia_acta_firma_excepcion_revocacion FROM orpycamcp_app;
@@ -458,7 +458,7 @@ BEGIN
                    SELECT 1 FROM transferencia_acta_firma_excepcion_revocacion_worm w
                     WHERE w.revocacion_id = v_rev.id AND w.artefacto = 'personal'
                       AND w.worm_protegido_at IS NOT NULL))
-           OR (v_rev.sobre_minio_key IS NOT NULL AND NOT EXISTS (
+           OR (v_rev.sobre_file_id IS NOT NULL AND NOT EXISTS (
                    SELECT 1 FROM transferencia_acta_firma_excepcion_revocacion_worm w
                     WHERE w.revocacion_id = v_rev.id AND w.artefacto = 'sobre'
                       AND w.worm_protegido_at IS NOT NULL)) THEN

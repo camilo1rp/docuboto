@@ -252,3 +252,4 @@ async def tenant_ctx(
         )
         await db_conn.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
         await db_conn.execute("DELETE FROM public.schema_migrations WHERE schema_name = $1", schema)
+

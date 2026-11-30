@@ -18,6 +18,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `refactor(docuboto,storage,archive,signature,infra)!`: **ADR-050 (PR 1) — los bytes de trabajo viven en disco.**
+  *Por qué*: cada anexo vivía en el bucket `orpycamcp-{slug}-documents` de un RustFS en la misma máquina; ADR-050 deja en disco el conjunto de trabajo y reserva la nube para la réplica y el sellado.
+  *Qué cambia*:
+  - **`storage/core/blobs.py`.** Los bytes en `{DATA_DIR}/{slug}/{aa}/{sha256}` (volumen `app-data`), escritos de forma atómica. Subir, leer, el stream de descarga, el export y la lectura de origen de WORM/AIP/PDF/A leen el disco; el bucket `-documents` desaparece.
+  - **Bloques compartidos.** Dos filas de `files` con el mismo contenido comparten un bloque. La purga borra la fila y recolecta el blob después, solo si ninguna fila lo nombra; el barrido recoge los huérfanos (subidas revertidas) de más de una hora.
+  - **Claves → ids.** `minio_key_firmado`, `minio_key_firmado_personal`, `sobre_minio_key` y `minio_key` pasan a `firmado_file_id`, `firmado_personal_file_id`, `sobre_file_id` y `xml_file_id` (`uuid`), y entran en las referencias que impiden purgar un archivo citado.
+  - **Respaldo.** `backup.sh` incluye `archivos.tar` y exige el directorio de cada entidad activa; `restore.sh` lo repone.
+  - **Fuera.** `files.bucket`/`object_key`, el código muerto de URL prefirmadas, reemplazo de versiones y verificación de integridad por objeto.
+  - **Corrección.** `registrar_restauracion` remapea versiones en los buckets de preservación (antes buscaba `-documents` y nunca encontraba un objeto protegido).
+  *Impacto*: `!` por esquema editado en sitio (`reset-entorno.sh`) y nombres de columnas y de parámetros de `storage_api`. La preservación sigue en S3 hasta el PR 2.
+
 - `refactor(docuboto,workflow,signature,notification,knowledge,frontend,shared)!`: **ADR-049 §4 — una implementación y una consola para el dead-letter.**
   *Por qué*: el repositorio, la retención, la consola y la escritura del aparcamiento estaban copiados en workflow, signature y notification (y una cuarta escritura en la pasarela de inteligencia), con el mismo código y otro nombre de servicio; inteligencia no tenía consola y sus eventos aparcados no se veían.
   *Qué cambia*:

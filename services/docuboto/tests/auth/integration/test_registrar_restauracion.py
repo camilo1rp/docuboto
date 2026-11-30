@@ -75,7 +75,7 @@ async def _tenant(conn: asyncpg.Connection, *, con_eventos: bool = True) -> tupl
 
 async def test_el_mapa_actualiza_la_fila_y_deja_el_asiento(tx: asyncpg.Connection) -> None:
     slug, schema = await _tenant(tx)
-    bucket = f"orpycamcp-{slug}-documents"
+    bucket = f"orpycamcp-{slug}-preservation"
     await tx.execute(
         f'INSERT INTO "{schema}".preservacion_worm_objeto (bucket, object_key, version_id) VALUES '
         "($1, 'indice/a.json', 'v-vieja'), ($1, 'indice/b.json', 'otra')",
@@ -102,7 +102,7 @@ async def test_el_mapa_actualiza_la_fila_y_deja_el_asiento(tx: asyncpg.Connectio
 
 async def test_si_el_asiento_falla_la_actualizacion_se_revierte(tx: asyncpg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     slug, schema = await _tenant(tx)
-    bucket = f"orpycamcp-{slug}-documents"
+    bucket = f"orpycamcp-{slug}-preservation"
     await tx.execute(
         f'INSERT INTO "{schema}".preservacion_worm_objeto (bucket, object_key, version_id) VALUES ($1, \'k\', \'v1\')',
         bucket,
@@ -119,7 +119,7 @@ async def test_si_el_asiento_falla_la_actualizacion_se_revierte(tx: asyncpg.Conn
 
 
 async def test_un_bucket_ajeno_o_sin_tabla_no_rompe_ni_se_toca(tx: asyncpg.Connection) -> None:
-    mapa = "OBJETO\tbucket-raro/k\tv1\tv2\nOBJETO\torpycamcp-no-existe-documents/k\tv1\tv2\n"
+    mapa = "OBJETO\tbucket-raro/k\tv1\tv2\nOBJETO\torpycamcp-no-existe-preservation/k\tv1\tv2\n"
     resumen = await job.registrar(tx, mapa_texto=CAPT + mapa, respaldo="r2", operador=OPER)
     assert resumen["filas_worm_actualizadas"] == 0 and resumen["sin_fila_worm"] == 2
 
@@ -133,7 +133,7 @@ async def test_cada_objeto_remapeado_deja_un_evento_premis_de_replica(tx: asyncp
     import json
 
     slug, schema = await _tenant(tx)
-    bucket = f"orpycamcp-{slug}-documents"
+    bucket = f"orpycamcp-{slug}-preservation"
     await tx.execute(
         f'INSERT INTO "{schema}".preservacion_worm_objeto (bucket, object_key, version_id, expediente_id, tipo) VALUES '
         "($1, 'indice/a.json', 'v-vieja', 'exp-A', 'indice'), ($1, 'indice/b.json', 'otra', 'exp-B', 'aip')",
@@ -157,7 +157,7 @@ async def test_cada_objeto_remapeado_deja_un_evento_premis_de_replica(tx: asyncp
 
 async def test_sin_la_tabla_de_eventos_todo_se_revierte(tx: asyncpg.Connection) -> None:
     slug, schema = await _tenant(tx, con_eventos=False)
-    bucket = f"orpycamcp-{slug}-documents"
+    bucket = f"orpycamcp-{slug}-preservation"
     await tx.execute(
         f'INSERT INTO "{schema}".preservacion_worm_objeto (bucket, object_key, version_id) VALUES ($1, \'k\', \'v1\')',
         bucket,

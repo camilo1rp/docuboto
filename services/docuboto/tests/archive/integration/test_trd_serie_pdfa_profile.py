@@ -213,10 +213,10 @@ async def _seed_ready_with_serie(
     file_id = uuid.uuid4()
     await conn.execute(
         f'UPDATE "{schema}".expediente_indice SET estado = \'firmado\', firma_id = $2, '
-        f"minio_key_firmado = $3 WHERE expediente_id = $1 AND estado <> 'firmado'",
+        f"firmado_file_id = $3 WHERE expediente_id = $1 AND estado <> 'firmado'",
         created.id,
         uuid.uuid4(),
-        f"{file_id}/indice-{created.id}.xml",
+        file_id,
     )
     await conn.execute(
         f'UPDATE "{schema}".expediente_indice SET worm_protegido_at = now(), '

@@ -62,14 +62,14 @@ from tests.archive.test_acta_firma_inobtenible import (
     _texto_asientos,
 )
 
-_KEY_SOBRE = "file-sobre/sobre-firmado.xml"
+_KEY_SOBRE = uuid.UUID("80ae4405-96a3-5af4-b6c3-524ddbdd0dc7")
 
 
 def _con_sobre(tid, **kw) -> dict:
     return _excepcion_row(
         tid,
         sobre_firma_id=uuid.uuid4(),
-        sobre_minio_key=_KEY_SOBRE,
+        sobre_file_id=_KEY_SOBRE,
         sobre_sha256="s" * 64,
         sobre_xades_level="XAdES-T",
         worm_sobre_protegido=True,
@@ -139,7 +139,7 @@ async def test_declarar_sella_el_sobre_lo_registra_y_lo_protege_worm() -> None:
     assert FUNDAMENTO not in principal["payload_xml"] and sal.hex() not in principal["payload_xml"]
     # la fila guarda la referencia al objeto sellado y su huella, no el XML del sobre
     assert sha256_c14n(sobre["payload_xml"]) in insert.args
-    assert "sobre_minio_key" in insert.args[0] and "sobre_sha256" in insert.args[0]
+    assert "sobre_file_id" in insert.args[0] and "sobre_sha256" in insert.args[0]
     # mutación «sobre sin WORM»: bookkeeping en la MISMA tx y protección post-commit
     worm_inserts = [
         c for c in conn.execute.call_args_list
@@ -180,7 +180,7 @@ async def test_sin_sello_del_sobre_no_se_declara_nada() -> None:
 def _sobre_ok(file_id: uuid.UUID) -> SignOutcome:
     ok = _sello_ok()
     return SignOutcome(
-        signed=replace(ok.signed, minio_key_firmado=f"{file_id}/acta-transferencia-sobre.xml")
+        signed=replace(ok.signed, firmado_file_id=file_id)
     )
 
 
@@ -303,7 +303,7 @@ async def test_revocar_sella_el_sobre_y_no_devuelve_el_fundamento_de_la_constanc
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     previa = _excepcion_row(tid)  # lleva el texto y la sal de la constancia original
     revocacion = _fila_revocacion(
-        previa, sobre_minio_key=_KEY_SOBRE, sobre_sha256="r" * 64,
+        previa, sobre_file_id=_KEY_SOBRE, sobre_sha256="r" * 64,
     )
     _secuencia(conn, tid, exp_id, final=[previa, revocacion])
 
@@ -352,12 +352,12 @@ def test_no_se_redeclara_si_el_sobre_de_la_revocacion_no_esta_protegido() -> Non
     base = {
         "revocada_en": object(), "revocacion_firma_id": uuid.uuid4(),
         "revocacion_worm_protegido": True, "revocacion_firma_personal_id": None,
-        "revocacion_sobre_minio_key": _KEY_SOBRE,
+        "revocacion_sobre_file_id": _KEY_SOBRE,
     }
     assert TransferenciaService._revocacion_protegida({**base, "revocacion_worm_sobre_protegido": False}) is False
     assert TransferenciaService._revocacion_protegida({**base, "revocacion_worm_sobre_protegido": True}) is True
     # una revocación anterior a la 064 (sin sobre) no queda bloqueada
-    legada = {**base, "revocacion_sobre_minio_key": None, "revocacion_worm_sobre_protegido": None}
+    legada = {**base, "revocacion_sobre_file_id": None, "revocacion_worm_sobre_protegido": None}
     assert TransferenciaService._revocacion_protegida(legada) is True
 
 
@@ -388,7 +388,7 @@ async def test_leer_el_sobre_deja_asiento_de_lectura_via_sobre_sin_texto_ni_sal(
     assert res.xml_firmado == "<sobre-firmado/>" and res.worm_protegido is True
     assert res.sobre_sha256 == "s" * 64 and res.acto == "constancia"
     descarga.assert_awaited_once()
-    assert descarga.await_args.kwargs["object_key"] == _KEY_SOBRE
+    assert descarga.await_args.kwargs["file_id"] == _KEY_SOBRE
     # mutación «sobre sin asiento de lectura»
     asientos = _asientos(conn)
     assert len(asientos) == 1
@@ -404,11 +404,11 @@ async def test_leer_el_sobre_de_la_revocacion_usa_su_propia_clave_y_asienta() ->
     tid = uuid.uuid4()
     fila = _excepcion_row(
         tid, revocacion_id=uuid.uuid4(), revocacion_fundamento=FUNDAMENTO_REVOCACION,
-        revocacion_sobre_minio_key="file-rev/sobre-rev.xml", revocacion_sobre_sha256="q" * 64,
+        revocacion_sobre_file_id=uuid.UUID("e5925bad-a171-5ca0-b47f-493e9adf3cec"), revocacion_sobre_sha256="q" * 64,
         revocacion_sobre_xades_level="XAdES-T", revocacion_worm_sobre_protegido=False,
     )
     conn, descarga, res = await _leer(fila=fila, xml="<x/>", acto="revocacion")
-    assert descarga.await_args.kwargs["object_key"] == "file-rev/sobre-rev.xml"
+    assert descarga.await_args.kwargs["file_id"] == uuid.UUID("e5925bad-a171-5ca0-b47f-493e9adf3cec")
     assert res.acto == "revocacion" and res.worm_protegido is False
     assert len(_asientos(conn)) == 1
 
@@ -417,7 +417,7 @@ async def test_leer_el_sobre_de_la_revocacion_usa_su_propia_clave_y_asienta() ->
 @pytest.mark.parametrize("acto", ["constancia", "revocacion"])
 async def test_un_acto_sin_sobre_es_404_y_no_deja_asiento(acto: str) -> None:
     """Constancias v2/legadas (y las anteriores a la 064): sin sobre, 404 neutro."""
-    fila = _excepcion_row(uuid.uuid4())  # sin sobre_minio_key
+    fila = _excepcion_row(uuid.uuid4())  # sin sobre_file_id
     conn, descarga, exc = await _leer(fila=fila, xml="<x/>", acto=acto)
     assert isinstance(exc, HTTPException) and exc.status_code == 404
     assert exc.detail["error"] == "sobre_not_found"

@@ -166,7 +166,7 @@ async def test_firmar_indice_marca_firmado(client_with_conn) -> None:
 
     signed = SignedIndice(
         firma_id=firma_id,
-        minio_key_firmado="file-id/indice.xml",
+        firmado_file_id=uuid.UUID("4b8e445a-436d-5121-9a69-444459a3adae"),
         nivel_conformidad="xades_b_no_acreditado",
         xades_level="XAdES-B",
         tipo_firma="sello_sistema",

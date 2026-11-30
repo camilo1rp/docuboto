@@ -115,19 +115,15 @@ async def _aviso_unico(
     )
 
 
-def _file_id(minio_key: str) -> uuid.UUID:
-    return uuid.UUID(minio_key.split("/", 1)[0])
-
-
 async def _completar_worm(
-    conn: asyncpg.Connection, slug: str, sello: asyncpg.Record, minio_key_anterior: str
+    conn: asyncpg.Connection, slug: str, sello: asyncpg.Record, xml_file_id_anterior: uuid.UUID
 ) -> bool:
     """Paso de storage (herencia WORM + PREMIS) y cierre del eslabón. `False` si storage falló."""
     try:
         await storage_api.renew_artifact(
             tenant_slug=slug,
-            file_id_anterior=_file_id(minio_key_anterior),
-            file_id_nuevo=_file_id(sello["minio_key"]),
+            file_id_anterior=xml_file_id_anterior,
+            file_id_nuevo=sello["xml_file_id"],
             sha256_nuevo=sello["xml_sha256"],
             firma_id=sello["firma_id"],
             ordinal=sello["ordinal"],
@@ -148,7 +144,7 @@ async def _completar_worm(
             {
                 "ordinal": sello["ordinal"],
                 "xml_sha256": sello["xml_sha256"],
-                "file_id": str(_file_id(sello["minio_key"])),
+                "file_id": str(sello["xml_file_id"]),
             },
         )
         # Aviso (B10 §8) en la misma transacción que el paso a `vigente` (ADR-049).
@@ -157,7 +153,7 @@ async def _completar_worm(
             tenant_slug=slug,
             firma_id=str(sello["firma_id"]),
             ordinal=sello["ordinal"],
-            minio_key=sello["minio_key"],
+            xml_file_id=sello["xml_file_id"],
             xml_sha256=sello["xml_sha256"],
             gen_time=sello["gen_time"].isoformat(),
         )
@@ -194,7 +190,7 @@ async def _renovar_firma(conn: asyncpg.Connection, slug: str, c: asyncpg.Record)
 
     sellos = await repo.sellos_de(firma_id)
     try:
-        xml = await storage_api.read_object(tenant_slug=slug, object_key=c["minio_key"])
+        xml = await storage_api.read_object(tenant_slug=slug, file_id=c["xml_file_id"])
     except storage_api.StorageError:
         logger.warning("renovación LTA firma=%s: no se pudo descargar el XML", firma_id, exc_info=True)
         return "error"
@@ -261,11 +257,17 @@ async def _renovar_firma(conn: asyncpg.Connection, slug: str, c: asyncpg.Record)
     if renovacion.vence_at <= c["vence_at"] + margen:
         return await _por_vencer(renovacion.vence_at)
 
-    nombre_original = sellos[0]["minio_key"].split("/", 1)[1]
-    base = nombre_original.removesuffix(".xml")
+    try:
+        nombre_original = await storage_api.get_filename(
+            tenant_slug=slug, file_id=sellos[0]["xml_file_id"]
+        )
+    except storage_api.StorageError:
+        logger.warning("renovación LTA firma=%s: no se pudo leer el nombre del XML", firma_id, exc_info=True)
+        return "error"
+    base = (nombre_original or f"firma-{firma_id}").removesuffix(".xml")
     filename = f"{base}-lta{renovacion.ordinal}.xml"
     try:
-        minio_key_nuevo = await storage_api.upload_signed_xml(
+        xml_file_id_nuevo = await storage_api.upload_signed_xml(
             tenant_slug=slug, filename=filename, content=renovacion.signed_xml,
             uploaded_by=SYSTEM_RECONCILER_ID,
         )
@@ -278,7 +280,7 @@ async def _renovar_firma(conn: asyncpg.Connection, slug: str, c: asyncpg.Record)
         sello = await repo.insert_sello_archivo(
             firma_id=firma_id,
             ordinal=renovacion.ordinal,
-            minio_key=minio_key_nuevo,
+            xml_file_id=xml_file_id_nuevo,
             xml_sha256=xml_sha256,
             gen_time=renovacion.token.gen_time,
             tsa_cert_fingerprint=renovacion.token.tsa_cert_fingerprint,
@@ -298,12 +300,12 @@ async def _renovar_firma(conn: asyncpg.Connection, slug: str, c: asyncpg.Record)
                 "tsa_cert_not_after": renovacion.tsa_cert_not_after.isoformat(),
                 "vence_at": renovacion.vence_at.isoformat(),
                 "revocacion_tsa_previa": renovacion.revocacion_tsa_previa,
-                "file_anterior": c["minio_key"].split("/", 1)[0],
+                "file_anterior": str(c["xml_file_id"]),
             },
         )
 
     # 4. Herencia WORM + PREMIS en storage.
-    return "renovada" if await _completar_worm(conn, slug, sello, c["minio_key"]) else "pendiente_worm"
+    return "renovada" if await _completar_worm(conn, slug, sello, c["xml_file_id"]) else "pendiente_worm"
 
 
 async def renovar_tenant(conn: asyncpg.Connection, slug: str) -> dict[str, int]:
@@ -319,7 +321,7 @@ async def renovar_tenant(conn: asyncpg.Connection, slug: str) -> dict[str, int]:
         if not await conn.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", f"lta:{pendiente['firma_id']}"):
             continue
         try:
-            if await _completar_worm(conn, slug, pendiente, pendiente["minio_key_anterior"]):
+            if await _completar_worm(conn, slug, pendiente, pendiente["xml_file_id_anterior"]):
                 resumen["pendientes_completados"] += 1
         finally:
             await conn.execute("SELECT pg_advisory_unlock(hashtext($1))", f"lta:{pendiente['firma_id']}")

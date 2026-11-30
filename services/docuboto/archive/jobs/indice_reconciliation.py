@@ -127,7 +127,7 @@ async def _reconciliar_indice(
     if outcome is not None and outcome.signed is not None:
         async with conn.transaction():
             affected = await repo.mark_signed(
-                row["id"], outcome.signed.firma_id, outcome.signed.minio_key_firmado
+                row["id"], outcome.signed.firma_id, outcome.signed.firmado_file_id
             )
             # `affected == 0`: otra conexión (otra instancia del job, o un
             # reintento manual concurrente vía POST /indice/firmar) ya firmó
@@ -395,7 +395,7 @@ async def _reconciliar_acta(conn: asyncpg.Connection, slug: str, row: asyncpg.Re
             affected = await repo.mark_acta_firmada(
                 row["transferencia_id"],
                 firma_id=outcome.signed.firma_id,
-                minio_key=outcome.signed.minio_key_firmado,
+                xml_file_id=outcome.signed.firmado_file_id,
                 xades_level=outcome.signed.xades_level,
                 acreditado=outcome.signed.acreditado,
             )
@@ -1439,7 +1439,7 @@ async def run_once_worm_renovacion() -> dict[str, int]:
                                         row["expediente_id"],
                                         row["rol"],
                                         intentos_previos=int(row["worm_renovacion_intentos"]),
-                                        minio_key_firmado=row["minio_key_firmado"],
+                                        firmado_file_id=row["firmado_file_id"],
                                     )
                                 except Exception:
                                     logger.warning(

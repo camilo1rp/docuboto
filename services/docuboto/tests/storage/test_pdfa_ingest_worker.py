@@ -103,14 +103,13 @@ async def test_worker_happy_path_writes_terminal_status_and_premis_event(
     record = make_file_record(
         file_id=file_id,
         mime_type="application/pdf",
-        object_key=f"{file_id}/oficio.pdf",
     )
     conn = AsyncMock()
     conn.fetchrow.side_effect = [record, _evento_row(file_id)]
 
     minio = MagicMock()
     minio.get_object = minio_get_object(_PDF_CONTENT)
-    monkeypatch.setattr("storage.services.pdfa_ingest_service.get_minio", lambda: minio)
+    monkeypatch.setattr("storage.core.minio_client.get_minio", lambda: minio)
 
     await run_ingest_validation_background(_FakePool(conn), TENANT_SLUG, file_id)
 
@@ -146,7 +145,7 @@ async def test_worker_file_not_found_noop_no_download_no_write(
 
     minio = MagicMock()
     minio.get_object = AsyncMock()
-    monkeypatch.setattr("storage.services.pdfa_ingest_service.get_minio", lambda: minio)
+    monkeypatch.setattr("storage.core.minio_client.get_minio", lambda: minio)
 
     await run_ingest_validation_background(_FakePool(conn), TENANT_SLUG, uuid.uuid4())
 
@@ -162,13 +161,13 @@ async def test_worker_defensive_recheck_skips_object_replaced_by_non_pdf(
     corre (p. ej. `StorageService.replace` lo reemplazó en la ventana entre
     encolar y ejecutar) -- se descarta sin validar ni escribir nada."""
     file_id = uuid.uuid4()
-    record = make_file_record(file_id=file_id, object_key=f"{file_id}/oficio.pdf")
+    record = make_file_record(file_id=file_id)
     conn = AsyncMock()
     conn.fetchrow.side_effect = [record]
 
     minio = MagicMock()
     minio.get_object = minio_get_object(_NON_PDF_CONTENT)
-    monkeypatch.setattr("storage.services.pdfa_ingest_service.get_minio", lambda: minio)
+    monkeypatch.setattr("storage.core.minio_client.get_minio", lambda: minio)
 
     await run_ingest_validation_background(_FakePool(conn), TENANT_SLUG, file_id)
 
@@ -185,14 +184,14 @@ async def test_worker_never_raises_even_if_minio_explodes(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     file_id = uuid.uuid4()
-    record = make_file_record(file_id=file_id, object_key=f"{file_id}/oficio.pdf")
+    record = make_file_record(file_id=file_id)
     conn = AsyncMock()
     conn.fetchrow.side_effect = [record]
 
     def _boom() -> None:
         raise RuntimeError("MinIO caído (forzado por el test)")
 
-    monkeypatch.setattr("storage.services.pdfa_ingest_service.get_minio", _boom)
+    monkeypatch.setattr("storage.core.minio_client.get_minio", _boom)
 
     with caplog.at_level("ERROR"):
         # No debe lanzar -- si lo hiciera, este `await` propagaría y el test fallaría.
@@ -215,13 +214,13 @@ async def test_worker_run_twice_same_file_id_converges_to_coherent_state(
     append-only y por tanto acumule un evento por corrida, igual que el
     resto del rastro PREMIS de este servicio)."""
     file_id = uuid.uuid4()
-    record = make_file_record(file_id=file_id, object_key=f"{file_id}/oficio.pdf")
+    record = make_file_record(file_id=file_id)
     conn = AsyncMock()
     conn.fetchrow.side_effect = [record, _evento_row(file_id), record, _evento_row(file_id)]
 
     minio = MagicMock()
     minio.get_object = minio_get_object(_PDF_CONTENT)
-    monkeypatch.setattr("storage.services.pdfa_ingest_service.get_minio", lambda: minio)
+    monkeypatch.setattr("storage.core.minio_client.get_minio", lambda: minio)
 
     pool = _FakePool(conn)
     await run_ingest_validation_background(pool, TENANT_SLUG, file_id)
@@ -263,14 +262,13 @@ async def test_hyphenated_tenant_slug_worker_lands_verdict(
     record = make_file_record(
         file_id=file_id,
         mime_type="application/pdf",
-        object_key=f"{file_id}/oficio.pdf",
     )
     conn = AsyncMock()
     conn.fetchrow.side_effect = [record, _evento_row(file_id)]
 
     minio = MagicMock()
     minio.get_object = minio_get_object(_PDF_CONTENT)
-    monkeypatch.setattr("storage.services.pdfa_ingest_service.get_minio", lambda: minio)
+    monkeypatch.setattr("storage.core.minio_client.get_minio", lambda: minio)
 
     await run_ingest_validation_background(_FakePool(conn), slug, file_id)
 

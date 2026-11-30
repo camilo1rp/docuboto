@@ -12,7 +12,7 @@ Empaquetado de AIP real: BagIt + PREMIS v3 subido al bucket WORM (E10
 Increment B, RF-PRE-05/07, ISO 14721 OAIS).
 
 Orquesta, para cada documento declarado:
-  1. resolver `file_id` -> fila real de `files` (bucket -documents);
+  1. resolver `file_id` -> fila real de `files` (blob en disco);
   2. descargar sus BYTES de MinIO y RECALCULAR el SHA-256 — si no coincide con
      `files.sha256`, el empaquetado se ABORTA por completo (no se sube
      contenido cuya integridad está en duda);
@@ -59,6 +59,7 @@ from miniopy_async.retention import Retention
 from orpycamcp_common import audit
 
 from docuboto.config import storage as settings
+from storage.core import blobs
 from storage.core.constants import canal_del_acto
 from storage.core.minio_client import (
     ensure_object_lock_bucket,
@@ -212,16 +213,6 @@ def _reused_pdfa_result(record: FileRecord, profile: str) -> PdfaResult | None:
     )
 
 
-async def _download(minio, bucket: str, object_key: str) -> bytes:
-    obj = await minio.get_object(bucket, object_key)
-    try:
-        return await obj.read()
-    finally:
-        close = getattr(obj, "close", None)
-        if close is not None:
-            close()
-
-
 class AipService:
     def __init__(self, conn: asyncpg.Connection, tenant_slug: str) -> None:
         self._conn = conn
@@ -244,7 +235,7 @@ class AipService:
         if record is None:
             raise FileNotFoundForPreservationError(str(file_id))
 
-        content = await _download(minio, record.bucket, record.object_key)
+        content = await blobs.get(record.sha256, slug=self._tenant_slug)
         actual_sha256 = hashlib.sha256(content).hexdigest()
 
         if actual_sha256 != record.sha256:
@@ -825,7 +816,7 @@ class AipService:
             await self._fixity_fallo(payload, anterior["aip_sha256"], None, actor, motivo=str(exc))
             raise AipAnteriorFixityMismatchError(str(exc)) from exc
 
-        content = await _download(minio, indice_record.bucket, indice_record.object_key)
+        content = await blobs.get(indice_record.sha256, slug=self._tenant_slug)
         if hashlib.sha256(content).hexdigest() != payload.indice_xml_sha256:
             await self._fixity_fallo(
                 payload, payload.indice_xml_sha256, hashlib.sha256(content).hexdigest(), actor,

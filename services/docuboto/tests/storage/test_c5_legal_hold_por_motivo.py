@@ -483,7 +483,6 @@ def _registro_indice(file_id: uuid.UUID) -> dict:
         filename="indice.xml",
         mime_type="application/xml",
         sha256=hashlib.sha256(contenido).hexdigest(),
-        object_key=f"{file_id}/indice.xml",
     ), contenido
 
 
