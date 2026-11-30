@@ -88,6 +88,7 @@ from archive.services.cuadro_clasificacion import (
 from archive.services.eliminacion_acta import construir_acta_xml
 from archive.services.metadata_service import validate_metadata
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_now, local_today
 from document import api as document_api
 
 if TYPE_CHECKING:
@@ -281,7 +282,7 @@ class ArchiveService:
                 validate_metadata(payload.metadata, template["json_schema"])
                 metadata_template_id = template["id"]
 
-        year = datetime.now(tz=UTC).year
+        year = local_now().year
         # Atomicidad expediente<->auditoría: código+INSERT+índice v0+evento de
         # apertura+asiento forense son un único acto de negocio (Ley 594/2000
         # arts. 21-24) — si cualquiera falla, ninguno debe persistir. Todo el
@@ -1258,7 +1259,7 @@ class ArchiveService:
                                 "fecha_extrema_final"
                             )
                         else:
-                            base_date = datetime.now(tz=UTC).date()
+                            base_date = local_today()
                             base_date_origen = "closed_at"
                         old_serie_id = old["trd_serie_id"]
                         new_serie_id = updated.trd_serie_id
@@ -1529,7 +1530,7 @@ class ArchiveService:
                         "fecha_extrema_final"
                     )
                 else:
-                    base_date = datetime.now(tz=UTC).date()
+                    base_date = local_today()
                     base_date_origen = "closed_at"
                 schedule = await self.compute_retention(
                     vigente.id, base_date, base_date_origen=base_date_origen
@@ -5389,7 +5390,7 @@ class ArchiveService:
             # 503): el plazo efectivo se extiende por esos dias.
             plazo = await self._repo.plazo_oposicion_efectivo(lote_id)
             efectivo = plazo["plazo_efectivo_hasta"] if plazo is not None else None
-            if plazo is not None and efectivo is not None and efectivo >= date.today():
+            if plazo is not None and efectivo is not None and efectivo >= local_today():
                 dias = (efectivo - plazo["publicado_hasta"]).days
                 return HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -5799,7 +5800,7 @@ class ArchiveService:
                 expediente_id=str(lote_id),
                 tipo="acta_eliminacion",
                 retencion_anios=_ACTA_ELIMINACION_RETENCION_ANIOS,
-                fecha_inicio=date.today(),
+                fecha_inicio=local_today(),
                 objeto_tipo="lote",
             )
             if not outcome.ok:

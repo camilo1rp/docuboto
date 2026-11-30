@@ -46,6 +46,7 @@ from archive.schemas.fisico import (
     UnidadDeExpediente,
     UnidadResponse,
 )
+from docuboto.core.local_time import local_today
 
 _FUID_NS = "urn:orpycamcp:fuid:v1"
 _SERVICE = "archive-service"
@@ -386,7 +387,7 @@ class FisicoService:
     # -- préstamos -----------------------------------------------------
 
     def _prestamo_response(self, row) -> PrestamoResponse:
-        hoy = datetime.now(tz=UTC).date()
+        hoy = local_today()
         vencido = row["estado"] == "prestado" and row["fecha_devolucion_esperada"] < hoy
         return PrestamoResponse(
             id=row["id"],

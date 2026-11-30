@@ -19,8 +19,8 @@ que es inmutable por Ley 594.
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from docuboto.config import document as settings
-from document.services.document_service import _zona_de_radicacion
+from docuboto.config import common as settings
+from docuboto.core.local_time import local_zone
 
 #: 31 de diciembre de 2026, 19:30 en Bogotá. En UTC ya es 1 de enero de 2027.
 _CIERRE_DE_ANO = datetime(2026, 12, 31, 19, 30, tzinfo=ZoneInfo("America/Bogota"))
@@ -28,12 +28,12 @@ _CIERRE_DE_ANO = datetime(2026, 12, 31, 19, 30, tzinfo=ZoneInfo("America/Bogota"
 
 def test_la_tarde_del_31_de_diciembre_sigue_siendo_del_ano_que_cierra():
     assert _CIERRE_DE_ANO.astimezone(UTC).year == 2027, "el caso no reproduce el defecto"
-    assert _CIERRE_DE_ANO.astimezone(_zona_de_radicacion()).year == 2026
+    assert _CIERRE_DE_ANO.astimezone(local_zone()).year == 2026
 
 
 def test_la_zona_por_defecto_es_la_del_pais_y_no_universal():
     assert settings.tz_radicacion == "America/Bogota"
-    assert _zona_de_radicacion() is not UTC
+    assert local_zone() is not UTC
 
 
 def test_una_zona_invalida_no_tumba_la_radicacion(monkeypatch):
@@ -42,4 +42,4 @@ def test_una_zona_invalida_no_tumba_la_radicacion(monkeypatch):
     Lo que no puede hacer es fallar en silencio usando una zona equivocada.
     """
     monkeypatch.setattr(settings, "tz_radicacion", "No/Existe")
-    assert _zona_de_radicacion() is UTC
+    assert local_zone() is UTC

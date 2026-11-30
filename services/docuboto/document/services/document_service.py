@@ -26,16 +26,15 @@ from __future__ import annotations
 import builtins
 import logging
 import uuid
-from datetime import UTC, date, datetime, timedelta, tzinfo
+from datetime import date, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import HTTPException
 from orpycamcp_common import audit, events
 from orpycamcp_common.rbac import resolve_caller_clearance
 
-from docuboto.config import document as settings
+from docuboto.core.local_time import local_date, local_now
 from document.api import abrir_flujo_si_hay
 from document.core.causales_reserva import CAUSALES, NIVEL_DOBLE_FIRMA, tope_reserva
 from document.core.constants import RECLASIFICADO, VENCIMIENTO_CAMBIADO
@@ -149,33 +148,12 @@ class InvalidDependenciaError(Exception):
     """El radicado referencia una dependencia inexistente o inactiva."""
 
 
-def _zona_de_radicacion() -> tzinfo:
-    """Zona horaria con la que se decide el año del radicado y la fecha base.
-
-    Un nombre inválido no puede tumbar la radicación —es un dato de despliegue,
-    no del documento—, así que se degrada a UTC dejando constancia. Lo que no se
-    hace es fallar en silencio con una zona equivocada.
-    """
-    nombre = settings.tz_radicacion
-    try:
-        return ZoneInfo(nombre)
-    except Exception:  # noqa: BLE001 — cualquier nombre inválido es el mismo caso
-        logger.warning(
-            "TZ_RADICACION=%r no es una zona horaria válida; se usa UTC. "
-            "El año del número de radicado se decidirá en UTC.",
-            nombre,
-        )
-        return UTC
-
-
 def _dia_de_radicacion(valor: datetime | date | None) -> date | None:
     """Día de calendario del instante, en la zona de radicación."""
     if valor is None:
         return None
     if isinstance(valor, datetime):
-        if valor.tzinfo is None:
-            valor = valor.replace(tzinfo=UTC)
-        return valor.astimezone(_zona_de_radicacion()).date()
+        return local_date(valor)
     return valor
 
 
@@ -310,7 +288,7 @@ class DocumentService:
         # `Settings.tz_radicacion`. `now` sigue siendo consciente de zona, así
         # que lo que se guarda como instante no cambia; lo que cambia es qué día
         # y qué año se consideran, que es lo que ve quien recibe el acuse.
-        now = datetime.now(tz=_zona_de_radicacion())
+        now = local_now()
         year = now.year
 
         # No-write-up al radicar (RF-SEG-08, espejo del M3 de archive y de la

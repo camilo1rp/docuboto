@@ -107,8 +107,8 @@ async def test_el_plazo_de_publicidad_se_exige_EN_EL_SQL_de_la_transicion(
     client_with_conn,
 ) -> None:
     """Comprobarlo antes en Python y actualizar después deja una ventana en la
-    que el plazo se lee abierto y se escribe cerrado. Y `CURRENT_DATE`, no una
-    fecha del cliente: el plazo lo mide el servidor."""
+    que el plazo se lee abierto y se escribe cerrado. Y el «hoy» del servidor
+    (`local_today`, día de Colombia), no una fecha del cliente."""
     client, mock_conn = client_with_conn
     mock_conn.fetchval.return_value = True
     mock_conn.fetchrow.return_value = _lote_row()
@@ -116,7 +116,7 @@ async def test_el_plazo_de_publicidad_se_exige_EN_EL_SQL_de_la_transicion(
     await client.post(f"{BASE}/avalar", json=AVAL, headers=TENANT_HEADERS)
 
     sql = mock_conn.fetchrow.await_args_list[0].args[0]
-    assert "publicado_hasta < CURRENT_DATE" in sql, sql
+    assert "publicado_hasta < $7::date" in sql, sql
     assert "estado = 'publicado'" in sql, sql
 
 

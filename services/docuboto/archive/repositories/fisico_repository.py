@@ -21,6 +21,8 @@ import uuid
 import asyncpg
 from orpycamcp_common.database import tenant_schema
 
+from docuboto.core.local_time import local_today
+
 _UB_COLS = "id, parent_id, nivel, codigo, nombre, tipo_archivo, capacidad_ml, " "activo, created_at"
 _UN_COLS = (
     "id, parent_id, ubicacion_id, tipo, codigo, signatura, soporte, "
@@ -579,10 +581,15 @@ class FisicoRepository:
             params.append(unidad_id)
             conds.append(f"p.unidad_id = ${len(params)}")
         if estado == "vencido":
-            # `< CURRENT_DATE`: el préstamo que vence HOY todavía está en plazo.
+            # `< hoy`: el préstamo que vence HOY todavía está en plazo.
             # Es la convención de préstamos; la TRD usa la contraria (`<=`) y
             # unificarlas es una decisión de producto que sigue abierta.
-            conds.append("p.estado = 'prestado' AND p.fecha_devolucion_esperada < CURRENT_DATE")
+            # «Hoy» es el de Colombia (`local_today`), no el `CURRENT_DATE` de
+            # la sesión, que es UTC y adelanta el vencimiento a las 19:00.
+            params.append(local_today())
+            conds.append(
+                f"p.estado = 'prestado' AND p.fecha_devolucion_esperada < ${len(params)}::date"
+            )
         elif estado in ("prestado", "devuelto"):
             params.append(estado)
             conds.append(f"p.estado = ${len(params)}")

@@ -26,6 +26,7 @@ from archive.repositories.transferencia_repository import TransferenciaRepositor
 from archive.services.index_service import IndexService
 from archive.services.transferencia_service import TransferenciaService
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 from storage.api import WormRenewalOutcome
 
 TENANT = "demo"
@@ -68,7 +69,7 @@ async def test_renueva_con_el_tipo_del_rol_marca_y_asienta(rol: str) -> None:
     assert kw["tipo"] == f"acta_firma_{rol}"
     assert kw["expediente_id"] == str(eid) and kw["retencion_anios"] == 25
     # ventana rodante desde HOY, nunca una fecha fija lejana
-    assert kw["fecha_inicio"] == datetime.now(tz=UTC).date()
+    assert kw["fecha_inicio"] == local_today()
     marca = _sql(conn, "worm_renovacion_intentos = 0")
     assert len(marca) == 1 and marca[0].args[1:] == (fid, nueva)
     assert "GREATEST(worm_retain_until" in marca[0].args[0]  # monotónico también en el espejo

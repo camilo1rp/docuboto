@@ -38,8 +38,9 @@ from archive.services.index_service import IndexService
 from archive.services.retention_math import RetencionDiferida, base_worm
 from archive.services.transferencia_service import TransferenciaService
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 
-HOY = datetime.now(tz=UTC).date()
+HOY = local_today()
 MARGEN = settings.worm_piso_margen_dias
 _RESOLVER = "archive.services.valoracion_service.ValoracionService.resolver_diferida"
 
@@ -144,7 +145,7 @@ async def test_fondo_con_calendario_vigente_usa_la_fecha_extrema(resolutor: str)
     assert isinstance(resuelto, tuple)
     total, inicio = resuelto
     if resolutor == "acta":
-        assert inicio == exp.closed_at.date() or inicio == datetime.now(tz=UTC).date()
+        assert inicio == exp.closed_at.date() or inicio == local_today()
     else:
         assert inicio == extrema
         assert _suma_storage(inicio, total) == _suma_storage(extrema, 30)

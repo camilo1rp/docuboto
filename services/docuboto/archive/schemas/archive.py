@@ -16,6 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from archive.schemas.retencion_legal import SoporteCitado
+from docuboto.core.local_time import local_today
 
 
 def validar_forma_fondo_acumulado(
@@ -46,7 +47,7 @@ def validar_forma_fondo_acumulado(
                 "fecha_extrema_final es obligatoria cuando origen='fondo_acumulado' "
                 "(ADR-026 D4: es la fecha base del calendario de retención)."
             )
-        if fecha_extrema_final > date.today():
+        if fecha_extrema_final > local_today():
             # Un fondo acumulado es documentación PASADA. Esta fecha es la base de un
             # Object-Lock COMPLIANCE irreversible que fija el cliente (en un corriente la
             # base es `closed_at`, del servidor): una fecha futura bloquearía la disposición
@@ -724,7 +725,7 @@ class LotePublicar(BaseModel):
 
     @model_validator(mode="after")
     def _plazo_util(self) -> LotePublicar:
-        if self.publicado_hasta <= date.today():
+        if self.publicado_hasta <= local_today():
             raise ValueError(
                 "El plazo de publicidad debe terminar después de hoy: publicar con "
                 "el plazo ya vencido no da a nadie ocasión de oponerse."
@@ -751,7 +752,7 @@ class LoteAval(BaseModel):
 
     @model_validator(mode="after")
     def _fecha_no_futura(self) -> LoteAval:
-        if self.fecha_aval > date.today():
+        if self.fecha_aval > local_today():
             raise ValueError(
                 "La fecha del aval no puede ser futura: se registra un acta que ya "
                 "existe, no una reunión que aún no ha ocurrido."
@@ -939,7 +940,7 @@ class DisposicionDecisionCreate(BaseModel):
                 "Aplazar exige una fecha para volver a revisarlo: un "
                 "aplazamiento sin fecha de regreso es un olvido con mejor nombre."
             )
-        if self.revisar_de_nuevo_el <= date.today():
+        if self.revisar_de_nuevo_el <= local_today():
             raise ValueError("La fecha de revisión debe ser posterior a hoy.")
         return self
 

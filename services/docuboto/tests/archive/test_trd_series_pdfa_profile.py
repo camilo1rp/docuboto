@@ -112,7 +112,7 @@ async def test_create_trd_serie_with_valid_pdfa_profile_is_persisted_and_echoed(
     insert_call = next(
         c for c in mock_conn.fetchrow.call_args_list if "INSERT INTO trd_series" in c.args[0]
     )
-    assert insert_call.args[-1] == "2u"  # último parámetro posicional: pdfa_profile
+    assert insert_call.args[8] == "2u"  # $8: pdfa_profile
 
 
 @pytest.mark.asyncio
@@ -141,7 +141,7 @@ async def test_create_trd_serie_without_pdfa_profile_defaults_to_null(
     insert_call = next(
         c for c in mock_conn.fetchrow.call_args_list if "INSERT INTO trd_series" in c.args[0]
     )
-    assert insert_call.args[-1] is None
+    assert insert_call.args[8] is None
 
 
 @pytest.mark.asyncio

@@ -34,10 +34,11 @@ import pytest
 from orpycamcp_common.database import tenant_schema
 
 from archive.repositories.archive_repository import ArchiveRepository
+from docuboto.core.local_time import local_today
 
 pytestmark = pytest.mark.integration
 
-MANANA = date.today() + timedelta(days=30)
+MANANA = local_today() + timedelta(days=30)
 
 
 async def _sembrar_lote(conn: asyncpg.Connection, schema: str) -> tuple[uuid.UUID, uuid.UUID]:
@@ -190,7 +191,7 @@ async def test_no_se_avala_con_el_plazo_de_publicidad_TODAVIA_abierto(tenant_ctx
     fila = await repo.avalar_lote_eliminacion(
         lote_id,
         acta_comite="Acta 07",
-        fecha_aval=date.today(),
+        fecha_aval=local_today(),
         acto_administrativo="Res. 512 de 2026",
         avalado_por=uuid.uuid4(),
     )
@@ -208,13 +209,13 @@ async def test_vencido_el_plazo_el_aval_SI_se_registra(tenant_ctx) -> None:
     que no dejara avalar nunca."""
     schema, conn = tenant_ctx
     lote_id, _ = await _sembrar_lote(conn, schema)
-    await _publicar(conn, lote_id, date.today() - timedelta(days=1))
+    await _publicar(conn, lote_id, local_today() - timedelta(days=1))
     repo = ArchiveRepository(conn, schema)
 
     fila = await repo.avalar_lote_eliminacion(
         lote_id,
         acta_comite="Acta 07",
-        fecha_aval=date.today(),
+        fecha_aval=local_today(),
         acto_administrativo="Res. 512 de 2026",
         avalado_por=uuid.uuid4(),
     )
@@ -236,13 +237,13 @@ async def test_un_lote_EJECUTADO_no_se_anula_pero_uno_avalado_si(tenant_ctx) -> 
         "acta_comite='Acta 07', fecha_aval=CURRENT_DATE, "
         "acto_administrativo='Res. 512', avalado_por=gen_random_uuid(), avalado_at=now()"
     )
-    await _publicar(conn, lote_id, date.today() - timedelta(days=1))
+    await _publicar(conn, lote_id, local_today() - timedelta(days=1))
     await conn.execute(
         f"UPDATE eliminacion_lotes SET estado='ejecutado', ejecutado_at=now(), {aval} "
         "WHERE id=$1",
         lote_id,
     )
-    await _publicar(conn, otro_id, date.today() - timedelta(days=1))
+    await _publicar(conn, otro_id, local_today() - timedelta(days=1))
     await conn.execute(
         f"UPDATE eliminacion_lotes SET estado='avalado', {aval} WHERE id=$1", otro_id
     )
@@ -288,7 +289,7 @@ async def test_un_lote_publicado_y_luego_anulado_SIGUE_siendo_publico(tenant_ctx
 
 
 async def _avalar_en_bd(conn: asyncpg.Connection, lote_id: uuid.UUID) -> None:
-    await _publicar(conn, lote_id, date.today() - timedelta(days=1))
+    await _publicar(conn, lote_id, local_today() - timedelta(days=1))
     await conn.execute(
         """
         UPDATE eliminacion_lotes
@@ -595,14 +596,14 @@ async def test_quien_propuso_el_lote_NO_lo_avala_y_otra_persona_SI(tenant_ctx) -
     `AND creado_por <> $5` hace fallar la primera aserción."""
     schema, conn = tenant_ctx
     lote_id, _ = await _sembrar_lote(conn, schema)
-    await _publicar(conn, lote_id, date.today() - timedelta(days=1))
+    await _publicar(conn, lote_id, local_today() - timedelta(days=1))
     repo = ArchiveRepository(conn, schema)
     proponente = await conn.fetchval(
         "SELECT creado_por FROM eliminacion_lotes WHERE id = $1", lote_id
     )
     aval = {
         "acta_comite": "Acta 07",
-        "fecha_aval": date.today(),
+        "fecha_aval": local_today(),
         "acto_administrativo": "Res. 512 de 2026",
     }
 
