@@ -52,6 +52,7 @@ from notification.workers import stream_worker
 from signature.jobs import renovacion_lta
 from signature.workers import document_consumer as signature_consumer
 from storage.core.minio_client import init_minio
+from storage.jobs import blob_replica, fixity
 from storage.jobs.format_migration import run_once as _format_migration_once
 from storage.main import _descargar_para_migracion, _subir_para_migracion
 from workflow.api import abrir_al_radicar
@@ -90,6 +91,39 @@ async def _format_migration() -> None:
         except Exception:
             logger.warning("Fallo en la barrida de migración de formato", exc_info=True)
         await asyncio.sleep(settings.storage.format_migration_interval_seconds)
+
+
+async def _blob_replica() -> None:
+    """Réplica de los blobs a la nube (ADR-050). Liviano: no toma `heavy_slot`."""
+    request_log.canal_de_fondo()
+    while True:
+        try:
+            resumen = await blob_replica.run_once(
+                batch_size=settings.storage.blob_replica_batch_size
+            )
+            if resumen["replicated"] or resumen["missing"] or resumen["failed"]:
+                logger.info("réplica de blobs: %s", resumen)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("réplica de blobs: pasada fallida")
+        await asyncio.sleep(settings.storage.blob_replica_interval_seconds)
+
+
+async def _fixity() -> None:
+    """Verificación periódica de fixity (ADR-050). Relee todo el disco: un `heavy_slot`."""
+    request_log.canal_de_fondo()
+    while True:
+        try:
+            async with heavy_slot():
+                resumen = await fixity.run_once()
+            if resumen["tenants_checked"] or resumen["tenants_failed"]:
+                logger.info("fixity: %s", resumen)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("fixity: pasada fallida")
+        await asyncio.sleep(settings.storage.fixity_check_interval_seconds)
 
 
 async def _lta_renewal() -> None:
@@ -185,6 +219,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         tareas.start("intelligence-gateway", intelligence_consumer.run, supervised=True)
     if settings.storage.format_migration_enabled:
         tareas.start("format-migration", _format_migration)
+    if settings.storage.blob_replica_enabled:
+        tareas.start("blob-replica", _blob_replica)
+    if settings.storage.fixity_check_enabled:
+        tareas.start("fixity", _fixity)
     if settings.signature.lta_renovacion_intervalo_s > 0:
         tareas.start("renovacion-lta", _lta_renewal, supervised=True)
     tareas.start("trabajo-app", lambda: bucle_trabajo(COLA_APP))

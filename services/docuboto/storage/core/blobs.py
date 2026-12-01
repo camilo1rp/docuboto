@@ -128,6 +128,30 @@ async def stream(sha256: str, *, slug: str, trozo: int = _TROZO) -> AsyncIterato
     return _trozos()
 
 
+def path(sha256: str, *, slug: str) -> Path:
+    """La ruta del blob, validada. Para quien sube o relee el fichero sin cargarlo
+    entero en memoria (la réplica a la nube, la verificación de fixity)."""
+    return _ruta(sha256, slug)
+
+
+def _hash_de(ruta: Path, trozo: int) -> str:
+    h = hashlib.sha256()
+    with ruta.open("rb") as f:
+        while datos := f.read(trozo):
+            h.update(datos)
+    return h.hexdigest()
+
+
+async def rehash(sha256: str, *, slug: str, trozo: int = _TROZO) -> str:
+    """El sha256 de lo que hay en disco ahora, leído por trozos. ``BlobNoEncontrado``
+    si no está. Igual a ``sha256`` mientras nadie haya tocado el fichero."""
+    ruta = _ruta(sha256, slug)
+    try:
+        return await asyncio.to_thread(_hash_de, ruta, trozo)
+    except FileNotFoundError as exc:
+        raise BlobNoEncontrado(ruta.name) from exc
+
+
 async def exists(sha256: str, *, slug: str) -> bool:
     return await asyncio.to_thread(_ruta(sha256, slug).exists)
 

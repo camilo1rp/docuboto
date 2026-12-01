@@ -23,6 +23,8 @@ CREATE TABLE files (
     pdfa_profile text,
     pdfa_checked_at timestamp with time zone,
     dedup_hit_at timestamp with time zone,
+    replicated_at timestamp with time zone,
+    replica_version_id text,
     CONSTRAINT files_pdfa_status_check CHECK (((pdfa_status IS NULL) OR (pdfa_status = ANY (ARRAY['conformant'::text, 'non_conformant'::text, 'not_evaluated'::text, 'pendiente'::text])))),
     CONSTRAINT files_pkey PRIMARY KEY (id)
 );
@@ -35,10 +37,15 @@ COMMENT ON COLUMN files.pdfa_checked_at IS 'Instante en que pdfa_status quedó e
 
 COMMENT ON COLUMN files.sha256 IS 'Huella del contenido y, a la vez, su dirección en disco: {DATA_DIR}/{slug}/{aa}/{sha256} (ADR-050). Varias filas pueden nombrar el mismo blob.';
 
+COMMENT ON COLUMN files.replicated_at IS 'Cuándo quedó el blob de esta fila en la réplica de la nube (ADR-050, bucket orpycamcp-{slug}-blobs). NULL = pendiente: el bucle blob-replica lo sube. La verificación de fixity lo vuelve a NULL si la réplica falta.';
+
+COMMENT ON COLUMN files.replica_version_id IS 'version_id del objeto en el bucket versionado de la réplica.';
+
 COMMENT ON COLUMN files.dedup_hit_at IS 'Última vez que un upload devolvió este objeto por deduplicación SHA-256. La purga de huérfanos nunca borra un objeto con la marca.';
 
 CREATE INDEX ix_files_active ON files USING btree (id) WHERE (deleted_at IS NULL);
 CREATE INDEX ix_files_current ON files USING btree (root_id) WHERE is_current;
 CREATE INDEX ix_files_root_version ON files USING btree (root_id, version);
 CREATE INDEX ix_files_sha256 ON files USING btree (sha256);
+CREATE INDEX ix_files_unreplicated ON files USING btree (sha256) WHERE (replicated_at IS NULL);
 CREATE INDEX ix_files_uploaded_at ON files USING btree (uploaded_at);

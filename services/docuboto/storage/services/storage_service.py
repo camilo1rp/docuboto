@@ -36,7 +36,7 @@ import asyncpg
 from orpycamcp_common import audit
 
 from docuboto.config import storage as settings
-from storage.core import blobs
+from storage.core import blobs, cloud
 from storage.core.preservacion_tipos import CONTROL_INSTRUMENT_TIPOS
 from storage.models.file_record import FileRecord
 from storage.repositories.file_repository import CitaConstancia, FileRepository
@@ -515,12 +515,21 @@ class StorageService:
         return PurgaHuerfano(file_id, "purgado")
 
     async def _recolectar(self, sha256: str) -> None:
-        """Borra el blob si ya nadie lo nombra. Fuera de la transacción de la purga:
-        un fallo aquí deja un huérfano para el barrido, nunca una fila sin bytes."""
+        """Borra el blob si ya nadie lo nombra, y su réplica con él (una eliminación
+        no puede dejar el documento en la nube). Fuera de la transacción de la purga:
+        un fallo aquí deja un huérfano para el barrido o para la verificación de
+        fixity, nunca una fila sin bytes."""
         try:
-            await blobs.recolectar(self._conn, sha256, slug=self._tenant_slug)
+            borrado = await blobs.recolectar(self._conn, sha256, slug=self._tenant_slug)
         except Exception:  # noqa: BLE001 — el barrido lo vuelve a intentar
             logger.warning("No se pudo recolectar el blob %s", sha256, exc_info=True)
+            return
+        if not (borrado and settings.blob_replica_enabled):
+            return
+        try:
+            await cloud.delete(sha256, slug=self._tenant_slug)
+        except Exception:  # noqa: BLE001 — la verificación de fixity barre la réplica
+            logger.warning("No se pudo borrar la réplica del blob %s", sha256, exc_info=True)
 
 
 def _to_response(record: FileRecord) -> FileResponse:

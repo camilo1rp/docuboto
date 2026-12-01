@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Added
+
+- `feat(storage,docuboto,infra)`: **ADR-050 (PR 2a) — blob replica and fixity checks.**
+  Every blob is replicated to the tenant's versioned `orpycamcp-{slug}-blobs` bucket (key and metadata = sha256) by the `blob-replica` loop (`BLOB_REPLICA_ENABLED`); `files.replicated_at` and `files.replica_version_id` track what is pending. Collecting a blob from disk also deletes its replica, every version, so an executed elimination does not leave the document in the cloud. The `fixity` loop (`FIXITY_CHECK_ENABLED`) runs per tenant on the preservation plan's `periodicidad_fixity_dias` (7 days without a plan): it rehashes every blob on disk, checks each replica's declared hash and size (re-queuing what is missing), and deletes cloud objects no row names. Each pass writes a `fixity_run` row and a `fixity.checked` audit entry. Dev enables both loops against the local RustFS; production enables fixity and keeps the replica off until PR 2b points the store at the tenant's cloud. Schema edited in place (run `reset-entorno.sh`).
+
 ### Changed
 
 - `refactor(docuboto,storage,archive,signature,infra)!`: **ADR-050 (PR 1) — working bytes live on disk.**

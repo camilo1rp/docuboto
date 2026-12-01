@@ -253,7 +253,7 @@ Stores bytes on local disk, content-addressed (`storage/core/blobs.py`, ADR-050)
 - `LegalHoldService`: `fijar`, `levantar`, `listar` (many holds per object).
 - `replicate_aip`, `FormatMigrationService.migrar_a_pdfa` (Ghostscript), veraPDF validator, WeasyPrint renderer, PRONOM format identification.
 
-**Jobs**: `jobs/format_migration.py` daily loop, only when `FORMAT_MIGRATION_ENABLED`. Publishes no events.
+**Jobs**: `jobs/format_migration.py` daily loop, only when `FORMAT_MIGRATION_ENABLED`; `jobs/blob_replica.py` (`BLOB_REPLICA_ENABLED`) replicates every blob to the tenant's versioned bucket through `core/cloud.py`; `jobs/fixity.py` (`FIXITY_CHECK_ENABLED`) rehashes the blobs and checks their replica on the preservation plan's cadence (ADR-050 PR 2a). Publishes no events.
 
 **Tables** (25 tenant migrations): `files`, `aip`, `preservacion_plan`, `preservacion_evento`, `preservacion_worm_objeto`, `preservacion_legal_hold`, `preservacion_migracion`.
 
