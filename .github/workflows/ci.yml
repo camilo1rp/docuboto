@@ -258,5 +258,5 @@ jobs:
             python -c "import urllib.request; urllib.request.urlopen('http://localhost:9000/health')" && break
             sleep 2
           done
-      - run: pytest -q tests/storage/integration/test_worm_object_lock_real_s3.py --tb=short
+      - run: pytest -q tests/storage/integration/test_worm_object_lock_real_s3.py tests/storage/integration/test_cloud_real_s3.py --tb=short
         working-directory: services/docuboto

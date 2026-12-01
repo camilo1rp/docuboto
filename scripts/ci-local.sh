@@ -107,7 +107,7 @@ job_worm() {
     for _ in $(seq 1 30); do curl -sf http://localhost:19400/health >/dev/null && break; sleep 2; done
     (cd services/docuboto && RUN_INTEGRATION=1 RUN_S3_WORM=1 MINIO_ENDPOINT=localhost:19400 \
         MINIO_ACCESS_KEY=orpycamcp MINIO_SECRET_KEY=orpycamcp_dev \
-        "$B/pytest" -q tests/storage/integration/test_worm_object_lock_real_s3.py --tb=short -p no:cacheprovider) || rc=$?
+        "$B/pytest" -q tests/storage/integration/test_worm_object_lock_real_s3.py tests/storage/integration/test_cloud_real_s3.py --tb=short -p no:cacheprovider) || rc=$?
     docker rm -fv "$name" >/dev/null 2>&1
     return $rc
 }

@@ -71,7 +71,7 @@ for d in $(dominios "$@"); do
         pytest "tests/$d" -q --tb=short -p no:cacheprovider || rc=$?
     elif [ "$modo" = integration ]; then
         extra=()
-        [ "$d" = storage ] && extra=(--ignore=tests/storage/integration/test_worm_object_lock_real_s3.py)
+        [ "$d" = storage ] && extra=(--ignore=tests/storage/integration/test_worm_object_lock_real_s3.py --ignore=tests/storage/integration/test_cloud_real_s3.py)
         { base_nueva && python migrations/runner.py; } || rc=$?
         [ $rc -eq 0 ] && { pytest "tests/$d/integration" -q --tb=short -p no:cacheprovider ${extra[@]+"${extra[@]}"} || rc=$?; }
     else
