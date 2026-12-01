@@ -23,16 +23,16 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
-// `$app/navigation` y `$app/stores` se mockean porque el componente se monta
+// `$app/navigation` y `$app/state` se mockean porque el componente se monta
 // aislado (sin el router real de SvelteKit) — mismo patrón que
 // expedientes-page.test.js (revisión UX Fase 1, #1: sync de filtros con la URL).
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/bandeja") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/bandeja") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: BandejaPage } = await import("./+page.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");

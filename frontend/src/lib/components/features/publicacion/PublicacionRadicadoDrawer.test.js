@@ -159,11 +159,11 @@ describe("PublicacionRadicadoDrawer", () => {
       );
     });
 
-    const { component } = render(PublicacionRadicadoDrawer, {
+    render(PublicacionRadicadoDrawer, {
+      events: { changed: (e) => cambios.push(e.detail) },
       props: { open: true, radicado: RADICADO },
     });
     const cambios = [];
-    component.$on("changed", (e) => cambios.push(e.detail));
 
     const campo = await screen.findByLabelText(/Fundamento de la publicación/i);
     await fireEvent.input(campo, { target: { value: "Numeral 4.2 del esquema" } });
@@ -199,11 +199,11 @@ describe("409 tipo_documental_no_publicable (C-4)", () => {
         { status: 200 },
       );
     });
-    const { component } = render(PublicacionRadicadoDrawer, {
+    render(PublicacionRadicadoDrawer, {
+      events: { changed: (e) => cambios.push(e.detail) },
       props: { open: true, radicado: RADICADO },
     });
     const cambios = [];
-    component.$on("changed", (e) => cambios.push(e.detail));
     const campo = await screen.findByLabelText(/Fundamento de la publicación/i);
     await fireEvent.input(campo, { target: { value: "Numeral 4.2" } });
     await fireEvent.click(screen.getByRole("button", { name: /Publicar/ }));

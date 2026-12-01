@@ -13,13 +13,10 @@
  * Toda URL hacia el backend pasa por PUBLIC_API_URL (api-gateway).
  * Nunca apuntar a un microservicio directamente (ADR-011).
  *
- * PUBLIC_API_URL se expone vía Vite como variable de entorno pública
- * (prefijo PUBLIC_ reconocido por SvelteKit).
+ * PUBLIC_API_URL es una variable de entorno pública, declarada en `src/env.js`.
  */
 
-import { env } from "$env/dynamic/public";
-
-const PUBLIC_API_URL = env.PUBLIC_API_URL ?? "";
+import { PUBLIC_API_URL } from "$app/env/public";
 
 // ---------------------------------------------------------------------------
 // Gateway

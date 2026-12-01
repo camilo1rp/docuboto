@@ -64,8 +64,7 @@ frontend/
 │   └── hooks.server.js    # sesión SSR, guard de autenticación
 ├── e2e/                   # pruebas Playwright
 ├── static/                # favicon, assets estáticos
-├── svelte.config.js       # adapter-node (SSR)
-├── vite.config.js
+├── vite.config.js         # SvelteKit (adapter-node, CSP) + Vitest
 ├── Dockerfile             # build de producción (multi-stage)
 └── Dockerfile.dev         # dev server Vite
 ```

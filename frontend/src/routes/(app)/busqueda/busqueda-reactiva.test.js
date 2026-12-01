@@ -28,14 +28,13 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
-vi.mock("$app/environment", () => ({ browser: false, dev: false, building: false }));
-vi.mock("$app/stores", () => ({
-  page: writable({ url: new URL("http://localhost/busqueda") }),
-  navigating: writable(null),
-  updated: writable(false),
+vi.mock("$app/env", () => ({ browser: false, dev: false, building: false }));
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/busqueda") },
+  navigating: { to: null },
+  updated: { current: false },
 }));
 
 const { default: Busqueda } = await import("./+page.svelte");
@@ -86,13 +85,13 @@ describe("/busqueda — los resultados siguen a la navegación", () => {
   it("una búsqueda hecha desde la propia pantalla muestra sus resultados", async () => {
     // Primer render: se llega por el menú, sin consulta. Es el estado en el que
     // el componente se monta y en el que quedaba congelado.
-    const { component } = render(Busqueda, { data: pageData() });
+    const { rerender } = render(Busqueda, { data: pageData() });
 
     expect(screen.queryByText(/2026-DEMO-E-000014/)).toBeNull();
 
     // Buscar: `goto()` re-ejecuta el load y SvelteKit sustituye `data` sobre el
     // MISMO componente. Esto es la navegación, no un montaje nuevo.
-    await component.$set({
+    await rerender({
       data: pageData({ q: "certificación laboral", results: [HIT], total: 1 }),
     });
 
@@ -107,13 +106,13 @@ describe("/busqueda — los resultados siguen a la navegación", () => {
     // no vaciar cuando no los hay— dejaría en pantalla los aciertos de la
     // consulta anterior como si fueran de la nueva. Sobre un buscador de
     // radicados eso es peor que no mostrar nada.
-    const { component } = render(Busqueda, {
+    const { rerender } = render(Busqueda, {
       data: pageData({ q: "certificación laboral", results: [HIT], total: 1 }),
     });
 
     await waitFor(() => expect(screen.getByText(/2026-DEMO-E-000014/)).toBeTruthy());
 
-    await component.$set({ data: pageData({ q: "zzzz", results: [], total: 0 }) });
+    await rerender({ data: pageData({ q: "zzzz", results: [], total: 0 }) });
 
     await waitFor(() => {
       expect(screen.queryByText(/2026-DEMO-E-000014/)).toBeNull();

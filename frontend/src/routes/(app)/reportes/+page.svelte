@@ -488,7 +488,7 @@
     if (dateFrom) params.set("date_from", dateFrom);
     if (dateTo) params.set("date_to", dateTo);
     const qs = params.toString();
-    await goto(`/reportes${qs ? `?${qs}` : ""}`, { keepFocus: true });
+    await goto(`/reportes${qs ? `?${qs}` : ""}`, { reset: false });
     loading = false;
   }
 

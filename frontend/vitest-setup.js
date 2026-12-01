@@ -30,10 +30,12 @@ import { afterEach, vi } from "vitest";
 // consumen (config.js/config.server.js) ya tienen fallback (`?? "..."`) para
 // cuando la variable no está definida, así que el comportamiento por defecto
 // se preserva en los tests.
-vi.mock("$env/dynamic/public", () => ({ env: {} }));
-vi.mock("$env/dynamic/private", () => ({ env: {} }));
-vi.mock("$env/static/public", () => ({}));
-vi.mock("$env/static/private", () => ({}));
+// Variables de `src/env.js` con sus valores por defecto.
+vi.mock("$app/env/public", () => ({ PUBLIC_API_URL: "" }));
+vi.mock("$app/env/private", () => ({
+  INTERNAL_API_URL: "http://app:8000",
+  PORTAL_TENANT_SLUG: "",
+}));
 
 afterEach(() => {
   cleanup();

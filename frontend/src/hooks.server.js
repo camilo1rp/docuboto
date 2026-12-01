@@ -38,7 +38,7 @@ import {
 
 /**
  * Hook principal: refresh transparente del access_token.
- * @type {import('@sveltejs/kit').Handle}
+ * @type {import('@sveltejs/kit/hooks').Handle}
  */
 export async function handle({ event, resolve }) {
   const { cookies } = event;
@@ -122,7 +122,7 @@ export async function handle({ event, resolve }) {
  * identificador. Quien atiende el incidente lo pide al usuario y lo busca en el
  * log — sin que el mensaje de error sea el canal.
  *
- * @type {import('@sveltejs/kit').HandleServerError}
+ * @type {import('@sveltejs/kit/hooks').HandleServerError}
  */
 export function handleError({ error, event }) {
   // Identificador corto: suficiente para localizar la línea en el log y sin

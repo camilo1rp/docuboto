@@ -34,11 +34,11 @@ describe("SignAssistant — camino rápido (sin segundo factor, objeto PUBLICA)"
       });
     });
 
-    const { component } = render(SignAssistant, {
+    const onSigned = vi.fn();
+    render(SignAssistant, {
+      events: { signed: onSigned },
       props: { open: true, solicitudId: SOLICITUD_ID, titulo: "Radicado 2026-1" },
     });
-    const onSigned = vi.fn();
-    component.$on("signed", onSigned);
 
     await fireEvent.click(screen.getByRole("button", { name: "Firmar" }));
 
@@ -213,11 +213,11 @@ describe("SignAssistant — segundo factor OTP (E06 Inc.2)", () => {
       throw new Error(`llamada inesperada: ${u}`);
     });
 
-    const { component } = render(SignAssistant, {
+    const onSigned = vi.fn();
+    render(SignAssistant, {
+      events: { signed: onSigned },
       props: { open: true, solicitudId: SOLICITUD_ID, titulo: "Radicado reservado" },
     });
-    const onSigned = vi.fn();
-    component.$on("signed", onSigned);
 
     await fireEvent.click(screen.getByRole("button", { name: "Firmar" }));
     await waitFor(() =>
@@ -260,11 +260,11 @@ describe("SignAssistant — segundo factor TOTP (credencial personal activa)", (
       throw new Error(`petición inesperada: ${input}`);
     });
 
-    const { component } = render(SignAssistant, {
+    const onSigned = vi.fn();
+    render(SignAssistant, {
+      events: { signed: onSigned },
       props: { open: true, solicitudId: SOLICITUD_ID, titulo: "Cierre de expediente" },
     });
-    const onSigned = vi.fn();
-    component.$on("signed", onSigned);
 
     await fireEvent.click(screen.getByRole("button", { name: "Firmar" }));
 

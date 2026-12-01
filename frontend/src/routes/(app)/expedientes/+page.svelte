@@ -44,7 +44,8 @@
   import { onMount } from "svelte";
   import { goto, invalidateAll } from "$app/navigation";
   import { enhance } from "$app/forms";
-  import { navigating } from "$app/stores";
+  import { navigating } from "$app/state";
+  import { toStore } from "svelte/store";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { formatearFecha } from "$lib/utils/fecha.js";
   import { permissions } from "$lib/stores/auth.js";
@@ -97,7 +98,9 @@
   // $navigating: solo mientras SvelteKit resuelve una navegación HACIA esta
   // misma vista (filtro/página/reintentar). Una navegación de salida (p. ej.
   // "Abrir" a /expedientes/{id}) no debe hacer parpadear la tabla a esqueleto.
-  $: loading = $navigating?.to?.route?.id === "/(app)/expedientes";
+  // `$:` no sigue el estado de `$app/state`: se envuelve en un store.
+  const navigatingTo = toStore(() => navigating.to);
+  $: loading = $navigatingTo?.route?.id === "/(app)/expedientes";
 
   // ---------------------------------------------------------------------------
   // Autorización (espejo del RBAC; el backend siempre re-valida — ADR-013/020)
@@ -150,7 +153,7 @@
       dateRangeError = "La fecha inicio no puede ser posterior a la fecha fin.";
       return;
     }
-    goto(`/expedientes?${buildParams(1).toString()}`, { keepFocus: true });
+    goto(`/expedientes?${buildParams(1).toString()}`, { reset: false });
   }
 
   function clearFilters() {
@@ -159,7 +162,7 @@
     filterDateFrom = "";
     filterDateTo = "";
     dateRangeError = "";
-    goto("/expedientes", { keepFocus: true });
+    goto("/expedientes", { reset: false });
   }
 
   /** @param {CustomEvent<{page: number}>} e */

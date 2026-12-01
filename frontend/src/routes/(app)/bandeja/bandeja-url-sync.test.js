@@ -19,20 +19,20 @@
  *  - La paginación ("Página siguiente") escribe `page` en la URL.
  *  - Los href de las pestañas del conmutador de vista preservan los filtros
  *    vigentes (no los descartan al ir a Tablero y volver a Lista).
- *  - goto() se llama SIEMPRE con replaceState/keepFocus/noScroll (no debe
+ *  - goto() se llama SIEMPRE con replaceState/reset: false (no debe
  *    llenar el historial ni robar foco/scroll).
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 const gotoMock = vi.fn();
-let currentPageStore;
+let currentPage;
 
 vi.mock("$app/navigation", () => ({ goto: (...args) => gotoMock(...args) }));
-vi.mock("$app/stores", () => {
-  currentPageStore = writable({ url: new URL("http://localhost/bandeja?vista=lista") });
-  return { page: currentPageStore, navigating: writable(null), updated: writable(false) };
+vi.mock("$app/state", async () => {
+  const { paginaReactiva } = await import("$lib/testing/estadoApp.svelte.js");
+  currentPage = paginaReactiva("http://localhost/bandeja?vista=lista");
+  return { page: currentPage, navigating: { to: null }, updated: { current: false } };
 });
 
 const { default: BandejaPage } = await import("./+page.svelte");
@@ -54,7 +54,7 @@ const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
   gotoMock.mockClear();
-  currentPageStore.set({ url: new URL("http://localhost/bandeja?vista=lista") });
+  Object.assign(currentPage, { url: new URL("http://localhost/bandeja?vista=lista") });
 });
 
 afterEach(() => {
@@ -81,7 +81,7 @@ describe("/bandeja — filtros y paginación viajan en la URL (revisión UX Fase
     const [url, opts] = gotoMock.mock.calls.at(-1);
     expect(url).toContain("doc_type=E");
     expect(url).toContain("status=registered");
-    expect(opts).toMatchObject({ replaceState: true, keepFocus: true, noScroll: true });
+    expect(opts).toMatchObject({ replaceState: true, reset: false });
   });
 
   it("Limpiar filtros quita doc_type/status de la URL", async () => {
@@ -120,11 +120,11 @@ describe("/bandeja — filtros y paginación viajan en la URL (revisión UX Fase
     await waitFor(() => expect(gotoMock).toHaveBeenCalled());
     const [url, opts] = gotoMock.mock.calls.at(-1);
     expect(url).toContain("page=2");
-    expect(opts).toMatchObject({ replaceState: true, keepFocus: true, noScroll: true });
+    expect(opts).toMatchObject({ replaceState: true, reset: false });
   });
 
   it("los href de las pestañas preservan doc_type/status/page vigentes (no los descarta al cambiar de vista)", () => {
-    currentPageStore.set({
+    Object.assign(currentPage, {
       url: new URL("http://localhost/bandeja?vista=lista&doc_type=E&status=registered&page=2"),
     });
     render(BandejaPage, {
@@ -153,7 +153,7 @@ describe("/bandeja — filtros y paginación viajan en la URL (revisión UX Fase
       tenant_slug: "icetex",
       permissions: ["PERM_TRAMITAR"],
     });
-    currentPageStore.set({
+    Object.assign(currentPage, {
       url: new URL("http://localhost/bandeja?vista=lista&doc_type=S"),
     });
     render(BandejaPage, {

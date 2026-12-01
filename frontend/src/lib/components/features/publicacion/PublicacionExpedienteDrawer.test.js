@@ -103,11 +103,11 @@ describe("PublicacionExpedienteDrawer", () => {
       );
     });
 
-    const { component } = render(PublicacionExpedienteDrawer, {
+    render(PublicacionExpedienteDrawer, {
+      events: { changed: (e) => cambios.push(e.detail) },
       props: { open: true, expediente: BASE },
     });
     const cambios = [];
-    component.$on("changed", (e) => cambios.push(e.detail));
 
     await fireEvent.input(screen.getByLabelText(/Fundamento de la publicación/i), {
       target: { value: "  Numeral 4.3 del esquema  " },

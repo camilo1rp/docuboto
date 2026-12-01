@@ -24,15 +24,15 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 const gotoMock = vi.fn();
-let currentPageStore;
+let currentPage;
 
 vi.mock("$app/navigation", () => ({ goto: (...args) => gotoMock(...args) }));
-vi.mock("$app/stores", () => {
-  currentPageStore = writable({ url: new URL("http://localhost/bandeja") });
-  return { page: currentPageStore, navigating: writable(null), updated: writable(false) };
+vi.mock("$app/state", async () => {
+  const { paginaReactiva } = await import("$lib/testing/estadoApp.svelte.js");
+  currentPage = paginaReactiva("http://localhost/bandeja");
+  return { page: currentPage, navigating: { to: null }, updated: { current: false } };
 });
 
 const { default: BandejaPage } = await import("./+page.svelte");
@@ -69,7 +69,7 @@ function espiarFetch(detalle) {
 
 beforeEach(() => {
   gotoMock.mockClear();
-  currentPageStore.set({ url: new URL("http://localhost/bandeja") });
+  Object.assign(currentPage, { url: new URL("http://localhost/bandeja") });
 });
 
 afterEach(() => {
@@ -80,7 +80,7 @@ afterEach(() => {
 
 describe("/bandeja?radicado= — el enlace lleva REALMENTE al radicado", () => {
   it("con el parámetro, se pide el detalle de ese radicado", async () => {
-    currentPageStore.set({ url: new URL(`http://localhost/bandeja?radicado=${ID}`) });
+    Object.assign(currentPage, { url: new URL(`http://localhost/bandeja?radicado=${ID}`) });
     const pedidas = espiarFetch({
       id: ID,
       tracking_number: "2026-DEMO-E-000001",
@@ -102,7 +102,7 @@ describe("/bandeja?radicado= — el enlace lleva REALMENTE al radicado", () => {
   it("el número del radicado pedido aparece en pantalla", async () => {
     // Gemelo del anterior: que se pida el detalle no basta — el defecto se veía
     // precisamente porque la pantalla mostraba otra cosa sin quejarse.
-    currentPageStore.set({ url: new URL(`http://localhost/bandeja?radicado=${ID}`) });
+    Object.assign(currentPage, { url: new URL(`http://localhost/bandeja?radicado=${ID}`) });
     espiarFetch({
       id: ID,
       tracking_number: "2026-DEMO-E-000001",
@@ -134,7 +134,7 @@ describe("/bandeja?radicado= — el enlace lleva REALMENTE al radicado", () => {
     // paso más adelante. Se detectó navegando en el navegador, no aquí: por eso
     // el caso queda escrito.
     const OTRO = "36f313b3-6f32-45a7-93ac-308abad9a12f";
-    currentPageStore.set({ url: new URL(`http://localhost/bandeja?radicado=${ID}`) });
+    Object.assign(currentPage, { url: new URL(`http://localhost/bandeja?radicado=${ID}`) });
     const pedidas = [];
     globalThis.fetch = vi.fn(async (url) => {
       const u = String(url);
@@ -155,7 +155,7 @@ describe("/bandeja?radicado= — el enlace lleva REALMENTE al radicado", () => {
     const { findAllByText } = render(BandejaPage, { props: { data: baseData() } });
     await findAllByText(/2026-DEMO-E-000001/);
 
-    currentPageStore.set({ url: new URL(`http://localhost/bandeja?radicado=${OTRO}`) });
+    Object.assign(currentPage, { url: new URL(`http://localhost/bandeja?radicado=${OTRO}`) });
     const encontrados = await findAllByText(/2026-DEMO-E-000014/);
     expect(encontrados.length).toBeGreaterThan(0);
   });

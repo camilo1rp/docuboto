@@ -10,7 +10,7 @@
 /**
  * dashboard-page.test.js — Render de /dashboard (+page.svelte, T-07, §10).
  *
- * `$app/stores` se mockea (patrón estándar del proyecto, ver SidebarNav.test.js
+ * `$app/state` se mockea (patrón estándar del proyecto, ver SidebarNav.test.js
  * / expedientes-page.test.js). Cubre:
  *  - Un solo <h1>, los cuatro módulos siempre presentes con su heading propio.
  *  - Estados vacíos explícitos por módulo (pendientes/alertas/recientes/favoritos).
@@ -21,15 +21,15 @@
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
-const navigatingStore = writable(null);
+const navigating = { to: null };
 
-vi.mock("$app/environment", () => ({ browser: true }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/dashboard") });
-  return { page, navigating: navigatingStore, updated: writable(false) };
-});
+vi.mock("$app/env", () => ({ browser: true }));
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/dashboard") },
+  navigating,
+  updated: { current: false },
+}));
 
 const { default: DashboardPage } = await import("./+page.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");
@@ -87,7 +87,7 @@ describe("/dashboard — estructura y jerarquía de encabezados", () => {
     clearSession();
     window.localStorage.clear();
     resetFavorites();
-    navigatingStore.set(null);
+    navigating.to = null;
   });
 
   it("expone exactamente un <h1> y los cuatro módulos con su propio <h2>", () => {
@@ -301,7 +301,7 @@ describe("/dashboard — el panel de métricas que su botón dice controlar exis
     clearSession();
     window.localStorage.clear();
     resetFavorites();
-    navigatingStore.set(null);
+    navigating.to = null;
   });
 
   it("plegado: el panel sigue en el árbol, oculto — no desaparece", () => {
@@ -331,7 +331,7 @@ describe("/dashboard — los indicadores clave no mienten sobre su semántica", 
     clearSession();
     window.localStorage.clear();
     resetFavorites();
-    navigatingStore.set(null);
+    navigating.to = null;
   });
 
   it("la fila de KPIs es un grupo con nombre, no una lista sin elementos", async () => {

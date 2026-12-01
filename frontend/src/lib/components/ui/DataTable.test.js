@@ -80,11 +80,11 @@ describe("DataTable — filas, vacío y encabezados accesibles", () => {
   });
 
   it("emite pageChange al hacer clic en 'Página siguiente'", async () => {
-    const { component } = render(DataTable, {
+    const onPageChange = vi.fn();
+    render(DataTable, {
+      events: { pageChange: onPageChange },
       props: { columns, rows, totalCount: 45, page: 1, pageSize: 20 },
     });
-    const onPageChange = vi.fn();
-    component.$on("pageChange", onPageChange);
     await fireEvent.click(screen.getByLabelText("Página siguiente"));
     expect(onPageChange).toHaveBeenCalled();
     expect(onPageChange.mock.calls[0][0].detail).toEqual({ page: 2 });
@@ -209,11 +209,11 @@ describe("DataTable — filtros por columna (enableFilters)", () => {
   });
 
   it("emite filterChange con el estado de filtros actual", async () => {
-    const { component } = render(DataTable, {
+    const onFilterChange = vi.fn();
+    render(DataTable, {
+      events: { filterChange: onFilterChange },
       props: { columns: richColumns, rows: richRows, enableFilters: true },
     });
-    const onFilterChange = vi.fn();
-    component.$on("filterChange", onFilterChange);
     await fireEvent.click(screen.getByRole("button", { name: /Filtros/ }));
     await fireEvent.change(screen.getByLabelText("Filtrar por Estado"), {
       target: { value: "activo" },
@@ -251,11 +251,11 @@ describe("DataTable — ordenamiento por columna (enableSort)", () => {
   });
 
   it("emite sortChange al alternar el orden", async () => {
-    const { component } = render(DataTable, {
+    const onSortChange = vi.fn();
+    render(DataTable, {
+      events: { sortChange: onSortChange },
       props: { columns: richColumns, rows: richRows, enableSort: true },
     });
-    const onSortChange = vi.fn();
-    component.$on("sortChange", onSortChange);
     await fireEvent.click(screen.getByRole("button", { name: "Radicado" }));
     expect(onSortChange.mock.calls[0][0].detail).toEqual({ key: "radicado", direction: "asc" });
   });
@@ -286,18 +286,18 @@ describe("DataTable — selección múltiple (enableSelection)", () => {
   });
 
   it("anuncia el recuento de la selección de forma accesible y emite selectionChange", async () => {
-    const { component } = render(DataTable, {
+    const onSelectionChange = vi.fn();
+    render(DataTable, {
+      events: { selectionChange: onSelectionChange },
       props: { columns: richColumns, rows: richRows, enableSelection: true },
     });
-    const onSelectionChange = vi.fn();
-    component.$on("selectionChange", onSelectionChange);
     await fireEvent.click(screen.getByLabelText("Seleccionar fila 1"));
     expect(onSelectionChange.mock.calls[0][0].detail.selected).toEqual(["1"]);
     expect(screen.getByText("1 seleccionada")).toBeInTheDocument();
   });
 
   it("re-siembra la selección cuando el padre cambia `selected` por contenido (no solo al montar)", async () => {
-    const { component } = render(DataTable, {
+    const { rerender } = render(DataTable, {
       props: { columns: richColumns, rows: richRows, enableSelection: true, selected: ["1"] },
     });
     expect(screen.getByLabelText("Seleccionar fila 1").checked).toBe(true);
@@ -306,12 +306,12 @@ describe("DataTable — selección múltiple (enableSelection)", () => {
     // este fix, la tabla ignoraba este cambio porque ya se había "sembrado"
     // una vez al montar (bug: selección fantasma "Vincular (4)" con la
     // tabla mostrando 0 y el padre desincronizado).
-    await component.$set({ selected: [] });
+    await rerender({ selected: [] });
     expect(screen.getByLabelText("Seleccionar fila 1").checked).toBe(false);
 
     // Y el padre puede volver a imponer una selección nueva (p. ej. restaurar
     // seleccionados guardados entre búsquedas).
-    await component.$set({ selected: ["2"] });
+    await rerender({ selected: ["2"] });
     expect(screen.getByLabelText("Seleccionar fila 1").checked).toBe(false);
     expect(screen.getByLabelText("Seleccionar fila 2").checked).toBe(true);
   });
@@ -444,9 +444,11 @@ describe("DataTable — exportación CSV (enableExport)", () => {
 
 describe("DataTable — edición rápida en celda (columna con editable:true)", () => {
   it("Enter confirma la edición y emite cellEdit con el nuevo valor", async () => {
-    const { component } = render(DataTable, { props: { columns: richColumns, rows: richRows } });
     const onCellEdit = vi.fn();
-    component.$on("cellEdit", onCellEdit);
+    render(DataTable, {
+      events: { cellEdit: onCellEdit },
+      props: { columns: richColumns, rows: richRows },
+    });
 
     await fireEvent.click(screen.getByRole("button", { name: /Zeta/ }));
     const input = screen.getByDisplayValue("Zeta");
@@ -463,9 +465,11 @@ describe("DataTable — edición rápida en celda (columna con editable:true)", 
   });
 
   it("Escape cancela la edición sin emitir cellEdit", async () => {
-    const { component } = render(DataTable, { props: { columns: richColumns, rows: richRows } });
     const onCellEdit = vi.fn();
-    component.$on("cellEdit", onCellEdit);
+    render(DataTable, {
+      events: { cellEdit: onCellEdit },
+      props: { columns: richColumns, rows: richRows },
+    });
 
     await fireEvent.click(screen.getByRole("button", { name: /Zeta/ }));
     const input = screen.getByDisplayValue("Zeta");

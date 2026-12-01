@@ -53,8 +53,7 @@ describe("Button — variantes y estados", () => {
 
   it("emite el evento click cuando está habilitado", async () => {
     const handleClick = vi.fn();
-    const { component } = render(ButtonHarness, { props: { label: "Radicar" } });
-    component.$on("click", handleClick);
+    render(ButtonHarness, { events: { click: handleClick }, props: { label: "Radicar" } });
     await fireEvent.click(screen.getByRole("button", { name: "Radicar" }));
     expect(handleClick).toHaveBeenCalledOnce();
   });

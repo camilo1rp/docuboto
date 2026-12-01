@@ -82,8 +82,7 @@ describe("cascada DIVIPOLA", () => {
     // buena una cascada que sigue mandando «05001» con el departamento 11 — se
     // comprobó revirtiendo la limpieza, y el test seguía verde.
     const visto = [];
-    const { component } = render(Cascada, { idPrefijo: "t" });
-    component.$on("cambio", (e) => visto.push(e.detail));
+    render(Cascada, { events: { cambio: (e) => visto.push(e.detail) }, props: { idPrefijo: "t" } });
     await waitFor(() => expect(opciones("t-departamento")).toContain("Antioquia"));
 
     await fireEvent.change(document.getElementById("t-departamento"), {
@@ -106,8 +105,7 @@ describe("cascada DIVIPOLA", () => {
 
   it("emite el CÓDIGO junto al nombre: es el código el que manda", async () => {
     const visto = [];
-    const { component } = render(Cascada, { idPrefijo: "t" });
-    component.$on("cambio", (e) => visto.push(e.detail));
+    render(Cascada, { events: { cambio: (e) => visto.push(e.detail) }, props: { idPrefijo: "t" } });
     await waitFor(() => expect(opciones("t-departamento")).toContain("Antioquia"));
 
     await fireEvent.change(document.getElementById("t-departamento"), {

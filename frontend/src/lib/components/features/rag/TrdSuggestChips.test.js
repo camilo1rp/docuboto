@@ -51,10 +51,10 @@ describe("TrdSuggestChips", () => {
     );
 
     let applied = null;
-    const { component } = render(TrdSuggestChips, {
+    render(TrdSuggestChips, {
+      events: { apply: (e) => (applied = e.detail) },
       props: { endpoint: "/radicar/api/rag/antecedentes", query: "asunto de prueba largo" },
     });
-    component.$on("apply", (e) => (applied = e.detail));
 
     const chip = await waitFor(() => screen.getByRole("button", { name: /CDP/ }));
     // Solo por haberse renderizado la sugerencia, no debe haberse aplicado nada.
