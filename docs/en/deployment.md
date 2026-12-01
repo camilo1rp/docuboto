@@ -250,6 +250,8 @@ don't change; the app reads all of them from `docuboto/config.py`.
 | `HEAVY_JOBS_CONCURRENCY` | `1` | Slots for heavy work (veraPDF, format migration, LTA renewal, the `worker` queue of `trabajo_fuera`). They share one semaphore inside the process; raise it only if the machine has spare CPU |
 | `RATE_LIMIT_PER_USER` | `120` | Requests per person per minute (§4, rate limiting) |
 | `FORMAT_MIGRATION_ENABLED` | `true` in the manifests | Loop that migrates obsolete formats; runs in the app (it used to run in the `worker` container) |
+| `BLOB_REPLICA_ENABLED` | `true` in dev, `false` in production until ADR-050 PR 2b | Loop that replicates every blob to the versioned `orpycamcp-{slug}-blobs` bucket (ADR-050). Interval `BLOB_REPLICA_INTERVAL_SECONDS` (60), batch `BLOB_REPLICA_BATCH_SIZE` (200) |
+| `FIXITY_CHECK_ENABLED` | `true` in the manifests | Periodic fixity check of the blobs and their replica, per tenant on its preservation plan (`FIXITY_DEFAULT_PERIOD_DAYS`, 7, without a plan). Looks every `FIXITY_CHECK_INTERVAL_SECONDS` (3600) for tenants that are due |
 | `TRUSTED_PROXIES` | `172.20.128.0/17` in prod | Hops allowed to write `X-Forwarded-For` (see above); the app reads it |
 
 ### Variables that block startup when missing

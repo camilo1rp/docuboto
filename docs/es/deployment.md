@@ -251,6 +251,8 @@ las lee. Los nombres de las demás variables no cambian; la app las lee todas de
 | `HEAVY_JOBS_CONCURRENCY` | `1` | Plazas para el trabajo pesado (veraPDF, migración de formato, renovación LTA, cola `worker` de `trabajo_fuera`). Comparten el mismo semáforo dentro del proceso; súbalo solo si la máquina tiene CPU de sobra |
 | `RATE_LIMIT_PER_USER` | `120` | Peticiones por persona y minuto (§4, límite de tasa) |
 | `FORMAT_MIGRATION_ENABLED` | `true` en los manifiestos | Bucle de migración de formatos obsoletos; corre en la app (antes en el contenedor `worker`) |
+| `BLOB_REPLICA_ENABLED` | `true` en desarrollo, `false` en producción hasta ADR-050 PR 2b | Bucle que replica cada blob al bucket versionado `orpycamcp-{slug}-blobs` (ADR-050). Intervalo `BLOB_REPLICA_INTERVAL_SECONDS` (60), tanda `BLOB_REPLICA_BATCH_SIZE` (200) |
+| `FIXITY_CHECK_ENABLED` | `true` en los manifiestos | Verificación periódica de fixity de los blobs y su réplica, por entidad según su plan de preservación (`FIXITY_DEFAULT_PERIOD_DAYS`, 7, sin plan). Mira cada `FIXITY_CHECK_INTERVAL_SECONDS` (3600) a quién le toca |
 | `TRUSTED_PROXIES` | `172.20.128.0/17` en prod | Saltos que pueden escribir `X-Forwarded-For` (ver arriba); lo lee la app |
 
 ### Variables que impiden el arranque si faltan

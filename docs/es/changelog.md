@@ -16,6 +16,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ## [Unreleased]
 
+### Added
+
+- `feat(storage,docuboto,infra)`: **ADR-050 (PR 2a) — réplica de cada blob y verificación de fixity.**
+  *Por qué*: el disco es el único lugar de los bytes de trabajo desde el PR 1, y nada comprobaba que siguieran intactos (`periodicidad_fixity_dias` se guardaba y nadie la leía).
+  *Qué cambia*:
+  - **`storage/core/cloud.py`.** Cada blob se replica al bucket versionado `orpycamcp-{slug}-blobs` (clave y metadato = sha256), por el bucle `blob-replica` (`BLOB_REPLICA_ENABLED`). `files.replicated_at` y `files.replica_version_id` dicen qué falta.
+  - **La eliminación alcanza la nube.** Recolectar un blob borra su réplica con todas sus versiones.
+  - **Bucle `fixity`** (`FIXITY_CHECK_ENABLED`): por entidad, según el plan de preservación (7 días sin plan), rehash de cada blob en disco, comprobación de la réplica (lo que falta vuelve a la cola) y barrido de lo que está en la nube sin fila. Tabla `fixity_run` y asiento `fixity.checked`.
+  - **Manifiestos.** Desarrollo enciende los dos bucles contra el RustFS local; producción enciende fixity y deja la réplica apagada hasta el PR 2b, que apunta el almacén a la nube de la entidad.
+  - **CI.** `test_cloud_real_s3.py` corre en el job `storage-worm-real` con la batería WORM.
+  *Impacto*: esquema editado en sitio (`reset-entorno.sh`).
+
 ### Changed
 
 - `refactor(docuboto,storage,archive,signature,infra)!`: **ADR-050 (PR 1) — los bytes de trabajo viven en disco.**
