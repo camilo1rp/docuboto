@@ -577,6 +577,21 @@ class StorageSettings(CommonSettings):
     minio_secondary_secret_key: str | None = None
     minio_secondary_use_ssl: bool = False
 
+    # Réplica de cada blob al almacén de objetos de la entidad (ADR-050, nivel
+    # nube — réplica). Bucket versionado `orpycamcp-{slug}-blobs`, clave = sha256.
+    # Va al almacén de `MINIO_ENDPOINT`; el PR 2b lo apunta a la nube de la entidad.
+    blob_replica_enabled: bool = False
+    blob_replica_interval_seconds: int = 60
+    blob_replica_batch_size: int = 200
+    # Verificación periódica de fixity (ADR-050, «Consecuencias»): rehash de los
+    # blobs en disco y comprobación de su réplica. Cada entidad la corre según la
+    # `periodicidad_fixity_dias` de su plan de preservación vigente, o cada
+    # `fixity_default_period_days` si no tiene plan. El bucle solo mira cada
+    # `fixity_check_interval_seconds` a quién le toca.
+    fixity_check_enabled: bool = False
+    fixity_check_interval_seconds: int = 3600
+    fixity_default_period_days: int = 7
+
     # Validación PDF/A del AIP en ingesta (E10 Increment C2a, RF-PRE-02, ISO
     # 19005, OAIS). Gate maestro/kill-switch: con False (default),
     # `empaquetar_aip` NO invoca validador alguno — se comporta exactamente

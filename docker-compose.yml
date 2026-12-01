@@ -154,6 +154,10 @@ services:
       - MINIO_SECRET_KEY=orpycamcp_dev
       - MINIO_USE_SSL=false
       - DATA_DIR=/data/blobs
+      # Réplica de cada blob y verificación de fixity (ADR-050). En desarrollo la
+      # «nube» es el RustFS de arriba: se ve funcionar, no protege nada.
+      - BLOB_REPLICA_ENABLED=${BLOB_REPLICA_ENABLED:-true}
+      - FIXITY_CHECK_ENABLED=${FIXITY_CHECK_ENABLED:-true}
       - RENDER_ENGINE=${RENDER_ENGINE:-weasyprint}
       # Bucles que antes corrían en el `worker` (ADR-047).
       - FORMAT_MIGRATION_ENABLED=${FORMAT_MIGRATION_ENABLED:-true}

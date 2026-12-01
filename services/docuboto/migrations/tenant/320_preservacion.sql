@@ -172,6 +172,28 @@ BEGIN
 END;
 $$;
 
+-- Una pasada de la verificación periódica de fixity (ADR-050): rehash de los blobs
+-- en disco y comprobación de su réplica en la nube. La última fila dice cuándo
+-- le vuelve a tocar a la entidad (preservacion_plan.periodicidad_fixity_dias).
+CREATE TABLE fixity_run (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    blobs_checked integer DEFAULT 0 NOT NULL,
+    blobs_missing integer DEFAULT 0 NOT NULL,
+    blobs_corrupt integer DEFAULT 0 NOT NULL,
+    replicas_checked integer DEFAULT 0 NOT NULL,
+    replicas_missing integer DEFAULT 0 NOT NULL,
+    replicas_mismatch integer DEFAULT 0 NOT NULL,
+    replica_orphans_deleted integer DEFAULT 0 NOT NULL,
+    problems jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT fixity_run_pkey PRIMARY KEY (id)
+);
+
+COMMENT ON TABLE fixity_run IS 'Pasadas de la verificación de fixity (ADR-050). problems: hasta 100 {sha256, where: disk|replica, status, detail}; el asiento de auditoría fixity.checked lleva los mismos conteos.';
+
+CREATE INDEX ix_fixity_run_started ON fixity_run USING btree (started_at DESC);
+
 -- ── Triggers ──────────────────────────────────────────────────────────────────
 
 CREATE TRIGGER trg_plh_no_mutar BEFORE DELETE OR UPDATE ON preservacion_legal_hold FOR EACH ROW EXECUTE FUNCTION reject_plh_mutation();
