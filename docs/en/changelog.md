@@ -17,6 +17,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Changed
 
+- `refactor(storage,archive,infra)!`: **ADR-050 (PR 2b-1) — expediente close is sealed; the AIP is gone.**
+  Closing an expediente now records a seal (`seal`, `seal_object`) with the signed index and the annexes of its current radicados, under the TRD retention; the `seal-pending` loop puts each object under Object Lock in `orpycamcp-{slug}-sealed` (key = sha256), signs the XML manifest with the institutional seal and seals it, so close never waits on the cloud. Legal holds, deferred valuation, permanent-retention renewal (`run_once_seal_renovacion`), disposition gating and fixity all cover seals. Removed: the AIP (BagIt/PREMIS, repackaging, `aip` tables), `/expedientes/{id}/aip` (replaced by `GET /expedientes/{id}/seals`) and the secondary store (`MINIO_SECONDARY_*`). The transfer delivery package requires the close seal. Breaking: removed routes and tables, schema edited in place (run `reset-entorno.sh`). Transfer and elimination acts stay on WORM until PR 2b-2.
+
 - `refactor(docuboto,storage,archive,signature,infra)!`: **ADR-050 (PR 1) — working bytes live on disk.**
   Every file's bytes now live at `{DATA_DIR}/{slug}/{aa}/{sha256}` (the `app-data` volume), written atomically; the per-tenant `-documents` bucket is gone. Rows with the same content share one block, so a purge removes the row and collects the blob only when no row names it; the barrido collects orphans older than one hour. The `minio_key*` columns become `*_file_id uuid` (`firmado_file_id`, `firmado_personal_file_id`, `sobre_file_id`, `xml_file_id`) and count as references that block purging. `backup.sh` adds `archivos.tar` and requires each active tenant's directory; `restore.sh` restores it. Also fixed: `registrar_restauracion` now remaps versions in the preservation buckets. Preservation (WORM, AIP, replica) stays on S3 until PR 2. Breaking: schema edited in place (run `reset-entorno.sh`).
 

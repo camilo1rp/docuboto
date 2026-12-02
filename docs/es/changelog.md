@@ -30,6 +30,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `refactor(storage,archive,infra)!`: **ADR-050 (PR 2b-1) — el cierre del expediente se sella; el AIP desaparece.**
+  *Por qué*: ADR-050 §1 y §4 sustituyen el WORM por objeto y el AIP BagIt/PREMIS por un sello por hecho con un manifiesto firmado.
+  *Qué cambia*:
+  - **Sellado** (`seal`, `seal_object`, bucket `orpycamcp-{slug}-sealed` con Object Lock, clave sha256). `storage_api.seal` registra el sello `pending`; el bucle `seal-pending` sella los objetos, firma el manifiesto XML con el sello institucional y lo sella. El cierre no espera a la nube.
+  - **Cierre**: sella el índice firmado y los anexos de los radicados vigentes con la retención TRD; `run_once_seal_request` reintenta y `run_once_seal_renovacion` renueva las series de conservación total. `expediente_indice.worm_*` pasa a `seal_*`.
+  - **Holds y valoración** alcanzan los sellos; la disposición espera al sello del expediente; fixity verifica los objetos sellados.
+  - **Fuera**: AIP, BagIt, PREMIS, reempaquetado, `/expedientes/{id}/aip` (ahora `GET /expedientes/{id}/seals`) y el almacén secundario (`MINIO_SECONDARY_*`). El paquete de entrega exige el sello del cierre.
+  *Impacto*: `!` por rutas y tablas retiradas y esquema editado en sitio (`reset-entorno.sh`). Actas de transferencia y eliminación siguen bajo WORM hasta el PR 2b-2.
+
 - `refactor(docuboto,storage,archive,signature,infra)!`: **ADR-050 (PR 1) — los bytes de trabajo viven en disco.**
   *Por qué*: cada anexo vivía en el bucket `orpycamcp-{slug}-documents` de un RustFS en la misma máquina; ADR-050 deja en disco el conjunto de trabajo y reserva la nube para la réplica y el sellado.
   *Qué cambia*:
