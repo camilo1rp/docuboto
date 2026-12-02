@@ -248,14 +248,14 @@ Stores bytes on local disk, content-addressed (`storage/core/blobs.py`, ADR-050)
 **Key functions**:
 
 - `StorageService`: `upload`, `replace`, `list_versions`, `verify_integrity`, `delete`, `purge_for_disposition`, `purge_orphan`. Refuses deletes under WORM lock or when an attachment is cited by a signature record.
-- `AipService.empaquetar_aip(payload, actor)`, `reempaquetar_aip(...)`; builders `build_premis_v3`, `build_bag`, `build_zip`.
+- `SealService` (`services/seal_service.py`): `request` (records a `pending` seal), `process` (Object Lock on every object, signed XML manifest, `sealed`), `sync_legal_hold`, `resolve_deferred`, `renew`; manifest builder `services/seal_manifest.py`; loop `jobs/seal_pending.py` (ADR-050).
 - `PreservationWormService`: `proteger_indice`, `renovar_retencion`, `fijar_retencion_diferida` (COMPLIANCE-mode bucket per tenant).
 - `LegalHoldService`: `fijar`, `levantar`, `listar` (many holds per object).
-- `replicate_aip`, `FormatMigrationService.migrar_a_pdfa` (Ghostscript), veraPDF validator, WeasyPrint renderer, PRONOM format identification.
+- `FormatMigrationService.migrar_a_pdfa` (Ghostscript), veraPDF validator, WeasyPrint renderer.
 
 **Jobs**: `jobs/format_migration.py` daily loop, only when `FORMAT_MIGRATION_ENABLED`; `jobs/blob_replica.py` (`BLOB_REPLICA_ENABLED`) replicates every blob to the tenant's versioned bucket through `core/cloud.py`; `jobs/fixity.py` (`FIXITY_CHECK_ENABLED`) rehashes the blobs and checks their replica on the preservation plan's cadence (ADR-050 PR 2a). Publishes no events.
 
-**Tables** (25 tenant migrations): `files`, `aip`, `preservacion_plan`, `preservacion_evento`, `preservacion_worm_objeto`, `preservacion_legal_hold`, `preservacion_migracion`.
+**Tables** (25 tenant migrations): `files`, `seal`, `seal_object`, `fixity_run`, `preservacion_plan`, `preservacion_evento`, `preservacion_worm_objeto`, `preservacion_legal_hold`, `preservacion_migracion`.
 
 **Off by default** (`core/config.py`): `preservation_enabled`, `preservation_replica_enabled`, `preservation_pdfa_validation_enabled`, `format_migration_enabled`; `pdfa_validator="stub"` (returns `not_evaluated`); `format_migrator` and `render_engine` are `"none"`, so those endpoints answer 503 until configured.
 
@@ -363,13 +363,12 @@ Permissions used: `USUA_PERM_EXPEDIENTE`, `USUA_PERM_TRD`, `USUA_PERM_ADMIN`, `P
 - `ArchiveService` (6,921 lines): `create_expediente(payload, opened_by)`, `close_expediente(expediente_id, firmante, actor_id)`, `link_radicado(...)`, `compute_retention(serie_id, base_date, base_date_origen)`, TRD/TVD version lifecycle (`create`, `aprobar`, `devolver`, `convalidar`, `derogar`, `registrar_rusd`), `get_cuadro_clasificacion`, disposal (`proponer_lote_eliminacion`, `avalar_lote_eliminacion`, `ejecutar_lote_eliminacion(lote_id, actor)`), `decidir_disposicion`.
 - `TransferenciaService` (5,680 lines): `create`, `enviar`, `recibir`, `rechazar`, `fuid`, `firmar_personal(transferencia_id, actor, totp_code, ...)`, `declarar_firma_inobtenible`, `paquete_entrega`.
 - `IndexService`: `create_version_zero`, `regenerate(expediente_id, ...)`, `firmar_indice`, `verify`, `fixity`, `proteger_worm_indice`; `index_builder.build_xml`, `index_xsd.validar_indice_xml`.
-- `AipWiringService`: `intentar_empaquetar`, `renovar_worm_aip`, `reempaquetar_por_renovacion`.
 - `FisicoService`: units, `create_prestamo`, `devolver_prestamo`, `generate_fuid_xml`.
 - `ValoracionService` (reversible holds until TVD valuation), `RetencionLegalService` (holds per reason; ADR-043), `retention_math`, `cuadro_clasificacion.armar_cuadro`.
 
 **Periodic jobs** (each with a kill-switch): index reconciliation every 300 s (sealing, WORM, renewals, PREMIS fixity, AIP, repackaging, valuation holds); act reconciliation every 900 s; weekly overdue-disposition email alert. Retries use exponential backoff.
 
-**Tables** (76 tenant migrations): `expedientes`, `expediente_radicados`, `expediente_eventos`, `expediente_indice`, `expediente_indice_item`, `expediente_aip_version`, `trd_series` (also holds TVD), `tipos_documentales`, `tvd_valoracion`, `disposicion_decisiones`, `eliminacion_*` (5 tables), `transferencias` and act/signature tables, `ubicacion`, `unidad_conservacion`, `prestamo`, `movimiento_fisico`, `batch_jobs`.
+**Tables** (76 tenant migrations): `expedientes`, `expediente_radicados`, `expediente_eventos`, `expediente_indice`, `expediente_indice_item`, `trd_series` (also holds TVD), `tipos_documentales`, `tvd_valoracion`, `disposicion_decisiones`, `eliminacion_*` (5 tables), `transferencias` and act/signature tables, `ubicacion`, `unidad_conservacion`, `prestamo`, `movimiento_fisico`, `batch_jobs`.
 
 **Calls**: document (attachments, metadata, classified list, purge), storage (preservation, WORM, AIP, legal holds, hashes), signature (seal, verify, personal sign, index sign), notification (`/send`).
 
@@ -665,7 +664,7 @@ Start every estimate by naming the owning service and the guard tests the change
 | Expedientes, TRD/TVD, disposal, transfers, physical archive, electronic index | archive-service | `app/services/archive_service.py`, `transferencia_service.py`, `index_service.py` |
 | Routing, inbox, approvals, distribution rules, radicado status | workflow-service | `app/services/workflow_service.py`, `rules_engine.py` |
 | Signatures, seals, timestamps, signature chains | signature-service | `app/services/cadena_service.py`, `app/providers/` |
-| Files, AIPs, WORM, PDF/A, rendering | storage-service | `app/services/storage_service.py`, `aip_service.py` |
+| Files, seals, WORM, PDF/A, rendering | storage-service | `storage/services/storage_service.py`, `seal_service.py` |
 | Users, roles, permissions, clearance, 2FA, audit | auth-service | `app/services/` + permission seed migrations |
 | Institutions, dependencias, catalogs, holidays, parameters, PINAR | tenant-service | `app/routers/`, `core/calendar.py` |
 | Email and webhooks | notification-service | `services/event_consumer.py`, `webhook_service.py` |

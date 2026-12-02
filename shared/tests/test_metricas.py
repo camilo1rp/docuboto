@@ -100,7 +100,7 @@ async def _ok(conn: Any) -> list[Muestra]:
 def test_render_emite_help_y_type_una_sola_vez_por_familia() -> None:
     texto = metricas.render(
         [
-            Muestra("orpycamcp_worm_exhausted_artifacts", 2, {"artifact": "expediente_aip", "phase": "renewal"}),
+            Muestra("orpycamcp_worm_exhausted_artifacts", 2, {"artifact": "acta_transferencia", "phase": "renewal"}),
             Muestra("orpycamcp_worm_exhausted_artifacts", 0, {"artifact": "expediente_indice", "phase": "reconcile"}),
             Muestra("orpycamcp_dlq_pending_events", 7),
         ]
@@ -108,7 +108,7 @@ def test_render_emite_help_y_type_una_sola_vez_por_familia() -> None:
     assert texto.count("# HELP orpycamcp_worm_exhausted_artifacts ") == 1
     assert texto.count("# TYPE orpycamcp_worm_exhausted_artifacts gauge") == 1
     # el orden de etiquetas es el del registro (artifact, phase), no el del llamante
-    assert 'orpycamcp_worm_exhausted_artifacts{artifact="expediente_aip",phase="renewal"} 2' in texto
+    assert 'orpycamcp_worm_exhausted_artifacts{artifact="acta_transferencia",phase="renewal"} 2' in texto
     assert 'orpycamcp_worm_exhausted_artifacts{artifact="expediente_indice",phase="reconcile"} 0' in texto
     assert "orpycamcp_dlq_pending_events 7\n" in texto
     assert texto.endswith("\n")

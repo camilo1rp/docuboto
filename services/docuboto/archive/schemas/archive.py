@@ -356,7 +356,7 @@ class TrdSerieCreate(BaseModel):
     archivo_gestion_years: int = Field(..., ge=0)
     archivo_central_years: int = Field(..., ge=0)
     # E10 debt: perfil PDF/A de la serie (RF-FIR-15) -- NULL = sin política
-    # propia, el AIP cae al default global de storage-service.
+    # propia (perfil global de storage).
     pdfa_profile: str | None = None
     # C-4/C8: dependencia(s) productora(s), por `dependencias.codigo` (ADR-032).
     # Solo en la SERIE (no en subseries); obligatoria para aprobar/convalidar.
@@ -1287,23 +1287,18 @@ class IndicePendienteRenovacion(BaseModel):
     """Fila de `GET /expedientes/indices/pendientes-renovacion` (E10 debt --
     renovación de retención WORM para series CT, AGN 001/2024 Art. 4.3.2.6)
     -- visibilidad operacional gemela de `IndicePendienteFirma`, para que
-    ningún artefacto CT (índice, acta de transferencia o AIP) quede
-    silenciado en `audit_log` mientras su renovación está AGOTADA o EN
-    RIESGO de vencer sin renovar.
+    ningún acta CT bajo WORM quede silenciada en `audit_log` mientras su
+    renovación está AGOTADA o EN RIESGO de vencer sin renovar. El índice ya no
+    figura aquí: se sella con el cierre (ADR-050) y su sello lo renueva
+    `run_once_seal_renovacion`.
 
-    `tipo` distingue el artefacto (`indice` | `acta_transferencia` | `aip` --
-    este último, E10 debt, fast-follow del cableado del AIP -- y `acta_firma_<rol>`, el XML
-    de cada firma personal del acta, AREA-07-10) -- UN endpoint
-    combinado en vez de tres gemelos, mismo criterio de no proliferación que
-    `POST /proteger-artefacto` (storage-service, E10 Inc.2 wiring) generalizó
-    sobre `POST /proteger-indice`."""
+    `tipo` distingue el artefacto (`acta_transferencia` y `acta_firma_<rol>`, el
+    XML de cada firma personal del acta, AREA-07-10)."""
 
     expediente_id: uuid.UUID
     expediente_code: str
     tipo: Literal[
-        "indice",
         "acta_transferencia",
-        "aip",
         "acta_firma_elabora",
         "acta_firma_entrega",
         "acta_firma_recibe",
@@ -1489,61 +1484,35 @@ class RolAutorizado(BaseModel):
     crud: int
 
 
-class AipVersionItem(BaseModel):
-    """Una versión del AIP (C-6): la 1 es la ingesta; las siguientes, renovaciones del sello."""
+class SealObjectResponse(BaseModel):
+    """Un artefacto de un sello: su papel (`index`, `document`, `acta`, `tombstones`,
+    `manifest`), nombre, huella y cuándo quedó bajo retención en la nube."""
 
-    version: int
-    aip_id: uuid.UUID
-    sustituye_a_aip_id: uuid.UUID | None = None
-    motivo: str
-    firma_ordinal: int | None = None
-    created_at: datetime
+    role: str
+    name: str
+    sha256: str
+    size: int
+    sealed_at: datetime | None = None
 
 
-class AipResponse(BaseModel):
-    """Espejo del `AipResponse` de storage-service (E10), reexpuesto por el
-    endpoint mediado `GET /expedientes/{id}/aip` — único punto de acceso
-    EXTERNO al AIP tras el cierre del no-read-up (RF-SEG-08, E10 Increment C):
-    `GET /preservacion/aip/{id}` en storage-service ahora exige
-    `X-Internal-Token` y ya no es alcanzable desde el gateway.
+class SealResponse(BaseModel):
+    """Un sello del expediente (ADR-050 §1 y §4), de `GET /expedientes/{id}/seals`.
 
-    Mismos campos que `storage-service.app.schemas.preservacion.AipResponse`
-    (deserializados del JSON que devuelve `storage.api.get_aip`) —
-    duplicado deliberadamente (no se comparte el paquete de schemas entre
-    servicios, ADR-002) en vez de reexportar `dict[str, Any]` sin tipar, para
-    que un cambio de forma en storage-service rompa la validación aquí en vez
-    de filtrarse silenciosamente al cliente del gateway.
-    """
+    `status` es `pending` (registrado, el bucle `seal-pending` aún no lo completó) o
+    `sealed` (todos sus objetos y el manifiesto bajo retención). `retain_until` es
+    `None` con la retención diferida (`deferred_reason`, valoración pendiente)."""
 
     id: uuid.UUID
-    expediente_id: str
-    aip_sha256: str
-    indice_sha256: str | None = None
-    num_documentos: int
-    estado: str
-    created_at: datetime
-    premis_xml: str
-    bucket: str | None = None
-    object_key: str | None = None
-    aip_bytes: int | None = None
-    formato: str
+    event: str
+    status: str
     retain_until: datetime | None = None
-    retention_mode: str | None = None
     legal_hold: bool
-    # C-6 (ADR-042): versión de la CABEZA que devuelve storage y la historia completa
-    # (`expediente_aip_version`, más reciente primero). Solo lectura.
-    version: int | None = None
-    sustituye_a: uuid.UUID | None = None
-    motivo: str | None = None
-    versiones: list[AipVersionItem] = Field(default_factory=list)
-
-
-class AipReintentoResponse(BaseModel):
-    """Respuesta de `POST /expedientes/{id}/aip/reintentar` (AREA-07-14): el AIP vuelve a
-    `pendiente` y la siguiente barrida de reconciliación lo empaqueta."""
-
-    expediente_id: uuid.UUID
-    estado: str
+    deferred_reason: str | None = None
+    manifest_sha256: str | None = None
+    sealed_at: datetime | None = None
+    created_at: datetime
+    last_error: str | None = None
+    objects: list[SealObjectResponse] = Field(default_factory=list)
 
 
 class EventoPreservacionResponse(BaseModel):
@@ -1558,7 +1527,7 @@ class EventoPreservacionResponse(BaseModel):
     (deserializados del JSON que devuelve
     `storage.api.list_events`) — duplicado deliberadamente
     (no se comparte el paquete de schemas entre servicios, ADR-002), mismo
-    criterio que `AipResponse`."""
+    criterio que `SealResponse`."""
 
     id: uuid.UUID
     object_ref: str

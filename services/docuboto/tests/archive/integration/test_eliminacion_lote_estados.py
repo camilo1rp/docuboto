@@ -479,8 +479,8 @@ async def test_borrar_el_expediente_DEJA_VIVO_lo_que_debe_sobrevivir(tenant_ctx)
 @pytest.mark.asyncio
 async def test_borrar_el_expediente_SE_LLEVA_lo_que_describe_su_contenido(tenant_ctx) -> None:
     """El control positivo del test de arriba: sin él, pasaría igual con unas
-    claves foráneas que no borraran nada. El vínculo a radicados y el AIP
-    DESCRIBEN un contenido que ya no existe, y mueren con él."""
+    claves foráneas que no borraran nada. El vínculo a radicados DESCRIBE un
+    contenido que ya no existe, y muere con él."""
     schema, conn = tenant_ctx
     _lote_id, exp_id = await _sembrar_lote(conn, schema)
     repo = ArchiveRepository(conn, schema)
@@ -489,15 +489,11 @@ async def test_borrar_el_expediente_SE_LLEVA_lo_que_describe_su_contenido(tenant
         "VALUES ($1, gen_random_uuid(), '2026-DEMO-E-000001')",
         exp_id,
     )
-    await conn.execute("INSERT INTO expediente_aip (expediente_id) VALUES ($1)", exp_id)
 
     await repo.delete_expediente(exp_id)
 
     assert await conn.fetchval(
         "SELECT count(*) FROM expediente_radicados WHERE expediente_id=$1", exp_id
-    ) == 0
-    assert await conn.fetchval(
-        "SELECT count(*) FROM expediente_aip WHERE expediente_id=$1", exp_id
     ) == 0
 
 

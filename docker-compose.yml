@@ -158,6 +158,11 @@ services:
       # «nube» es el RustFS de arriba: se ve funcionar, no protege nada.
       - BLOB_REPLICA_ENABLED=${BLOB_REPLICA_ENABLED:-true}
       - FIXITY_CHECK_ENABLED=${FIXITY_CHECK_ENABLED:-true}
+      # Sellado (ADR-050): en desarrollo, contra el RustFS local y en GOVERNANCE
+      # (el root lo puede levantar). COMPLIANCE no se levanta ni con root: en un
+      # entorno que se recrea a diario dejaría objetos imborrables durante años.
+      - PRESERVATION_ENABLED=${PRESERVATION_ENABLED:-true}
+      - PRESERVATION_RETENTION_MODE=${PRESERVATION_RETENTION_MODE:-GOVERNANCE}
       - RENDER_ENGINE=${RENDER_ENGINE:-weasyprint}
       # Bucles que antes corrían en el `worker` (ADR-047).
       - FORMAT_MIGRATION_ENABLED=${FORMAT_MIGRATION_ENABLED:-true}

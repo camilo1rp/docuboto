@@ -1079,7 +1079,7 @@ class DocumentRepository:
     ) -> dict[uuid.UUID, list[Anexo]]:
         """Inventario de anexos de un LOTE de radicados.
 
-        `max_clearance=None` (AIP, acto de sistema): inventario TOTAL sin gate de
+        `max_clearance=None` (sello del cierre, acto de sistema): inventario TOTAL sin gate de
         clearance — ver el resto del docstring. `max_clearance` con valor
         (exportación de expediente, RF-SEG-08): filtra por `nivel_seguridad <=
         max_clearance` (JOIN a `radicados`) y devuelve una entrada por cada
@@ -1092,10 +1092,10 @@ class DocumentRepository:
         Modo TOTAL (`max_clearance=None`):
 
         Deliberadamente distinto de `list_anexos_for_document` (no-read-up,
-        RF-SEG-08): el empaquetado del AIP es un ACTO DE SISTEMA que necesita
+        RF-SEG-08): el sello del cierre es un ACTO DE SISTEMA que necesita
         el inventario COMPLETO de archivos digitales del expediente — filtrar
         por el clearance de quien disparó el cierre dejaría anexos fuera en
-        silencio (AIP incompleto), justo el fallo que este endpoint existe
+        silencio (sello incompleto), justo el fallo que este endpoint existe
         para evitar. Inalcanzable desde el exterior (prefijo interno +
         `require_internal_token`, ver `document/core/internal_auth.py`).
 

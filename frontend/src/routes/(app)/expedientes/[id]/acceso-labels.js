@@ -25,7 +25,7 @@ export const ACCESO_ACCION_LABELS = {
   "archive.expediente_consultado": "Lectura del expediente",
   "archive.indice_consultado": "Lectura del índice electrónico",
   "archive.expediente_exportado": "Exportación del expediente",
-  "archive.aip_consultado": "Consulta del AIP",
+  "archive.seals_viewed": "Consulta de los sellos",
   "archive.preservacion_eventos_consultados": "Consulta de eventos de preservación",
   // Las dos que faltaban: la traza existía en document-service desde el
   // principio y el historial del expediente no la pedía.

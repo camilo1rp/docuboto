@@ -7,10 +7,10 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""`document.api.fetch_anexos` (E10 debt, cableado del AIP OAIS al cierre del
-expediente): inventario TOTAL batch de anexos por `radicado_id`, SIN el gate de
-clearance que sí aplica `GET /documents/{id}/anexos` (RF-SEG-08): el empaquetado
-del AIP es un acto de SISTEMA. Era una ruta interna con token; ahora es una
+"""`document.api.fetch_anexos` (sello del cierre del expediente, ADR-050):
+inventario TOTAL batch de anexos por `radicado_id`, SIN el gate de
+clearance que sí aplica `GET /documents/{id}/anexos` (RF-SEG-08): el sello del
+cierre es un acto de SISTEMA. Era una ruta interna con token; ahora es una
 llamada a función (ADR-047 §1). El aislamiento real por tenant se prueba en
 `tests/document/integration/test_internal_anexos_tenant_isolation.py`.
 """
@@ -71,8 +71,8 @@ async def test_empty_radicado_ids_short_circuits(api_conn) -> None:
 
 @pytest.mark.asyncio
 async def test_un_fallo_de_la_bd_no_es_un_inventario_vacio(api_conn) -> None:
-    """RF-FIR-15: un AIP «completo» con anexos faltantes sería peor que no
-    empaquetarlo. El fallo sube como `DocumentUnavailableError`."""
+    """RF-FIR-15: un sello «completo» con anexos faltantes sería peor que no
+    sellar. El fallo sube como `DocumentUnavailableError`."""
     api_conn.fetch.side_effect = asyncpg.PostgresError("caída")
 
     with pytest.raises(document_api.DocumentUnavailableError):

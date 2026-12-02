@@ -237,11 +237,6 @@ services:
       FIXITY_CHECK_ENABLED: "true"
       BLOB_REPLICA_ENABLED: "false"
       PRESERVATION_ENABLED: "true"
-      PRESERVATION_REPLICA_ENABLED: "true"
-      MINIO_SECONDARY_ENDPOINT: ${MINIO_SECONDARY_ENDPOINT:?almacén de preservación fuera del servidor requerido}
-      MINIO_SECONDARY_ACCESS_KEY: ${MINIO_SECONDARY_ACCESS_KEY:?clave de acceso del almacén de preservación requerida}
-      MINIO_SECONDARY_SECRET_KEY: ${MINIO_SECONDARY_SECRET_KEY:?secreto del almacén de preservación requerido}
-      MINIO_SECONDARY_USE_SSL: ${MINIO_SECONDARY_USE_SSL:-true}
       PDFA_PROFILE: ${PDFA_PROFILE:-2b}
       # Bucles que antes corrían en el `worker` (ADR-047): migración de formato,
       # renovación LTA y la cola pesada. Comparten HEAVY_JOBS_CONCURRENCY plazas.

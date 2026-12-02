@@ -9,11 +9,10 @@
 
 
 
-"""El read-back de la retención está CABLEADO en los tres caminos que la escriben.
+"""El read-back de la retención está CABLEADO en los caminos WORM que la escriben.
 
 `test_la_retencion_se_relee.py` prueba `verificar_retencion_aplicada` AISLADA (la
-pieza). Con la llamada borrada de `proteger`, de `renovar_retencion` o de
-`empaquetar_aip`, toda la suite unitaria seguía en verde (mutación ejecutada en la
+pieza). Con la llamada borrada de `proteger` o de `renovar_retencion`, toda la suite unitaria seguía en verde (mutación ejecutada en la
 revisión de la tanda T12, AREA-08-15): el único test que lo vería necesita un S3 real
 y `RUN_S3_WORM=1`, y además su control negativo (bucket sin Object Lock) lo ataja antes
 otro guard (`ensure_object_lock_bucket`), no el read-back.
@@ -138,38 +137,3 @@ async def test_renovar_aborta_y_no_asienta_si_el_almacen_no_cumple(
     sqls = _sqls(mock_conn)
     assert not any("UPDATE preservacion_worm_objeto" in q for q in sqls)
     assert not any("audit_log" in q for q in sqls)
-
-
-@pytest.mark.asyncio
-async def test_empaquetar_aip_aborta_y_no_asienta_si_el_almacen_no_cumple(
-    client_with_conn, caplog
-) -> None:
-    _client, mock_conn, mock_minio = client_with_conn
-    doc_id = uuid.uuid4()
-    contenido = b"contenido del oficio"
-    mock_conn.fetchval.return_value = True
-    mock_conn.fetchrow.side_effect = [
-        make_file_record(
-            file_id=doc_id, filename="oficio.pdf", mime_type="application/pdf",
-            sha256=hashlib.sha256(contenido).hexdigest(),
-        ),
-        None,  # idempotencia
-    ]
-    mock_minio.get_object = _objeto(contenido)
-    _almacen_que_no_cumple(mock_minio)
-
-    outcome = await storage_api.package_aip(
-        tenant_slug=TENANT_SLUG, expediente_id="EXP-1",
-        documentos=[{"document_id": "R-1", "nombre": "oficio.pdf", "file_id": str(doc_id)}],
-        indice_file_id=None, retencion_anios=5, fecha_inicio=date(2026, 1, 1),
-    )
-
-    assert not outcome.ok
-    assert outcome.transient
-    assert _abortado_por_read_back(caplog)
-
-    mock_minio.put_object.assert_awaited()  # el ZIP sí se subió...
-    sqls = _sqls(mock_conn)
-    assert not any("INSERT INTO preservacion_aip" in q or "INSERT INTO preservacion_worm_objeto" in q
-                   for q in sqls)  # ...pero no se atestigua
-    assert not any("INSERT INTO preservacion_evento" in q for q in sqls)

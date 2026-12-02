@@ -11,11 +11,11 @@
 
 Las piezas (`run_once*`) tienen su cobertura; lo que nadie probaba es el CABLEADO:
 que las fases de un bucle estén en `try` independientes (un fallo de la fase 1 no
-puede dejar sin correr WORM, renovación, AIP ni el backfill), que cada bucle
+puede dejar sin correr el sello del cierre, la renovación ni el backfill), que cada bucle
 espere su intervalo y NUNCA muera por una excepción, y que el `lifespan` cree las
 tareas según los kill-switch y las cancele al apagar.
 
-Mutaciones que cazan: sacar `_reconcile_aip_once` de su `try` propio (el fallo de
+Mutaciones que cazan: sacar `_seal_request_once` de su `try` propio (el fallo de
 una fase anterior la deja sin correr), o quitar su llamada del bucle.
 """
 
@@ -31,9 +31,10 @@ from archive import main
 
 _FASES_INDICE = [
     "_reconcile_indices_once",
-    "_reconcile_worm_once",
+    "_seal_request_once",
     "_reconcile_worm_renovacion_once",
-    "_reconcile_aip_once",
+    "_seal_renovacion_once",
+    "_reconcile_valoracion_holds_once",
     "_completar_origen_legado_once",
 ]
 _FASES_ACTA = [

@@ -136,7 +136,7 @@ async def test_cada_objeto_remapeado_deja_un_evento_premis_de_replica(tx: asyncp
     bucket = f"orpycamcp-{slug}-preservation"
     await tx.execute(
         f'INSERT INTO "{schema}".preservacion_worm_objeto (bucket, object_key, version_id, expediente_id, tipo) VALUES '
-        "($1, 'indice/a.json', 'v-vieja', 'exp-A', 'indice'), ($1, 'indice/b.json', 'otra', 'exp-B', 'aip')",
+        "($1, 'indice/a.json', 'v-vieja', 'exp-A', 'indice'), ($1, 'indice/b.json', 'otra', 'exp-B', 'acta_transferencia')",
         bucket,
     )
     mapa = f"OBJETO\t{bucket}/indice/a.json\tv-vieja\tv-nueva\nOBJETO\t{bucket}/indice/b.json\tno-coincide\tv-x\n"

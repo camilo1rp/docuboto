@@ -23,16 +23,11 @@
       visibilidad operacional de índices sin sellar XAdES, con reintento
       manual POST /expedientes/{id}/indice/firmar.
     - GET /expedientes/indices/pendientes-renovacion (archive-service) —
-      visibilidad operacional de artefactos WORM (índice/acta/AIP) de
-      Conservación Total cuya retención está agotada o en riesgo.
+      visibilidad operacional de las actas bajo WORM de Conservación Total
+      cuya retención está agotada o en riesgo (el índice se sella con el
+      cierre, ADR-050).
 
   CAPACIDADES DELIBERADAMENTE OMITIDAS (reportadas, no simuladas):
-    - Empaquetado manual del AIP (`POST /preservacion/aip`) — el payload
-      exige el inventario `documentos[]` (document_id + nombre + file_id)
-      de TODOS los anexos del expediente, que solo archive-service conoce;
-      esta pantalla no tiene ese contexto sin invadir `expedientes/**`
-      (fuera de mi alcance en esta fase). El AIP/PREMIS de un expediente
-      concreto ya se consulta en su pestaña "Preservación".
     - Protección WORM manual de un artefacto (`POST
       /preservacion/proteger-artefacto`) — requiere el `file_id` exacto del
       artefacto YA FIRMADO; no hay una fuente para ese dato fuera del
@@ -242,9 +237,7 @@
   $: pendientesRenovacionError = data.pendientesRenovacion?.error ?? null;
 
   const TIPO_ARTEFACTO_LABELS = {
-    indice: "Índice electrónico",
     acta_transferencia: "Acta de transferencia",
-    aip: "Paquete AIP",
   };
 
   /** @param {string|null|undefined} iso */

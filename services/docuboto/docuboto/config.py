@@ -477,39 +477,8 @@ class ArchiveSettings(CommonSettings):
     # lock COMPLIANCE podría vencer antes de que una renovación tenga éxito.
     worm_renovacion_ventana_dias: int = 400
 
-    # --- AIP índice-only para expedientes 100% físicos (E10 AIP wiring
-    # follow-up) --- Kill-switch: True (default) -- cuando un expediente no
-    # tiene NINGÚN anexo digital vinculado, `AipWiringService.
-    # intentar_empaquetar` empaqueta igual un AIP OAIS cuyo único objeto
-    # sustantivo es el índice electrónico firmado (`documentos=[]`,
-    # `indice_file_id` -- ver `app.services.aip_builder._is_indice_only_mode`
-    # en storage-service). `False` restaura el comportamiento previo
-    # (`estado='omitido'`, TERMINAL, sin AIP) -- ventana de transición/seguro
-    # operacional para un consumidor que trate `omitido` como "sin AIP".
-    aip_indice_only_enabled: bool = True
-
-    # --- C-6 (ADR-042): reempaquetado del AIP al renovar el sello de archivo ---
-    # Cadencia de la fase `run_once_aip_reempaquetado` (barrido contra el XML vigente de
-    # signature-service) y del repaso de cada AIP sin cambios. `0` apaga la fase.
-    aip_reempaquetado_intervalo_s: int = 86400
-
-
 
 archive = ArchiveSettings()
-
-
-def _same_endpoint(a: str, b: str) -> bool:
-    """¿Dos endpoints de almacén son el mismo host? Normaliza esquema, mayúsculas y
-    barra final: `http://MinIO:9000/` y `minio:9000` son el mismo destino."""
-
-    def _norm(e: str) -> str:
-        e = e.strip().lower()
-        for pref in ("https://", "http://"):
-            if e.startswith(pref):
-                e = e[len(pref) :]
-        return e.rstrip("/")
-
-    return _norm(a) == _norm(b)
 
 
 # Modos de retención WORM válidos (espejo de miniopy_async.commonconfig.{GOVERNANCE,COMPLIANCE}).
@@ -562,21 +531,6 @@ class StorageSettings(CommonSettings):
     # del llamador (unidades mal convertidas), no una decisión TRD deliberada.
     preservation_max_retention_years: int = 100
 
-    # Réplica del AIP empaquetado (E10 Increment C1b, RF-FIR-15). Feature
-    # flag/kill-switch: con False, `empaquetar_aip` se comporta EXACTAMENTE
-    # igual que antes de este incremento (sin réplica alguna).
-    preservation_replica_enabled: bool = False
-    preservation_replica_bucket_suffix: str = "preservation-replica"
-    # Segundo endpoint MinIO opcional (réplica CROSS-SITE real, capacidad de
-    # producción). Si NO se configura, la réplica es LOCAL: un segundo bucket
-    # del MISMO MinIO primario — honestamente NO es copia geográfica (ver
-    # `aip_replica_service.ReplicaResult.detalle`). Credenciales secretas:
-    # nunca se loguean.
-    minio_secondary_endpoint: str | None = None
-    minio_secondary_access_key: str | None = None
-    minio_secondary_secret_key: str | None = None
-    minio_secondary_use_ssl: bool = False
-
     # Réplica de cada blob al almacén de objetos de la entidad (ADR-050, nivel
     # nube — réplica). Bucket versionado `orpycamcp-{slug}-blobs`, clave = sha256.
     # Va al almacén de `MINIO_ENDPOINT`; el PR 2b lo apunta a la nube de la entidad.
@@ -591,11 +545,13 @@ class StorageSettings(CommonSettings):
     fixity_check_enabled: bool = False
     fixity_check_interval_seconds: int = 3600
     fixity_default_period_days: int = 7
+    # Sellado (ADR-050 §1): el bucle `seal-pending` sella lo que los hechos piden.
+    # Corre con `PRESERVATION_ENABLED`; sin él los sellos se registran y esperan.
+    seal_pending_interval_seconds: int = 30
+    seal_pending_batch_size: int = 20
 
-    # Validación PDF/A del AIP en ingesta (E10 Increment C2a, RF-PRE-02, ISO
-    # 19005, OAIS). Gate maestro/kill-switch: con False (default),
-    # `empaquetar_aip` NO invoca validador alguno — se comporta exactamente
-    # igual que antes de este incremento.
+    # Validación PDF/A en ingesta (E10 Increment C2a, RF-PRE-02, ISO 19005).
+    # Gate maestro/kill-switch: con False (default) no se invoca validador alguno.
     preservation_pdfa_validation_enabled: bool = False
     # "stub" (default, HONESTO: siempre `outcome=not_evaluated`, ver
     # `storage/services/pdfa/stub.py`) | "verapdf" (E10 Increment C2b, roadmap —
@@ -609,9 +565,7 @@ class StorageSettings(CommonSettings):
     # por-serie que aplicar (E10 C2b follow-up, `storage/services/pdfa_ingest_service.py`).
     pdfa_profile: str = "2b"
     # Validación PDF/A en el flujo de INGESTA/captura de anexos (E07, E10
-    # Increment C2b follow-up) -- distinto del empaquetado del AIP (que
-    # siempre valida, si el gate `preservation_pdfa_validation_enabled` está
-    # activo). "advisory" (default): la validación corre ASÍNCRONA
+    # Increment C2b follow-up). "advisory" (default): la validación corre ASÍNCRONA
     # best-effort DESPUÉS de responder al cliente (nunca bloquea la
     # radicación -- PDF/A es requisito de PRESERVACIÓN, Ley 594/2000 +
     # Acuerdo AGN 060/2001, no de radicación). "strict" (opt-in): la
@@ -772,36 +726,6 @@ class StorageSettings(CommonSettings):
                     "PDFA_VALIDATOR=verapdf con PRESERVATION_PDFA_VALIDATION_ENABLED=true, "
                     f"pero VERAPDF_BINARY={self.verapdf_binary!r} no es un ejecutable real: "
                     "la validación PDF/A degradaría a «no evaluado» sin que nadie lo note."
-                )
-        # AREA-08-04: un «segundo endpoint» que es el mismo del primario no es una
-        # réplica geográfica; se declara aquí en vez de etiquetarla cross-site.
-        if (
-            self.preservation_replica_enabled
-            and self.minio_secondary_endpoint
-            and _same_endpoint(self.minio_secondary_endpoint, self.minio_endpoint)
-        ):
-            warnings.append(
-                "MINIO_SECONDARY_ENDPOINT apunta al mismo endpoint que MINIO_ENDPOINT: "
-                "la réplica se etiqueta «local» (no cross-site); configure un host distinto "
-                "o deje el secundario vacío."
-            )
-        _prod = self.app_env.strip().lower() not in {
-            "development",
-            "dev",
-            "local",
-            "test",
-            "testing",
-            "ci",
-        }
-        if _prod and self.preservation_enabled:
-            if not (self.minio_secondary_endpoint or "").strip():
-                warnings.append(
-                    "MINIO_SECONDARY_ENDPOINT vacío: el cubo de preservación tiene que "
-                    "vivir fuera de este servidor."
-                )
-            if not self.preservation_replica_enabled:
-                warnings.append(
-                    "PRESERVATION_REPLICA_ENABLED=false: la copia WORM no sale del servidor."
                 )
         return warnings
 

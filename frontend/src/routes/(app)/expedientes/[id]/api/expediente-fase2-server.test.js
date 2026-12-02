@@ -29,7 +29,6 @@ import { GET as indiceVerifyGet } from "./indice/verify/+server.js";
 import { POST as indiceFirmarPost } from "./indice/firmar/+server.js";
 import { GET as historialAccesoGet } from "./historial-acceso/+server.js";
 import { GET as rolesAutorizadosGet } from "./roles-autorizados/+server.js";
-import { GET as aipGet } from "./aip/+server.js";
 import { GET as preservacionEventosGet } from "./preservacion-eventos/+server.js";
 
 const EXP_ID = "11111111-1111-1111-1111-111111111111";
@@ -146,11 +145,6 @@ describe("Fase 2 — proxies BFF — 401 sin locals.accessToken (D-05)", () => {
 
   it("roles-autorizados GET → 401", async () => {
     const res = await rolesAutorizadosGet({ locals: {}, params: { id: EXP_ID } });
-    expect(res.status).toBe(401);
-  });
-
-  it("aip GET → 401", async () => {
-    const res = await aipGet({ locals: {}, params: { id: EXP_ID } });
     expect(res.status).toBe(401);
   });
 
@@ -667,19 +661,6 @@ describe("Fase 2 — proxies de lectura simples", () => {
       const body = await res.json();
       expect(body).toHaveLength(1);
       expect(body[0].grupo).toBe("archivistas");
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
-
-  it("aip: 404 (no empaquetado / sin clearance) se reenvía tal cual", async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(
-      async () => new Response(JSON.stringify({ error: "not_found" }), { status: 404 }),
-    );
-    try {
-      const res = await aipGet({ locals: SESSION_LOCALS, params: { id: EXP_ID } });
-      expect(res.status).toBe(404);
     } finally {
       globalThis.fetch = originalFetch;
     }

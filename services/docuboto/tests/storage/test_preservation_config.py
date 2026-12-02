@@ -84,45 +84,20 @@ def test_startup_guard_no_exige_binario_con_la_validacion_apagada() -> None:
     assert settings.preservation_startup_guard() == []
 
 
-# AREA-08-04: un secundario que es el mismo host no es una réplica geográfica.
+# ADR-050 PR 2b: la réplica de preservación y su almacén secundario se retiraron; la copia fuera del
+# servidor es el sello en la nube de la entidad. Producción ya no exige `MINIO_SECONDARY_*`.
 
 
-def test_startup_guard_avisa_si_el_secundario_es_el_primario() -> None:
+def test_produccion_con_compliance_no_avisa() -> None:
     settings = Settings(
+        app_env="production",
+        preservation_enabled=True,
         minio_endpoint="minio:9000",
-        minio_secondary_endpoint="https://MINIO:9000/",
-        preservation_replica_enabled=True,
-    )
-    warnings = settings.preservation_startup_guard()
-    assert len(warnings) == 1
-    assert "MINIO_SECONDARY_ENDPOINT" in warnings[0]
-
-
-def test_startup_guard_calla_con_un_secundario_distinto() -> None:
-    settings = Settings(
-        minio_endpoint="minio:9000",
-        minio_secondary_endpoint="otro-sitio:9000",
-        preservation_replica_enabled=True,
     )
     assert settings.preservation_startup_guard() == []
 
 
-def test_produccion_exige_almacen_fuera_del_servidor() -> None:
-    warnings = Settings(
-        app_env="production",
-        preservation_enabled=True,
-        preservation_replica_enabled=False,
-    ).preservation_startup_guard()
-    assert any("MINIO_SECONDARY_ENDPOINT" in w for w in warnings)
-    assert any("PRESERVATION_REPLICA_ENABLED" in w for w in warnings)
-
-
-def test_produccion_calla_con_replica_fuera() -> None:
-    settings = Settings(
-        app_env="production",
-        preservation_enabled=True,
-        preservation_replica_enabled=True,
-        minio_endpoint="minio:9000",
-        minio_secondary_endpoint="s3.otro-sitio:9000",
-    )
-    assert settings.preservation_startup_guard() == []
+def test_los_ajustes_del_almacen_secundario_ya_no_existen() -> None:
+    campos = set(Settings.model_fields)
+    assert not {c for c in campos if c.startswith("minio_secondary_")}
+    assert "preservation_replica_enabled" not in campos

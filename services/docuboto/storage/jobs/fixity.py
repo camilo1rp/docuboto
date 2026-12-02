@@ -16,7 +16,10 @@ Por entidad, cuando le toca según su plan de preservación:
 2. **Réplica.** Para cada blob marcado como replicado, el almacén tiene que
    declararlo con la misma huella y el mismo tamaño. Si falta o no coincide, la
    fila vuelve a ``replicated_at = NULL`` y el bucle de réplica lo sube otra vez.
-3. **Huérfanos de la réplica.** Lo que está en la nube y ninguna fila nombra (una
+3. **Sellados.** Cada objeto sellado (ADR-050 §1) tiene que seguir en el bucket
+   ``-sealed`` con su huella y con retención o hold. Si no, su sello vuelve a
+   ``pending`` y el bucle ``seal-pending`` lo sella otra vez.
+4. **Huérfanos de la réplica.** Lo que está en la nube y ninguna fila nombra (una
    recolección cuyo borrado remoto falló) se borra, con la misma edad mínima que
    el disco.
 
@@ -37,6 +40,7 @@ from orpycamcp_common.database import acquire_tenant, get_pool
 from docuboto.config import storage as settings
 from storage.core import blobs, cloud
 from storage.jobs.format_migration import list_active_tenants
+from storage.repositories.seal_repository import SealRepository
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +67,9 @@ async def is_due(conn, *, now: datetime | None = None) -> bool:
     return now - ultima >= timedelta(days=await period_days(conn))
 
 
-async def check_tenant(conn, slug: str, *, replica_enabled: bool) -> dict[str, Any]:
+async def check_tenant(
+    conn, slug: str, *, replica_enabled: bool, sealed_enabled: bool = False
+) -> dict[str, Any]:
     """Una pasada completa de la entidad. ``conn`` apunta a su esquema."""
     run_id = await conn.fetchval("INSERT INTO fixity_run DEFAULT VALUES RETURNING id")
     c = {
@@ -74,6 +80,9 @@ async def check_tenant(conn, slug: str, *, replica_enabled: bool) -> dict[str, A
         "replicas_missing": 0,
         "replicas_mismatch": 0,
         "replica_orphans_deleted": 0,
+        "sealed_checked": 0,
+        "sealed_missing": 0,
+        "sealed_mismatch": 0,
     }
     problemas: list[dict[str, str | None]] = []
 
@@ -108,6 +117,24 @@ async def check_tenant(conn, slug: str, *, replica_enabled: bool) -> dict[str, A
         anotar(sha256, "replica", r.status, r.detail)
         await conn.execute("UPDATE files SET replicated_at = NULL WHERE sha256 = $1", sha256)
 
+    if sealed_enabled:
+        for obj in await SealRepository(conn).sealed_objects():
+            c["sealed_checked"] += 1
+            r = await cloud.check_sealed(obj["sha256"], slug=slug, size=obj["size"])
+            if r.status == "ok":
+                continue
+            c["sealed_missing" if r.status == "missing" else "sealed_mismatch"] += 1
+            anotar(obj["sha256"], "sealed", r.status, r.detail)
+            # Vuelve a sellarse: el objeto, y su sello a pendiente (bloquea la disposición).
+            await conn.execute(
+                "UPDATE seal_object SET sealed_at = NULL WHERE sha256 = $1", obj["sha256"]
+            )
+            await conn.execute(
+                "UPDATE seal SET status = 'pending', next_attempt_at = now() WHERE id IN "
+                "(SELECT seal_id FROM seal_object WHERE sha256 = $1)",
+                obj["sha256"],
+            )
+
     if replica_enabled:
         nombrados = {f["sha256"] for f in filas}
         limite = datetime.now(tz=UTC) - timedelta(seconds=blobs.EDAD_MINIMA_S)
@@ -123,7 +150,8 @@ async def check_tenant(conn, slug: str, *, replica_enabled: bool) -> dict[str, A
     await conn.execute(
         "UPDATE fixity_run SET finished_at = now(), blobs_checked = $2, blobs_missing = $3, "
         "blobs_corrupt = $4, replicas_checked = $5, replicas_missing = $6, "
-        "replicas_mismatch = $7, replica_orphans_deleted = $8, problems = $9::jsonb "
+        "replicas_mismatch = $7, replica_orphans_deleted = $8, problems = $9::jsonb, "
+        "sealed_checked = $10, sealed_missing = $11, sealed_mismatch = $12 "
         "WHERE id = $1",
         run_id,
         c["blobs_checked"],
@@ -134,6 +162,9 @@ async def check_tenant(conn, slug: str, *, replica_enabled: bool) -> dict[str, A
         c["replicas_mismatch"],
         c["replica_orphans_deleted"],
         json.dumps(problemas),
+        c["sealed_checked"],
+        c["sealed_missing"],
+        c["sealed_mismatch"],
     )
     await audit.append(
         conn,
@@ -145,7 +176,7 @@ async def check_tenant(conn, slug: str, *, replica_enabled: bool) -> dict[str, A
         canal="system",
         payload=c,
     )
-    if c["blobs_missing"] or c["blobs_corrupt"]:
+    if c["blobs_missing"] or c["blobs_corrupt"] or c["sealed_missing"] or c["sealed_mismatch"]:
         logger.error("fixity: tenant=%s tiene blobs dañados o ausentes: %s", slug, c)
     return {"run_id": run_id, **c, "problems": problemas}
 
@@ -159,7 +190,12 @@ async def run_once() -> dict[str, int]:
                 if not await is_due(conn):
                     total["tenants_skipped"] += 1
                     continue
-                await check_tenant(conn, slug, replica_enabled=settings.blob_replica_enabled)
+                await check_tenant(
+                    conn,
+                    slug,
+                    replica_enabled=settings.blob_replica_enabled,
+                    sealed_enabled=settings.preservation_enabled,
+                )
         except Exception:
             logger.exception("fixity: falló la pasada de tenant=%s", slug)
             total["tenants_failed"] += 1

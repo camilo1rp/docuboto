@@ -12,8 +12,8 @@
  *
  * GET → `GET /api/v1/preservacion/estado` (storage-service) → `{ enabled }`.
  * Estado de INSTANCIA, no por expediente: la pestaña Preservación lo consulta
- * antes de pedir el AIP para distinguir «la preservación está desactivada en
- * esta instalación» de un 404 neutro (AREA-12-04). No acepta parámetros.
+ * para decir «la preservación está desactivada en esta instalación»
+ * (AREA-12-04). No acepta parámetros.
  */
 import { json } from "@sveltejs/kit";
 import { API_V1 } from "$lib/utils/config.server.js";

@@ -29,9 +29,9 @@ CREATE TABLE files (
     CONSTRAINT files_pkey PRIMARY KEY (id)
 );
 
-COMMENT ON COLUMN files.pdfa_status IS 'Veredicto PDF/A durable del objeto (E10 C2b follow-up, ingesta E07). NULL = nunca evaluado (gate apagado / no-PDF / archivo previo al incremento). "pendiente" = encolado para el worker asíncrono best-effort (modo advisory). Terminal: conformant|non_conformant|not_evaluated -- reusado por AipService.empaquetar_aip si el perfil coincide.';
+COMMENT ON COLUMN files.pdfa_status IS 'Veredicto PDF/A durable del objeto (E10 C2b follow-up, ingesta E07). NULL = nunca evaluado (gate apagado / no-PDF / archivo previo al incremento). "pendiente" = encolado para el worker asíncrono best-effort (modo advisory). Terminal: conformant|non_conformant|not_evaluated.';
 
-COMMENT ON COLUMN files.pdfa_profile IS 'Perfil PDF/A (p. ej. "2b") contra el que se evaluó pdfa_status -- permite al empaquetado del AIP detectar divergencia de perfil y re-validar solo si difiere.';
+COMMENT ON COLUMN files.pdfa_profile IS 'Perfil PDF/A (p. ej. "2b") contra el que se evaluó pdfa_status.';
 
 COMMENT ON COLUMN files.pdfa_checked_at IS 'Instante en que pdfa_status quedó en un estado TERMINAL. NULL mientras esté en NULL o "pendiente".';
 

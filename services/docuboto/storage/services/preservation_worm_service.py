@@ -22,11 +22,7 @@ calculado (o los insumos para derivarlo).
 `proteger_indice` (nombre conservado por compatibilidad histórica: Increment A
 solo protegía el índice) es hoy el método GENÉRICO que ambos `tipo` comparten
 — lee `payload.tipo` en vez de asumir `"indice"` (E10 Inc.2 wiring), tanto
-para el chequeo de idempotencia como para el `INSERT`/advisory lock. El AIP
-real (BagIt+PREMIS, Increment B) NO se protege aquí: usa su propio flujo
-(`AipService`, schema `AipCreate`) — el esquema de `preservacion_worm_objeto`
-ya admite `tipo="aip"`, pero `ProtegerIndiceRequest.tipo` deliberadamente no
-lo acepta (semántica de NO-singleton distinta, ver `schemas/preservacion.py`).
+para el chequeo de idempotencia como para el `INSERT`/advisory lock.
 """
 
 from __future__ import annotations
@@ -39,7 +35,6 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 
 import asyncpg
-from miniopy_async import Minio, S3Error  # type: ignore[attr-defined]
 from miniopy_async.retention import Retention
 from orpycamcp_common import audit
 
@@ -67,7 +62,6 @@ from storage.schemas.preservacion import (
     RenovarRetencionRequest,
     RenovarRetencionResponse,
 )
-from storage.services.aip_replica_service import replica_target
 from storage.services.retention_policy import InvalidRetentionError, validate_retain_until
 
 logger = logging.getLogger(__name__)
@@ -75,14 +69,9 @@ logger = logging.getLogger(__name__)
 _SERVICE = "storage-service"
 _BUCKET_PREFIX = "orpycamcp"
 
-# Códigos S3 que significan «esa copia no existe» (la réplica del AIP es
-# best-effort al crearse): se toleran al fijar/levantar un legal hold.
-_REPLICA_AUSENTE = frozenset({"NoSuchKey", "NoSuchBucket", "NoSuchVersion"})
-
 # Reexportado: módulos que ya hacían `from storage.services.preservation_worm_service
 # import InvalidRetentionError` (routers/preservacion.py) siguen funcionando sin
-# tocar sus imports — la definición real vive en `retention_policy.py` (E10
-# Increment B: `aip_service.py` también la necesita, sin duplicar el piso/techo).
+# tocar sus imports — la definición real vive en `retention_policy.py`.
 __all__ = [
     "ArtefactoNoEsDeFirmaError",
     "FileNotFoundForPreservationError",
@@ -150,7 +139,7 @@ def _es_xml(mime_type: str | None) -> bool:
 
 def _es_tipo_de_firma(tipo: str) -> bool:
     """XML firmado que una renovación de sello de archivo puede sustituir: el índice, sus
-    renovaciones y las actas selladas. El AIP (un paquete) no lo es."""
+    renovaciones y las actas selladas."""
     return tipo in ("indice", "firma_lta_renovada") or tipo.startswith("acta_")
 
 
@@ -176,7 +165,7 @@ async def legal_hold_compartido(
 
     Se emite por `fetch` y no por `execute`/`fetchval`: los tests existentes fijan secuencias de
     `fetchval`/`fetchrow` y cuentan los `execute` de `pg_advisory_lock` (mismo motivo que
-    `PreservacionRepository.current_num_copias`)."""
+    `PreservacionRepository.current_formatos_origen`)."""
     key = _worm_lock_key(tenant_slug, expediente_id, "legal_hold")
     await conn.fetch("SELECT pg_advisory_lock_shared($1)", key)
     try:
@@ -985,7 +974,7 @@ class PreservationWormService:
           `renovar_retencion`). Es el control contra un llamador que pasara aquí un expediente ya
           protegido.
         - El orden es el que deja el error del lado conservador: almacén (retención sobre la
-          `version_id` exacta, y sobre la RÉPLICA del AIP) -> relectura -> fila + PREMIS + asiento
+          `version_id` exacta) -> relectura -> fila + PREMIS + asiento
           en UNA transacción. Si se corta tras el almacén, la fila sigue `valoracion_pendiente`
           (con hold: nada queda desprotegido) y el reintento repite el PUT, que sobre una
           retención ya igual o mayor es idempotente.
@@ -1028,21 +1017,12 @@ class PreservationWormService:
                 modo_esperado=mode,
                 hasta_esperado=nueva,
             )
-            if fila["tipo"] == "aip":
-                await self._retener_replica(minio, fila, mode, nueva)
             async with self._conn.transaction():
                 row = await self._worm_repo.fijar_retencion_primera_vez(
                     fila["id"], retain_until=nueva, retention_mode=mode
                 )
                 if row is None:  # pragma: no cover — bajo el lock exclusivo no debe ocurrir
                     continue
-                if fila["tipo"] == "aip":
-                    await self._worm_repo.sincronizar_aip_retencion(
-                        bucket=fila["bucket"],
-                        object_key=fila["object_key"],
-                        retain_until=nueva,
-                        retention_mode=mode,
-                    )
                 ref = str(fila["file_id"]) if fila["file_id"] else str(fila["id"])
                 await self._evt_repo.insert_evento(
                     {
@@ -1085,24 +1065,6 @@ class PreservationWormService:
             filas_fijadas=fijadas,
             filas_pendientes_restantes=len(restantes),
         )
-
-    async def _retener_replica(
-        self, minio: Minio, fila: asyncpg.Record, mode: str, nueva: datetime
-    ) -> None:
-        """Retención sobre la réplica del AIP (que solo tenía hold). Su AUSENCIA se tolera (la
-        réplica es best-effort); cualquier otro error aborta el acto (reintentable)."""
-        client, bucket = replica_target(minio, self._tenant_slug)
-        try:
-            await client.set_object_retention(bucket, fila["object_key"], Retention(mode, nueva))
-        except S3Error as exc:
-            if exc.code not in _REPLICA_AUSENTE:
-                raise
-            logger.info(
-                "Sin réplica del AIP a la que fijar retención (bucket=%s, key=%s): %s",
-                bucket,
-                fila["object_key"],
-                exc.code,
-            )
 
 
 def _worm_lock_key(tenant_slug: str, expediente_id: str, tipo: str = "indice") -> int:

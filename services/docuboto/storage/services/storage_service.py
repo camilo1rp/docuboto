@@ -41,6 +41,7 @@ from storage.core.preservacion_tipos import CONTROL_INSTRUMENT_TIPOS
 from storage.models.file_record import FileRecord
 from storage.repositories.file_repository import CitaConstancia, FileRepository
 from storage.repositories.preservacion_worm_repository import PreservacionWormRepository
+from storage.repositories.seal_repository import SealRepository
 from storage.schemas.preservacion import canonicalize_expediente_id
 from storage.schemas.storage import FileResponse
 from storage.services.pdfa_ingest_service import (
@@ -352,7 +353,7 @@ class StorageService:
 
         `expediente_id` identifies the case file this purge belongs to — the WORM
         gate (E10 Increment A) rejects the ENTIRE purge for that expediente while
-        a CONTENT WORM object (índice/aip) is under active retention, or while
+        a CONTENT WORM object (índice) is under active retention, or while
         ANY WORM object (content or control instrument) is under `legal_hold`,
         even if `file_id` itself is not the protected object. Retention on a
         CONTROL INSTRUMENT (acta_transferencia — see
@@ -387,7 +388,19 @@ class StorageService:
             active_lock = await worm_repo.active_lock_for_expediente(
                 expediente_id, exclude_retention_tipos=tuple(CONTROL_INSTRUMENT_TIPOS)
             )
-            if active_lock is not None:
+            # ADR-050: un sello del expediente bloquea igual que un objeto WORM de
+            # contenido mientras esté pendiente, con retención vigente o con hold.
+            sello = await SealRepository(self._conn).blocking_for_expediente(expediente_id)
+            if sello is not None:
+                bloqueo_worm = {
+                    "seal_id": str(sello["id"]),
+                    "seal_status": sello["status"],
+                    "retain_until": sello["retain_until"].isoformat()
+                    if sello["retain_until"] is not None
+                    else None,
+                    "legal_hold": sello["legal_hold"],
+                }
+            elif active_lock is not None:
                 bloqueo_worm = {
                     "worm_object_id": str(active_lock["id"]),
                     "retain_until": active_lock["retain_until"].isoformat()
@@ -490,7 +503,7 @@ class StorageService:
                 return PurgaHuerfano(file_id, "referenciado", "files.dedup_hit_at")
             fuentes = await repo.referencias(file_id)
             if fuentes:
-                worm = any(f.startswith("preservacion_worm_objeto") for f in fuentes)
+                worm = any(f.startswith(("preservacion_worm_objeto", "seal_object")) for f in fuentes)
                 return PurgaHuerfano(
                     file_id, "protegido_worm" if worm else "referenciado", ", ".join(fuentes)
                 )
@@ -524,12 +537,21 @@ class StorageService:
         except Exception:  # noqa: BLE001 — el barrido lo vuelve a intentar
             logger.warning("No se pudo recolectar el blob %s", sha256, exc_info=True)
             return
-        if not (borrado and settings.blob_replica_enabled):
+        if not borrado:
             return
-        try:
-            await cloud.delete(sha256, slug=self._tenant_slug)
-        except Exception:  # noqa: BLE001 — la verificación de fixity barre la réplica
-            logger.warning("No se pudo borrar la réplica del blob %s", sha256, exc_info=True)
+        if settings.blob_replica_enabled:
+            try:
+                await cloud.delete(sha256, slug=self._tenant_slug)
+            except Exception:  # noqa: BLE001 — la verificación de fixity barre la réplica
+                logger.warning("No se pudo borrar la réplica del blob %s", sha256, exc_info=True)
+        if settings.preservation_enabled:
+            # La copia sellada solo se puede borrar con la retención vencida: la purga
+            # llega aquí después de que el gate de disposición lo comprobó. Si el
+            # almacén la rechaza, queda: la retención la volverá borrable.
+            try:
+                await cloud.delete_sealed(sha256, slug=self._tenant_slug)
+            except Exception:  # noqa: BLE001
+                logger.warning("No se pudo borrar la copia sellada del blob %s", sha256, exc_info=True)
 
 
 def _to_response(record: FileRecord) -> FileResponse:

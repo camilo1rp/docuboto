@@ -12,11 +12,8 @@ Validación PDF/A en el flujo de ingesta/captura de anexos (E07, E10
 Increment C2b follow-up, RF-PRE-02, ISO 19005, Ley 594/2000 + Acuerdo AGN
 060/2001).
 
-Hasta este follow-up, veraPDF solo corría al EMPAQUETAR el AIP
-(`app.services.aip_service`) — tarde: un anexo podía vivir semanas/años en
-`files` sin que nadie supiera si era PDF/A conforme. Este módulo cablea la
-misma infraestructura de validación (`app.services.pdfa`) al punto de
-CAPTURA, `StorageService.upload` (el choke point de toda subida, keyed por
+Este módulo cablea la infraestructura de validación (`storage.services.pdfa`)
+al punto de CAPTURA, `StorageService.upload` (el choke point de toda subida, keyed por
 `file_id`).
 
 Dos modos, gateados AMBOS por el master switch
@@ -29,21 +26,17 @@ de los dos corre — comportamiento idéntico al de antes de este follow-up):
   `fastapi.BackgroundTasks` desde `routers/storage.py`). Fundamento
   archivístico: PDF/A es requisito de PRESERVACIÓN, no de radicación —
   rechazar en la puerta rompería la captura de comunicaciones oficiales
-  que llegan no-PDF/A (correo, escaneo). Coherente con la postura advisory
-  ya usada en el empaquetado del AIP (E10 Increment C2a).
+  que llegan no-PDF/A (correo, escaneo).
 - **strict** (opt-in): la validación es SÍNCRONA dentro de
   `StorageService.upload`, ANTES de subir a MinIO/persistir la fila —
   `non_conformant` aborta la subida (422). Quien activa este modo asume el
   coste JVM/subprocess en el hot path.
 
-El veredicto se persiste en DOS sitios, igual que en el empaquetado del AIP:
+El veredicto se persiste en DOS sitios:
 1. `files.pdfa_status`/`pdfa_profile`/`pdfa_checked_at` (migración 013) — el
-   verdicto DURABLE por objeto, reusado por
-   `AipService.empaquetar_aip` si el perfil coincide (ver
-   `aip_service._reused_pdfa_result`).
-2. `preservacion_evento` tipo=VALIDACION_PDFA, `object_ref=file_id` — MISMO
-   tipo/llave que usa el AIP, para que ambos rastros convivan en la misma
-   consulta `GET /preservacion/eventos?object_ref=<file_id>`.
+   verdicto DURABLE por objeto.
+2. `preservacion_evento` tipo=VALIDACION_PDFA, `object_ref=file_id`, visible en
+   `GET /preservacion/eventos?object_ref=<file_id>`.
 
 Perfil de ingesta = `settings.pdfa_profile` (global, "2b" por defecto): en
 captura no se conoce todavía serie/expediente, así que no hay perfil
@@ -79,8 +72,7 @@ _EVT_TIPO = "VALIDACION_PDFA"
 WORKER_AGENT = "system/pdfa-ingest-worker"
 
 # Firma de archivo PDF (magic bytes) — se detecta por CONTENIDO, nunca por el
-# `mime_type` que declara el cliente en el multipart (no es fiable). Mismo
-# criterio que `app.services.aip_service._looks_like_pdf`.
+# `mime_type` que declara el cliente en el multipart (no es fiable).
 _PDF_MAGIC = b"%PDF-"
 # ISO 32000 (Anexo H) y los lectores reales toleran basura delante de la cabecera
 # dentro del primer KiB. Con `startswith`, un PDF con prefijo saltaba la validación

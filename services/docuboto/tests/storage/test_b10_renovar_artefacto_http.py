@@ -30,9 +30,9 @@ async def test_artefacto_no_es_de_firma_no_se_registra(
 ) -> None:
     monkeypatch.setattr(
         svc.PreservationWormService, "renovar_artefacto",
-        AsyncMock(side_effect=svc.ArtefactoNoEsDeFirmaError("el anterior es un AIP")),
+        AsyncMock(side_effect=svc.ArtefactoNoEsDeFirmaError("el anterior no es de firma")),
     )
-    with pytest.raises(storage_api.StorageError, match="el anterior es un AIP"):
+    with pytest.raises(storage_api.StorageError, match="el anterior no es de firma"):
         await storage_api.renew_artifact(
             tenant_slug=TENANT_SLUG,
             file_id_anterior=uuid.uuid4(),

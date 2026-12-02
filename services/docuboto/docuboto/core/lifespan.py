@@ -52,7 +52,7 @@ from notification.workers import stream_worker
 from signature.jobs import renovacion_lta
 from signature.workers import document_consumer as signature_consumer
 from storage.core.minio_client import init_minio
-from storage.jobs import blob_replica, fixity
+from storage.jobs import blob_replica, fixity, seal_pending
 from storage.jobs.format_migration import run_once as _format_migration_once
 from storage.main import _descargar_para_migracion, _subir_para_migracion
 from workflow.api import abrir_al_radicar
@@ -108,6 +108,21 @@ async def _blob_replica() -> None:
         except Exception:
             logger.exception("réplica de blobs: pasada fallida")
         await asyncio.sleep(settings.storage.blob_replica_interval_seconds)
+
+
+async def _seal_pending() -> None:
+    """Sellado de los hechos registrados (ADR-050). Liviano: no toma `heavy_slot`."""
+    request_log.canal_de_fondo()
+    while True:
+        try:
+            resumen = await seal_pending.run_once(batch_size=settings.storage.seal_pending_batch_size)
+            if resumen["sealed"] or resumen["pending"] or resumen["holds_synced"]:
+                logger.info("sellado: %s", resumen)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("sellado: pasada fallida")
+        await asyncio.sleep(settings.storage.seal_pending_interval_seconds)
 
 
 async def _fixity() -> None:
@@ -223,6 +238,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         tareas.start("blob-replica", _blob_replica)
     if settings.storage.fixity_check_enabled:
         tareas.start("fixity", _fixity)
+    if settings.storage.preservation_enabled:
+        tareas.start("seal-pending", _seal_pending)
     if settings.signature.lta_renovacion_intervalo_s > 0:
         tareas.start("renovacion-lta", _lta_renewal, supervised=True)
     tareas.start("trabajo-app", lambda: bucle_trabajo(COLA_APP))

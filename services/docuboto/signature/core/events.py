@@ -107,10 +107,7 @@ async def publish_lta_renovada(
     """Emite ``firma.lta_renovada`` (B10 §8) cuando un ``ArchiveTimeStamp`` renovado queda
     ``vigente`` (storage ya registró la herencia WORM). Idempotente por ``firma:ordinal``.
 
-    SEÑAL INFORMATIVA, SIN CONSUMIDOR POR DISEÑO (C-6, ADR-042): nada depende de ella. archive-service
-    concilia por BARRIDO —compara el XML vigente de cada firma (``POST /internal/artefactos-vigentes``)
-    con el que embebe su AIP y reempaqueta la diferencia—, lo que además cubre el AIP empaquetado con el
-    original por un fallo transitorio, que ningún evento avisaría."""
+    SEÑAL INFORMATIVA, SIN CONSUMIDOR POR DISEÑO (C-6, ADR-042): nada depende de ella."""
     await events.emit(
         conn,
         STREAM,

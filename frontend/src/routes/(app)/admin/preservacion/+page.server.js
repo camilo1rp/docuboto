@@ -19,14 +19,10 @@
  *
  * Endpoints reales verificados en `services/storage-service/app/routers/
  * preservacion.py` y `services/archive-service/app/routers/indice.py` — NO
- * se incluyen aquí el empaquetado manual de AIP (`POST /preservacion/aip`)
- * ni la protección WORM manual (`POST /preservacion/proteger-artefacto`):
- * ambos requieren un `file_id`/inventario de documentos que solo
- * archive-service conoce (y que esta pantalla, fuera del contexto de un
- * expediente concreto, no puede reconstruir sin inventar datos) — ver la
- * nota completa en `+page.svelte`. El AIP y los eventos PREMIS de UN
- * expediente concreto ya se muestran en la pestaña "Preservación" del
- * workspace de expediente (`/expedientes/[id]`).
+ * se incluye aquí la protección WORM manual (`POST /preservacion/proteger-artefacto`):
+ * requiere un `file_id` que solo archive-service conoce — ver la nota completa en
+ * `+page.svelte`. Los eventos PREMIS de UN expediente concreto ya se muestran en la
+ * pestaña "Preservación" del workspace de expediente (`/expedientes/[id]`).
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";

@@ -153,45 +153,6 @@ def make_worm_row(
     }
 
 
-def make_aip_row(
-    *,
-    aip_id: uuid.UUID | None = None,
-    expediente_id: str = "EXP-1",
-    aip_sha256: str = SHA256,
-    indice_sha256: str | None = SHA256,
-    num_documentos: int = 1,
-    estado: str = "completo",
-    created_at: datetime | None = None,
-    bucket: str | None = f"orpycamcp-{TENANT_SLUG}-preservation",
-    object_key: str | None = None,
-    aip_bytes: int | None = 4096,
-    formato: str = "application/zip",
-    retain_until: datetime | None = None,
-    retention_mode: str | None = "COMPLIANCE",
-    legal_hold: bool = False,
-) -> dict:
-    """Fila cruda de `aip` (mismas columnas que `_AIP_COLS`), para mockear
-    `PreservacionRepository.latest_aip` en tests de `GET /preservacion/aip/{id}`
-    (E10 Increment C, gate D-02)."""
-    return {
-        "id": aip_id or uuid.uuid4(),
-        "expediente_id": expediente_id,
-        "premis_xml": "<premis/>",
-        "aip_sha256": aip_sha256,
-        "indice_sha256": indice_sha256,
-        "num_documentos": num_documentos,
-        "estado": estado,
-        "created_at": created_at or NOW,
-        "bucket": bucket,
-        "object_key": object_key or f"{expediente_id}/aip.zip",
-        "aip_bytes": aip_bytes,
-        "formato": formato,
-        "retain_until": retain_until or (NOW + timedelta(days=1825)),
-        "retention_mode": retention_mode,
-        "legal_hold": legal_hold,
-    }
-
-
 def conceder_permisos(conn: AsyncMock, *, conceder: bool = True) -> None:
     """Hace que `check_permission` responda `conceder` sin tocar el resto.
 
@@ -273,8 +234,6 @@ def _make_mock_minio() -> MagicMock:
     minio = MagicMock()
     minio.bucket_exists = AsyncMock(return_value=True)
     minio.make_bucket = AsyncMock()
-    # Server-side copy for the LOCAL AIP replica target (E10 Increment C1b).
-    minio.copy_object = AsyncMock(return_value=MagicMock(version_id="v1"))
     minio.remove_object = AsyncMock()
     minio.list_buckets = AsyncMock(return_value=[])
     # WORM (E10 Increment A): default = bucket ya existe CON Object Lock (no
@@ -315,7 +274,7 @@ def _make_mock_minio() -> MagicMock:
     # `getattr` de abajo nunca se aplica y «nadie guardó retención» sería
     # indistinguible de «guardó algo». Sin esto el read-back compara el modo
     # contra un mock fantasma, y su mensaje de error no deja ver la causa —
-    # medido en `tests/integration/test_aip_concurrent_real_sql.py`.
+    # se midió con un doble así.
     minio._ultima_retencion = None
 
     def _recordar_retencion(*args, **kwargs):
@@ -325,9 +284,6 @@ def _make_mock_minio() -> MagicMock:
         return MagicMock(version_id="v1")
 
     minio.put_object = AsyncMock(side_effect=_recordar_retencion)
-    # La copia server-side de la réplica local también lleva retención, y ahora se
-    # relee (AREA-08-04): el doble de un almacén que CUMPLE la recuerda igual.
-    minio.copy_object = AsyncMock(side_effect=_recordar_retencion)
 
     async def _leer_retencion(*_args, **_kwargs):
         return getattr(minio, "_ultima_retencion", None)
@@ -344,8 +300,7 @@ def _make_mock_minio() -> MagicMock:
 def minio_get_object(content: bytes) -> AsyncMock:
     """Mock de `Minio.get_object` que devuelve `content` al leerlo.
 
-    Compartido entre los tests de WORM (Increment A) y AIP real (Increment
-    B) — ambos flujos descargan bytes de MinIO para recalcular la fixity.
+    Para los tests de WORM, que descargan bytes de MinIO para recalcular la fixity.
     """
     obj = MagicMock()
     obj.read = AsyncMock(return_value=content)
@@ -376,13 +331,11 @@ def _minio_patches(mock_minio: MagicMock):
     Every module does `from storage.core.minio_client import get_minio`, which binds
     its OWN local name — patching the source module alone does not affect
     already-imported references, so each consumer must be patched independently
-    (WORM: `preservation_worm_service.py` is the 4th location, E10 Increment A;
-    `aip_service.py` is the 5th, E10 Increment B).
+    (WORM: `preservation_worm_service.py`, E10 Increment A).
     """
     return (
         patch("storage.core.minio_client.get_minio", return_value=mock_minio),
         patch("storage.services.preservation_worm_service.get_minio", return_value=mock_minio),
-        patch("storage.services.aip_service.get_minio", return_value=mock_minio),
         # C-5/C7: el servicio de holds por motivo importa `get_minio` por su cuenta.
         patch("storage.services.legal_hold_service.get_minio", return_value=mock_minio),
     )

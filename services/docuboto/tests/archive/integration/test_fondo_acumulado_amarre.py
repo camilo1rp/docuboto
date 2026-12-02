@@ -264,7 +264,7 @@ async def test_worm_resolvers_difieren_el_contenido_del_fondo_vencido_a_la_valor
     históricas.
 
     Un fondo de 1985 con 5 años de retención (venció en 1990) YA NO recibe un COMPLIANCE de
-    `hoy + margen` (irreversible sobre contenido vencido): el índice y el AIP devuelven
+    `hoy + margen` (irreversible sobre contenido vencido): el sello del cierre recibe
     `RetencionDiferida` tras asegurar el hold `valoracion_pendiente` (storage mockeado en el
     borde HTTP) y la fila de amarre queda en `expediente_valoracion_hold`. El ACTA, en cambio,
     sigue con retención por calendario cuya base es el acto, no la fecha extrema (ver
@@ -275,7 +275,6 @@ async def test_worm_resolvers_difieren_el_contenido_del_fondo_vencido_a_la_valor
     `RetencionDiferida` sin llamar a `fijar_legal_hold` deja la fila de amarre vacía."""
     from unittest.mock import AsyncMock, patch
 
-    from archive.services.aip_wiring_service import AipWiringService
     from archive.services.index_service import IndexService
 
     slug, conn = tenant_ctx
@@ -315,10 +314,10 @@ async def test_worm_resolvers_difieren_el_contenido_del_fondo_vencido_a_la_valor
     with patch("storage.api.set_legal_hold", new=fijar):
         retention = await index._resolve_worm_retention(expediente.id)
         assert isinstance(retention, RetencionDiferida), "el fondo vencido debe diferirse"
-        # El AIP con el mismo expediente: el hold ya existe, no se vuelve a fijar.
-        aip = AipWiringService(conn, slug)
-        retention_aip = await aip._resolve_aip_retention(cerrado)
-    assert isinstance(retention_aip, RetencionDiferida)
+        # Un reintento (la reconciliación vuelve a pedir el sello): el hold ya existe, no se
+        # vuelve a fijar.
+        retention_reintento = await index._resolve_worm_retention(expediente.id)
+    assert isinstance(retention_reintento, RetencionDiferida)
     assert fijar.await_count == 1, "el hold se fija UNA vez por expediente"
     assert fijar.await_args.kwargs["motivo_tipo"] == "valoracion_pendiente"
     assert fijar.await_args.kwargs["actor_id"] is None  # acto de sistema

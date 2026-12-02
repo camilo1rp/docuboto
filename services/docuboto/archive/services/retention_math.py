@@ -77,7 +77,7 @@ def base_worm(
       posponen la disposición del contenido y deben sobrevivir a él como prueba; con
       la regla del contenido una valoración «E» los dejaría sin protección.
     - Expediente corriente: la de cierre (`closed_at`). `None` si no hay.
-    - Fondo acumulado (contenido: índice y AIP): la `fecha_extrema_final` del fondo,
+    - Fondo acumulado (contenido: índice y anexos): la `fecha_extrema_final` del fondo,
       NUNCA `closed_at`. Si `fecha_extrema_final + total >= hoy + margen` el
       calendario sigue vigente: COMPLIANCE natural con base `fecha_extrema_final`.
       Si ya venció (el caso normal de un fondo) devuelve `RetencionDiferida`: hold

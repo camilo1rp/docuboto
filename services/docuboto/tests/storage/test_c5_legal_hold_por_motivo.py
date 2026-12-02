@@ -10,7 +10,7 @@
 """Retenciones legales por MOTIVO y retención diferida (C-5/C7, ADR-043). Unitarias (conexión y
 almacén de mentira); la atomicidad y el SQL real viven en `tests/integration/`.
 
-Sin rutas HTTP (ADR-047): se llama a  (holds, retención diferida, AIP) o, cuando
+Sin rutas HTTP (ADR-047): se llama a `storage.api` (holds, retención diferida) o, cuando
 hace falta un campo que la API no devuelve, al servicio que envolvía la ruta interna.
 
 Cada prueba dice qué MUTACIÓN del código la pondría en rojo (no se ejecutaron: la verificación se
@@ -19,9 +19,10 @@ hace una vez al cierre del lote C).
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 from datetime import UTC, date, datetime
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic import ValidationError
@@ -31,14 +32,12 @@ from storage import api as storage_api
 from storage.api import StorageLegalHoldError
 from storage.core.constants import SYSTEM_RECONCILER_ID
 from storage.schemas.preservacion import (
-    AipCreate,
     HoldFijarRequest,
     HoldLevantarRequest,
     ProtegerIndiceRequest,
     ProtegerIndiceResponse,
     RenovarRetencionRequest,
 )
-from storage.services.aip_service import AipService, AipYaExisteError
 from storage.services.preservation_worm_service import (
     PreservationWormService,
     RetencionDiferidaSinHoldError,
@@ -220,7 +219,7 @@ def _cuerpo_levantar(motivo: str) -> dict:
 
 @pytest.mark.asyncio
 async def test_fijar_hold_sobre_expediente_sin_objetos_lo_crea(client_with_conn) -> None:
-    """H2: antes era 404 `sin_objetos_protegidos`. Un expediente sin AIP/índice todavía se puede
+    """H2: antes era 404 `sin_objetos_protegidos`. Un expediente sin índice todavía se puede
     congelar, y deja asiento aunque no haya objeto que alcanzar.
 
     Mutación: restaurar `if not filas: raise WormObjectNotFoundError` -> lanza y este test cae."""
@@ -434,17 +433,19 @@ async def test_fallo_del_almacen_al_levantar_deja_solicitud_y_fallo_y_el_hold_si
 
 
 @pytest.mark.asyncio
-async def test_levantar_un_hold_del_aip_alcanza_tambien_la_replica(client_with_conn) -> None:
-    """AREA-08-07: el freeze del AIP cubre primaria (version exacta) Y réplica."""
+async def test_levantar_un_hold_alcanza_la_version_exacta_de_cada_objeto(client_with_conn) -> None:
+    """AREA-08-07: el freeze se levanta sobre la `version_id` exacta de cada objeto WORM, una
+    llamada por objeto (ya no hay réplica que alcanzar, ADR-050)."""
     _client, conn, minio = client_with_conn
     judicial = _hold("judicial")
-    fila = make_worm_row(expediente_id=_EXP, legal_hold=True, tipo="aip")
+    fila = make_worm_row(expediente_id=_EXP, legal_hold=True, tipo="acta_transferencia")
     db = _Db(filas=[fila], holds=[judicial]).instalar(conn)
     _almacen(db, minio)
 
     await _levantar(judicial["id"], "judicial")
 
-    assert minio.disable_object_legal_hold.await_count == 2
+    assert minio.disable_object_legal_hold.await_count == 1
+    assert minio.disable_object_legal_hold.await_args.kwargs["version_id"] == fila["version_id"]
 
 
 @pytest.mark.asyncio
@@ -626,12 +627,26 @@ async def test_renovar_una_fila_sin_retain_until_es_sin_retencion_que_renovar(
 
 
 async def _fijar_retencion(retencion_anios: int = 10, fecha_inicio: date = date(2026, 10, 1)) -> dict:
-    return await storage_api.set_deferred_retention(
-        tenant_slug=TENANT_SLUG,
-        expediente_id=_EXP,
-        retencion_anios=retencion_anios,
-        fecha_inicio=fecha_inicio,
-    )
+    """Los sellos diferidos (ADR-050) se resuelven en su propia conexión: aquí se aíslan para
+    medir solo los objetos WORM; su SQL real lo cubre `test_seal_real_sql.py`."""
+
+    @contextlib.asynccontextmanager
+    async def _sin_bd(_slug):
+        yield MagicMock()
+
+    with (
+        patch("orpycamcp_common.database.acquire_tenant", new=_sin_bd),
+        patch(
+            "storage.services.seal_service.SealService.resolve_deferred",
+            new=AsyncMock(return_value=0),
+        ),
+    ):
+        return await storage_api.set_deferred_retention(
+            tenant_slug=TENANT_SLUG,
+            expediente_id=_EXP,
+            retencion_anios=retencion_anios,
+            fecha_inicio=fecha_inicio,
+        )
 
 
 @pytest.mark.asyncio
@@ -642,7 +657,7 @@ async def test_fijar_retencion_solo_toca_filas_pendientes_nunca_calendario(clien
     Mutación: quitar `retain_until IS NULL AND retencion_origen='valoracion_pendiente'` del
     repositorio -> el doble (que lo modela) dejaría pasar la fila `calendario` y este test cae."""
     _client, conn, minio = client_with_conn
-    calendario = make_worm_row(expediente_id=_EXP, tipo="aip")
+    calendario = make_worm_row(expediente_id=_EXP, tipo="acta_transferencia")
     pendiente = make_worm_row(expediente_id=_EXP, tipo="indice", diferida=True)
     db = _Db(filas=[calendario, pendiente]).instalar(conn)
     original = calendario["retain_until"]
@@ -682,86 +697,6 @@ async def test_fijar_retencion_respeta_el_piso_y_techo_de_storage(client_with_co
     minio.set_object_retention.assert_not_awaited()
 
 
-# ── AIP: mismo contrato que el índice ───────────────────────────────────────
-
-
-def _documentos(doc_file_id: uuid.UUID) -> list[dict]:
-    return [{"document_id": "R-1", "nombre": "oficio.pdf", "file_id": str(doc_file_id)}]
-
-
-@pytest.mark.asyncio
-async def test_aip_con_retencion_diferida_escribe_solo_hold_y_la_fila_nace_pendiente(
-    client_with_conn,
-) -> None:
-    """Mutación: pasar `Retention(...)` (el clamp viejo `hoy+400`) -> `retention is None` cae;
-    pasar `legal_hold=False` -> `legal_hold is True` cae."""
-    from tests.storage.conftest import minio_get_object
-    from tests.storage.test_aip_advisory_lock import (
-        _DOC_CONTENT,
-        _aip_insert_row,
-        _doc_record,
-        _evento_row,
-    )
-
-    _client, conn, minio = client_with_conn
-    doc_id, aip_id = uuid.uuid4(), uuid.uuid4()
-    conn.fetchval.return_value = True
-    _fetch_con_holds(conn, ["valoracion_pendiente"])
-    conn.fetchrow.side_effect = [
-        _doc_record(doc_id),
-        None,
-        _aip_insert_row(aip_id, datetime.now(tz=UTC)) | {"retain_until": None, "retention_mode": None, "legal_hold": True},
-        make_worm_row(expediente_id=_EXP, tipo="aip", diferida=True),
-        _evento_row("FIJACION"),
-        _evento_row("WORM"),
-        _evento_row("INGESTA"),
-    ]
-    minio.get_object = minio_get_object(_DOC_CONTENT)
-
-    outcome = await storage_api.package_aip(
-        tenant_slug=TENANT_SLUG,
-        expediente_id=_EXP,
-        documentos=_documentos(doc_id),
-        indice_file_id=None,
-        retencion_diferida="valoracion_pendiente",
-    )
-
-    assert outcome.ok is True, outcome
-    assert outcome.aip_id == aip_id and outcome.retain_until is None
-    put = minio.put_object.await_args
-    assert put.kwargs["retention"] is None and put.kwargs["legal_hold"] is True
-    insert_worm = next(
-        c for c in conn.fetchrow.call_args_list if "INSERT INTO preservacion_worm_objeto" in c.args[0]
-    )
-    assert insert_worm.args[7] is None and insert_worm.args[8] is None  # retain_until, mode
-    assert insert_worm.args[13] == "valoracion_pendiente"
-
-
-@pytest.mark.asyncio
-async def test_aip_con_retencion_diferida_sin_hold_falla_y_no_sube(client_with_conn) -> None:
-    from tests.storage.conftest import minio_get_object
-    from tests.storage.test_aip_advisory_lock import _DOC_CONTENT, _doc_record
-
-    _client, conn, minio = client_with_conn
-    doc_id = uuid.uuid4()
-    conn.fetchval.return_value = True
-    _fetch_con_holds(conn, [])
-    conn.fetchrow.side_effect = [_doc_record(doc_id), None]
-    minio.get_object = minio_get_object(_DOC_CONTENT)
-
-    with pytest.raises(RetencionDiferidaSinHoldError):
-        await AipService(conn, TENANT_SLUG).empaquetar_aip(
-            AipCreate(
-                expediente_id=_EXP,
-                documentos=_documentos(doc_id),
-                retencion_diferida="valoracion_pendiente",
-            ),
-            actor=str(SYSTEM_RECONCILER_ID),
-        )
-
-    minio.put_object.assert_not_awaited()
-
-
 def test_levantar_ddhh_exige_el_acto_de_la_autoridad_explicado() -> None:
     """`ddhh_memoria_historica` (Ley 1448/2011 art. 144 [confirmar]) es un motivo válido y su
     levantamiento exige un fundamento de al menos 50 caracteres (defensa en profundidad del
@@ -774,26 +709,3 @@ def test_levantar_ddhh_exige_el_acto_de_la_autoridad_explicado() -> None:
         HoldLevantarRequest(motivo_tipo_esperado="ddhh_memoria_historica", fundamento="x" * 20, acta_ref="A")
     HoldLevantarRequest(motivo_tipo_esperado="ddhh_memoria_historica", fundamento="x" * 50, acta_ref="A")
     HoldLevantarRequest(motivo_tipo_esperado="judicial", fundamento="x" * 10, acta_ref="A")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("vigente", [uuid.uuid4(), None])
-async def test_aip_ya_existe_lleva_el_aip_vigente(
-    client_with_conn, monkeypatch: pytest.MonkeyPatch, vigente: uuid.UUID | None
-) -> None:
-    """`ya_existe` devuelve el AIP vigente para que archive reconcilie (o `None` si no lo sabe)."""
-    monkeypatch.setattr(
-        AipService, "empaquetar_aip",
-        AsyncMock(side_effect=AipYaExisteError("ya tiene un AIP", aip_id=vigente)),
-    )
-
-    outcome = await storage_api.package_aip(
-        tenant_slug=TENANT_SLUG,
-        expediente_id=_EXP,
-        documentos=_documentos(uuid.uuid4()),
-        indice_file_id=None,
-        retencion_anios=5,
-        fecha_inicio=date(2026, 1, 1),
-    )
-
-    assert outcome == storage_api.AipPackagingOutcome(ok=False, ya_existe=True, aip_id=vigente)

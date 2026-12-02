@@ -212,13 +212,13 @@ async def test_proteger_artefacto_fixity_mismatch_blocks_upload(client_with_conn
 @pytest.mark.asyncio
 async def test_proteger_artefacto_rejects_invalid_tipo(client_with_conn) -> None:
     """El schema `ProtegerIndiceRequest.tipo` es un `Literal["indice",
-    "acta_transferencia"]` -- cualquier otro valor (p. ej. 'aip', que SÍ
-    admite la columna de BD pero tiene su propio flujo NO-singleton, ver
-    `AipCreate`) es rechazado por Pydantic ANTES de tocar BD/MinIO."""
+    "acta_transferencia", ...]` -- cualquier otro valor (p. ej. 'firma_lta_renovada', que SÍ
+    admite la columna de BD pero solo nace de la renovación LTA) es rechazado por Pydantic
+    ANTES de tocar BD/MinIO."""
     _client, mock_conn, mock_minio = client_with_conn
 
     with pytest.raises(pydantic.ValidationError):
-        await _proteger_artefacto(mock_conn, _base_payload(uuid.uuid4(), tipo="aip"))
+        await _proteger_artefacto(mock_conn, _base_payload(uuid.uuid4(), tipo="firma_lta_renovada"))
 
     mock_conn.fetchrow.assert_not_called()
 
@@ -441,9 +441,7 @@ async def test_protect_index_as_system_forces_tipo_indice(client_with_conn) -> N
 
 # ---------------------------------------------------------------------------
 # CHECK de `tipo` + índice único parcial del acta -- chequeo ESTÁTICO del SQL
-# de la cadena única (ADR-053), mismo patrón que
-# `test_aip_pdfa.py::test_preservacion_evento_check_constraint_admits_no_evaluado`
-# (el carril unit corre con `--no-deps`, sin Postgres).
+# de la cadena única (ADR-053) (el carril unit corre con `--no-deps`, sin Postgres).
 # ---------------------------------------------------------------------------
 
 _PRESERVACION_SQL_PATH = (
@@ -460,7 +458,8 @@ def test_schema_check_constraint_admits_acta_transferencia() -> None:
     assert check_match, "no se encontró el CHECK constraint de tipo en 320_preservacion.sql"
     allowed_values = set(re.findall(r"'([^']+)'::text", check_match.group(1)))
     # El conjunto exacto lo ata `test_preservacion_tipos_guard`.
-    assert {"indice", "aip", "acta_transferencia"} <= allowed_values
+    assert {"indice", "acta_transferencia"} <= allowed_values
+    assert "aip" not in allowed_values  # ADR-050: el AIP se retiró
 
     # Índice único parcial de idempotencia del acta -- espejo EXACTO del
     # del índice (`ux_preservacion_worm_objeto_expediente_indice`).

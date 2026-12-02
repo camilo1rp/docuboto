@@ -7,10 +7,11 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Un almacén S3 en memoria con versionado, para probar `storage.core.cloud`.
+"""Un almacén S3 en memoria con versionado y Object Lock, para probar `storage.core.cloud`.
 
-Solo lo que `cloud` usa. Imita lo que importa de un bucket versionado: cada
-escritura es una versión nueva y borrar una versión no toca las demás. La prueba
+Solo lo que `cloud` usa. Imita lo que importa: cada escritura es una versión nueva,
+borrar una versión no toca las demás, y en un bucket con Object Lock una versión con
+retención vigente o con legal hold no se borra (``AccessDenied``). La prueba
 contra un almacén real está en `tests/storage/integration/test_cloud_real_s3.py`.
 """
 
@@ -35,6 +36,8 @@ class _Version:
     data: bytes
     metadata: dict[str, str]
     last_modified: datetime
+    retention: object | None = None
+    legal_hold: bool = False
 
 
 @dataclass
@@ -51,19 +54,30 @@ class _Obj:
 class FakeS3:
     buckets: dict[str, dict[str, list[_Version]]] = field(default_factory=dict)
     versioned: set[str] = field(default_factory=set)
+    locked: set[str] = field(default_factory=set)
     puts: int = 0
     _ids: itertools.count = field(default_factory=lambda: itertools.count(1))
 
     async def bucket_exists(self, bucket: str) -> bool:
         return bucket in self.buckets
 
-    async def make_bucket(self, bucket: str, **_: object) -> None:
+    async def make_bucket(self, bucket: str, object_lock: bool = False, **_: object) -> None:
         self.buckets.setdefault(bucket, {})
+        if object_lock:
+            self.locked.add(bucket)
+            self.versioned.add(bucket)
+
+    async def get_object_lock_config(self, bucket: str):
+        if bucket not in self.locked:
+            raise _no_existe("ObjectLockConfigurationNotFoundError")
+        return MagicMock()
 
     async def set_bucket_versioning(self, bucket: str, _config: object) -> None:
         self.versioned.add(bucket)
 
-    async def fput_object(self, bucket: str, key: str, path: str, metadata=None, **_: object):
+    async def fput_object(
+        self, bucket: str, key: str, path: str, metadata=None, retention=None, legal_hold=False, **_: object
+    ):
         if bucket not in self.buckets:
             raise _no_existe("NoSuchBucket")
         self.puts += 1
@@ -72,6 +86,8 @@ class FakeS3:
             Path(path).read_bytes(),
             {f"x-amz-meta-{k}": val for k, val in (metadata or {}).items()},
             datetime.now(tz=UTC),
+            retention,
+            legal_hold,
         )
         self.buckets[bucket].setdefault(key, []).append(v)
         return MagicMock(version_id=v.version_id)
@@ -98,13 +114,46 @@ class FakeS3:
 
         return _gen()
 
+    def _version(self, bucket: str, key: str, version_id: str | None) -> _Version:
+        for v in self.buckets.get(bucket, {}).get(key, []):
+            if version_id is None or v.version_id == version_id:
+                return v
+        raise _no_existe("NoSuchVersion")
+
+    async def get_object_retention(self, bucket: str, key: str, version_id: str | None = None):
+        return self._version(bucket, key, version_id).retention
+
+    async def set_object_retention(self, bucket: str, key: str, config, version_id: str | None = None):
+        v = self._version(bucket, key, version_id)
+        actual = getattr(v.retention, "retain_until_date", None)
+        if actual is not None and config.retain_until_date < actual:
+            raise _no_existe("AccessDenied")  # COMPLIANCE no se acorta
+        v.retention = config
+
+    async def enable_object_legal_hold(self, bucket: str, key: str, version_id: str | None = None):
+        self._version(bucket, key, version_id).legal_hold = True
+
+    async def disable_object_legal_hold(self, bucket: str, key: str, version_id: str | None = None):
+        self._version(bucket, key, version_id).legal_hold = False
+
+    async def is_object_legal_hold_enabled(self, bucket: str, key: str, version_id: str | None = None):
+        return self._version(bucket, key, version_id).legal_hold
+
     async def remove_object(self, bucket: str, key: str, version_id: str | None = None) -> None:
+        if bucket in self.locked:
+            v = self._version(bucket, key, version_id)
+            hasta = getattr(v.retention, "retain_until_date", None)
+            if v.legal_hold or (hasta is not None and hasta > datetime.now(tz=UTC)):
+                raise _no_existe("AccessDenied")
         versiones = self.buckets.get(bucket, {}).get(key, [])
         self.buckets.get(bucket, {})[key] = [v for v in versiones if v.version_id != version_id]
         if not self.buckets[bucket][key]:
             del self.buckets[bucket][key]
 
     # Para las pruebas
+    def current(self, bucket: str, key: str) -> _Version:
+        return self.buckets[bucket][key][-1]
+
     def versions(self, bucket: str, key: str) -> int:
         return len(self.buckets.get(bucket, {}).get(key, []))
 

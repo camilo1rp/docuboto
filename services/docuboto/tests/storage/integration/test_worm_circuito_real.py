@@ -30,7 +30,7 @@ Aviso sobre la mutación «saltar `verificar_retencion_aplicada`»: este fichero
 detecta. `test_bucket_sin_object_lock_aborta_y_no_asienta` lo ataja antes
 `ensure_object_lock_bucket` (bucket sin Object Lock), no el read-back, y un almacén real
 que cumple no puede reproducir «acepta la orden y no la aplica». Esa mutación la fijan
-`tests/test_la_retencion_se_relee_cableado.py` (proteger, renovar y AIP: el doble acepta
+`tests/test_la_retencion_se_relee_cableado.py` (proteger y renovar: el doble acepta
 y al releer no hay retención) -- ejecutada y verificada en la revisión de la tanda T12.
 """
 

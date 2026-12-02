@@ -359,9 +359,7 @@ async def test_el_job_renueva_constancias_y_revocaciones_con_el_file_id_y_libera
     with (
         patch("archive.jobs.indice_reconciliation.get_pool", return_value=_pool()),
         patch("archive.jobs.indice_reconciliation.acquire_tenant", fake),
-        patch("archive.jobs.indice_reconciliation.IndexRepository.list_worm_renovacion_pending", new=vacio),
         patch("archive.jobs.indice_reconciliation.TransferenciaRepository.list_worm_renovacion_pending", new=vacio),
-        patch("archive.jobs.indice_reconciliation.AipRepository.list_worm_renovacion_pending", new=vacio),
         patch("archive.jobs.indice_reconciliation.TransferenciaRepository.list_firma_personal_renovacion_pending", new=vacio),
         patch(
             "archive.jobs.indice_reconciliation.TransferenciaRepository.list_firma_excepcion_renovacion_pending",

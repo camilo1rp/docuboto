@@ -9,7 +9,7 @@
 
 """`GET /preservacion/estado` (AREA-12-04): ¿está encendida la preservación?
 
-La pestaña Preservación mostraba «Sin AIP empaquetado, o sin visibilidad» con
+La pestaña Preservación mostraba «Sin paquete, o sin visibilidad» con
 la preservación APAGADA: un 404 neutro que hacía pasar por normal que nada se
 empaqueta jamás. El estado es de INSTANCIA, así que no abre oráculo por
 expediente: solo refleja `settings.preservation_enabled`.

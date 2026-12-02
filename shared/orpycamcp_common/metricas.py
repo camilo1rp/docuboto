@@ -69,7 +69,6 @@ SENALES = frozenset({"dlq", "worm", "audit_chain", "intelligence"})
 ARTEFACTOS_WORM = frozenset(
     {
         "expediente_indice",
-        "expediente_aip",
         "acta_transferencia",
         "acta_firma_personal",
         "acta_eliminacion",
@@ -77,7 +76,7 @@ ARTEFACTOS_WORM = frozenset(
         "revocacion_excepcion",
     }
 )
-FASES_WORM = frozenset({"reconcile", "renewal", "packaging"})
+FASES_WORM = frozenset({"reconcile", "renewal"})
 
 
 @dataclass(frozen=True, slots=True)

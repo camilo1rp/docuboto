@@ -27,8 +27,8 @@
  * **Qué se acota: la RESPUESTA, no la descarga.** El temporizador se cancela en
  * cuanto llegan las cabeceras. Un `AbortSignal.timeout` corriente abortaría la
  * petición completa, cuerpo incluido, y eso rompería las descargas legítimas
- * que el sistema sí produce: el ZIP de exportación de un expediente, el AIP, el
- * FUID, los CSV de reportes. Ninguno de esos tiene un tamaño acotado y varios
+ * que el sistema sí produce: el ZIP de exportación de un expediente, el paquete
+ * de entrega, el FUID, los CSV de reportes. Ninguno de esos tiene un tamaño acotado y varios
  * tardan minutos en un fondo grande. Lo que se quiere impedir es un upstream
  * que **no contesta**, no uno que contesta despacio porque está enviando 800 MB.
  *

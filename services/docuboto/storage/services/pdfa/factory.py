@@ -60,7 +60,7 @@ def get_pdfa_validator(settings: _SettingsLike) -> PdfaValidator:
     `SubprocessVeraPdfValidator` (E10 Increment C2b) real. Sin un binario
     válido (dev slim sin Java, o despliegue mal configurado), degrada a
     `StubPdfaValidator` (honesto: `outcome=not_evaluated`) con un warning
-    explícito, en vez de fallar el arranque o el empaquetado del AIP.
+    explícito, en vez de fallar el arranque o la subida.
     """
     validator_name = settings.pdfa_validator
 

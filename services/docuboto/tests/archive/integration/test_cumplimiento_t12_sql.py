@@ -32,7 +32,6 @@ from orpycamcp_common import audit
 from orpycamcp_common.database import tenant_schema
 
 from archive.core.actor import Actor
-from archive.repositories.aip_repository import AipRepository
 from archive.schemas.transferencia import TransferenciaCreate
 from archive.services.archive_service import ArchiveService
 from archive.services.index_service import IndexService
@@ -226,89 +225,6 @@ async def test_area_07_08_el_rol_de_la_app_no_puede_actualizar_el_acta(
                 await conn.execute(tabla_sql)
     finally:
         await conn.execute("RESET ROLE")
-
-
-# --- AREA-07-14: reintento manual del AIP agotado ------------------------------
-
-
-async def test_area_07_14_el_reintento_solo_re_arma_un_agotado_y_respeta_el_clearance(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    schema = tenant_schema(slug)
-    created = await _seed_expediente_closed(conn, slug, "itest 07-14 reintento")
-    repo = AipRepository(conn)
-
-    async def _estado() -> str:
-        return await conn.fetchval(
-            f'SELECT estado FROM "{schema}".expediente_aip WHERE expediente_id = $1', created.id
-        )
-
-    # empaquetado: NO se toca (re-sellar un paquete ya inmutable)
-    await conn.execute(
-        f'INSERT INTO "{schema}".expediente_aip (expediente_id, estado) VALUES ($1, \'empaquetado\')',
-        created.id,
-    )
-    assert await repo.reintentar_manual(created.id, max_clearance=3) is None
-    assert await _estado() == "empaquetado"  # mutación: quitar AND estado='agotado' lo cambiaría
-
-    # agotado pero el expediente es CLASIFICADO y el llamante no lo alcanza: el mismo None
-    await conn.execute(
-        f"UPDATE \"{schema}\".expediente_aip SET estado = 'agotado', intentos = 8, "
-        "ultimo_error = 'storage_unavailable' WHERE expediente_id = $1",
-        created.id,
-    )
-    await conn.execute(
-        f'UPDATE "{schema}".expedientes SET nivel_seguridad = 3 WHERE id = $1', created.id
-    )
-    assert await repo.reintentar_manual(created.id, max_clearance=1) is None
-    assert await _estado() == "agotado"
-
-    # con clearance suficiente: pasa a pendiente, intentos a 0, y devuelve lo previo
-    fila = await repo.reintentar_manual(created.id, max_clearance=3)
-    assert fila is not None
-    assert (fila["estado"], fila["intentos_previos"], fila["error_previo"]) == (
-        "pendiente", 8, "storage_unavailable",
-    )
-    assert await _estado() == "pendiente"
-    assert await conn.fetchval(
-        f'SELECT intentos FROM "{schema}".expediente_aip WHERE expediente_id = $1', created.id
-    ) == 0
-
-
-async def test_area_07_14_el_servicio_deja_asiento_y_la_cadena_sigue_integra(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    schema = tenant_schema(slug)
-    created = await _seed_expediente_closed(conn, slug, "itest 07-14 servicio")
-    await conn.execute(
-        f'INSERT INTO "{schema}".expediente_aip (expediente_id, estado, intentos) '
-        "VALUES ($1, 'agotado', 8)",
-        created.id,
-    )
-
-    resultado = await ArchiveService(conn, slug).reintentar_aip(
-        created.id, actor=str(uuid.uuid4()), user_id=None
-    )
-
-    assert resultado["estado"] == "pendiente"
-    n = await conn.fetchval(
-        "SELECT count(*) FROM public.audit_log WHERE tenant_slug = $1 "
-        "AND action = 'archive.aip_reintento_manual'",
-        slug,
-    )
-    assert n == 1
-    # segunda vez: ya no está agotado -> 404 neutro y NO hay un segundo asiento
-    with pytest.raises(HTTPException) as exc:
-        await ArchiveService(conn, slug).reintentar_aip(
-            created.id, actor=str(uuid.uuid4()), user_id=None
-        )
-    assert exc.value.status_code == 404
-    await _cadena_integra(conn, slug)
-
-
-# --- AREA-07-01: el XSD se valida antes de sellar --------------------------------
 
 
 async def test_area_07_01_un_indice_que_no_valida_no_se_sella(

@@ -70,8 +70,6 @@ def _svc(
     visible: bool = True,
     sello_lock: bool = True,
     personales: list | None = None,
-    indice_lock: bool = True,
-    aip_lock: bool = True,
 ):
     eventos: list = []
     tid = uuid.uuid4()
@@ -104,15 +102,6 @@ def _svc(
     svc._index_repo.get_version = AsyncMock(
         return_value={"id": uuid.uuid4(), "estado": "firmado", "firmado_file_id": F_IDX}
     )
-    svc._index_repo.get_by_id = AsyncMock(
-        return_value={"worm_protegido_at": NOW if indice_lock else None}
-    )
-    svc._aip_repo = MagicMock()
-    svc._aip_repo.get_empaquetado = AsyncMock(
-        return_value={"estado": "empaquetado", "aip_worm_object_id": uuid.uuid4()}
-        if aip_lock
-        else {"estado": "pendiente", "aip_worm_object_id": None}
-    )
     archive = MagicMock()
     archive.caller_clearance = AsyncMock(return_value=2)
     archive.get_expediente_by_id = AsyncMock(
@@ -128,16 +117,26 @@ F_SOBRE = uuid.uuid5(uuid.NAMESPACE_URL, "f-sobre/sobre.xml")
 F_SOBREC = uuid.uuid5(uuid.NAMESPACE_URL, "f-sobrec/c.xml")
 F_SOBRER = uuid.uuid5(uuid.NAMESPACE_URL, "f-sobrer/r.xml")
 ACTA = b"<fuid>acta</fuid>"
-AIP = {
-    "bucket": "orpycamcp-t-documents",
-    "object_key": "aip/EXP-1.zip",
-    "aip_sha256": "b" * 64,
-    "aip_bytes": 123,
-    "formato": "bagit-1.0",
-    "retain_until": "2040-01-01T00:00:00Z",
-    "retention_mode": "COMPLIANCE",
-    "num_documentos": 3,
-    "indice_sha256": None,
+SEAL_ID = uuid.uuid5(uuid.NAMESPACE_URL, "seal/EXP-1")
+#: El sello del cierre (ADR-050) tal como lo devuelve `storage.api.get_seals`: el índice firmado
+#: es uno de sus objetos ya sellados.
+SELLO = {
+    "id": SEAL_ID,
+    "event": "expediente_closed",
+    "status": "sealed",
+    "retain_until": datetime(2040, 1, 1, tzinfo=UTC),
+    "legal_hold": False,
+    "deferred_reason": None,
+    "manifest_sha256": "b" * 64,
+    "sealed_at": datetime(2026, 3, 16, tzinfo=UTC),
+    "created_at": datetime(2026, 3, 15, tzinfo=UTC),
+    "last_error": None,
+    "objects": [
+        {"file_id": F_IDX, "role": "index", "name": "indice-firmado.xml", "sha256": "c" * 64,
+         "size": 10, "sealed_at": datetime(2026, 3, 16, tzinfo=UTC)},
+        {"file_id": uuid.uuid4(), "role": "document", "name": "r/oficio.pdf", "sha256": "d" * 64,
+         "size": 20, "sealed_at": datetime(2026, 3, 16, tzinfo=UTC)},
+    ],
 }
 
 
@@ -147,7 +146,7 @@ def _externos(
     audit_error: Exception | None = None,
     contenidos: dict | None = None,
     capturas: dict | None = None,
-    aip: dict | None | bool = True,
+    sellos: list | Exception | None = None,
 ):
     """`contenidos` cambia lo que ENTREGA el almacén (por file_id); `capturas` cambia la huella que
     el almacén registró al subir (por file_id; `None` = sin huella). Sin cambios coinciden."""
@@ -173,8 +172,11 @@ def _externos(
         res.update(capturas or {})
         return {k: v for k, v in res.items() if v is not None}
 
-    async def _get_aip(*, tenant_slug, expediente_id):
-        return AIP if aip is True else aip
+    async def _get_seals(*, tenant_slug, owner_type, owner_id):
+        assert owner_type == "expediente"
+        if isinstance(sellos, Exception):
+            raise sellos
+        return [SELLO] if sellos is None else sellos
 
     dl = AsyncMock(side_effect=_dl)
     return (
@@ -182,7 +184,7 @@ def _externos(
         _Pila(
             patch("archive.services.transferencia_service.audit.append", new=AsyncMock(side_effect=_audit)),
             patch("storage.api.get_file_hashes", new=AsyncMock(side_effect=_hashes)),
-            patch("storage.api.get_aip", new=AsyncMock(side_effect=_get_aip)),
+            patch("storage.api.get_seals", new=AsyncMock(side_effect=_get_seals)),
         ),
         dl,
     )
@@ -244,11 +246,15 @@ async def test_el_paquete_trae_acta_cadena_completa_y_nota_con_huellas() -> None
     assert ficheros["acta/acta-fuid.xml"] == b"<fuid>acta</fuid>"
     raiz = ET.fromstring(ficheros["nota-entrega.xml"])
     assert raiz.find(f"{{{NS_NOTA}}}acta").get("acta_fuid_sha256") == hashlib.sha256(ACTA).hexdigest()
-    # el AIP se REFERENCIA (bucket, clave, huella), no viaja dentro
-    aip = raiz.find(f"{{{NS_NOTA}}}aip")
-    assert (aip.get("object_key"), aip.get("sha256"), aip.get("incluido_en_paquete")) == (
-        "aip/EXP-1.zip", "b" * 64, "no",
+    # el sello del cierre se REFERENCIA (id y huella del manifiesto), no viaja dentro
+    sello = raiz.find(f"{{{NS_NOTA}}}sello")
+    assert (sello.get("id"), sello.get("manifest_sha256"), sello.get("incluido_en_paquete")) == (
+        str(SEAL_ID), "b" * 64, "no",
     )
+    assert sello.get("evento") == "expediente_closed"
+    assert sello.get("objetos") == "2"
+    assert sello.get("retain_until") == "2040-01-01T00:00:00+00:00"
+    assert raiz.find(f"{{{NS_NOTA}}}aip") is None
     assert not any(n.endswith(".zip") for n in ficheros)
     comps = {
         c.get("ruta"): c.attrib for c in raiz.find(f"{{{NS_NOTA}}}componentes")
@@ -343,15 +349,12 @@ async def test_sin_asiento_no_hay_paquete() -> None:
                      [_con_sobre(t, worm_sobre_protegido=None)]), id="sobre-sin-fila-worm"),
         pytest.param(lambda s, t: setattr(s._repo.list_acta_firma_excepciones, "return_value",
                      [_revocada(t, protegida=False, worm_protegido=True)]), id="revocacion-sin-lock"),
-        pytest.param(lambda s, t: setattr(s._index_repo.get_by_id, "return_value",
-                     {"worm_protegido_at": None}), id="indice-firmado-sin-lock"),
+        pytest.param(lambda s, t: setattr(s._index_repo.get_version, "return_value",
+                     {"id": uuid.uuid4(), "estado": "firmado", "firmado_file_id": uuid.uuid4()}),
+                     id="indice-firmado-fuera-del-sello"),
         pytest.param(lambda s, t: setattr(s._index_repo.get_version, "return_value",
                      {"id": uuid.uuid4(), "estado": "pendiente_firma", "firmado_file_id": None}),
                      id="indice-sin-firmar"),
-        pytest.param(lambda s, t: setattr(s._aip_repo.get_empaquetado, "return_value",
-                     {"estado": "pendiente", "aip_worm_object_id": None}), id="aip-sin-empaquetar"),
-        pytest.param(lambda s, t: setattr(s._aip_repo.get_empaquetado, "return_value",
-                     {"estado": "omitido", "aip_worm_object_id": None}), id="aip-omitido"),
     ],
 )
 async def test_409_si_algun_componente_no_esta_bajo_object_lock(mutar) -> None:
@@ -370,16 +373,48 @@ async def test_409_si_algun_componente_no_esta_bajo_object_lock(mutar) -> None:
 
 
 @pytest.mark.asyncio
-async def test_aip_sin_object_lock_en_el_almacen_es_409() -> None:
-    """El AIP se referencia por clave/huella: si el almacén no confirma retención, no hay paquete."""
-    for aip in (None, {**AIP, "retention_mode": None}, {**AIP, "object_key": None}):
-        svc, tid, eventos, _ = _svc()
-        dl, au, descargas = _externos(eventos, aip=aip)
-        with dl, au, pytest.raises(HTTPException) as exc:
-            await svc.paquete_entrega(tid, Actor(id=ADMIN))
-        assert exc.value.status_code == 409
-        assert "aip" in exc.value.detail["componentes"]
-        descargas.assert_not_awaited()
+@pytest.mark.parametrize(
+    "sellos",
+    [
+        pytest.param([], id="sin-sello"),
+        pytest.param([{**SELLO, "status": "pending", "manifest_sha256": None}], id="sello-pendiente"),
+        pytest.param([{**SELLO, "event": "transfer_received"}], id="otro-hecho"),
+    ],
+)
+async def test_sin_sello_del_cierre_confirmado_es_409_expediente_sin_sello(sellos) -> None:
+    """ADR-050: el paquete referencia el sello del cierre por su manifiesto; si no está
+    `sealed`, no hay paquete. Nada se descarga ni se asienta."""
+    svc, tid, eventos, _ = _svc()
+    dl, au, descargas = _externos(eventos, sellos=sellos)
+    with dl, au, pytest.raises(HTTPException) as exc:
+        await svc.paquete_entrega(tid, Actor(id=ADMIN))
+    assert exc.value.status_code == 409
+    assert exc.value.detail["error"] == "expediente_sin_sello"
+    descargas.assert_not_awaited()
+    assert not [e for e in eventos if isinstance(e, tuple) and e[0] == "audit"]
+
+
+@pytest.mark.asyncio
+async def test_almacen_que_no_responde_por_el_sello_es_503() -> None:
+    svc, tid, eventos, _ = _svc()
+    dl, au, descargas = _externos(eventos, sellos=RuntimeError("almacén caído"))
+    with dl, au, pytest.raises(HTTPException) as exc:
+        await svc.paquete_entrega(tid, Actor(id=ADMIN))
+    assert exc.value.status_code == 503
+    assert exc.value.detail["error"] == "componente_no_disponible"
+    descargas.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_el_asiento_referencia_el_sello_por_su_id_y_su_manifiesto() -> None:
+    svc, tid, eventos, _ = _svc()
+    dl, au, _m = _externos(eventos)
+    with dl, au:
+        paquete, _t = await svc.paquete_entrega(tid, Actor(id=ADMIN))
+    paquete.close()
+    (generado,) = [e for e in eventos if e[0] == "audit" and e[1] == "transferencia.paquete_entrega_generado"]
+    assert generado[2]["sello"] == {"id": str(SEAL_ID), "manifest_sha256": "b" * 64}
+    assert "aip" not in generado[2]
 
 
 @pytest.mark.asyncio
@@ -390,7 +425,10 @@ async def test_el_409_agrega_los_clasificados_y_no_enumera_sus_rutas() -> None:
         _con_sobre(tid, rol="recibe", ordinal=1, worm_protegido=False),
         _con_sobre(tid, rol="recibe", ordinal=2, worm_protegido=False),
     ]
-    svc._index_repo.get_by_id.return_value = {"worm_protegido_at": None}
+    # el índice entregado no es un objeto del sello del cierre
+    svc._index_repo.get_version.return_value = {
+        "id": uuid.uuid4(), "estado": "firmado", "firmado_file_id": uuid.uuid4(),
+    }
     dl, au, _m = _externos(eventos)
     with dl, au, pytest.raises(HTTPException) as exc:
         await svc.paquete_entrega(tid, Actor(id=ADMIN))

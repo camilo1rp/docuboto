@@ -10,7 +10,7 @@
 
 """Paquete de entrega de la transferencia secundaria (B4, ADR-030 §5).
 
-El AIP se sella al cerrar el expediente, ANTES de que existan las constancias de «firma
+El expediente se sella al cerrarse (ADR-050 §1), ANTES de que existan las constancias de «firma
 inobtenible», sus revocaciones y los sobres de revelación del fundamento; y el acta FUID
 congelada es probatoria y no se reescribe. Por eso lo que viaja al archivo histórico es un
 paquete aparte, generado a petición y reproducible desde componentes que YA están bajo
@@ -23,12 +23,13 @@ Object-Lock:
     clasificado/constancias/<rol>-<n>.xml   cadena COMPLETA, también las revocadas
     clasificado/revocaciones/<rol>-<n>.xml
     clasificado/sobres/<rol>-<n>-<acto>.xml texto + sal del fundamento (dato sensible)
-    nota-entrega.xml                        anotación del FUID: referencia el acta y el AIP
+    nota-entrega.xml                        anotación del FUID: referencia el acta y el sello
     checksums.txt                           SHA-256 de todo lo anterior
 
-El AIP del expediente (BagIt + PREMIS, con los documentos) NO viaja dentro del ZIP: su volumen
-lo hace inviable y ya está sellado bajo Object-Lock. La nota lo REFERENCIA por bucket, clave y
-huella SHA-256 (`<aip>`): quien recibe lo obtiene del almacén y lo coteja contra esa huella.
+El sello del cierre (el índice firmado y los anexos bajo retención en la nube, enumerados por un
+manifiesto firmado) NO viaja dentro del ZIP: su volumen lo hace inviable y ya está bajo retención.
+La nota lo REFERENCIA por su id y la huella SHA-256 de su manifiesto (`<sello>`): quien recibe
+obtiene el manifiesto y coteja contra él cada artefacto.
 El inventario FUID es el propio acta congelada (`acta/acta-fuid.xml`).
 
 El material `clasificado/` es información clasificada (Ley 1712/2014 art. 18 lit. a: datos de
@@ -80,9 +81,10 @@ def construir_nota(
     expediente_code: str,
     acta_fuid_sha256: str,
     componentes: list[Componente],
-    aip: dict[str, str | int | None] | None = None,
+    sello: dict[str, object] | None = None,
 ) -> bytes:
-    """`nota-entrega.xml`: referencia el acta por su huella y lista cada componente."""
+    """`nota-entrega.xml`: referencia el acta por su huella, el sello del cierre por su
+    manifiesto y lista cada componente."""
     ET.register_namespace("", NS_NOTA)
     raiz = ET.Element(f"{{{NS_NOTA}}}nota-entrega", {"version": "1"})
     ET.SubElement(
@@ -96,11 +98,11 @@ def construir_nota(
         "referencia por su huella y declara los componentes posteriores a su congelación "
         "(constancias de firma inobtenible, revocaciones y sobres de revelación)."
     )
-    if aip is not None:
+    if sello is not None:
         ET.SubElement(
             raiz,
-            f"{{{NS_NOTA}}}aip",
-            {k: str(v) for k, v in sorted(aip.items()) if v is not None}
+            f"{{{NS_NOTA}}}sello",
+            {k: str(v) for k, v in sorted(sello.items()) if v is not None}
             | {"incluido_en_paquete": "no"},
         )
     lista = ET.SubElement(raiz, f"{{{NS_NOTA}}}componentes")

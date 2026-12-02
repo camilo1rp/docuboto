@@ -119,7 +119,7 @@ CREATE TABLE preservacion_worm_objeto (
     CONSTRAINT ck_pwo_retencion_origen CHECK ((retencion_origen = ANY (ARRAY['calendario'::text, 'valoracion_pendiente'::text, 'valorada_sin_retencion'::text]))),
     CONSTRAINT preservacion_worm_objeto_objeto_tipo_check CHECK ((objeto_tipo = ANY (ARRAY['expediente'::text, 'lote'::text]))),
     CONSTRAINT preservacion_worm_objeto_pareja_check CHECK ((((tipo = 'acta_eliminacion'::text) AND (objeto_tipo = 'lote'::text)) OR ((tipo <> 'acta_eliminacion'::text) AND (objeto_tipo = 'expediente'::text)))),
-    CONSTRAINT preservacion_worm_objeto_tipo_check CHECK ((tipo = ANY (ARRAY['indice'::text, 'aip'::text, 'acta_transferencia'::text, 'acta_eliminacion'::text, 'acta_firma_elabora'::text, 'acta_firma_entrega'::text, 'acta_firma_recibe'::text, 'acta_firma_excepcion_elabora'::text, 'acta_firma_excepcion_entrega'::text, 'acta_firma_excepcion_recibe'::text, 'acta_firma_excepcion_personal_elabora'::text, 'acta_firma_excepcion_personal_entrega'::text, 'acta_firma_excepcion_personal_recibe'::text, 'acta_firma_revocacion_elabora'::text, 'acta_firma_revocacion_entrega'::text, 'acta_firma_revocacion_recibe'::text, 'acta_firma_revocacion_personal_elabora'::text, 'acta_firma_revocacion_personal_entrega'::text, 'acta_firma_revocacion_personal_recibe'::text, 'acta_firma_excepcion_sobre_elabora'::text, 'acta_firma_excepcion_sobre_entrega'::text, 'acta_firma_excepcion_sobre_recibe'::text, 'acta_firma_revocacion_sobre_elabora'::text, 'acta_firma_revocacion_sobre_entrega'::text, 'acta_firma_revocacion_sobre_recibe'::text, 'firma_lta_renovada'::text]))),
+    CONSTRAINT preservacion_worm_objeto_tipo_check CHECK ((tipo = ANY (ARRAY['indice'::text, 'acta_transferencia'::text, 'acta_eliminacion'::text, 'acta_firma_elabora'::text, 'acta_firma_entrega'::text, 'acta_firma_recibe'::text, 'acta_firma_excepcion_elabora'::text, 'acta_firma_excepcion_entrega'::text, 'acta_firma_excepcion_recibe'::text, 'acta_firma_excepcion_personal_elabora'::text, 'acta_firma_excepcion_personal_entrega'::text, 'acta_firma_excepcion_personal_recibe'::text, 'acta_firma_revocacion_elabora'::text, 'acta_firma_revocacion_entrega'::text, 'acta_firma_revocacion_recibe'::text, 'acta_firma_revocacion_personal_elabora'::text, 'acta_firma_revocacion_personal_entrega'::text, 'acta_firma_revocacion_personal_recibe'::text, 'acta_firma_excepcion_sobre_elabora'::text, 'acta_firma_excepcion_sobre_entrega'::text, 'acta_firma_excepcion_sobre_recibe'::text, 'acta_firma_revocacion_sobre_elabora'::text, 'acta_firma_revocacion_sobre_entrega'::text, 'acta_firma_revocacion_sobre_recibe'::text, 'firma_lta_renovada'::text]))),
     CONSTRAINT preservacion_worm_objeto_pkey PRIMARY KEY (id),
     CONSTRAINT preservacion_worm_objeto_renueva_a_fkey FOREIGN KEY (renueva_a) REFERENCES preservacion_worm_objeto(id)
 );
@@ -141,10 +141,8 @@ CREATE UNIQUE INDEX ux_preservacion_worm_objeto_acta_firma_elabora ON preservaci
 CREATE UNIQUE INDEX ux_preservacion_worm_objeto_acta_firma_entrega ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'acta_firma_entrega'::text);
 CREATE UNIQUE INDEX ux_preservacion_worm_objeto_acta_firma_recibe ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'acta_firma_recibe'::text);
 CREATE UNIQUE INDEX ux_preservacion_worm_objeto_expediente_acta ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'acta_transferencia'::text);
-CREATE UNIQUE INDEX ux_preservacion_worm_objeto_expediente_aip_sha256 ON preservacion_worm_objeto USING btree (expediente_id, sha256) WHERE (tipo = 'aip'::text);
 CREATE UNIQUE INDEX ux_preservacion_worm_objeto_expediente_indice ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'indice'::text);
 CREATE UNIQUE INDEX ux_preservacion_worm_objeto_lote_acta_eliminacion ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'acta_eliminacion'::text);
-CREATE UNIQUE INDEX ux_pwo_aip_raiz ON preservacion_worm_objeto USING btree (expediente_id) WHERE ((tipo = 'aip'::text) AND (renueva_a IS NULL));
 CREATE UNIQUE INDEX ux_pwo_firma_lta_renovada_file ON preservacion_worm_objeto USING btree (tipo, file_id) WHERE (tipo = 'firma_lta_renovada'::text);
 CREATE UNIQUE INDEX ux_pwo_multi_artefacto_file ON preservacion_worm_objeto USING btree (expediente_id, tipo, file_id) WHERE ((file_id IS NOT NULL) AND (tipo = ANY (ARRAY['acta_firma_excepcion_elabora'::text, 'acta_firma_excepcion_entrega'::text, 'acta_firma_excepcion_recibe'::text, 'acta_firma_excepcion_personal_elabora'::text, 'acta_firma_excepcion_personal_entrega'::text, 'acta_firma_excepcion_personal_recibe'::text, 'acta_firma_revocacion_elabora'::text, 'acta_firma_revocacion_entrega'::text, 'acta_firma_revocacion_recibe'::text, 'acta_firma_revocacion_personal_elabora'::text, 'acta_firma_revocacion_personal_entrega'::text, 'acta_firma_revocacion_personal_recibe'::text, 'acta_firma_excepcion_sobre_elabora'::text, 'acta_firma_excepcion_sobre_entrega'::text, 'acta_firma_excepcion_sobre_recibe'::text, 'acta_firma_revocacion_sobre_elabora'::text, 'acta_firma_revocacion_sobre_entrega'::text, 'acta_firma_revocacion_sobre_recibe'::text])));
 
@@ -186,11 +184,14 @@ CREATE TABLE fixity_run (
     replicas_missing integer DEFAULT 0 NOT NULL,
     replicas_mismatch integer DEFAULT 0 NOT NULL,
     replica_orphans_deleted integer DEFAULT 0 NOT NULL,
+    sealed_checked integer DEFAULT 0 NOT NULL,
+    sealed_missing integer DEFAULT 0 NOT NULL,
+    sealed_mismatch integer DEFAULT 0 NOT NULL,
     problems jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT fixity_run_pkey PRIMARY KEY (id)
 );
 
-COMMENT ON TABLE fixity_run IS 'Pasadas de la verificación de fixity (ADR-050). problems: hasta 100 {sha256, where: disk|replica, status, detail}; el asiento de auditoría fixity.checked lleva los mismos conteos.';
+COMMENT ON TABLE fixity_run IS 'Pasadas de la verificación de fixity (ADR-050). problems: hasta 100 {sha256, where: disk|replica|sealed, status, detail}; el asiento de auditoría fixity.checked lleva los mismos conteos.';
 
 CREATE INDEX ix_fixity_run_started ON fixity_run USING btree (started_at DESC);
 

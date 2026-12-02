@@ -49,7 +49,6 @@ export const FUENTE_REVOCACION_LABELS = {
 export const OBJETO_TIPO_LABELS = {
   indice: "Índice electrónico",
   acta_transferencia: "Acta de transferencia",
-  aip: "Paquete AIP",
 };
 
 /**

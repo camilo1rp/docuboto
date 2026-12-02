@@ -9,7 +9,7 @@
 
 """Ensamblado del ZIP de exportación de expediente (E02/export).
 
-A diferencia del AIP (paquete de preservación BagIt+PREMIS subido a WORM), este
+A diferencia del sello (artefactos bajo retención en la nube, ADR-050), este
 es un ZIP de USUARIO: se arma con los bytes reales de los anexos descargados del
 almacén de objetos + los archivos que archive genera (índice XML, manifiesto CSV)
 y NO se persiste. El control de acceso (no-read-up por radicado y por expediente)

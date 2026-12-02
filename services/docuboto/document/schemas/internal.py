@@ -7,7 +7,7 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Schemas del endpoint interno D-02 (E10 debt, cableado del AIP al cierre)."""
+"""Schemas del endpoint interno D-02 (sello del cierre del expediente, ADR-050)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class AnexosInternalRequest(BaseModel):
     """
 
     radicado_ids: list[uuid.UUID] = Field(..., min_length=1)
-    # None (AIP, acto de sistema) = inventario TOTAL sin gate de clearance.
+    # None (sello del cierre, acto de sistema) = inventario TOTAL sin gate de clearance.
     # Con valor (exportación de expediente, RF-SEG-08) = filtra por
     # `nivel_seguridad <= max_clearance` y omite los radicados sobre-clearance
     # (incluida su existencia). Cierra la fuga read-up por-radicado del export.
