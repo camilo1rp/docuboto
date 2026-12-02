@@ -25,7 +25,7 @@ cosas:
   declara su propio `nosniff`). HSTS lo pone `edge`, que termina el TLS.
 
 ASGI puro y no `BaseHTTPMiddleware`: envuelve las descargas en flujo (anexos,
-ZIP de expediente, AIP) sin materializarlas.
+ZIP de expediente) sin materializarlas.
 """
 
 from __future__ import annotations

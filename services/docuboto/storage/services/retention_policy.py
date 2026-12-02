@@ -8,13 +8,11 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 """
-Validación de retención WORM compartida (E10 Increment A + Increment B).
+Validación de retención WORM compartida (E10 Increment A, ADR-050).
 
-Extraído de ``preservation_worm_service.py`` (Increment A) para que
-``aip_service.py`` (Increment B) no duplique el piso/techo de seguridad: ambos
-flujos protegen artefactos bajo el mismo bucket WORM y deben respetar los
-mismos límites de cordura, aunque el llamador (archive-service) aporte
-``retain_until``/``retencion_anios`` de forma independiente en cada endpoint.
+Extraído de ``preservation_worm_service.py`` para que el sellado no duplique el
+piso/techo de seguridad: ambos flujos protegen artefactos bajo retención y deben
+respetar los mismos límites de cordura.
 """
 
 from __future__ import annotations

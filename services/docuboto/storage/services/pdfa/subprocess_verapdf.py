@@ -34,7 +34,7 @@ punto responde a un vector concreto de un PDF/entrada adversarial:
     — la JVM de veraPDF puede spawnear hijos; matar solo el pid raíz deja
     procesos huérfanos vivos.
   - Semáforo de concurrencia a nivel de proceso (`settings.verapdf_max_concurrency`):
-    cada invocación es una JVM de ~150-500MB; sin límite, ráfagas de AIPs
+    cada invocación es una JVM de ~150-500MB; sin límite, ráfagas de subidas
     concurrentes de tenants distintos harían OOM al contenedor entero.
   - Heap acotado vía `JAVA_TOOL_OPTIONS=-Xmx<N>m -XX:MaxMetaspaceSize=<N>m` --
     el heap NO es toda la memoria nativa de la JVM (metaspace/hilos/etc
@@ -110,8 +110,7 @@ _MAX_OUTPUT_BYTES = 5 * 1024 * 1024  # 5 MiB
 _REAP_GRACE_SECONDS = 5
 
 # Semáforo de concurrencia GLOBAL AL PROCESO (no por-instancia): la factory
-# construye un `SubprocessVeraPdfValidator` nuevo por invocación de
-# `empaquetar_aip` (ver `storage/services/pdfa/factory.py`), así que un semáforo
+# construye un `SubprocessVeraPdfValidator` nuevo por invocación (ver `storage/services/pdfa/factory.py`), así que un semáforo
 # de instancia no serializaría nada entre requests concurrentes. Se cachea
 # por valor de `max_concurrency` (fijo durante la vida del proceso, viene de
 # `Settings` cargada una sola vez al arrancar) -- sin lock explícito: no hay

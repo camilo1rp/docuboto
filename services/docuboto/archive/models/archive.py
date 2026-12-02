@@ -108,7 +108,7 @@ class TrdSerie:
     archivo_central_years: int | None = None
     version: int = 1
     # E10 debt: perfil PDF/A de la serie (RF-FIR-15) -- NULL = sin política
-    # propia, el AIP cae al default global de storage-service.
+    # propia (perfil global de storage).
     pdfa_profile: str | None = None
     valid_from: date | None = None
     # ADR-025 (Increment 1): la TRD como instrumento convalidado, no como

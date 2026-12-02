@@ -12,8 +12,8 @@
  * preservación del expediente (D-05, ADR-011, Fase 2, E10).
  *
  * GET /api/v1/expedientes/{id}/preservacion/eventos → `EventoPreservacionResponse[]`
- * (archive-service, media hacia storage-service — mismo criterio de
- * mediación que `/aip`). Una lista vacía es una respuesta legítima
+ * (archive-service, media hacia storage-service con el clearance VIGENTE del
+ * expediente). Una lista vacía es una respuesta legítima
  * (expediente visible sin actividad de preservación todavía).
  *
  * GET → eventos PREMIS keyed por `object_ref=expediente_id`.

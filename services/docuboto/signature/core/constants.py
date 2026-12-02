@@ -50,8 +50,10 @@ SYSTEM_RECONCILER_ID = uuid.UUID("00000000-0000-0000-0000-000000005ec1")
 # siendo estructuralmente más débil que el acta de transferencia. Y es el
 # documento que sobrevive a lo eliminado, cuando ya no queda nada con qué
 # contrastarlo.
+# `seal_manifest` (ADR-050 §4): el manifiesto de un sello, firmado con el mismo
+# sello institucional que el índice. Fuera de este conjunto caería al HMAC 'nativa'.
 XADES_ELIGIBLE_OBJETO_TIPOS = frozenset(
-    {"indice", "acta_transferencia", "acta_eliminacion"}
+    {"indice", "acta_transferencia", "acta_eliminacion", "seal_manifest"}
 )
 
 # Allow-set de `objeto_tipo` de una CADENA de firma personal (`POST

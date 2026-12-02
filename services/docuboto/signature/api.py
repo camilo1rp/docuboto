@@ -322,8 +322,8 @@ async def artefactos_vigentes(
     """``{firma_id: ArtefactoVigente}`` de las firmas del lote que existen.
 
     ``None`` ante cualquier fallo: quien llama NUNCA debe leerlo como «sin
-    renovación». Una entidad suspendida lo sigue atendiendo (conservación): el
-    reempaquetado del AIP no se detiene por la suspensión (ADR-035 §8).
+    renovación». Una entidad suspendida lo sigue atendiendo (conservación,
+    ADR-035 §8).
     """
     try:
         ids = [uuid.UUID(str(f)) for f in firma_ids]
@@ -360,8 +360,8 @@ async def resolver_artefacto_vigente(
 async def artefacto_vigente(*, tenant_slug: str, firma_id: str) -> uuid.UUID | None:
     """``xml_file_id`` del XML vigente de la firma, o ``None`` (sin renovación O error).
 
-    Solo para lectores que ya degradan con aviso (``IndexService.verify``). El cableado del AIP
-    NO debe usarla: distingue error de «sin renovación» con ``resolver_artefacto_vigente``."""
+    Solo para lectores que ya degradan con aviso (``IndexService.verify``). Quien tenga que
+    distinguir error de «sin renovación» usa ``resolver_artefacto_vigente``."""
     r = await resolver_artefacto_vigente(tenant_slug=tenant_slug, firma_id=firma_id)
     return r.xml_file_id if isinstance(r, ArtefactoVigente) else None
 

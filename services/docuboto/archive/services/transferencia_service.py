@@ -35,7 +35,6 @@ from archive.core.actor import Actor
 from archive.core.constants import SYSTEM_RECONCILER_ID
 from archive.core.http_errors import motivo_de
 from archive.core.params_entidad import gate_xades_activo, modo_xades_de_la_entidad
-from archive.repositories.aip_repository import AipRepository
 from archive.repositories.archive_repository import ArchiveRepository
 from archive.repositories.fisico_repository import FisicoRepository
 from archive.repositories.index_repository import IndexRepository
@@ -182,7 +181,6 @@ class TransferenciaService:
         self._repo = TransferenciaRepository(conn, tenant_slug)
         self._archive = ArchiveRepository(conn, tenant_slug)
         self._index_repo = IndexRepository(conn)
-        self._aip_repo = AipRepository(conn)
         # Fixity en la recepción (E12 H-G): reusa `IndexService.fixity`, el
         # mismo tramo puro-BD que `verify()` -- se conserva `self._index_repo`
         # aparte para el gate `firmado` (pre-flight barato, una fila, FUERA de
@@ -5210,12 +5208,14 @@ class TransferenciaService:
         )
 
     async def _especificar_paquete(
-        self, transferencia_id: uuid.UUID, acta, expediente_id: uuid.UUID
+        self, transferencia_id: uuid.UUID, acta, expediente_id: uuid.UUID, sello: dict | None
     ) -> builtins.list[dict]:
         """Qué debe llevar el paquete de entrega y de dónde sale cada componente. Cada
         especificación: `ruta`, `key` (clave en el almacén, o None si no existe), `protegido`
         (¿Object-Lock confirmado?), y la metadata de la nota. El acta FUID en sí viaja desde la
-        base (es el XML congelado, ya anclado por su huella) y no pasa por aquí."""
+        base (es el XML congelado, ya anclado por su huella) y no pasa por aquí. El índice ya no
+        es un objeto WORM: lo protege el sello del cierre (`sello`, ADR-050), así que cuenta como
+        protegido si es un objeto ya sellado de ese sello."""
         specs: builtins.list[dict] = []
         af = await self._repo.get_acta_firma_worm(transferencia_id)
         sello_key: str | None = None
@@ -5231,18 +5231,23 @@ class TransferenciaService:
                 "acto": "sello_acta",
             }
         )
-        # Índice electrónico FIRMADO de la versión que el acta entregó, y su copia bajo Object-Lock.
+        # Índice electrónico FIRMADO de la versión que el acta entregó, sellado con el cierre.
         fi = (
             await self._index_repo.get_version(expediente_id, acta["indice_version"])
             if acta["indice_version"] is not None
             else None
         )
-        fiw = await self._index_repo.get_by_id(fi["id"]) if fi is not None else None
+        indice_key = fi["firmado_file_id"] if fi is not None and fi["estado"] == "firmado" else None
+        sellados = {
+            str(o["file_id"])
+            for o in ((sello or {}).get("objects") or [])
+            if o.get("sealed_at") is not None
+        }
         specs.append(
             {
                 "ruta": "indice/indice-electronico.xades.xml",
-                "key": fi["firmado_file_id"] if fi is not None and fi["estado"] == "firmado" else None,
-                "protegido": bool(fiw is not None and fiw["worm_protegido_at"] is not None),
+                "key": indice_key,
+                "protegido": indice_key is not None and str(indice_key) in sellados,
                 "acto": "indice_electronico",
             }
         )
@@ -5322,8 +5327,9 @@ class TransferenciaService:
 
         404 neutro por no-read-up (el gate de clearance va en el WHERE del expediente); 409
         `paquete_solo_secundaria_recibida` si no es secundaria o no está recibida; 409
-        `componentes_sin_object_lock` si algún componente no está bajo Object-Lock (fail-closed,
-        sin descargar nada); 503 si el almacén no entrega un componente. Los asientos
+        `componentes_sin_object_lock` si algún componente no está bajo Object-Lock y 409
+        `expediente_sin_sello` si el sello del cierre del expediente (ADR-050) no está `sealed`
+        (fail-closed, sin descargar nada); 503 si el almacén no entrega un componente. Los asientos
         —`transferencia.acta_fundamento_leido` (via=`paquete`) por cada constancia cuyo
         fundamento viaja en un sobre, y `transferencia.paquete_entrega_generado`— se escriben en
         UNA transacción y ANTES de servir el primer byte: sin asiento no hay paquete.
@@ -5352,36 +5358,51 @@ class TransferenciaService:
                 motivo="acta_fuid_xml_distinta_de_su_huella",
                 esperado=acta["acta_fuid_sha256"], observado=hashlib.sha256(acta_bytes).hexdigest(),
             )
-        specs = await self._especificar_paquete(transferencia_id, acta, row["expediente_id"])
-        aip_row = await self._aip_repo.get_empaquetado(row["expediente_id"])
         try:
-            aip = await storage_api.get_aip(
-                tenant_slug=self._tenant, expediente_id=str(row["expediente_id"])
+            sellos = await storage_api.get_seals(
+                tenant_slug=self._tenant,
+                owner_type="expediente",
+                owner_id=str(row["expediente_id"]),
             )
-        except storage_api.StorageError as exc:
+        except Exception as exc:  # noqa: BLE001 — cualquier fallo del almacén es un 503
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail={
                     "error": "componente_no_disponible",
-                    "detail": "No se pudo consultar el AIP en el almacén; reintente",
+                    "detail": "No se pudo consultar el sello del expediente en el almacén; reintente",
                     "status": 503,
                 },
             ) from exc
-        aip_protegido = bool(
-            aip_row is not None
-            and aip_row["estado"] == "empaquetado"
-            and aip_row["aip_worm_object_id"] is not None
-            and aip is not None
-            and aip.get("object_key")
-            and aip.get("retention_mode")
-            and aip.get("aip_sha256")
+        # El sello del cierre (ADR-050 §1): el índice firmado y los anexos bajo retención,
+        # enumerados por un manifiesto firmado. Solo `sealed` cuenta: uno `pending` aún no
+        # está en la nube.
+        sello = next(
+            (
+                x
+                for x in sellos
+                if x.get("event") == "expediente_closed"
+                and x.get("status") == "sealed"
+                and x.get("manifest_sha256")
+            ),
+            None,
         )
+        if sello is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "expediente_sin_sello",
+                    "detail": (
+                        "El sello del cierre del expediente aún no está confirmado en la nube; "
+                        "el paquete no se genera hasta que lo esté"
+                    ),
+                    "status": 409,
+                },
+            )
+        specs = await self._especificar_paquete(transferencia_id, acta, row["expediente_id"], sello)
         # Aviso: la lista NO enumera las rutas `clasificado/...` (revelaría cuántas excepciones
         # tiene la transferencia); se agregan en un recuento.
         sin_lock = [sp for sp in specs if not (sp["key"] and sp["protegido"])]
         faltan = [sp["ruta"] for sp in sin_lock if not sp.get("clasificado")]
-        if not aip_protegido:
-            faltan.append("aip")
         n_clasificados = sum(1 for sp in sin_lock if sp.get("clasificado"))
         if faltan or n_clasificados:
             raise HTTPException(
@@ -5465,17 +5486,16 @@ class TransferenciaService:
                     sobre=sp.get("sobre"),
                 )
             )
-        assert aip is not None  # garantizado por aip_protegido
-        aip_ref = {
-            "bucket": aip.get("bucket"),
-            "object_key": aip.get("object_key"),
-            "sha256": aip.get("aip_sha256"),
-            "bytes": aip.get("aip_bytes"),
-            "formato": aip.get("formato"),
-            "retain_until": aip.get("retain_until"),
-            "retention_mode": aip.get("retention_mode"),
-            "num_documentos": aip.get("num_documentos"),
-            "indice_sha256": aip.get("indice_sha256"),
+        def _iso(v: object) -> object:
+            return v.isoformat() if isinstance(v, datetime) else v
+
+        sello_ref = {
+            "id": sello["id"],
+            "evento": sello["event"],
+            "manifest_sha256": sello["manifest_sha256"],
+            "retain_until": _iso(sello.get("retain_until")),
+            "sealed_at": _iso(sello.get("sealed_at")),
+            "objetos": len(sello.get("objects") or []),
         }
         nota = pe.construir_nota(
             transferencia_id=str(transferencia_id),
@@ -5483,7 +5503,7 @@ class TransferenciaService:
             expediente_code=exp.code,
             acta_fuid_sha256=acta["acta_fuid_sha256"],
             componentes=componentes,
-            aip=aip_ref,
+            sello=sello_ref,
         )
         paquete, tamano = pe.empaquetar(componentes, nota)
         try:
@@ -5513,7 +5533,7 @@ class TransferenciaService:
                         "acta_fuid_sha256": acta["acta_fuid_sha256"],
                         "nota_sha256": hashlib.sha256(nota).hexdigest(),
                         "componentes": {c.ruta: c.sha256 for c in componentes},
-                        "aip": {k: aip_ref[k] for k in ("bucket", "object_key", "sha256")},
+                        "sello": {k: str(sello_ref[k]) for k in ("id", "manifest_sha256")},
                     },
                     canal=audit.CANAL_PETICION,
                 )

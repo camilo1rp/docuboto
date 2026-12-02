@@ -115,10 +115,10 @@ async def get_estado() -> EstadoResponse:
     Es un dato de INSTANCIA (`PRESERVATION_ENABLED`), no de un expediente: no
     consulta ni filtra nada por expediente, así que no abre un oráculo
     no-read-up. Existe para que la pestaña Preservación de la UI diga «está
-    desactivada en esta instalación» en vez de «sin AIP o sin visibilidad», que
+    desactivada en esta instalación» en vez de «sin sello o sin visibilidad», que
     es lo que un 404 neutro hace pasar por normal cuando en realidad nada se
     empaqueta jamás. Mismo gate de lectura que `GET /plan` y que el mediador de
-    archive-service para el AIP."""
+    archive-service para los sellos."""
     return EstadoResponse(enabled=settings.preservation_enabled)
 
 

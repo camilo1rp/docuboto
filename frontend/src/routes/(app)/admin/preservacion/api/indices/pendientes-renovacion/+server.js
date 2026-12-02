@@ -9,8 +9,8 @@
 
 /**
  * /admin/preservacion/api/indices/pendientes-renovacion — Proxy SSR de
- * visibilidad operacional de artefactos protegidos bajo WORM (índice, acta
- * de transferencia, AIP) cuya renovación de retención de Conservación Total
+ * visibilidad operacional de artefactos protegidos bajo WORM (el acta de
+ * transferencia y sus firmas; el índice se sella con el cierre, ADR-050) cuya renovación de retención de Conservación Total
  * está agotada o en riesgo (D-05, E10 debt, AGN 001/2024 art. 4.3.2.6) —
  * `GET /expedientes/indices/pendientes-renovacion` (archive-service).
  *
@@ -18,7 +18,7 @@
  * NO existe un endpoint público para disparar `proteger-artefacto`
  * manualmente con un `file_id` arbitrario (ver nota en `+page.svelte`). Lo
  * es de hecho desde AREA-08-16: storage exige `X-Internal-Token` en
- * `/proteger-indice`, `/proteger-artefacto` y `/aip`, y el gateway no las
+ * `/proteger-indice` y `/proteger-artefacto`, y el gateway no las
  * enruta. La protección WORM la dispara archive-service (síncrona al cerrar,
  * con la identidad firmada del usuario, o por RECONCILIACIÓN con
  * `SYSTEM_RECONCILER_ID`), y esta lista es el único punto de visibilidad

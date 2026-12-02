@@ -51,10 +51,8 @@ REFERENCIAS_DE_ARCHIVO: tuple[tuple[str, str], ...] = (
     ("borrador", "documento_file_id"),  # document-service: PDF/A del borrador
     ("postal_shipment", "acuse_file_id"),  # document-service: acuse de recibo del envío (T13)
     ("preservacion_worm_objeto", "file_id"),  # protegido bajo WORM (Object-Lock)
-    # archive-service (C-6, ADR-042): el XML del índice con el sello de archivo vigente que EMBEBE cada
-    # versión del AIP. Es parte de la procedencia de esa versión: borrarlo dejaría un AIP cuyo
-    # índice ya no existe fuera del propio ZIP.
-    ("expediente_aip_version", "indice_file_id"),
+    ("seal_object", "file_id"),  # sellado (ADR-050): artefacto de un hecho archivístico
+    ("seal", "manifest_file_id"),  # sellado (ADR-050): el manifiesto firmado del sello
     ("preservacion_migracion", "file_id_origen"),
     ("preservacion_migracion", "file_id_destino"),
     # XML firmados que otros dominios guardan por id (ADR-050: antes, claves del almacén).
@@ -370,10 +368,7 @@ class FileRepository:
         que `pdfa_status` distinga "aún no evaluado" (NULL, gate apagado o no
         es PDF) de "evaluación en curso" (pendiente) mientras el worker
         best-effort corre. `pdfa_profile` queda fijado desde YA (el perfil
-        con el que se validará), no cuando el worker termine -- así
-        `AipService.empaquetar_aip` puede comparar perfiles aunque el worker
-        todavía no haya corrido (un `pendiente` nunca es TERMINAL, así que
-        de todos modos no se reusa, pero el perfil queda trazado).
+        con el que se validará), no cuando el worker termine.
         """
         await self._set_search_path()
         await self._conn.execute(

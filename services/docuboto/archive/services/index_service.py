@@ -45,7 +45,6 @@ from orpycamcp_common.rbac import CLEARANCE_SIN_RESTRICCION
 from archive.core.constants import SYSTEM_RECONCILER_ID
 from archive.core.disposition import CT_DISPOSITION_CODES
 from archive.models.archive import Expediente
-from archive.repositories.aip_repository import AipRepository
 from archive.repositories.archive_repository import ArchiveRepository
 from archive.repositories.index_repository import IndexRepository
 from archive.repositories.transferencia_repository import TransferenciaRepository
@@ -791,15 +790,13 @@ class IndexService:
                 # método -- `ArchiveService.close_expediente` ya ignora el
                 # valor de retorno.
                 if affected:
-                    # E10 Inc.1: cableado WORM del índice recién firmado, FUERA
-                    # de la tx que acaba de comprometerse arriba (mismo motivo
-                    # que el propio sellado corre fuera de la tx del cierre —
-                    # ver el docstring de `firmar_indice_close`). Si `affected`
-                    # es 0 (carrera perdida, ver arriba), NO se dispara aquí:
-                    # `run_once_worm` (3ra fase de reconciliación) converge de
-                    # todos modos, ese índice ya quedó 'firmado' con
-                    # `worm_protegido_at IS NULL`.
-                    await self.proteger_worm_indice(
+                    # ADR-050: se pide el sello del cierre, FUERA de la tx que
+                    # acaba de comprometerse arriba (mismo motivo que el propio
+                    # sellado corre fuera de la tx del cierre). Si `affected` es 0
+                    # (carrera perdida, ver arriba), NO se dispara aquí:
+                    # `run_once_seal_request` converge de todos modos, ese índice
+                    # ya quedó 'firmado' con `seal_requested_at IS NULL`.
+                    await self.sellar_expediente(
                         expediente_id, current["id"], actor_id=actor_id, origen="close"
                     )
                 return outcome.signed if affected else None
@@ -953,23 +950,16 @@ class IndexService:
         conservación PERMANENTE a punto de expirar).
 
         No-read-up (RF-SEG-08): resuelve el clearance real del llamante y lo
-        pasa a las TRES consultas (índices, actas y AIP) -- mismo criterio
-        que `list_pendientes_firma`.
+        pasa a cada consulta -- mismo criterio que `list_pendientes_firma`.
 
-        UN endpoint combinado (`tipo` distingue `indice`/`acta_transferencia`/
-        `aip` -- este último, E10 debt, fast-follow del cableado del AIP, ver
-        `IndicePendienteRenovacion`) en vez de tres gemelos: el volumen
-        esperado por tenant es pequeño (solo artefactos CT en riesgo), así que
-        se combinan y paginan en MEMORIA en vez de un UNION ALL SQL entre tres
-        grafos de JOIN distintos (`expediente_indice` vs.
-        `transferencia_acta_firma`/`transferencias` vs. `expediente_aip`)."""
+        UN endpoint combinado (`tipo` distingue el acta y cada firma personal,
+        ver `IndicePendienteRenovacion`): el volumen esperado por tenant es
+        pequeño (solo artefactos CT en riesgo), así que se combinan y paginan en
+        MEMORIA. El índice ya no figura: se sella con el cierre (ADR-050)."""
         clearance = await self._archive.caller_clearance(user_id)
         ct_codes = list(CT_DISPOSITION_CODES)
         ventana_dias = settings.worm_renovacion_ventana_dias
 
-        indice_rows = await self._index.list_worm_renovacion_visibilidad(
-            max_clearance=clearance, ct_codes=ct_codes, ventana_dias=ventana_dias
-        )
         acta_rows = await TransferenciaRepository(
             self._conn, self._tenant_slug
         ).list_worm_renovacion_visibilidad(
@@ -990,22 +980,9 @@ class IndexService:
         ).list_firma_excepcion_renovacion_visibilidad(
             max_clearance=clearance, ct_codes=ct_codes, ventana_dias=ventana_dias, acto="revocacion"
         )
-        aip_rows = await AipRepository(self._conn).list_worm_renovacion_visibilidad(
-            max_clearance=clearance, ct_codes=ct_codes, ventana_dias=ventana_dias
-        )
-
+        # El índice y sus anexos ya no son objetos WORM: son un sello (ADR-050), y su
+        # renovación la hace `run_once_seal_renovacion` sobre el sello.
         items = [
-            IndicePendienteRenovacion(
-                expediente_id=r["expediente_id"],
-                expediente_code=r["expediente_code"],
-                tipo="indice",
-                worm_retain_until=r["worm_retain_until"],
-                worm_renovacion_intentos=r["worm_renovacion_intentos"],
-                worm_renovacion_agotado=r["worm_renovacion_agotado"],
-                worm_renovacion_ultimo_error=r["worm_renovacion_ultimo_error"],
-            )
-            for r in indice_rows
-        ] + [
             IndicePendienteRenovacion(
                 expediente_id=r["expediente_id"],
                 expediente_code=r["expediente_code"],
@@ -1016,17 +993,6 @@ class IndexService:
                 worm_renovacion_ultimo_error=r["worm_renovacion_ultimo_error"],
             )
             for r in acta_rows
-        ] + [
-            IndicePendienteRenovacion(
-                expediente_id=r["expediente_id"],
-                expediente_code=r["expediente_code"],
-                tipo="aip",
-                worm_retain_until=r["worm_retain_until"],
-                worm_renovacion_intentos=r["worm_renovacion_intentos"],
-                worm_renovacion_agotado=r["worm_renovacion_agotado"],
-                worm_renovacion_ultimo_error=r["worm_renovacion_ultimo_error"],
-            )
-            for r in aip_rows
         ] + [
             IndicePendienteRenovacion(
                 expediente_id=r["expediente_id"],
@@ -1229,7 +1195,7 @@ class IndexService:
             if row["firmado_file_id"]:
                 # B10 (R2-1, EN 319 102-1 §5.6.3): la prueba vigente es la cadena COMPLETA, que
                 # vive en el XML renovado, no en el original (cuyo último sello caduca). Se
-                # verifica el artefacto VIGENTE, resuelto igual que el AIP; si no se puede
+                # verifica el artefacto VIGENTE; si no se puede
                 # resolver, se cae al original y se AVISA (no se calla la degradación).
                 clave_xml = row["firmado_file_id"]
                 vigente = await signature_api.artefacto_vigente(
@@ -1376,8 +1342,7 @@ class IndexService:
         (E10 debt) de `_resolve_worm_retention`: la ventana rodante de
         renovación siempre usa `fecha_inicio=hoy` (no `closed_at`), así que
         este helper SOLO necesita el total y no exige `exp.closed_at`
-        (aunque en la práctica siempre está poblado -- un índice solo llega a
-        `worm_protegido_at IS NOT NULL` tras el cierre).
+        (aunque en la práctica siempre está poblado -- solo se sella tras el cierre).
 
         ADR-026 (Increment 3, D4): sin guard para fondo acumulado. La renovación usa
         siempre `fecha_inicio=hoy`, así que la base de la fecha extrema no interviene:
@@ -1392,14 +1357,11 @@ class IndexService:
             return None
         return total_trd_years(serie.archivo_gestion_years, serie.archivo_central_years)
 
-    async def _bump_worm_backoff(
+    async def _bump_seal_backoff(
         self, indice_id: uuid.UUID, *, intentos_previos: int, motivo: str
     ) -> Literal["pendiente", "agotado"]:
-        """Registra un intento fallido de cableado WORM (backoff exponencial,
-        mismo umbral `indice_reconciliation_max_intentos` que el sellado
-        XAdES-B — eje independiente, ver migración 029). `intentos_previos`
-        viene del `row` YA leído por el llamador (`worm_reconcile_intentos`)
-        — no se re-consulta, evita una lectura extra en el camino caliente."""
+        """Registra un intento fallido de PEDIR el sello del cierre (backoff exponencial,
+        mismo umbral `indice_reconciliation_max_intentos` que el sellado XAdES-B)."""
         intentos_tras_este = intentos_previos + 1
         agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
         proximo_at = (
@@ -1414,82 +1376,79 @@ class IndexService:
                 )
             )
         )
-        await self._index.bump_worm_reconcile_intento(
+        await self._index.bump_seal_request_intento(
             indice_id, proximo_at=proximo_at, ultimo_error=motivo, agotado=agotado
         )
         if agotado:
-            # Best-effort (mismo patrón que `audit.append_denial`): la
-            # visibilidad operacional de un agotamiento nunca debe convertir
-            # un fallo de cableado (ya de por sí best-effort) en un 500.
             try:
                 await audit.append(
                     self._conn,
                     tenant_slug=self._tenant_slug,
                     service=_SERVICE,
-                    action="archive.indice_worm_reconcile_agotado",
+                    action="archive.expediente_seal_request_agotado",
                     object_type="expediente_indice",
                     object_ref=await self._ref_de_indice(indice_id),
-                    # Acto de sistema (reconciliación): principal de sistema, no
-                    # `None` (deuda E10, unificación de actor).
                     actor=str(SYSTEM_RECONCILER_ID),
                     canal="system",
-                    payload={"reconcile_intentos": intentos_tras_este, "motivo": motivo},
+                    payload={"seal_request_intentos": intentos_tras_este, "motivo": motivo},
                 )
             except Exception:  # noqa: BLE001 — best-effort: nunca degrada el resultado.
-                logger.warning(
-                    "audit.append(indice_worm_reconcile_agotado) failed", exc_info=True
-                )
+                logger.warning("audit.append(expediente_seal_request_agotado) failed", exc_info=True)
             return "agotado"
         return "pendiente"
 
-    async def proteger_worm_indice(
+    async def _artefactos_del_sello(self, expediente: Expediente, indice_file_id: uuid.UUID) -> list:
+        """El índice firmado y cada anexo de los radicados VIGENTES del expediente
+        (`estado='vinculado'`): un radicado excluido ya quedó trazado como hueco en el
+        índice. Lanza `DocumentUnavailableError` si document no responde."""
+        from document import api as document_api
+        from storage import api as storage_api
+
+        artefactos = [storage_api.SealArtifactInput(indice_file_id, "index", "indice-firmado.xml")]
+        vigentes = [r.radicado_id for r in expediente.radicados if r.estado == "vinculado"]
+        if not vigentes:
+            return artefactos
+        anexos = await document_api.fetch_anexos(tenant_slug=self._tenant_slug, radicado_ids=vigentes)
+        vistos = {indice_file_id}
+        for radicado_id in vigentes:
+            for anexo in anexos.get(str(radicado_id), []):
+                fid = uuid.UUID(str(anexo["file_id"]))
+                if fid in vistos:
+                    continue
+                vistos.add(fid)
+                artefactos.append(
+                    storage_api.SealArtifactInput(fid, "document", f"{radicado_id}/{anexo['filename']}")
+                )
+        return artefactos
+
+    async def sellar_expediente(
         self,
         expediente_id: uuid.UUID,
         indice_id: uuid.UUID,
         *,
         actor_id: str | None,
         origen: Literal["close", "reconciliation"],
-    ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
-        """Cableado WORM/Object-Lock del índice YA FIRMADO (E10 Inc.1, AGN
-        001/2024 Art. 4.3.2.6): tras confirmarse el sellado XAdES-B —
-        síncronamente dentro de `firmar_indice_close` (`origen="close"`), o
-        vía `mark_signed` en la 3ra fase de reconciliación
-        (`origen="reconciliation"`, `app/jobs/indice_reconciliation.py::
-        run_once_worm`) — dispara la protección inmutable en storage-service.
+    ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
+        """Pide el sello del cierre (ADR-050 §1): el índice YA FIRMADO y los anexos de
+        los radicados vigentes, con la retención que fija la TRD. Lo dispara el cierre
+        (`origen="close"`) tras confirmar el sellado XAdES del índice, o la fase
+        `run_once_seal_request` de la reconciliación.
 
-        Best-effort, NUNCA lanza (best-effort real: cualquier excepción no
-        prevista queda contenida aquí, no solo los fallos HTTP esperados) —
-        mismo patrón que `firmar_indice_close`: el cierre del expediente ya
-        es un hecho consumado, este cableado NUNCA lo bloquea ni lo revierte.
-        Fuera de cualquier `conn.transaction()` del llamador — la llamada
-        HTTP a storage-service no debe correr dentro de una tx (mismo motivo
-        que `firmar_indice_close`: no se puede revertir un POST con
-        ROLLBACK, y retendría el advisory lock de auditoría del tenant
-        durante la latencia HTTP).
-
-        Frontera de confianza (D-02): `file_id` se deriva SIEMPRE de
-        `expediente_indice.firmado_file_id` (formato `"{file_id}/
-        {filename}"`, ver `storage_api.read_signed_xml`) — nunca de
-        una entrada externa al servicio.
-
-        Devuelve el desenlace para que el llamador (job de reconciliación)
-        lleve su propio resumen; el disparo síncrono del cierre ignora el
-        valor de retorno (ya lo tenía así con `firmar_indice_close`)."""
+        Solo REGISTRA el sello: storage lo completa en su bucle `seal-pending`, así que
+        el cierre no espera a la nube ni falla por ella (ADR-050, pregunta abierta 1).
+        Best-effort, NUNCA lanza; fuera de cualquier transacción del llamador."""
         try:
             row = await self._index.get_by_id(indice_id)
-            if row is None or row["estado"] != "firmado":
-                return "omitido"
-            if row["worm_protegido_at"] is not None:
+            if row is None or row["estado"] != "firmado" or row["seal_requested_at"] is not None:
                 return "omitido"
             if not row["firmado_file_id"]:
                 logger.warning(
-                    "Cableado WORM: índice %s (expediente_id=%s) sin "
-                    "firmado_file_id, se omite",
+                    "Sello del cierre: índice %s (expediente_id=%s) sin firmado_file_id, se omite",
                     indice_id,
                     expediente_id,
                 )
                 return "omitido"
-            file_id = str(row["firmado_file_id"])
+            intentos = int(row["seal_request_intentos"])
 
             from archive.services.valoracion_service import ValoracionHoldError
 
@@ -1497,97 +1456,95 @@ class IndexService:
                 retention = await self._resolve_worm_retention(expediente_id)
             except ValoracionHoldError:
                 logger.warning(
-                    "Cableado WORM del índice: no se pudo fijar el hold de valoración "
-                    "(expediente_id=%s)",
+                    "Sello del cierre: no se pudo fijar el hold de valoración (expediente_id=%s)",
                     expediente_id,
                     exc_info=True,
                 )
-                return await self._bump_worm_backoff(
-                    indice_id,
-                    intentos_previos=int(row["worm_reconcile_intentos"]),
-                    motivo="hold_valoracion_no_fijado",
+                return await self._bump_seal_backoff(
+                    indice_id, intentos_previos=intentos, motivo="hold_valoracion_no_fijado"
                 )
             if retention is None:
-                return await self._bump_worm_backoff(
-                    indice_id,
-                    intentos_previos=int(row["worm_reconcile_intentos"]),
-                    motivo="trd_sin_retencion",
+                return await self._bump_seal_backoff(
+                    indice_id, intentos_previos=intentos, motivo="trd_sin_retencion"
                 )
-            # Fondo vencido: sin retencion_anios/fecha_inicio, solo el hold (ADR-043).
             if isinstance(retention, RetencionDiferida):
                 retencion_anios, fecha_inicio, diferida = None, None, retention.motivo
             else:
-                retencion_anios, fecha_inicio = retention
-                diferida = None
+                (retencion_anios, fecha_inicio), diferida = retention, None
+
+            exp = await self._archive.get_expediente_by_id(
+                expediente_id, max_clearance=CLEARANCE_SIN_RESTRICCION
+            )
+            if exp is None:
+                return "omitido"
+            from document import api as document_api
+
+            try:
+                artefactos = await self._artefactos_del_sello(exp, row["firmado_file_id"])
+            except document_api.DocumentUnavailableError:
+                logger.warning(
+                    "Sello del cierre: document no respondió (expediente_id=%s)",
+                    expediente_id,
+                    exc_info=True,
+                )
+                return await self._bump_seal_backoff(
+                    indice_id, intentos_previos=intentos, motivo="document_service_error"
+                )
+            serie = (
+                await self._archive.get_trd_serie_by_id(exp.trd_serie_id) if exp.trd_serie_id else None
+            )
 
             from storage import api as storage_api
 
-            if origen == "close" and actor_id:
-                outcome = await storage_api.protect_index(
+            try:
+                outcome = await storage_api.seal(
                     tenant_slug=self._tenant_slug,
-                    actor_id=actor_id,
-                    file_id=file_id,
-                    expediente_id=str(expediente_id),
+                    event="expediente_closed",
+                    owner_type="expediente",
+                    owner_id=str(expediente_id),
+                    artifacts=artefactos,
                     retencion_anios=retencion_anios,
                     fecha_inicio=fecha_inicio,
                     retencion_diferida=diferida,
+                    metadata={
+                        "expediente_code": exp.code,
+                        "trd_serie": getattr(serie, "code", None) or "",
+                        "closed_at": exp.closed_at.isoformat() if exp.closed_at else "",
+                        "indice_version": str(row["version"]),
+                    },
+                    requested_by=actor_id or str(SYSTEM_RECONCILER_ID),
                 )
-            else:
-                outcome = await storage_api.protect_index_as_system(
-                    tenant_slug=self._tenant_slug,
-                    file_id=file_id,
-                    expediente_id=str(expediente_id),
-                    retencion_anios=retencion_anios,
-                    fecha_inicio=fecha_inicio,
-                    retencion_diferida=diferida,
+            except storage_api.SealInvalidError as exc:
+                logger.warning("Sello del cierre rechazado (expediente_id=%s): %s", expediente_id, exc)
+                return await self._bump_seal_backoff(
+                    indice_id, intentos_previos=intentos, motivo="sello_invalido"
                 )
 
-            if outcome.ok:
-                async with self._conn.transaction():
-                    affected = await self._index.mark_worm_protegido(
-                        indice_id,
-                        outcome.protected_object_id,
-                        worm_retain_until=outcome.retain_until,
+            async with self._conn.transaction():
+                affected = await self._index.mark_seal_requested(indice_id, outcome.seal_id)
+                if affected:
+                    await audit.append(
+                        self._conn,
+                        tenant_slug=self._tenant_slug,
+                        service=_SERVICE,
+                        action="archive.expediente_seal_requested",
+                        object_type="expediente_indice",
+                        object_ref=await self._ref_de_expediente(expediente_id),
+                        actor=actor_id or str(SYSTEM_RECONCILER_ID),
+                        canal="system" if origen == "reconciliation" else "api",
+                        payload={
+                            "expediente_id": str(expediente_id),
+                            "seal_id": str(outcome.seal_id),
+                            "objects": len(artefactos),
+                            "retencion_anios": retencion_anios,
+                            "retencion_diferida": diferida,
+                            "origen": origen,
+                        },
                     )
-                    # Idempotencia real (mismo patrón S1 que `mark_signed`):
-                    # `affected == 0` -> otra llamada concurrente (el disparo
-                    # síncrono del cierre corriendo en paralelo con esta
-                    # barrida, o dos barridas solapadas) ya marcó protegido
-                    # este MISMO índice entre la lectura de `row` y este
-                    # UPDATE. NO se escribe un asiento fantasma sobre un
-                    # efecto que esta llamada no produjo.
-                    if affected:
-                        await audit.append(
-                            self._conn,
-                            tenant_slug=self._tenant_slug,
-                            service=_SERVICE,
-                            action="archive.indice_worm_protegido",
-                            object_type="expediente_indice",
-                            object_ref=await self._ref_de_expediente(expediente_id),
-                            actor=actor_id,
-                            canal="system" if origen == "reconciliation" else "api",
-                            payload={
-                                "expediente_id": str(expediente_id),
-                                "worm_object_id": (
-                                    str(outcome.worm_object_id)
-                                    if outcome.worm_object_id
-                                    else None
-                                ),
-                                "retencion_anios": retencion_anios,
-                                "retencion_diferida": diferida,
-                                "origen": origen,
-                            },
-                        )
-                return "protegido" if affected else "omitido"
-
-            motivo = "worm_disabled" if outcome.disabled else "worm_no_confirmado"
-            return await self._bump_worm_backoff(
-                indice_id, intentos_previos=int(row["worm_reconcile_intentos"]), motivo=motivo
-            )
+            return "pedido" if affected else "omitido"
         except Exception:
             logger.warning(
-                "Cableado WORM del índice falló (best-effort), expediente_id=%s "
-                "indice_id=%s origen=%s",
+                "Sello del cierre falló (best-effort), expediente_id=%s indice_id=%s origen=%s",
                 expediente_id,
                 indice_id,
                 origen,
@@ -1595,134 +1552,19 @@ class IndexService:
             )
             return "pendiente"
 
-    # -- E10 debt: renovación de retención WORM para series CT ---------
+    async def renovar_sello(self, seal_id: uuid.UUID, expediente_id: uuid.UUID) -> bool:
+        """Extiende el sello del cierre de un expediente de conservación total (ventana
+        rodante desde hoy). Lo llama `run_once_seal_renovacion` solo sobre expedientes
+        que ya pasaron el filtro CT. Devuelve si se extendió."""
+        retencion_anios = await self._resolve_ct_retencion_anios(expediente_id)
+        if retencion_anios is None:
+            return False
+        from storage import api as storage_api
 
-    async def _bump_worm_renovacion_backoff(
-        self, indice_id: uuid.UUID, *, intentos_previos: int, motivo: str
-    ) -> Literal["pendiente", "agotado"]:
-        """Registra un intento fallido de RENOVACIÓN de retención WORM (E10
-        debt) — gemelo de `_bump_worm_backoff` (protección inicial) para el
-        eje de renovación, mismo umbral/backoff (`indice_reconciliation_*`,
-        reutilizados sin duplicar). `agotado=True` aquí es una alarma
-        operacional MÁS SERIA que en el eje de protección/sellado: significa
-        que un artefacto de conservación PERMANENTE (serie CT) podría perder
-        su lock COMPLIANCE al vencer `worm_retain_until` sin haberse podido
-        extender — requiere intervención manual URGENTE, no solo eventual."""
-        intentos_tras_este = intentos_previos + 1
-        agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
-        proximo_at = (
-            None
-            if agotado
-            else datetime.now(tz=UTC)
-            + timedelta(
-                seconds=next_backoff_seconds(
-                    intentos_tras_este,
-                    base=settings.indice_reconciliation_backoff_base_seconds,
-                    cap=settings.indice_reconciliation_backoff_cap_seconds,
-                )
-            )
+        hasta = await storage_api.renew_seal(
+            tenant_slug=self._tenant_slug,
+            seal_id=seal_id,
+            retencion_anios=retencion_anios,
+            fecha_inicio=local_today(),
         )
-        await self._index.bump_worm_renovacion_intento(
-            indice_id, proximo_at=proximo_at, ultimo_error=motivo, agotado=agotado
-        )
-        if agotado:
-            try:
-                await audit.append(
-                    self._conn,
-                    tenant_slug=self._tenant_slug,
-                    service=_SERVICE,
-                    action="archive.indice_worm_renovacion_agotado",
-                    object_type="expediente_indice",
-                    object_ref=await self._ref_de_indice(indice_id),
-                    actor=str(SYSTEM_RECONCILER_ID),
-                    canal="system",
-                    payload={"renovacion_intentos": intentos_tras_este, "motivo": motivo},
-                )
-            except Exception:  # noqa: BLE001 — best-effort: nunca degrada el resultado.
-                logger.warning(
-                    "audit.append(indice_worm_renovacion_agotado) failed", exc_info=True
-                )
-            return "agotado"
-        return "pendiente"
-
-    async def renovar_worm_indice(
-        self,
-        expediente_id: uuid.UUID,
-        indice_id: uuid.UUID,
-        *,
-        intentos_previos: int,
-    ) -> Literal["renovado", "omitido", "pendiente", "agotado"]:
-        """Extiende (E10 debt, AGN 001/2024 Art. 4.3.2.6) la retención WORM
-        del índice de un expediente de serie Conservación Total (CT) ANTES de
-        que su `retain_until` vigente venza — 5ª fase de reconciliación
-        (`run_once_worm_renovacion`, `app/jobs/indice_reconciliation.py`).
-
-        Solo se llama sobre filas que YA pasaron el filtro CT en SQL
-        (`IndexRepository.list_worm_renovacion_pending`) — este método NO
-        vuelve a comprobar disposición, solo resuelve el total TRD vigente
-        (puede haber cambiado desde la protección inicial) y llama a la
-        renovación. Ventana RODANTE: `fecha_inicio=hoy`, nunca una fecha
-        lejana/9999 (roadmap de irreversibilidad acotada).
-
-        Best-effort, NUNCA lanza — mismo patrón que `proteger_worm_indice`:
-        un fallo de renovación NUNCA debe tumbar el job de reconciliación."""
-        try:
-            retencion_anios = await self._resolve_ct_retencion_anios(expediente_id)
-            if retencion_anios is None:
-                return await self._bump_worm_renovacion_backoff(
-                    indice_id, intentos_previos=intentos_previos, motivo="trd_sin_retencion"
-                )
-
-            from storage import api as storage_api
-
-            outcome = await storage_api.renew_retention(
-                tenant_slug=self._tenant_slug,
-                expediente_id=str(expediente_id),
-                tipo="indice",
-                retencion_anios=retencion_anios,
-                fecha_inicio=local_today(),
-            )
-
-            if outcome.ok:
-                assert outcome.retain_until is not None
-                async with self._conn.transaction():
-                    await self._index.mark_worm_renovado(
-                        indice_id, worm_retain_until=outcome.retain_until
-                    )
-                    if outcome.renovado:
-                        await audit.append(
-                            self._conn,
-                            tenant_slug=self._tenant_slug,
-                            service=_SERVICE,
-                            action="archive.indice_worm_retencion_renovada",
-                            object_type="expediente_indice",
-                            object_ref=await self._ref_de_expediente(expediente_id),
-                            actor=str(SYSTEM_RECONCILER_ID),
-                            canal="system",
-                            payload={
-                                "expediente_id": str(expediente_id),
-                                "retencion_anios": retencion_anios,
-                                "retain_until": outcome.retain_until.isoformat(),
-                            },
-                        )
-                return "renovado" if outcome.renovado else "omitido"
-
-            motivo = (
-                "worm_disabled"
-                if outcome.disabled
-                else "worm_object_not_found"
-                if outcome.not_found
-                else "worm_no_confirmado"
-            )
-            return await self._bump_worm_renovacion_backoff(
-                indice_id, intentos_previos=intentos_previos, motivo=motivo
-            )
-        except Exception:
-            logger.warning(
-                "Renovación de retención WORM del índice falló (best-effort), "
-                "expediente_id=%s indice_id=%s",
-                expediente_id,
-                indice_id,
-                exc_info=True,
-            )
-            return "pendiente"
+        return hasta is not None

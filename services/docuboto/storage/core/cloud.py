@@ -12,8 +12,11 @@
 Cada blob del disco (:mod:`storage.core.blobs`) se copia, de forma asíncrona, al
 bucket versionado ``orpycamcp-{slug}-blobs`` del almacén de objetos, con el sha256
 como clave y también como metadato (``x-amz-meta-sha256``). La réplica es mutable:
-sirve para recuperar de la pérdida del disco, no para probar nada. Probar es del
-sellado (ADR-050, PR 2b).
+sirve para recuperar de la pérdida del disco, no para probar nada.
+
+El sellado sí prueba: el bucket ``orpycamcp-{slug}-sealed`` tiene Object Lock, y
+cada objeto lleva la retención que fija la TRD (:func:`seal_blob`). Misma clave,
+el sha256: el documento sellado por dos hechos es un solo objeto.
 
 Un blob que se recolecta del disco se borra también de la réplica, con todas sus
 versiones: si no, una eliminación ejecutada dejaría el documento en la nube.
@@ -27,11 +30,17 @@ from datetime import datetime
 
 from miniopy_async import Minio, S3Error  # type: ignore[attr-defined]
 from miniopy_async.commonconfig import ENABLED
+from miniopy_async.retention import Retention
 from miniopy_async.versioningconfig import VersioningConfig
 from orpycamcp_common.tenant import slug_valido
 
 from storage.core import blobs
-from storage.core.minio_client import get_minio
+from storage.core.minio_client import (
+    ensure_object_lock_bucket,
+    get_minio,
+    verificar_legal_hold_aplicado,
+    verificar_retencion_aplicada,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +142,145 @@ async def delete(sha256: str, *, slug: str) -> int:
     """
     minio = get_minio()
     bucket = replica_bucket(slug)
+    borradas = 0
+    try:
+        async for obj in minio.list_objects(bucket, prefix=sha256, include_version=True):
+            if obj.object_name != sha256:
+                continue
+            await minio.remove_object(bucket, sha256, version_id=obj.version_id)
+            borradas += 1
+    except S3Error as exc:
+        if exc.code in _NO_EXISTE:
+            return borradas
+        raise
+    return borradas
+
+
+# ── Nivel nube — sellado (ADR-050 §1) ────────────────────────────────────────
+
+
+def sealed_bucket(slug: str) -> str:
+    if not slug_valido(slug):
+        raise ValueError(f"slug inválido: {slug!r}")
+    return f"orpycamcp-{slug}-sealed"
+
+
+async def _retencion_actual(minio: Minio, bucket: str, sha256: str, version_id: str | None):
+    try:
+        return await minio.get_object_retention(bucket, sha256, version_id=version_id)
+    except (S3Error, ValueError):
+        # RustFS contesta 200 sin <Mode> cuando no hay retención (ValueError en el cliente).
+        return None
+
+
+async def seal_blob(
+    sha256: str,
+    *,
+    slug: str,
+    retain_until: datetime | None,
+    mode: str,
+    legal_hold: bool,
+) -> str | None:
+    """Pone el blob bajo Object Lock en el bucket ``-sealed`` y devuelve el ``version_id``.
+
+    La clave es el sha256, así que el mismo documento sellado por dos hechos es un
+    solo objeto: la retención solo se **extiende** (nunca se acorta) y el hold se pone
+    si alguno lo pide. Relee la retención y el hold antes de volver: un almacén que
+    acepta la orden y no la aplica levanta ``RetencionNoVerificadaError``.
+
+    ``retain_until=None`` es la retención diferida: solo el hold (``legal_hold`` debe
+    venir en ``True``). ``BlobNoEncontrado`` si el blob no está en disco.
+    """
+    if retain_until is None and not legal_hold:
+        raise ValueError("un sello sin fecha de retención exige legal hold")
+    ruta = blobs.path(sha256, slug=slug)
+    if not ruta.exists():
+        raise blobs.BlobNoEncontrado(sha256)
+    minio = get_minio()
+    bucket = sealed_bucket(slug)
+    await ensure_object_lock_bucket(minio, bucket)
+
+    actual = await _stat(minio, bucket, sha256)
+    if actual is None or _sha_declarado(actual.metadata) != sha256:
+        resultado = await minio.fput_object(
+            bucket,
+            sha256,
+            str(ruta),
+            metadata={"sha256": sha256},
+            retention=Retention(mode, retain_until) if retain_until else None,
+            legal_hold=legal_hold,
+        )
+        version_id = resultado.version_id
+    else:
+        version_id = actual.version_id
+        if retain_until is not None:
+            vigente = await _retencion_actual(minio, bucket, sha256, version_id)
+            hasta = getattr(vigente, "retain_until_date", None)
+            if hasta is None or hasta < retain_until:
+                await minio.set_object_retention(
+                    bucket, sha256, Retention(mode, retain_until), version_id=version_id
+                )
+        if legal_hold:
+            await minio.enable_object_legal_hold(bucket, sha256, version_id=version_id)
+
+    if retain_until is not None:
+        await verificar_retencion_aplicada(
+            minio,
+            bucket,
+            sha256,
+            version_id=version_id,
+            modo_esperado=mode,
+            hasta_esperado=retain_until,
+        )
+    if legal_hold:
+        await verificar_legal_hold_aplicado(minio, bucket, sha256, version_id=version_id)
+    return version_id
+
+
+async def set_sealed_legal_hold(sha256: str, *, slug: str, on: bool) -> None:
+    """Pone o quita el hold de un objeto sellado (retención legal por motivo, ADR-043).
+    Quitarlo no toca la retención por fecha."""
+    minio = get_minio()
+    bucket = sealed_bucket(slug)
+    actual = await _stat(minio, bucket, sha256)
+    if actual is None:
+        return
+    if on:
+        await minio.enable_object_legal_hold(bucket, sha256, version_id=actual.version_id)
+        await verificar_legal_hold_aplicado(minio, bucket, sha256, version_id=actual.version_id)
+    else:
+        await minio.disable_object_legal_hold(bucket, sha256, version_id=actual.version_id)
+
+
+async def check_sealed(sha256: str, *, slug: str, size: int) -> ReplicaCheck:
+    """Lo mismo que :func:`check`, contra el bucket sellado, y además que haya
+    retención o hold: un objeto sellado sin ninguno de los dos no está sellado."""
+    minio = get_minio()
+    bucket = sealed_bucket(slug)
+    actual = await _stat(minio, bucket, sha256)
+    if actual is None:
+        return ReplicaCheck(sha256, "missing")
+    if _sha_declarado(actual.metadata) != sha256 or actual.size != size:
+        return ReplicaCheck(sha256, "mismatch", "huella o tamaño distintos")
+    retencion = await _retencion_actual(minio, bucket, sha256, actual.version_id)
+    if retencion is None:
+        try:
+            hold = await minio.is_object_legal_hold_enabled(
+                bucket, sha256, version_id=actual.version_id
+            )
+        except S3Error:
+            hold = False
+        if not hold:
+            return ReplicaCheck(sha256, "mismatch", "sin retención ni legal hold")
+    return ReplicaCheck(sha256, "ok")
+
+
+async def delete_sealed(sha256: str, *, slug: str) -> int:
+    """Borra el objeto sellado con todas sus versiones. Solo funciona cuando su
+    retención venció y no tiene hold: es el paso final de una eliminación
+    ejecutada. El almacén rechaza el resto, y ese rechazo se propaga."""
+    minio = get_minio()
+    bucket = sealed_bucket(slug)
     borradas = 0
     try:
         async for obj in minio.list_objects(bucket, prefix=sha256, include_version=True):

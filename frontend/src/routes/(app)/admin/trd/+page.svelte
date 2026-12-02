@@ -937,7 +937,7 @@
             bind:value={sPdfaProfile}
             options={PDFA_PROFILES}
             placeholder="— usar el default global —"
-            hint="Política de preservación del AIP para esta serie (E10)."
+            hint="Perfil PDF/A de referencia para esta serie (E10)."
           />
         </form>
       </svelte:fragment>

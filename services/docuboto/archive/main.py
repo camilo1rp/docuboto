@@ -18,7 +18,6 @@ Responsibilities:
 
 import asyncio
 import logging
-import time
 
 from orpycamcp_common import request_log
 
@@ -31,10 +30,6 @@ from archive.jobs.indice_reconciliation import (
 from archive.jobs.indice_reconciliation import (
     run_once_actas_worm as _reconcile_actas_worm_once,
 )
-from archive.jobs.indice_reconciliation import run_once_aip as _reconcile_aip_once
-from archive.jobs.indice_reconciliation import (
-    run_once_aip_reempaquetado as _reconcile_aip_reempaquetado_once,
-)
 from archive.jobs.indice_reconciliation import (
     run_once_firmas_personales_worm as _reconcile_firmas_personales_worm_once,
 )
@@ -44,10 +39,11 @@ from archive.jobs.indice_reconciliation import (
 from archive.jobs.indice_reconciliation import (
     run_once_origen_legado as _completar_origen_legado_once,
 )
+from archive.jobs.indice_reconciliation import run_once_seal_renovacion as _seal_renovacion_once
+from archive.jobs.indice_reconciliation import run_once_seal_request as _seal_request_once
 from archive.jobs.indice_reconciliation import (
     run_once_valoracion_holds as _reconcile_valoracion_holds_once,
 )
-from archive.jobs.indice_reconciliation import run_once_worm as _reconcile_worm_once
 from archive.jobs.indice_reconciliation import (
     run_once_worm_renovacion as _reconcile_worm_renovacion_once,
 )
@@ -76,27 +72,18 @@ async def _indice_reconciliation_loop() -> None:
     queda contenido aquí — el loop NUNCA muere por una excepción, solo
     reintenta en la siguiente iteración.
 
-    Incluye la 3ra fase (E10 Inc.1, cableado WORM del índice,
-    `run_once_worm`) en el MISMO ciclo/cadencia que el sellado — está
-    tan estrechamente acoplada a "el índice ya quedó 'firmado'" que no
-    amerita un kill-switch/intervalo propio (a diferencia del acta, que sí
-    tiene cadencia dedicada por ser aditiva y menos urgente, ver
-    `_acta_reconciliation_loop`). Un fallo en la fase WORM tampoco debe
-    impedir que la siguiente iteración reintente el sellado.
+    Incluye la petición del sello del cierre (ADR-050, `run_once_seal_request`) en
+    el MISMO ciclo que el sellado XAdES: tan acoplada a "el índice ya quedó
+    'firmado'" que no amerita intervalo propio. Un fallo ahí no impide que la
+    siguiente iteración reintente el sellado.
 
     Incluye también la 5ª fase (E10 debt, renovación de retención WORM para
     series CT, `run_once_worm_renovacion`) — piggyback en el MISMO ciclo por
     el mismo criterio: reactiva a "el índice/acta ya quedó protegido", sin
     kill-switch/intervalo propio (solo la ventana de antelación
-    `worm_renovacion_ventana_dias` es configurable). Cubre ÍNDICE Y ACTA en
-    una sola llamada (ver el docstring de `run_once_worm_renovacion`).
-
-    Incluye también la 6ª fase (E10 debt "AIP sin-wiring", cableado del AIP
-    OAIS al cierre, `run_once_aip`) — piggyback en el MISMO ciclo, mismo
-    criterio: reactiva a "el índice ya quedó firmado+protegido bajo WORM",
-    sin kill-switch/intervalo propio."""
+    `worm_renovacion_ventana_dias` es configurable). Cubre las actas; el sello del
+    cierre (índice y anexos) lo renueva `run_once_seal_renovacion`."""
     request_log.canal_de_fondo()  # proceso de fondo: sus asientos son del canal 'system' (AREA-03-07)
-    ultimo_reempaque: float | None = None
     while True:
         try:
             await _reconcile_indices_once()
@@ -106,12 +93,9 @@ async def _indice_reconciliation_loop() -> None:
                 exc_info=True,
             )
         try:
-            await _reconcile_worm_once()
+            await _seal_request_once()
         except Exception:
-            logger.warning(
-                "Fallo en la barrida de reconciliación WORM del índice",
-                exc_info=True,
-            )
+            logger.warning("Fallo en la barrida de petición de sellos del cierre", exc_info=True)
         try:
             await _reconcile_worm_renovacion_once()
         except Exception:
@@ -120,23 +104,9 @@ async def _indice_reconciliation_loop() -> None:
                 exc_info=True,
             )
         try:
-            await _reconcile_aip_once()
+            await _seal_renovacion_once()
         except Exception:
-            logger.warning(
-                "Fallo en la barrida de cableado del AIP",
-                exc_info=True,
-            )
-        # Fase 11 (C-6): cadencia PROPIA (`aip_reempaquetado_intervalo_s`, 0 = apagada).
-        ahora = time.monotonic()
-        if settings.aip_reempaquetado_intervalo_s > 0 and (
-            ultimo_reempaque is None
-            or ahora - ultimo_reempaque >= settings.aip_reempaquetado_intervalo_s
-        ):
-            ultimo_reempaque = ahora
-            try:
-                await _reconcile_aip_reempaquetado_once()
-            except Exception:
-                logger.warning("Fallo en la barrida de reempaquetado del AIP", exc_info=True)
+            logger.warning("Fallo en la barrida de renovación de sellos", exc_info=True)
         # Fase 12 (C-5, ADR-043): aplica la valoración de la TVD a los holds del fondo vencido.
         try:
             await _reconcile_valoracion_holds_once()

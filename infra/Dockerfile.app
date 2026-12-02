@@ -103,8 +103,8 @@ RUN groupadd --system orpycamcp \
 ENV DATA_DIR=/data/blobs
 USER orpycamcp
 
-# XSD junto a los paquetes, no dentro: `archive.services.index_xsd` y
-# `storage.services.aip_builder` los resuelven en `/app/schemas`.
+# XSD junto a los paquetes, no dentro: `archive.services.index_xsd` los
+# resuelve en `/app/schemas`.
 COPY --chown=orpycamcp:orpycamcp services/docuboto/schemas/ /app/schemas/
 
 # `--no-access-log`: el registro de acceso de uvicorn incluye la CADENA DE

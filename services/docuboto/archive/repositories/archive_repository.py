@@ -1882,9 +1882,10 @@ class ArchiveRepository:
         lote de eliminación (E04, RF-TRD-07). No decide: reúne.
 
         Trae, por expediente: su inventario, la última decisión sobre el
-        vencimiento del archivo central, y el **candado WORM efectivo** — que
-        es el **MÁXIMO** de los tres que puede tener (índice firmado, acta de
-        transferencia y AIP). Manda el más largo: mientras UNO siga vigente no
+        vencimiento del archivo central, y el candado del acta de transferencia
+        bajo WORM. El de los sellos del expediente (ADR-050) es de storage: lo
+        suma `ArchiveService` con `storage_api.seal_retention_by_owner`, y el
+        efectivo es el **MÁXIMO**. Manda el más largo: mientras UNO siga vigente no
         se puede borrar nada, y quedarse con el primero que se encuentre daría
         un lote que revienta al ejecutarse.
 
@@ -1925,11 +1926,7 @@ class ArchiveRepository:
                        d.decision,
                        (SELECT COUNT(*) FROM expediente_radicados er
                          WHERE er.expediente_id = e.id) AS radicados_incluidos,
-                       GREATEST(
-                           COALESCE(ei.worm_retain_until, '-infinity'::timestamptz),
-                           COALESCE(ta.worm_retain_until, '-infinity'::timestamptz),
-                           COALESCE(ap.worm_retain_until, '-infinity'::timestamptz)
-                       ) AS worm_retain_until,
+                       ta.worm_retain_until AS worm_retain_until,
                        (SELECT l.codigo
                           FROM eliminacion_lote_items li
                           JOIN eliminacion_lotes l ON l.id = li.lote_id
@@ -1949,16 +1946,8 @@ class ArchiveRepository:
                   ) d ON TRUE
                   LEFT JOIN LATERAL (
                       SELECT MAX(x.worm_retain_until) AS worm_retain_until
-                        FROM expediente_indice x WHERE x.expediente_id = e.id
-                  ) ei ON TRUE
-                  LEFT JOIN LATERAL (
-                      SELECT MAX(x.worm_retain_until) AS worm_retain_until
                         FROM transferencia_acta_firma x WHERE x.expediente_id = e.id
                   ) ta ON TRUE
-                  LEFT JOIN LATERAL (
-                      SELECT MAX(x.worm_retain_until) AS worm_retain_until
-                        FROM expediente_aip x WHERE x.expediente_id = e.id
-                  ) ap ON TRUE
                  WHERE e.id = ANY($1::uuid[])
                    AND e.nivel_seguridad <= $2
                 """,
@@ -2777,7 +2766,7 @@ class ArchiveRepository:
     async def delete_expediente(self, expediente_id: uuid.UUID) -> bool:
         """Borrado FÍSICO del expediente. El único `DELETE FROM expedientes`.
 
-        Caen en cascada su índice electrónico, su AIP, sus vínculos a radicados
+        Caen en cascada su índice electrónico, sus vínculos a radicados
         y sus ubicaciones físicas -- todo eso DESCRIBE un contenido que ya no
         existe. **No** caen la hoja de ruta (`expediente_eventos`, sin FK desde
         siempre), el inventario del lote, las decisiones de disposición ni las

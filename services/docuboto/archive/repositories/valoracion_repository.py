@@ -252,18 +252,16 @@ class ValoracionRepository:
         )
 
     async def artefactos_pendientes(self, expediente_id: uuid.UUID) -> bool:
-        """¿Queda un artefacto de CONTENIDO (índice firmado, AIP) por proteger? Mientras sí, la
-        valoración NO se aplica: fijar la retención sobre «lo que hay» y levantar el hold dejaría
-        sin protección al artefacto que nace después."""
+        """¿Queda el sello del cierre (índice firmado y anexos, ADR-050) por pedir? Mientras
+        sí, la valoración NO se aplica: fijar la retención sobre «lo que hay» y levantar el hold
+        dejaría sin protección al sello que nace después."""
         await self._set_search_path()
         return bool(
             await self._conn.fetchval(
                 """
                 SELECT EXISTS (SELECT 1 FROM expediente_indice
                                 WHERE expediente_id = $1 AND estado = 'firmado'
-                                  AND worm_protegido_at IS NULL AND NOT worm_reconcile_agotado)
-                    OR EXISTS (SELECT 1 FROM expediente_aip
-                                WHERE expediente_id = $1 AND estado = 'pendiente')
+                                  AND seal_requested_at IS NULL AND NOT seal_request_agotado)
                 """,
                 expediente_id,
             )
@@ -304,23 +302,4 @@ class ValoracionRepository:
             proximo_at,
             ultimo_error,
             agotada,
-        )
-
-    async def propagar_espejo_retencion(
-        self, expediente_id: uuid.UUID, retain_until: datetime
-    ) -> None:
-        """Tras fijar la retención CT, los espejos locales (índice y AIP) que nacieron con NULL
-        pasan a llevar la fecha: la renovación (fase 5) solo selecciona filas con fecha."""
-        await self._set_search_path()
-        await self._conn.execute(
-            "UPDATE expediente_indice SET worm_retain_until = $2 "
-            "WHERE expediente_id = $1 AND worm_protegido_at IS NOT NULL AND worm_retain_until IS NULL",
-            expediente_id,
-            retain_until,
-        )
-        await self._conn.execute(
-            "UPDATE expediente_aip SET worm_retain_until = $2 "
-            "WHERE expediente_id = $1 AND estado = 'empaquetado' AND worm_retain_until IS NULL",
-            expediente_id,
-            retain_until,
         )

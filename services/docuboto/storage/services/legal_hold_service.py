@@ -16,7 +16,7 @@ por valoración habría liberado también un hold judicial. Ahora:
 
 - **Fijar** registra un hold (`preservacion_legal_hold`) y pone el legal hold en TODOS los objetos
   WORM del expediente que aún no lo tengan. NO exige objetos (se puede congelar lo que todavía no
-  tiene AIP/índice: los objetos que nazcan después heredan el hold al protegerse).
+  tiene índice: los objetos que nazcan después heredan el hold al protegerse).
 - **Levantar** es POR `hold_id` y exige repetir el `motivo_tipo` (409 si no coincide): un acto no
   puede levantar el hold de otro. El almacén se libera SOLO cuando, tras el levantamiento, no queda
   ningún hold activo del expediente.
@@ -38,7 +38,7 @@ import logging
 import uuid
 
 import asyncpg
-from miniopy_async import Minio, S3Error  # type: ignore[attr-defined]
+from miniopy_async import Minio  # type: ignore[attr-defined]
 from orpycamcp_common import audit
 
 from docuboto.config import storage as settings
@@ -53,7 +53,6 @@ from storage.schemas.preservacion import (
     HoldLevantarRequest,
     HoldLevantarResponse,
 )
-from storage.services.aip_replica_service import replica_target
 from storage.services.preservation_worm_service import (
     PreservationDisabledError,
     _worm_lock_key,
@@ -63,9 +62,6 @@ logger = logging.getLogger(__name__)
 
 _SERVICE = "storage-service"
 _MOTIVO_SISTEMA = "valoracion_pendiente"
-
-# Códigos S3 que significan «esa copia no existe»: la réplica del AIP es best-effort al crearse.
-_REPLICA_AUSENTE = frozenset({"NoSuchKey", "NoSuchBucket", "NoSuchVersion"})
 
 
 class HoldNoEncontradoError(Exception):
@@ -112,9 +108,24 @@ class LegalHoldService:
         lock_key = _worm_lock_key(self._tenant_slug, payload.expediente_id, "legal_hold")
         await self._conn.execute("SELECT pg_advisory_lock($1)", lock_key)
         try:
-            return await self._fijar_locked(payload, actor, actor_id)
+            respuesta = await self._fijar_locked(payload, actor, actor_id)
+            await self._sincronizar_sellos(payload.expediente_id, actor)
+            return respuesta
         finally:
             await self._conn.execute("SELECT pg_advisory_unlock($1)", lock_key)
+
+    async def _sincronizar_sellos(self, expediente_id: str, actor: str | None) -> None:
+        """Lleva el hold a los sellos del expediente (ADR-050), con el lock exclusivo
+        ya tomado. Un fallo no deshace el acto: el bucle `seal-pending` repara la
+        diferencia entre los sellos y el registro de holds en su pasada siguiente."""
+        from storage.services.seal_service import SealService
+
+        try:
+            await SealService(self._conn, self._tenant_slug).sync_legal_hold(expediente_id, actor=actor)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "No se pudo llevar el hold a los sellos del expediente %s", expediente_id, exc_info=True
+            )
 
     async def _fijar_locked(
         self, payload: HoldFijarRequest, actor: str | None, actor_id: uuid.UUID | None
@@ -210,7 +221,9 @@ class LegalHoldService:
         lock_key = _worm_lock_key(self._tenant_slug, previo["expediente_id"], "legal_hold")
         await self._conn.execute("SELECT pg_advisory_lock($1)", lock_key)
         try:
-            return await self._levantar_locked(hold_id, payload, actor, actor_id)
+            respuesta = await self._levantar_locked(hold_id, payload, actor, actor_id)
+            await self._sincronizar_sellos(previo["expediente_id"], actor)
+            return respuesta
         finally:
             await self._conn.execute("SELECT pg_advisory_unlock($1)", lock_key)
 
@@ -336,28 +349,12 @@ class LegalHoldService:
     async def _aplicar_hold_almacen(
         self, minio: Minio, fila: asyncpg.Record, *, activo: bool
     ) -> list[str]:
-        """Aplica/levanta el hold en el objeto primario (`version_id` exacta) y, para el AIP, en su
-        réplica. Devuelve las copias alcanzadas (`bucket/key`). La réplica es opcional por diseño
-        (best-effort al crear el AIP): su AUSENCIA (`NoSuchKey`/`NoSuchBucket`) se tolera; cualquier
-        otro error aborta el acto (reintentable) para no declarar un freeze que deja una copia sin
-        bloquear."""
+        """Aplica/levanta el hold en el objeto (`version_id` exacta). Devuelve las copias
+        alcanzadas (`bucket/key`); cualquier error aborta el acto (reintentable) para no
+        declarar un freeze que deja una copia sin bloquear."""
         op = "enable_object_legal_hold" if activo else "disable_object_legal_hold"
         await getattr(minio, op)(fila["bucket"], fila["object_key"], version_id=fila["version_id"])
         alcanzadas = [f"{fila['bucket']}/{fila['object_key']}"]
-        if fila["tipo"] == "aip":
-            client, bucket = replica_target(minio, self._tenant_slug)
-            try:
-                await getattr(client, op)(bucket, fila["object_key"])
-                alcanzadas.append(f"{bucket}/{fila['object_key']}")
-            except S3Error as exc:
-                if exc.code not in _REPLICA_AUSENTE:
-                    raise
-                logger.info(
-                    "Sin réplica del AIP que alcanzar (bucket=%s, key=%s): %s",
-                    bucket,
-                    fila["object_key"],
-                    exc.code,
-                )
         return alcanzadas
 
     async def _asentar_fallo_levantamiento(

@@ -30,8 +30,6 @@ from orpycamcp_common.rbac import resolve_caller_clearance
 
 from archive.core.actor import Actor, require_actor
 from archive.schemas.archive import (
-    AipReintentoResponse,
-    AipResponse,
     BatchLinkRequest,
     BatchLinkResult,
     EventoPreservacionResponse,
@@ -49,6 +47,7 @@ from archive.schemas.archive import (
     PublicacionResponse,
     RadicadoLink,
     RolAutorizado,
+    SealResponse,
 )
 from archive.schemas.retencion_legal import (
     LegalHoldFijado,
@@ -435,56 +434,27 @@ async def get_expediente(
 
 
 @router.get(
-    "/{expediente_id}/aip",
-    response_model=AipResponse,
-    summary="AIP de preservación del expediente, mediado (no-read-up, E10/RF-SEG-08)",
+    "/{expediente_id}/seals",
+    response_model=list[SealResponse],
+    summary="Sellos del expediente, mediado (no-read-up, ADR-050/RF-SEG-08)",
     dependencies=[Depends(require_permission("USUA_PERM_EXPEDIENTE"))],
 )
-async def get_aip(
+async def get_seals(
     expediente_id: uuid.UUID,
     tenant_slug: str = Depends(_require_tenant),
     user_id: uuid.UUID | None = Depends(_optional_user),
     canal: str = Depends(_optional_canal),
     conn: asyncpg.Connection = Depends(get_db_conn),
-) -> AipResponse:
-    """Único punto de acceso EXTERNO al AIP de preservación: `GET
-    /preservacion/aip/{id}` en storage-service ahora exige `X-Internal-Token`
-    (D-02) — el gateway lo enruta pero NO reenvía ese token, así que una
-    llamada externa directa recibe 401; este endpoint es la única vía externa.
-    Resuelve el clearance del llamante contra el `nivel_seguridad` VIGENTE del
-    expediente (storage-service no lo modela) y SOLO ENTONCES media la lectura
-    hacia storage-service — 404 neutro si el expediente no existe, no es
-    visible para el llamante, o simplemente no tiene AIP empaquetado
-    (RF-SEG-08, ver `ArchiveService.get_aip`). La lectura exitosa deja pista de
-    acceso (`archive.aip_consultado`, RF-BUS-10)."""
+) -> list[SealResponse]:
+    """Los sellos del expediente (el del cierre y los que vengan después) con sus
+    artefactos. Resuelve el clearance del llamante contra el `nivel_seguridad`
+    VIGENTE del expediente y SOLO ENTONCES lee los sellos — 404 neutro si el
+    expediente no existe o no es visible (RF-SEG-08, ver `ArchiveService.get_seals`).
+    Lista vacía si aún no hay sello. La lectura exitosa deja pista de acceso
+    (`archive.seals_viewed`, RF-BUS-10)."""
     service = ArchiveService(conn, tenant_slug)
-    aip = await service.get_aip(expediente_id, user_id, canal)
-    return AipResponse(**aip)
-
-
-@router.post(
-    "/{expediente_id}/aip/reintentar",
-    response_model=AipReintentoResponse,
-    summary="Reintento manual del empaquetado de un AIP agotado (E10, AREA-07-14)",
-    # Escritura: `min_crud=3` como el resto de las que mutan el expediente (el nivel
-    # por defecto, 1, deja una escritura abierta a quien solo lee).
-    dependencies=[Depends(require_permission("USUA_PERM_EXPEDIENTE", min_crud=3))],
-)
-async def reintentar_aip(
-    expediente_id: uuid.UUID,
-    tenant_slug: str = Depends(_require_tenant),
-    actor: Actor = Depends(require_actor),
-    conn: asyncpg.Connection = Depends(get_db_conn),
-) -> AipReintentoResponse:
-    """Devuelve a `pendiente` un AIP que el job dejó `agotado` (intentos consumidos), para
-    que la siguiente barrida lo empaquete. Solo aplica a un AIP `agotado`; sobre uno
-    `empaquetado`/`omitido`/`pendiente`, o un expediente que el llamante no alcanza
-    (clearance, en el WHERE), responde un 404 neutro. Asiento `archive.aip_reintento_manual`
-    en la misma transacción."""
-    resultado = await ArchiveService(conn, tenant_slug).reintentar_aip(
-        expediente_id, actor=actor.audit_actor, user_id=actor.id
-    )
-    return AipReintentoResponse(**resultado)
+    sellos = await service.get_seals(expediente_id, user_id, canal)
+    return [SealResponse(**s) for s in sellos]
 
 
 @router.get(
@@ -514,9 +484,8 @@ async def get_eventos_preservacion(
     todavía), no un 404. La lectura exitosa deja pista de acceso
     (`archive.preservacion_eventos_consultados`, RF-BUS-10).
 
-    Alcance: solo los eventos keyed por `object_ref=expediente_id`; los
-    eventos keyed por `file_id`/`aip` id de documentos de este expediente NO
-    se incluyen en este MVP (refinamiento semántico diferido)."""
+    Alcance: los eventos keyed por `object_ref=expediente_id` y por el `file_id`
+    de los anexos visibles de sus radicados vigentes."""
     service = ArchiveService(conn, tenant_slug)
     eventos = await service.get_eventos_preservacion(expediente_id, user_id, canal)
     return [EventoPreservacionResponse(**e) for e in eventos]

@@ -142,7 +142,7 @@ async def fetch_anexos(
 ) -> dict[str, list[dict[str, Any]]]:
     """`file_id`/`filename` de los anexos de un lote de radicados.
 
-    `max_clearance=None` (AIP, acto de sistema): inventario TOTAL sin gate de
+    `max_clearance=None` (sello del cierre, acto de sistema): inventario TOTAL sin gate de
     clearance; filtrar por quien cerró el expediente dejaría anexos fuera en
     silencio. Con valor (exportación, RF-SEG-08) solo salen los radicados
     visibles, con entrada aunque no tengan anexos.

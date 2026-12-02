@@ -188,67 +188,12 @@ class PreservacionWormRepository:
                 tipo,
                 file_id,
             )
-        if tipo == "aip":
-            # C-6 (H4): el AIP se VERSIONA (cada versión es una fila `aip` que `renueva_a` la
-            # anterior), así que «la más reciente» ya no es la identidad de retención: la
-            # renovación extendería la nueva y la cascada (`cadena_descendiente`, que DESCIENDE
-            # por `renueva_a`) nunca alcanzaría a la anterior, que vencería. La identidad es la
-            # RAÍZ de la cadena (`ux_pwo_aip_raiz` garantiza que hay una sola por expediente).
-            return await self._conn.fetchrow(
-                f"SELECT {_COLS} FROM preservacion_worm_objeto "
-                "WHERE expediente_id = $1 AND tipo = $2 AND renueva_a IS NULL "
-                "ORDER BY created_at ASC LIMIT 1",
-                expediente_id,
-                tipo,
-            )
         return await self._conn.fetchrow(
             f"SELECT {_COLS} FROM preservacion_worm_objeto "
             "WHERE expediente_id = $1 AND tipo = $2 "
             "ORDER BY created_at DESC LIMIT 1",
             expediente_id,
             tipo,
-        )
-
-    async def get_aip_por_sha256(
-        self, expediente_id: str, sha256: str
-    ) -> asyncpg.Record | None:
-        """La fila WORM de UNA versión concreta del AIP (identificada por la huella de su ZIP,
-        `ux_preservacion_worm_objeto_expediente_aip_sha256`, migración 012)."""
-        await self._sp()
-        return await self._conn.fetchrow(
-            f"SELECT {_COLS} FROM preservacion_worm_objeto "
-            "WHERE expediente_id = $1 AND tipo = 'aip' AND sha256 = $2 LIMIT 1",
-            expediente_id,
-            sha256,
-        )
-
-    async def retain_until_maximo_aip(self, expediente_id: str) -> datetime | None:
-        """El MAYOR `retain_until` de toda la cadena de AIP de un expediente (C-6): una versión
-        nueva nunca puede vencer antes que ninguna de las anteriores."""
-        await self._sp()
-        return await self._conn.fetchval(
-            "SELECT max(retain_until) FROM preservacion_worm_objeto "
-            "WHERE expediente_id = $1 AND tipo = 'aip'",
-            expediente_id,
-        )
-
-    async def cadena_ascendente(self, worm_id: uuid.UUID) -> list[asyncpg.Record]:
-        """La fila ``worm_id`` y todas las que renueva (``renueva_a``), de la más cercana a la
-        RAÍZ (la que no renueva a nadie, última de la lista)."""
-        await self._sp()
-        return list(
-            await self._conn.fetch(
-                f"""
-                WITH RECURSIVE subida AS (
-                    SELECT {_COLS}, renueva_a, 1 AS nivel FROM preservacion_worm_objeto WHERE id = $1
-                    UNION ALL
-                    SELECT {_COLS_P}, p.renueva_a, s.nivel + 1
-                      FROM preservacion_worm_objeto p JOIN subida s ON p.id = s.renueva_a
-                )
-                SELECT {_COLS} FROM subida ORDER BY nivel
-                """,
-                worm_id,
-            )
         )
 
     async def active_lock_for_expediente(
@@ -265,7 +210,7 @@ class PreservacionWormRepository:
         all-or-nothing, igual que antes de E10 Inc.2 remedio; el gate de
         ``purge_for_disposition`` pasa ``CONTROL_INSTRUMENT_TIPOS`` para que la
         retención del acta/FUID (instrumento de control) no postergue la
-        disposición del contenido (``aip``/``indice``). Fail-closed: un
+        disposición del contenido (``indice``). Fail-closed: un
         ``tipo`` no listado en ``exclude_retention_tipos`` sigue bloqueando.
 
         Su ausencia NO prueba que el expediente nunca tuvo protección WORM,
@@ -390,20 +335,6 @@ class PreservacionWormRepository:
             RETURNING {_COLS}
             """,
             worm_id,
-            retain_until,
-            retention_mode,
-        )
-
-    async def sincronizar_aip_retencion(
-        self, *, bucket: str, object_key: str, retain_until: datetime, retention_mode: str
-    ) -> None:
-        """Refleja en la tabla `aip` (espejo de lectura) la retención recién fijada."""
-        await self._sp()
-        await self._conn.execute(
-            "UPDATE aip SET retain_until = $3, retention_mode = $4 "
-            "WHERE bucket = $1 AND object_key = $2 AND retain_until IS NULL",
-            bucket,
-            object_key,
             retain_until,
             retention_mode,
         )

@@ -105,7 +105,7 @@ MULTI_ARTEFACTO_TIPOS: frozenset[str] = frozenset(
 # ArchiveTimeStamp renovado. Hereda el `retain_until`, el modo y el legal hold del índice al
 # que sustituye, así que co-expira con él; clasificarlo como CONTENIDO (y no como instrumento de
 # control) es la dirección segura: mientras viva, bloquea la disposición igual que el original.
-CONTENT_TIPOS: frozenset[str] = frozenset({"indice", "aip", "firma_lta_renovada"})
+CONTENT_TIPOS: frozenset[str] = frozenset({"indice", "firma_lta_renovada"})
 
 # Universo COMPLETO de `tipo` válidos en `preservacion_worm_objeto`. DEBE
 # coincidir con el CHECK `preservacion_worm_objeto_tipo_check` (migración

@@ -34,13 +34,13 @@ from orpycamcp_common.metricas import Muestra
 
 _RECONCILE = "worm_reconcile_agotado"
 _RENOVACION = "worm_renovacion_agotado"
+# El índice ya no se protege como objeto WORM: se pide su sello (ADR-050). Lo que se
+# agota es la petición del sello; el sellado en sí lo reintenta storage sin tope.
+_SEAL_REQUEST = "seal_request_agotado"
 
 #: (artifact, tabla, phase, predicado SQL). Orden estable.
 COMBINACIONES: tuple[tuple[str, str, str, str], ...] = (
-    ("expediente_indice", "expediente_indice", "reconcile", f"{_RECONCILE} IS TRUE"),
-    ("expediente_indice", "expediente_indice", "renewal", f"{_RENOVACION} IS TRUE"),
-    ("expediente_aip", "expediente_aip", "renewal", f"{_RENOVACION} IS TRUE"),
-    ("expediente_aip", "expediente_aip", "packaging", "estado = 'agotado'"),
+    ("expediente_indice", "expediente_indice", "reconcile", f"{_SEAL_REQUEST} IS TRUE"),
     ("acta_transferencia", "transferencia_acta_firma", "reconcile", f"{_RECONCILE} IS TRUE"),
     ("acta_transferencia", "transferencia_acta_firma", "renewal", f"{_RENOVACION} IS TRUE"),
     ("acta_firma_personal", "transferencia_acta_firma_personal_worm", "reconcile", f"{_RECONCILE} IS TRUE"),

@@ -56,10 +56,6 @@ attrs==26.1.0
     #   aiohttp
     #   jsonschema
     #   referencing
-bagit==1.9.0
-    # via
-    #   -c /private/tmp/claude-501/-Users-camiloromero-Projects-docuboto--claude-worktrees-adr-047-un-proceso-adf1b8/cc6fe4c4-33e4-4f79-a310-4d20695954c7/scratchpad/cons.txt
-    #   -r services/docuboto/requirements.txt
 brotli==1.2.1
     # via
     #   -c /private/tmp/claude-501/-Users-camiloromero-Projects-docuboto--claude-worktrees-adr-047-un-proceso-adf1b8/cc6fe4c4-33e4-4f79-a310-4d20695954c7/scratchpad/cons.txt

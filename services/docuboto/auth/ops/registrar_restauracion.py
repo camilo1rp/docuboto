@@ -18,7 +18,7 @@ PREMIS, evento de migración/replicación).
 Este módulo, en UNA transacción:
 
  1. actualiza `preservacion_worm_objeto.version_id` (schema `tenant_{slug}` derivado
-    del bucket de preservación `orpycamcp-{slug}-preservation[-replica]`) desde el mapa, solo donde el
+    del bucket de preservación `orpycamcp-{slug}-preservation`) desde el mapa, solo donde el
     `version_id` guardado es exactamente el viejo;
  2. inserta un evento PREMIS `REPLICA` (`detalle.motivo='restauracion'`) por objeto
     remapeado en `preservacion_evento` (si la tabla falta, todo se revierte);
@@ -65,7 +65,7 @@ except Exception:  # noqa: BLE001
 # El slug capturado se valida con el validador único (`orpycamcp_common.tenant`).
 # Solo los buckets de preservación tienen versiones retenidas que remapear: los
 # objetos protegidos viven ahí (ADR-023); los archivos de trabajo, en disco (ADR-050).
-_BUCKET_RE = re.compile(r"^orpycamcp-([a-z0-9-]+?)-preservation(?:-replica)?$")
+_BUCKET_RE = re.compile(r"^orpycamcp-([a-z0-9-]+?)-preservation$")
 _ACTOR = "system:ops-restauracion"
 
 

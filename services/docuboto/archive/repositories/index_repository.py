@@ -30,15 +30,12 @@ _INDICE_COLS = (
     "generado_por, generado_ts"
 )
 
-# E10 Inc.1 (migración 029): estado del cableado WORM del índice — ORTOGONAL
-# a `estado`/`reconcile_*` de arriba (esas son del SELLADO XAdES-B). Columnas
-# aparte en vez de sumarlas a `_INDICE_COLS`: solo `get_by_id`/
-# `list_worm_pending` (consumidores del cableado WORM) las necesitan —
-# `get_current`/`get_version` (consumidos por rutas de lectura/verify/fixity
-# ya probadas) no ganan columnas que no usan.
-_WORM_COLS = (
-    "worm_protegido_at, worm_object_id, worm_reconcile_intentos, "
-    "worm_reconcile_proximo_at, worm_reconcile_ultimo_error, worm_reconcile_agotado"
+# Estado de la petición del sello del cierre (ADR-050) — ORTOGONAL a
+# `estado`/`reconcile_*` de arriba (esas son del SELLADO XAdES-B del índice).
+# Solo `get_by_id`/`list_seal_request_pending` las necesitan.
+_SEAL_COLS = (
+    "seal_requested_at, seal_id, seal_request_intentos, "
+    "seal_request_proximo_at, seal_request_ultimo_error, seal_request_agotado"
 )
 
 
@@ -391,61 +388,35 @@ class IndexRepository:
         )
         return list(rows), total or 0
 
-    # -- E10 Inc.1: cableado WORM del índice --------------------------------
+    # -- ADR-050: petición del sello del cierre ------------------------------
 
     async def get_by_id(self, indice_id: uuid.UUID) -> asyncpg.Record | None:
-        """Fila del índice por `id`, con las columnas del cableado WORM
-        (`_WORM_COLS`) incluidas — usada por
-        `IndexService.proteger_worm_indice` (disparo síncrono del cierre Y
-        3ra fase de reconciliación) para leer `firmado_file_id`/`estado`/
-        `worm_protegido_at` de la MISMA versión que se acaba de firmar, sin
-        asumir que sigue siendo la vigente de `expediente_id` (aunque en la
-        práctica lo es: `estado='firmado'` es terminal, ver `regenerate`)."""
+        """Fila del índice por `id`, con las columnas de la petición del sello
+        (`_SEAL_COLS`) incluidas — usada por `IndexService.sellar_expediente`
+        (disparo del cierre Y 3ra fase de reconciliación) para leer
+        `firmado_file_id`/`estado`/`seal_requested_at` de la MISMA versión que se
+        acaba de firmar (`estado='firmado'` es terminal, ver `regenerate`)."""
         return await self._conn.fetchrow(
-            f"SELECT {_INDICE_COLS}, {_WORM_COLS} FROM expediente_indice WHERE id = $1",
+            f"SELECT {_INDICE_COLS}, {_SEAL_COLS} FROM expediente_indice WHERE id = $1",
             indice_id,
         )
 
-    async def mark_worm_protegido(
-        self,
-        indice_id: uuid.UUID,
-        worm_object_id: uuid.UUID,
-        *,
-        worm_retain_until: datetime | None = None,
-    ) -> int:
-        """Marca la copia WORM del índice como confirmada (E10 Inc.1).
-
-        Defensa en profundidad (mismo patrón que `mark_signed`): el `WHERE`
-        excluye filas ya protegidas — `worm_protegido_at` se fija UNA sola
-        vez, nunca se re-escribe. Devuelve el número de filas afectadas (0 o
-        1): `IndexService.proteger_worm_indice` lo usa para no escribir un
-        asiento `archive.indice_worm_protegido` fantasma si OTRA llamada
-        concurrente (el disparo síncrono del cierre vs. la barrida de
-        reconciliación corriendo en paralelo) ya ganó la carrera.
-
-        `worm_retain_until` (E10 debt, migración 031) puebla el espejo local
-        del `retain_until` que storage-service acaba de confirmar — opcional
-        (default `None`) para no romper llamadores/tests anteriores a esta
-        columna; `IndexService.proteger_worm_indice` SIEMPRE lo pasa desde
-        `WormProtectionOutcome.retain_until`.
-        """
+    async def mark_seal_requested(self, indice_id: uuid.UUID, seal_id: uuid.UUID) -> int:
+        """Anota que el sello del cierre quedó pedido (ADR-050). Una sola vez: el
+        `WHERE` excluye las filas ya marcadas. Devuelve las filas afectadas (0 o 1):
+        con 0, otra llamada concurrente ganó y no se escribe un asiento fantasma."""
         tag = await self._conn.execute(
-            "UPDATE expediente_indice SET worm_protegido_at = now(), worm_object_id = $2, "
-            "worm_retain_until = COALESCE($3, worm_retain_until) "
-            "WHERE id = $1 AND worm_protegido_at IS NULL",
+            "UPDATE expediente_indice SET seal_requested_at = now(), seal_id = $2 "
+            "WHERE id = $1 AND seal_requested_at IS NULL",
             indice_id,
-            worm_object_id,
-            worm_retain_until,
+            seal_id,
         )
         try:
             return int(tag.split()[-1])
         except (AttributeError, ValueError, IndexError):
-            # Mismo fallback defensivo que `mark_signed` — solo protege mocks
-            # de test cuyo `conn.execute` no configura un valor de retorno
-            # realista.
             return 0
 
-    async def bump_worm_reconcile_intento(
+    async def bump_seal_request_intento(
         self,
         indice_id: uuid.UUID,
         *,
@@ -453,200 +424,50 @@ class IndexRepository:
         ultimo_error: str,
         agotado: bool,
     ) -> None:
-        """Registra un intento FALLIDO de protección WORM (E10 Inc.1) —
-        gemelo de `bump_intento` (sellado XAdES-B) para el eje del cableado
-        WORM: incrementa `worm_reconcile_intentos` atómicamente en el propio
-        UPDATE y fija `worm_reconcile_proximo_at`/`worm_reconcile_ultimo_error`/
-        `worm_reconcile_agotado` con lo que decidió el llamador."""
+        """Registra un intento FALLIDO de pedir el sello (sin TRD, document no responde…)."""
         await self._conn.execute(
             "UPDATE expediente_indice SET "
-            "worm_reconcile_intentos = worm_reconcile_intentos + 1, "
-            "worm_reconcile_proximo_at = $2, worm_reconcile_ultimo_error = $3, "
-            "worm_reconcile_agotado = $4 WHERE id = $1",
+            "seal_request_intentos = seal_request_intentos + 1, "
+            "seal_request_proximo_at = $2, seal_request_ultimo_error = $3, "
+            "seal_request_agotado = $4 WHERE id = $1",
             indice_id,
             proximo_at,
             ultimo_error,
             agotado,
         )
 
-    async def list_worm_pending(self, limit: int) -> list[asyncpg.Record]:
-        """Índices 'firmado' elegibles para `run_once_worm` (3ra fase de
-        reconciliación, E10 Inc.1): sin proteger todavía
-        (`worm_protegido_at IS NULL`), no agotados, y con el backoff
-        cumplido.
-
-        Sin `DISTINCT ON (expediente_id)` (a diferencia de
-        `list_pending_signature`): `estado='firmado'` es TERMINAL por
-        expediente — `regenerate` rechaza con 409 crear una versión nueva
-        sobre un índice ya firmado (ver su docstring) — así que a lo sumo
-        una fila por `expediente_id` puede llegar a `estado='firmado'`, nunca
-        hay ambigüedad de "cuál versión" que resolver aquí.
-        """
+    async def list_seal_request_pending(self, limit: int) -> list[asyncpg.Record]:
+        """Índices 'firmado' cuyo sello del cierre aún no se pidió, no agotados y con
+        el backoff cumplido (`run_once_seal_request`). `estado='firmado'` es terminal
+        por expediente: a lo sumo una fila por `expediente_id`."""
         return list(
             await self._conn.fetch(
                 """
                 SELECT ei.id, ei.expediente_id, ei.firmado_file_id,
-                       ei.worm_reconcile_intentos, ei.worm_reconcile_agotado,
-                       ei.worm_reconcile_ultimo_error, e.code AS expediente_code
+                       ei.seal_request_intentos, ei.seal_request_agotado,
+                       ei.seal_request_ultimo_error, e.code AS expediente_code
                 FROM expediente_indice ei
                 JOIN expedientes e ON e.id = ei.expediente_id
                 WHERE ei.estado = 'firmado'
-                  AND ei.worm_protegido_at IS NULL
-                  AND ei.worm_reconcile_agotado = FALSE
-                  AND (ei.worm_reconcile_proximo_at IS NULL OR ei.worm_reconcile_proximo_at <= now())
-                ORDER BY ei.worm_reconcile_proximo_at ASC NULLS FIRST
+                  AND ei.seal_requested_at IS NULL
+                  AND ei.seal_request_agotado = FALSE
+                  AND (ei.seal_request_proximo_at IS NULL OR ei.seal_request_proximo_at <= now())
+                ORDER BY ei.seal_request_proximo_at ASC NULLS FIRST
                 LIMIT $1
                 """,
                 limit,
             )
         )
 
-    # -- E10 debt: renovación de retención WORM para series CT -------------
-
-    async def list_worm_renovacion_pending(
-        self, *, ventana_dias: int, ct_codes: list[str], limit: int
-    ) -> list[asyncpg.Record]:
-        """Filas espejo del índice CUYA SERIE es de disposición Conservación
-        Total (CT, `app.core.disposition.CT_DISPOSITION_CODES`) y cuyo
-        `worm_retain_until` vence dentro de `ventana_dias` (E10 debt,
-        migración 031) — 5ª fase de reconciliación, `run_once_worm_renovacion`.
-
-        Solo YA protegidas (`worm_protegido_at IS NOT NULL`), no agotadas de
-        renovación, con backoff cumplido. El filtro CT vive EN LA CONSULTA
-        (`s.disposition = ANY($2)`) — fail-closed por construcción: una serie
-        SIN disposición CT jamás entra en el resultado, sin importar cuán
-        próxima esté a vencer (E/S/M expiran y se disponen legítimamente, no
-        deben renovarse). Sin `DISTINCT ON`: `estado='firmado'` es terminal
-        por expediente (ver `list_worm_pending`), a lo sumo una fila
-        `worm_protegido_at IS NOT NULL` por `expediente_id`.
-        """
-        return list(
-            await self._conn.fetch(
-                """
-                SELECT ei.id, ei.expediente_id, ei.worm_retain_until,
-                       ei.worm_renovacion_intentos, e.code AS expediente_code
-                FROM expediente_indice ei
-                JOIN expedientes e ON e.id = ei.expediente_id
-                JOIN trd_series s ON s.id = e.trd_serie_id
-                WHERE ei.worm_protegido_at IS NOT NULL
-                  AND ei.worm_renovacion_agotado = FALSE
-                  AND ei.worm_retain_until IS NOT NULL
-                  AND ei.worm_retain_until < now() + ($1 * INTERVAL '1 day')
-                  AND (ei.worm_renovacion_proximo_at IS NULL OR ei.worm_renovacion_proximo_at <= now())
-                  AND s.disposition = ANY($2::text[])
-                ORDER BY ei.worm_renovacion_proximo_at ASC NULLS FIRST
-                LIMIT $3
-                """,
-                ventana_dias,
-                ct_codes,
-                limit,
-            )
+    async def ct_expedientes(self, expediente_ids: list[str], ct_codes: list[str]) -> set[str]:
+        """De esos expedientes, los de serie de conservación total (renovación del sello)."""
+        filas = await self._conn.fetch(
+            "SELECT e.id::text AS id FROM expedientes e JOIN trd_series s ON s.id = e.trd_serie_id "
+            "WHERE e.id::text = ANY($1::text[]) AND s.disposition = ANY($2::text[])",
+            expediente_ids,
+            ct_codes,
         )
-
-    async def list_worm_renovacion_visibilidad(
-        self, *, max_clearance: int, ct_codes: list[str], ventana_dias: int
-    ) -> list[asyncpg.Record]:
-        """Índices YA protegidos bajo WORM, de serie CT, cuya renovación está
-        AGOTADA (`worm_renovacion_agotado = TRUE`) o EN RIESGO (vence dentro
-        de `ventana_dias`, MISMA ventana que vigila el job de reconciliación
-        -- `settings.worm_renovacion_ventana_dias`) -- visibilidad
-        operacional (E10 debt, `GET /expedientes/indices/pendientes-renovacion`),
-        gemela de `list_pending_signature_page`.
-
-        A diferencia de `list_worm_renovacion_pending` (consumida por el job:
-        excluye agotados y respeta el backoff `worm_renovacion_proximo_at`,
-        porque el job NO debe reintentar algo agotado ni antes de su próxima
-        ventana), este método es puramente de LECTURA humana: SÍ incluye los
-        agotados (son justamente los que requieren intervención manual
-        urgente) y NO filtra por backoff (un archivista debe poder ver un
-        artefacto en riesgo aunque el job todavía no esté listo para
-        reintentarlo).
-
-        No-read-up (RF-SEG-08): filtra por `e.nivel_seguridad <= $max_clearance`,
-        mismo criterio que `list_pending_signature_page`. Fail-closed por
-        construcción: `s.disposition = ANY($ct_codes)` (`CT_DISPOSITION_CODES`,
-        `archive/core/disposition.py`) -- una serie E/S/M jamás entra al
-        resultado, sin importar cuán agotada esté su renovación (no la
-        necesitan: expiran y se disponen legítimamente).
-
-        Sin paginación SQL propia (a diferencia de `list_pending_signature_page`):
-        el servicio combina esta lista con la gemela de actas
-        (`TransferenciaRepository.list_worm_renovacion_visibilidad`, JOIN
-        distinto -- `transferencia_acta_firma`/`transferencias`) y pagina el
-        resultado combinado en memoria; el volumen esperado (artefactos CT en
-        riesgo de un tenant) es pequeño."""
-        return list(
-            await self._conn.fetch(
-                """
-                SELECT ei.expediente_id, e.code AS expediente_code,
-                       ei.worm_retain_until, ei.worm_renovacion_intentos,
-                       ei.worm_renovacion_agotado, ei.worm_renovacion_ultimo_error
-                FROM expediente_indice ei
-                JOIN expedientes e ON e.id = ei.expediente_id
-                JOIN trd_series s ON s.id = e.trd_serie_id
-                WHERE ei.worm_protegido_at IS NOT NULL
-                  AND s.disposition = ANY($1::text[])
-                  AND e.nivel_seguridad <= $2
-                  AND (
-                        ei.worm_renovacion_agotado = TRUE
-                        OR (
-                            ei.worm_retain_until IS NOT NULL
-                            AND ei.worm_retain_until < now() + ($3 * INTERVAL '1 day')
-                        )
-                      )
-                ORDER BY ei.worm_renovacion_agotado DESC, ei.worm_retain_until ASC NULLS LAST
-                """,
-                ct_codes,
-                max_clearance,
-                ventana_dias,
-            )
-        )
-
-    async def mark_worm_renovado(
-        self, indice_id: uuid.UUID, *, worm_retain_until: datetime
-    ) -> None:
-        """Actualiza el espejo `worm_retain_until` tras una llamada CONFIRMADA
-        (`outcome.ok=True`) a `renovar-retencion-internal` — real o no-op
-        (ver `PreservationWormService.renovar_retencion` del lado de
-        storage-service). Resetea el backoff de renovación (mismo criterio
-        que `mark_signed` resetea el backoff de sellado): una llamada
-        confirmada, por definición, deja la fila sana, sin importar si
-        `outcome.renovado` fue True o False — el AUDITADO de la extensión
-        real lo decide el llamador (`IndexService.renovar_worm_indice`)
-        aparte, no esta actualización de estado."""
-        await self._conn.execute(
-            "UPDATE expediente_indice SET worm_retain_until = $2, "
-            "worm_renovacion_intentos = 0, worm_renovacion_proximo_at = NULL, "
-            "worm_renovacion_ultimo_error = NULL, worm_renovacion_agotado = FALSE "
-            "WHERE id = $1",
-            indice_id,
-            worm_retain_until,
-        )
-
-    async def bump_worm_renovacion_intento(
-        self,
-        indice_id: uuid.UUID,
-        *,
-        proximo_at: datetime | None,
-        ultimo_error: str,
-        agotado: bool,
-    ) -> None:
-        """Registra un intento FALLIDO de renovación de retención WORM (E10
-        debt) — gemelo de `bump_worm_reconcile_intento` para el eje de
-        RENOVACIÓN: incrementa `worm_renovacion_intentos` atómicamente en el
-        propio UPDATE y fija `worm_renovacion_proximo_at`/
-        `worm_renovacion_ultimo_error`/`worm_renovacion_agotado` con lo que
-        decidió el llamador."""
-        await self._conn.execute(
-            "UPDATE expediente_indice SET "
-            "worm_renovacion_intentos = worm_renovacion_intentos + 1, "
-            "worm_renovacion_proximo_at = $2, worm_renovacion_ultimo_error = $3, "
-            "worm_renovacion_agotado = $4 WHERE id = $1",
-            indice_id,
-            proximo_at,
-            ultimo_error,
-            agotado,
-        )
+        return {f["id"] for f in filas}
 
     async def get_items(self, indice_id: uuid.UUID) -> list[asyncpg.Record]:
         return list(

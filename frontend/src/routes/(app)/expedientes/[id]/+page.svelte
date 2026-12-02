@@ -37,7 +37,6 @@
   import { tick, onMount } from "svelte";
 
   import Card from "$lib/components/ui/Card.svelte";
-  import AipVersiones from "$lib/components/features/preservacion/AipVersiones.svelte";
   import SchemaValue from "$lib/components/ui/SchemaValue.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -550,22 +549,15 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Preservación (AIP + eventos PREMIS) — carga perezosa, en paralelo
+  // Preservación (eventos PREMIS) — carga perezosa
   // ---------------------------------------------------------------------------
-  // Crítico 1 (revisión UX): antes `errorMsg` solo se llenaba cuando las DOS
-  // peticiones (AIP y eventos) fallaban a la vez. Si una sola fallaba (p. ej.
-  // un 503 puntual del gateway), la otra rama entregaba `null`/`[]` y la
-  // vista mostraba una afirmación categórica de "vacío" ("Sin AIP
-  // empaquetado", "Sin eventos de preservación") — un fallo de red se leía
-  // como "este expediente no tiene preservación". En preservación/auditoría
-  // de accesos eso puede llevar a concluir erróneamente que falta un AIP que
-  // SÍ existe, o que nadie ha leído un expediente reservado. Cada faceta
-  // (AIP, eventos) ahora lleva su PROPIO {status, errorMsg}; la plantilla
-  // elige "no se pudo cargar" vs. "está vacío" según la promesa de ESA
-  // faceta, nunca derivado de un `catch` compartido.
+  // Crítico 1 (revisión UX): la faceta lleva su PROPIO {status, errorMsg}; la
+  // plantilla elige "no se pudo cargar" vs. "está vacío" según su promesa, nunca
+  // derivado de un `catch` compartido. El sello del cierre (ADR-050) tendrá su
+  // propio panel.
   let preservacionState = {
     status: "idle", // idle|loading|loaded — solo gatilla loadPreservacion() una vez
-    aip: { status: "idle", data: null, errorMsg: null },
+    desactivada: false,
     eventos: { status: "idle", items: [], errorMsg: null },
   };
 
@@ -573,33 +565,13 @@
     if (preservacionState.status !== "idle") return;
     preservacionState = {
       status: "loading",
-      aip: { status: "loading", data: null, errorMsg: null },
+      desactivada: false,
       eventos: { status: "loading", items: [], errorMsg: null },
     };
-    // AREA-12-04: primero el estado de INSTANCIA. Con la preservación apagada
-    // el 404 neutro del AIP («sin AIP, o sin visibilidad») hacía pasar por
-    // normal que nada se empaqueta jamás. Solo `enabled === false` lo apaga: si
-    // la consulta falla o no responde con ese campo, se sigue como antes (el
-    // AIP decide) — un fallo del estado no inventa «desactivada».
-    const estado = await fetch("/expedientes/api/preservacion-estado")
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
-    const desactivada = estado?.enabled === false;
-
-    const [aipRes, eventosRes] = await Promise.allSettled([
-      desactivada
-        ? Promise.reject({ desactivada: true })
-        : fetch(`/expedientes/${expediente.id}/api/aip`).then(async (r) => {
-            const d = await r.json().catch(() => ({}));
-            // C1 (revisión UX): el proxy retransmite el status real del backend
-            // (`res.status`) — se conserva aquí para distinguir el 404 NEUTRO
-            // (sin AIP / sin visibilidad, ver archive_service.py get_aip) de un
-            // fallo real (5xx, red). Antes CUALQUIER !ok pasaba por `error`, así
-            // que el caso normal (todavía no hay AIP) se presentaba como fallo
-            // del sistema y la rama honesta "empty" quedaba inalcanzable.
-            if (!r.ok) throw { ...d, status: r.status };
-            return d;
-          }),
+    // AREA-12-04: el estado de INSTANCIA. Solo `enabled === false` lo apaga: si
+    // la consulta falla o no responde con ese campo, no se inventa «desactivada».
+    const [estadoRes, eventosRes] = await Promise.allSettled([
+      fetch("/expedientes/api/preservacion-estado").then((r) => (r.ok ? r.json() : null)),
       fetch(`/expedientes/${expediente.id}/api/preservacion-eventos`).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw d;
@@ -608,21 +580,7 @@
     ]);
     preservacionState = {
       status: "loaded",
-      aip:
-        aipRes.status === "fulfilled"
-          ? { status: "loaded", data: aipRes.value, errorMsg: null }
-          : aipRes.reason?.desactivada
-            ? { status: "desactivada", data: null, errorMsg: null }
-            : aipRes.reason?.status === 404
-              ? { status: "empty", data: null, errorMsg: null }
-              : {
-                  status: "error",
-                  data: null,
-                  errorMsg: mensajeError(
-                    aipRes.reason,
-                    "No se pudo cargar el paquete de preservación (AIP).",
-                  ),
-                },
+      desactivada: estadoRes.status === "fulfilled" && estadoRes.value?.enabled === false,
       eventos:
         eventosRes.status === "fulfilled"
           ? {
@@ -863,16 +821,6 @@
     return String(value)
       .replace(/_/g, " ")
       .replace(/^./, (c) => c.toUpperCase());
-  }
-  const AIP_ESTADO_LABELS = {
-    completo: "Completo",
-    pendiente: "Pendiente",
-    en_proceso: "En proceso",
-    error: "Error",
-  };
-  /** @param {string} estado */
-  function aipEstadoLabel(estado) {
-    return AIP_ESTADO_LABELS[estado] ?? humanize(estado);
   }
   const PREMIS_RESULTADO_LABELS = {
     success: "Correcto",
@@ -1887,7 +1835,7 @@
     </div>
 
     <!-- -----------------------------------------------------------------------
-         Panel — Preservación (E10: AIP + eventos PREMIS)
+         Panel — Preservación (E10: eventos PREMIS)
          ----------------------------------------------------------------------- -->
     <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
     <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
@@ -1903,67 +1851,18 @@
         <Loader label="Cargando información de preservación…" />
       {:else}
         <div class="exp-panel__grid">
-          <Card>
-            <h2 slot="header" class="op-card-title">Paquete de preservación (AIP)</h2>
-            {#if preservacionState.aip.status === "desactivada"}
+          {#if preservacionState.desactivada}
+            <Card>
+              <h2 slot="header" class="op-card-title">Preservación</h2>
               <!-- AREA-12-04: estado de INSTANCIA (`PRESERVATION_ENABLED`), no del
                    expediente — decirlo no abre oráculo no-read-up. -->
               <EmptyState
                 icon="fas fa-power-off"
                 title="Preservación desactivada"
-                description="La preservación está desactivada en esta instalación (PRESERVATION_ENABLED): no se empaquetan AIP ni se sellan artefactos. Pida a quien administra la instalación que la active."
+                description="La preservación está desactivada en esta instalación (PRESERVATION_ENABLED): no se sellan artefactos. Pida a quien administra la instalación que la active."
               />
-            {:else if preservacionState.aip.status === "error"}
-              <EmptyState
-                icon="fas fa-exclamation-circle"
-                title="No se pudo cargar el AIP"
-                description={preservacionState.aip.errorMsg}
-              />
-            {:else if preservacionState.aip.status === "empty" || preservacionState.aip.status === "idle"}
-              <!-- C1 (revisión UX): el 404 de GET /expedientes/{id}/aip es NEUTRO
-                   (archive_service.py get_aip) — cubre "sin AIP empaquetado
-                   todavía" Y "sin visibilidad sobre este expediente" con la
-                   misma forma, a propósito (no-read-up, RF-SEG-08). No se
-                   afirma categóricamente que el AIP no existe. -->
-              <EmptyState
-                icon="fas fa-box-archive"
-                title="Sin AIP empaquetado"
-                description="Este expediente no tiene un paquete de preservación generado, o usted no tiene visibilidad sobre él. Si el almacén ya lo empaquetó y la respuesta se perdió, el sistema lo reconoce y lo registra solo en la siguiente pasada de conciliación (no es un error del documento)."
-              />
-            {:else}
-              {@const aip = preservacionState.aip.data}
-              <dl class="exp-meta-list">
-                <div class="exp-meta-list__item">
-                  <dt>Estado</dt>
-                  <dd>
-                    <StatusChip
-                      status={aip.estado === "completo" ? "success" : "warning"}
-                      label={aipEstadoLabel(aip.estado)}
-                    />
-                  </dd>
-                </div>
-                <div class="exp-meta-list__item">
-                  <dt>Documentos</dt>
-                  <dd>{aip.num_documentos}</dd>
-                </div>
-                <div class="exp-meta-list__item">
-                  <dt>Generado</dt>
-                  <dd>{fmtDatetime(aip.created_at)}</dd>
-                </div>
-                <div class="exp-meta-list__item">
-                  <dt>SHA-256 (AIP)</dt>
-                  <dd class="exp-indice-hash">{aip.aip_sha256}</dd>
-                </div>
-                {#if aip.indice_sha256}
-                  <div class="exp-meta-list__item">
-                    <dt>SHA-256 (índice)</dt>
-                    <dd class="exp-indice-hash">{aip.indice_sha256}</dd>
-                  </div>
-                {/if}
-              </dl>
-              <AipVersiones versiones={aip.versiones} />
-            {/if}
-          </Card>
+            </Card>
+          {/if}
 
           <Card>
             <h2 slot="header" class="op-card-title">

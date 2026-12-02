@@ -157,10 +157,9 @@ _SEARCH_OBJECT_REF = "listado"
 
 
 def _expediente_not_found(expediente_id: uuid.UUID) -> HTTPException:
-    """Cuerpo 404 NEUTRO, reutilizado por `get_expediente`/`get_aip` — misma
-    forma exacta para "no existe", "existe pero por encima del clearance del
-    llamante" y (en `get_aip`) "es visible pero no tiene AIP empaquetado
-    todavía": ningún camino de denegación/ausencia es distinguible de otro
+    """Cuerpo 404 NEUTRO, reutilizado por `get_expediente`/`get_seals` — misma
+    forma exacta para "no existe" y "existe pero por encima del clearance del
+    llamante": ningún camino de denegación/ausencia es distinguible de otro
     (no-read-up, RF-SEG-08)."""
     return HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
@@ -826,37 +825,23 @@ class ArchiveService:
         except Exception:  # noqa: BLE001 — auditoría best-effort
             logger.warning("audit.append (expediente_exportado) failed", exc_info=True)
 
-    async def get_aip(
+    async def get_seals(
         self,
         expediente_id: uuid.UUID,
         user_id: uuid.UUID | None = None,
         canal: str = "system",
-    ) -> dict:
-        """Lectura mediada del AIP de preservación digital (E10 Increment C,
-        cierre del no-read-up en `GET /preservacion/aip/{id}` de
-        storage-service, RF-SEG-08). storage-service no modela
-        `nivel_seguridad` sobre `aip` (solo conoce `expediente_id` como
-        string libre, ver `services/docuboto/migrations/tenant/310_aip.sql`) —
-        archive-service SÍ conoce la clasificación VIGENTE del expediente, así
-        que resuelve el clearance del llamante y confirma visibilidad ANTES de
-        mediar la llamada a storage-service, mismo criterio no-read-up que
-        `get_expediente` (nunca la clasificación cacheada/denormalizada — la
-        VIGENTE, resuelta en cada lectura).
+    ) -> list[dict]:
+        """Lectura mediada de los sellos del expediente (ADR-050 §1): el del cierre y
+        los que vengan después. storage no modela `nivel_seguridad`; archive resuelve
+        el clearance VIGENTE del llamante y confirma visibilidad ANTES de pedir los
+        sellos, mismo criterio no-read-up que `get_expediente`.
 
-        `expediente_id` (el UUID de este servicio) se pasa a storage-service
-        como `str(expediente.id)` — ver el docstring de
-        `app.clients.storage_api.get_aip` para el contrato de ese string
-        con un futuro empaquetador.
-
-        404 NEUTRO (`_expediente_not_found`) en los dos caminos de
-        denegación/ausencia: expediente inexistente o por encima del
-        clearance del llamante, Y expediente visible pero SIN AIP empaquetado
-        todavía — misma forma de respuesta en ambos, para que no exista un
-        oráculo de "¿hay un AIP para este expediente clasificado?". Un fallo
-        de storage-service (red, timeout, HTTP inesperado) es ortogonal a la
-        autorización y se traduce a 503, no a un 404 que confundiría "no
-        autorizado" con "servicio caído".
-        """
+        404 NEUTRO (`_expediente_not_found`) si el expediente no existe o está por
+        encima del clearance del llamante. Una lista vacía es una respuesta legítima
+        (expediente abierto, sin sello todavía). Un fallo del almacén es ortogonal a la
+        autorización y se traduce a 503. La lectura exitosa deja pista de acceso
+        (`archive.seals_viewed`, RF-BUS-10): el sello divulga el inventario documental
+        del expediente."""
         max_clearance = await self._repo.caller_clearance(user_id)
         expediente = await self._repo.get_expediente_by_id(
             expediente_id, max_clearance=max_clearance
@@ -867,10 +852,12 @@ class ArchiveService:
         from storage import api as storage_api  # perezoso, mismo patrón que index_service.py
 
         try:
-            aip = await storage_api.get_aip(
-                tenant_slug=self._tenant_slug, expediente_id=str(expediente.id)
+            sellos = await storage_api.get_seals(
+                tenant_slug=self._tenant_slug,
+                owner_type="expediente",
+                owner_id=str(expediente.id),
             )
-        except storage_api.StorageError as exc:
+        except Exception as exc:  # noqa: BLE001 — cualquier fallo del almacén es un 503
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail={
@@ -879,64 +866,15 @@ class ArchiveService:
                     "status": 503,
                 },
             ) from exc
-        if aip is None:
-            raise _expediente_not_found(expediente_id)
-        # Pista de acceso a material clasificado (RF-BUS-10; Ley 594/2000 art. 22):
-        # la lectura del AIP divulga el inventario documental completo del
-        # expediente — se audita como acceso fuerte, gemelo de `_audit_read_access`
-        # pero con acción propia para distinguirla de la lectura del metadato.
-        await self._audit_aip_access(expediente.code, user_id=user_id, canal=canal)
-        from archive.repositories.aip_repository import AipRepository  # perezoso (C-6)
+        await self._audit_seals_access(expediente.code, user_id=user_id, canal=canal)
+        return sellos
 
-        versiones = await AipRepository(self._conn).list_versiones(expediente.id)
-        return {**aip, "versiones": [dict(v) for v in versiones]}
-
-    async def reintentar_aip(
-        self, expediente_id: uuid.UUID, *, actor: str, user_id: uuid.UUID | None
-    ) -> dict:
-        """Reintento MANUAL del empaquetado de un AIP `agotado` (AREA-07-14).
-
-        El job solo lo pasa a `agotado` tras `indice_reconciliation_max_intentos`; sin
-        esta ruta el AIP de un expediente quedaba sin empaquetar para siempre salvo
-        tocar la base. UPDATE gateado en el WHERE por estado y por clearance
-        (`AipRepository.reintentar_manual`) y asiento `archive.aip_reintento_manual` en
-        la MISMA transacción. 404 neutro si no aplica por cualquier causa: expediente
-        inexistente o por encima del clearance, AIP que no está `agotado`."""
-        from archive.repositories.aip_repository import AipRepository
-
-        max_clearance = await self._repo.caller_clearance(user_id)
-        async with self._conn.transaction():
-            fila = await AipRepository(self._conn).reintentar_manual(
-                expediente_id, max_clearance=max_clearance
-            )
-            if fila is None:
-                raise _expediente_not_found(expediente_id)
-            code = await self._conn.fetchval(
-                "SELECT code FROM expedientes WHERE id = $1", expediente_id
-            )
-            await audit.append(
-                self._conn,
-                tenant_slug=self._tenant_slug,
-                service=_SERVICE,
-                action="archive.aip_reintento_manual",
-                object_type="expediente_aip",
-                object_ref=code or str(expediente_id),
-                actor=actor,
-                payload={
-                    "expediente_id": str(expediente_id),
-                    "intentos_previos": fila["intentos_previos"],
-                    "error_previo": fila["error_previo"],
-                },
-                canal=audit.CANAL_PETICION,
-            )
-        return {"expediente_id": fila["expediente_id"], "estado": fila["estado"]}
-
-    async def _audit_aip_access(
+    async def _audit_seals_access(
         self, code: str, *, user_id: uuid.UUID | None, canal: str
     ) -> None:
-        """Pista de acceso al AIP (RF-BUS-10) — gemelo de `_audit_read_access`
-        con acción `archive.aip_consultado`. Best-effort y gated por canal/actor
-        real; sin actor real (canal 'system' o `user_id is None`) no escribe."""
+        """Pista de acceso a los sellos (RF-BUS-10) — gemelo de `_audit_read_access`
+        con acción `archive.seals_viewed`. Best-effort y gated por canal/actor real;
+        sin actor real (canal 'system' o `user_id is None`) no escribe."""
         if canal not in _CANALES_AUDITABLES or user_id is None:
             return
         try:
@@ -944,14 +882,14 @@ class ArchiveService:
                 self._conn,
                 tenant_slug=self._tenant_slug,
                 service=_SERVICE,
-                action="archive.aip_consultado",
+                action="archive.seals_viewed",
                 object_type="expediente",
                 object_ref=code,
                 actor=str(user_id),
                 canal=canal,
             )
         except Exception:  # noqa: BLE001 — best-effort: nunca 500 por auditoría.
-            logger.warning("audit.append (aip_consultado) failed", exc_info=True)
+            logger.warning("audit.append (seals_viewed) failed", exc_info=True)
 
     async def get_eventos_preservacion(
         self,
@@ -966,25 +904,17 @@ class ArchiveService:
         (solo conoce `object_ref` como string libre) — archive-service SÍ
         conoce la clasificación VIGENTE del expediente, así que resuelve el
         clearance del llamante y confirma visibilidad ANTES de mediar la
-        llamada a storage-service, mismo criterio no-read-up que `get_aip`
+        llamada a storage-service, mismo criterio no-read-up que `get_seals`
         (nunca la clasificación cacheada/denormalizada — la VIGENTE, resuelta
         en cada lectura).
 
         `expediente_id` (el UUID de este servicio) se pasa a storage-service
         como `object_ref=str(expediente.id)` — ver el docstring de
-        `app.clients.storage_api.list_events`: el filtro es exacto, los
-        eventos keyed por `file_id`/`aip` id de ese expediente NO se incluyen
-        en este MVP (refinamiento semántico diferido, no inventar un join a
-        los file_ids).
+        `storage.api.list_events`: el filtro es exacto.
 
         404 NEUTRO (`_expediente_not_found`) si el expediente no existe o
-        está por encima del clearance del llamante — a diferencia de
-        `get_aip`, NO hay un tercer caso "visible pero sin eventos": una
-        lista vacía es una respuesta legítima (200), no un 404, porque
-        "expediente sin actividad de preservación todavía" no es indistinguible
-        de "no autorizado" del mismo modo que "sin AIP empaquetado" (el AIP es
-        una operación explícita y rara; los eventos son una traza continua).
-        Un fallo de storage-service (red, timeout, HTTP inesperado) es
+        está por encima del clearance del llamante; una lista vacía es una
+        respuesta legítima (200), no un 404. Un fallo de storage-service (red, timeout, HTTP inesperado) es
         ortogonal a la autorización y se traduce a 503.
         """
         max_clearance = await self._repo.caller_clearance(user_id)
@@ -994,7 +924,7 @@ class ArchiveService:
         if expediente is None:
             raise _expediente_not_found(expediente_id)
 
-        from storage import api as storage_api  # perezoso, mismo patrón que get_aip
+        from storage import api as storage_api  # perezoso, mismo patrón que get_seals
 
         # AREA-07-15: los eventos de preservación NO cuelgan todos del expediente —
         # la validación PDF/A y las migraciones de formato van por `file_id`. Antes solo
@@ -1019,7 +949,7 @@ class ArchiveService:
             ) from exc
         # Pista de acceso a material clasificado (RF-BUS-10; Ley 594/2000 art. 22):
         # la lectura de los eventos divulga actividad de preservación del
-        # expediente — se audita como acceso, gemelo de `_audit_aip_access`
+        # expediente — se audita como acceso, gemelo de `_audit_seals_access`
         # pero con acción propia.
         await self._audit_eventos_access(expediente.code, user_id=user_id, canal=canal)
         return eventos
@@ -1027,16 +957,11 @@ class ArchiveService:
     async def _object_refs_preservacion(
         self, expediente: Expediente, max_clearance: int
     ) -> list[str]:
-        """`object_ref` de los eventos PREMIS que pertenecen al expediente: él mismo, su
-        AIP (`aip_worm_object_id`) y los `file_id` de los anexos de sus radicados VIGENTES
+        """`object_ref` de los eventos PREMIS que pertenecen al expediente: él mismo y
+        los `file_id` de los anexos de sus radicados VIGENTES
         visibles para el llamante. Fail-closed ante document-service caído: una lista
         parcial presentada como completa sería peor que un 503."""
-        from archive.repositories.aip_repository import AipRepository
-
         refs: list[str] = [str(expediente.id)]
-        aip_id = await AipRepository(self._conn).get_aip_object_id(expediente.id)
-        if aip_id is not None:
-            refs.append(str(aip_id))
         vigentes = [r.radicado_id for r in expediente.radicados if r.estado == "vinculado"]
         try:
             anexos = await document_api.fetch_anexos(
@@ -1064,7 +989,7 @@ class ArchiveService:
         self, code: str, *, user_id: uuid.UUID | None, canal: str
     ) -> None:
         """Pista de acceso a los eventos de preservación (RF-BUS-10) — gemelo
-        de `_audit_aip_access` con acción `archive.preservacion_eventos_consultados`.
+        de `_audit_seals_access` con acción `archive.preservacion_eventos_consultados`.
         Best-effort y gated por canal/actor real; sin actor real (canal
         'system' o `user_id is None`) no escribe."""
         if canal not in _CANALES_AUDITABLES or user_id is None:
@@ -3127,7 +3052,7 @@ class ArchiveService:
         NORMAL en fondo acumulado, no un error (D4.4): se devuelve tal cual,
         sin redondear hacia adelante. El clamp de `retain_until`
         (no fijar retención WORM si `retain_until <= now()`) es del
-        Increment 3 (ruta AIP/WORM), NO de este método -- aquí solo se
+        sellado (ADR-050), NO de este método -- aquí solo se
         declara la fecha, no se cablea Object-Lock."""
         serie = await self._repo.get_trd_serie_by_id(serie_id)
         if serie is None:
@@ -4942,8 +4867,8 @@ class ArchiveService:
            aguas arriba.
         3. El **instrumento congelado la gobierna** (ADR-025 D5), el mismo
            predicado del gate.
-        4. Su **candado WORM ya expiró**. Es el máximo de los tres que puede
-           tener (índice, acta, AIP): mientras uno siga vigente el borrado es
+        4. Su **candado ya expiró**. Es el máximo de los que puede tener
+           (sellos del expediente, acta): mientras uno siga vigente el borrado es
            físicamente imposible en modo COMPLIANCE, y un lote que se acepta y
            luego no se puede ejecutar es la peor de las dos respuestas.
         5. **No está ya en otro lote** vivo.
@@ -4961,7 +4886,24 @@ class ArchiveService:
         candidatos = await self._repo.list_candidatos_eliminacion(
             expediente_ids, max_clearance=clearance
         )
-        por_id = {c["id"]: c for c in candidatos}
+        # El candado efectivo es el MÁXIMO del acta (WORM, de archive) y de los
+        # sellos del expediente (ADR-050, de storage): un pendiente ya tiene su fecha.
+        from storage import api as storage_api
+
+        sellos = await storage_api.seal_retention_by_owner(
+            tenant_slug=self._tenant_slug,
+            owner_type="expediente",
+            owner_ids=[str(c["id"]) for c in candidatos],
+        )
+        por_id: dict[uuid.UUID, dict] = {}
+        for c in candidatos:
+            candidato = dict(c)
+            sello = sellos.get(str(c["id"]))
+            if sello is not None and (
+                candidato["worm_retain_until"] is None or candidato["worm_retain_until"] < sello
+            ):
+                candidato["worm_retain_until"] = sello
+            por_id[c["id"]] = candidato
         prestadas = await FisicoRepository(
             self._conn, self._tenant_slug
         ).unidades_prestadas_de_expedientes(list(por_id))
