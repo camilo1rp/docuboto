@@ -201,9 +201,7 @@ async def test_pendientes_renovacion_incluye_las_firmas_personales_con_su_tipo()
         "worm_renovacion_ultimo_error": "worm_no_confirmado",
     }
     with (
-        patch("archive.services.index_service.IndexRepository.list_worm_renovacion_visibilidad", new=AsyncMock(return_value=[])),
         patch("archive.services.index_service.TransferenciaRepository.list_worm_renovacion_visibilidad", new=AsyncMock(return_value=[])),
-        patch("archive.services.index_service.AipRepository.list_worm_renovacion_visibilidad", new=AsyncMock(return_value=[])),
         patch(
             "archive.services.index_service.TransferenciaRepository.list_firma_personal_renovacion_visibilidad",
             new=AsyncMock(return_value=[fila]),
@@ -245,9 +243,7 @@ async def test_el_job_renueva_las_firmas_con_su_propio_lock_y_lo_libera() -> Non
     with (
         patch("archive.jobs.indice_reconciliation.get_pool", return_value=_pool()),
         patch("archive.jobs.indice_reconciliation.acquire_tenant", fake),
-        patch("archive.jobs.indice_reconciliation.IndexRepository.list_worm_renovacion_pending", new=AsyncMock(return_value=[])),
         patch("archive.jobs.indice_reconciliation.TransferenciaRepository.list_worm_renovacion_pending", new=AsyncMock(return_value=[])),
-        patch("archive.jobs.indice_reconciliation.AipRepository.list_worm_renovacion_pending", new=AsyncMock(return_value=[])),
         patch(
             "archive.jobs.indice_reconciliation.TransferenciaRepository.list_firma_personal_renovacion_pending",
             new=AsyncMock(return_value=[fila]),
@@ -269,7 +265,7 @@ async def test_el_job_renueva_las_firmas_con_su_propio_lock_y_lo_libera() -> Non
 @pytest.mark.asyncio
 async def test_el_lock_de_las_firmas_ocupado_no_bloquea_los_otros_ejes() -> None:
     conn = _conn()
-    conn.fetchval.side_effect = [True, True, True, False]  # índice, acta, AIP libres; firmas ocupado
+    conn.fetchval.side_effect = [True, False, True]  # acta libre; firmas ocupado; constancias libre
 
     @asynccontextmanager
     async def fake(slug: str):
@@ -279,11 +275,9 @@ async def test_el_lock_de_las_firmas_ocupado_no_bloquea_los_otros_ejes() -> None
     with (
         patch("archive.jobs.indice_reconciliation.get_pool", return_value=_pool()),
         patch("archive.jobs.indice_reconciliation.acquire_tenant", fake),
-        patch("archive.jobs.indice_reconciliation.IndexRepository.list_worm_renovacion_pending", new=AsyncMock(return_value=[])) as i,
-        patch("archive.jobs.indice_reconciliation.TransferenciaRepository.list_worm_renovacion_pending", new=AsyncMock(return_value=[])),
-        patch("archive.jobs.indice_reconciliation.AipRepository.list_worm_renovacion_pending", new=AsyncMock(return_value=[])),
+        patch("archive.jobs.indice_reconciliation.TransferenciaRepository.list_worm_renovacion_pending", new=AsyncMock(return_value=[])) as a,
         patch("archive.jobs.indice_reconciliation.TransferenciaRepository.list_firma_personal_renovacion_pending", new=listar),
     ):
         await indice_reconciliation.run_once_worm_renovacion()
-    i.assert_awaited_once()
+    a.assert_awaited_once()
     listar.assert_not_awaited()

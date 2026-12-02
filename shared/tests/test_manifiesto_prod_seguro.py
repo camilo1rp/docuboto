@@ -79,8 +79,8 @@ def test_toda_credencial_es_obligatoria_y_sin_defecto() -> None:
     for nombre, op in _REF.findall(texto):
         if _CRED.search(nombre):
             ops.setdefault(nombre, set()).add(op or None)
-    # 16 desde ADR-049 (se fue la contraseña del almacén de eventos con su contenedor).
-    assert len(ops) >= 16, f"solo {len(ops)} credenciales detectadas: guardián ciego"
+    # 14 desde ADR-050 PR 2b (se fue el almacén secundario de la réplica del AIP).
+    assert len(ops) >= 14, f"solo {len(ops)} credenciales detectadas: guardián ciego"
     con_defecto = sorted(n for n, o in ops.items() if o & {":-", "-"} and n not in DEFECTO_DECLARADO)
     sin_obligatoria = sorted(
         n for n, o in ops.items() if ":?" not in o and n not in DEFECTO_DECLARADO

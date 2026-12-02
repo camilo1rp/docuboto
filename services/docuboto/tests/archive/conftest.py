@@ -526,6 +526,20 @@ REGISTRAR_FIXITY_PREMIS_REAL = _TransferenciaService.registrar_fixity_premis
 
 
 @pytest.fixture(autouse=True)
+def _sin_sellos_en_unidad(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Las pruebas unitarias no tienen base: el candado de los sellos del expediente
+    (ADR-050, `storage_api.seal_retention_by_owner`) se resuelve como «sin sellos».
+    Las de integración usan el de verdad; una prueba que quiera un sello lo parchea."""
+    if request.node.get_closest_marker("integration"):
+        yield
+        return
+    from storage import api as storage_api
+
+    with patch.object(storage_api, "seal_retention_by_owner", AsyncMock(return_value={})):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _fixity_premis_doble() -> Iterator[AsyncMock]:
     doble = AsyncMock(return_value="registrado")
     with patch.object(_TransferenciaService, "registrar_fixity_premis", doble):
@@ -543,36 +557,6 @@ def _firma_personal_worm_doble() -> Iterator[AsyncMock]:
     doble = AsyncMock(return_value="protegido")
     with patch.object(_TransferenciaService, "proteger_worm_firma_personal", doble):
         yield doble
-
-
-# B10 §8: el cableado del AIP consulta a signature-service por el XML VIGENTE del índice (si el
-# ArchiveTimeStamp se renovó). Por defecto «sin renovación» (None = se conserva el original) y sin
-# red; `tests/test_aip_wiring_artefacto_vigente.py` lo sustituye para probar el cambio.
-@pytest.fixture(autouse=True)
-def _artefacto_vigente_doble() -> Iterator[AsyncMock]:
-    doble = AsyncMock(return_value=None)
-    with patch("signature.api.artefacto_vigente", doble):
-        yield doble
-
-
-# C-6 (ADR-042): el cableado del AIP resuelve el vigente en TRI-ESTADO y calcula la huella del
-# índice embebido. Por defecto «sin renovación» y una huella fija, sin red; las pruebas que
-# ejercen el cambio (`test_c6_*`, `test_aip_wiring_artefacto_vigente`) los sustituyen.
-@pytest.fixture(autouse=True)
-def _aip_c6_dobles() -> Iterator[None]:
-    from signature import api as signature_api
-
-    with (
-        patch(
-            "signature.api.resolver_artefacto_vigente",
-            AsyncMock(return_value=signature_api.SIN_RENOVACION),
-        ),
-        patch(
-            "archive.services.aip_wiring_service._huella_indice_original",
-            AsyncMock(return_value="a" * 64),
-        ),
-    ):
-        yield
 
 
 @pytest.fixture(autouse=True)

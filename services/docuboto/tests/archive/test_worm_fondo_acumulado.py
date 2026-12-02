@@ -8,7 +8,7 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 
-"""AREA-06-04 (ADR-026 Inc.3, D4) enmendada por ADR-043 (C-5 / C7): el CONTENIDO (índice, AIP) de
+"""AREA-06-04 (ADR-026 Inc.3, D4) enmendada por ADR-043 (C-5 / C7): el CONTENIDO (el sello del cierre: índice y anexos) de
 un fondo acumulado cuyo calendario ya venció NO recibe un COMPLIANCE de `hoy + margen`
 (irreversible sobre documentación vencida) sino `RetencionDiferida`: legal hold
 `valoracion_pendiente` y ninguna retención hasta que el Comité valore la TVD. El ACTA es un
@@ -33,7 +33,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from archive.services.aip_wiring_service import AipWiringService
 from archive.services.index_service import IndexService
 from archive.services.retention_math import RetencionDiferida, base_worm
 from archive.services.transferencia_service import TransferenciaService
@@ -73,16 +72,12 @@ def _repo(exp, *, gestion: int, central: int) -> MagicMock:
 
 
 async def _resolver(nombre: str, exp, *, gestion: int, central: int):
-    """Invoca uno de los TRES resolutores de protección inicial con el mismo expediente."""
+    """Invoca uno de los resolutores de protección inicial con el mismo expediente."""
     repo = _repo(exp, gestion=gestion, central=central)
     if nombre == "indice":
         svc = IndexService(MagicMock(), "demo")
         svc._archive = repo
         return await svc._resolve_worm_retention(exp.id)
-    if nombre == "aip":
-        svc2 = AipWiringService(MagicMock(), "demo")
-        svc2._archive = repo
-        return await svc2._resolve_aip_retention(exp)
     svc3 = TransferenciaService(MagicMock(), "demo")
     svc3._archive = repo
     return await svc3._resolve_worm_retention_acta(
@@ -91,7 +86,7 @@ async def _resolver(nombre: str, exp, *, gestion: int, central: int):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("resolutor", ["indice", "aip"])
+@pytest.mark.parametrize("resolutor", ["indice"])
 async def test_fondo_vencido_hace_30_anios_se_difiere_a_la_valoracion(resolutor: str) -> None:
     exp = _exp(extrema=HOY.replace(year=HOY.year - 30))
     with patch(_RESOLVER, new=AsyncMock(return_value=RetencionDiferida())) as asegurar:
@@ -104,7 +99,7 @@ async def test_fondo_vencido_hace_30_anios_se_difiere_a_la_valoracion(resolutor:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("resolutor", ["indice", "aip"])
+@pytest.mark.parametrize("resolutor", ["indice"])
 async def test_fondo_vencido_propaga_la_falla_del_hold_en_vez_de_proteger_sin_el(
     resolutor: str,
 ) -> None:
@@ -132,7 +127,7 @@ async def test_el_acta_de_un_fondo_vencido_conserva_retencion_por_calendario_con
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("resolutor", ["indice", "aip", "acta"])
+@pytest.mark.parametrize("resolutor", ["indice", "acta"])
 async def test_fondo_con_calendario_vigente_usa_la_fecha_extrema(resolutor: str) -> None:
     """Control positivo: si fecha_extrema_final + total cae por encima del margen, el contenido
     sigue el calendario NATURAL (COMPLIANCE con base en la fecha extrema; no se difiere nada).
@@ -152,7 +147,7 @@ async def test_fondo_con_calendario_vigente_usa_la_fecha_extrema(resolutor: str)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("resolutor", ["indice", "aip", "acta"])
+@pytest.mark.parametrize("resolutor", ["indice", "acta"])
 async def test_expediente_corriente_sigue_usando_el_cierre(resolutor: str) -> None:
     exp = _exp(origen="corriente", extrema=None)
     resuelto = await _resolver(resolutor, exp, gestion=2, central=3)
@@ -164,7 +159,7 @@ async def test_expediente_corriente_sigue_usando_el_cierre(resolutor: str) -> No
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("resolutor", ["indice", "aip"])
+@pytest.mark.parametrize("resolutor", ["indice"])
 async def test_fondo_sin_fecha_extrema_final_sigue_fail_closed(resolutor: str) -> None:
     """El CHECK de la base lo impide, pero el resolutor no lo da por supuesto. El acta queda
     fuera a propósito (ADR-043): su base es el acto (`firmado_at`), no la fecha extrema."""
@@ -179,18 +174,15 @@ async def test_el_acta_no_depende_de_la_fecha_extrema_del_fondo() -> None:
 
 @pytest.mark.asyncio
 async def test_renovacion_ct_ya_no_excluye_al_fondo_acumulado() -> None:
-    """Los tres resolutores de RENOVACIÓN (ventana rodante desde hoy) tampoco devuelven
+    """Los resolutores de RENOVACIÓN (ventana rodante desde hoy) tampoco devuelven
     `None` para un fondo."""
     exp = _exp()
     repo = _repo(exp, gestion=0, central=10)
     idx = IndexService(MagicMock(), "demo")
     idx._archive = repo
-    aip = AipWiringService(MagicMock(), "demo")
-    aip._archive = repo
     acta = TransferenciaService(MagicMock(), "demo")
     acta._archive = repo
     assert await idx._resolve_ct_retencion_anios(exp.id) == 10
-    assert await aip._resolve_ct_retencion_anios(exp.id) == 10
     assert await acta._resolve_ct_retencion_anios_acta(exp.id) == 10
 
 

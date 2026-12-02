@@ -58,7 +58,7 @@ async def _verificar(minio, *, modo="COMPLIANCE", hasta=HASTA):
     await verificar_retencion_aplicada(
         minio,
         "bucket-worm",
-        "aip/expediente/indice.xml",
+        "worm/expediente/indice.xml",
         version_id="v1",
         modo_esperado=modo,
         hasta_esperado=hasta,

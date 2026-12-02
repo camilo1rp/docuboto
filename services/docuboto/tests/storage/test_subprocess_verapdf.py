@@ -25,7 +25,6 @@ Complementa (sin duplicar):
     carril normal de `pytest -q`.
   - `test_pdfa_factory.py`: `_resolve_verapdf_binary`/`get_pdfa_validator`
     (validación de la ruta del binario, degradación a stub).
-  - `test_aip_pdfa.py`: wiring end-to-end del empaquetado del AIP.
 """
 
 from __future__ import annotations

@@ -38,7 +38,7 @@ const sesion = (adminNivel) =>
 
 const FILA = {
   firma_id: "f-1",
-  objeto_tipo: "aip",
+  objeto_tipo: "acta_transferencia",
   objeto_id: "EXP-001",
   objeto_reservado: false,
   ordinal: 2,
@@ -117,7 +117,7 @@ describe("/admin/preservacion — pestaña Sellos de archivo", () => {
     render(PreservacionPage, { props: { data: data(sellos()) } });
     await fireEvent.click(screen.getByRole("tab", { name: /Sellos de archivo/ }));
     expect(screen.getByText("Reservado")).toBeInTheDocument();
-    expect(screen.getByText(/Paquete AIP · EXP-001/)).toBeInTheDocument();
+    expect(screen.getByText(/Acta de transferencia · EXP-001/)).toBeInTheDocument();
     expect(screen.queryByText("EXP-001", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByText("Renovación rechazada: algoritmo_no_vigente")).toBeInTheDocument();
     expect(screen.getByText(/la TSA fue revocada/)).toBeInTheDocument();

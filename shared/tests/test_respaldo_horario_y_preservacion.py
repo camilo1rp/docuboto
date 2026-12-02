@@ -7,7 +7,7 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Respaldo horario dump-then-files y cubo de preservación fuera del servidor."""
+"""Respaldo horario dump-then-files y política del cubo de preservación."""
 
 from __future__ import annotations
 
@@ -16,12 +16,11 @@ import json
 import re
 from pathlib import Path
 
-from tests._compose import COMPOSE_PROD, RAIZ, servicios
+from tests._compose import RAIZ
 
 BACKUP = RAIZ / "infra" / "backup.sh"
 POLITICA = RAIZ / "infra" / "politica-s3-app.json"
 STORAGE_API = RAIZ / "services" / "docuboto" / "storage" / "api.py"
-REPLICA = RAIZ / "services" / "docuboto" / "storage" / "services" / "aip_replica_service.py"
 
 
 def _sin_comentarios(ruta: Path) -> str:
@@ -79,23 +78,7 @@ def test_la_descarga_lee_el_disco() -> None:
     for nombre in ("open_file_stream", "_read_bytes"):
         nombres = _nombres(_metodo(STORAGE_API, nombre))
         assert "blobs" in nombres, nombre
-        assert "get_minio" not in nombres and "_get_secondary_minio" not in nombres, nombre
-
-
-def test_la_replica_usa_el_mismo_cliente_minio() -> None:
-    texto = REPLICA.read_text(encoding="utf-8")
-    assert "from miniopy_async import Minio" in texto
-    assert "boto3" not in texto
-    nombres = _nombres(_metodo(REPLICA, "_get_secondary_minio"))
-    assert "Minio" in nombres
-
-
-def test_produccion_exige_el_almacen_secundario() -> None:
-    for nombre in ("app",):
-        entorno = servicios(COMPOSE_PROD)[nombre]["environment"]
-        valor = str(entorno["MINIO_SECONDARY_ENDPOINT"])
-        assert "${MINIO_SECONDARY_ENDPOINT:?" in valor, nombre
-        assert str(entorno["PRESERVATION_REPLICA_ENABLED"]) == "true", nombre
+        assert "get_minio" not in nombres, nombre
 
 
 def test_restore_para_el_proceso_unificado() -> None:

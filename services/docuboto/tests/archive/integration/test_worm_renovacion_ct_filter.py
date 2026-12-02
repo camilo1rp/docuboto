@@ -7,11 +7,10 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""E10 debt — renovación de retención WORM para series de disposición
-Conservación Total (CT) contra Postgres REAL: el invariante CENTRAL de este
-incremento es que el filtro CT vive EN LA CONSULTA SQL de
-`IndexRepository.list_worm_renovacion_pending`/
-`TransferenciaRepository.list_worm_renovacion_pending`
+"""E10 debt — renovación de retención para series de disposición Conservación
+Total (CT) contra Postgres REAL: el invariante CENTRAL es que el filtro CT vive EN
+LA CONSULTA SQL de `TransferenciaRepository.list_worm_renovacion_pending` (actas
+bajo WORM) y de `IndexRepository.ct_expedientes` (sellos del cierre, ADR-050)
 (`s.disposition = ANY($ct_codes)`) — una serie E/S/M NUNCA debe entrar al
 resultado, sin importar cuán próxima esté a vencer. Ese invariante NO se
 puede demostrar con mocks (un mock de repositorio no ejecuta el `WHERE` real)
@@ -19,12 +18,11 @@ puede demostrar con mocks (un mock de repositorio no ejecuta el `WHERE` real)
 no delegado (por accidente u omisión) al código Python que lo consume.
 
 También cubre la atomicidad marca<->asiento de
-`IndexService.renovar_worm_indice`/`TransferenciaService.renovar_worm_acta`
-contra BD real (commit conjunto).
+`TransferenciaService.renovar_worm_acta` contra BD real (commit conjunto) y que
+`run_once_seal_renovacion` renueve solo los sellos de expedientes CT.
 
-Compromiso (igual que el resto de `tests/integration/`): NO hay tráfico HTTP
-real a storage-service — `storage_api.renew_retention` se
-monkeypatchea a un `WormRenewalOutcome` fijo.
+Compromiso (igual que el resto de este directorio): `storage_api.renew_retention`,
+`list_seals_expiring` y `renew_seal` se monkeypatchean.
 """
 
 from __future__ import annotations
@@ -39,14 +37,12 @@ from orpycamcp_common.database import tenant_schema
 
 from archive.core.actor import Actor
 from archive.core.disposition import CT_DISPOSITION_CODES
-from archive.repositories.aip_repository import AipRepository
+from archive.jobs import indice_reconciliation
 from archive.repositories.index_repository import IndexRepository
 from archive.repositories.transferencia_repository import TransferenciaRepository
 from archive.schemas.archive import ExpedienteCreate, TrdSerieCreate
 from archive.schemas.transferencia import TransferenciaCreate
-from archive.services.aip_wiring_service import AipWiringService
 from archive.services.archive_service import ArchiveService
-from archive.services.index_service import IndexService
 from archive.services.transferencia_service import TransferenciaService
 from storage.api import WormRenewalOutcome
 
@@ -67,9 +63,8 @@ async def _seed_expediente_indice_firmado(
     """Expediente 'closed' con una serie TRD real (disposición
     PARAMETRIZABLE) y su índice vigente promovido a 'firmado' directamente
     (sin signature-service real, mismo atajo que
-    `test_indice_worm_atomicity.py::_seed_expediente_firmado`). Devuelve
-    ``(expediente_id, indice_row)`` -- SIN marcar `worm_protegido_at`
-    (ver `_mark_indice_protegido`)."""
+    `test_indice_seal_atomicity.py::_seed_expediente_firmado`). Devuelve
+    ``(expediente_id, indice_row)``."""
     schema = tenant_schema(slug)
     archive = ArchiveService(conn, slug)
     serie = await archive.create_trd_serie(
@@ -105,26 +100,6 @@ async def _seed_expediente_indice_firmado(
     )
     assert row is not None
     return created.id, row
-
-
-async def _mark_indice_protegido(
-    conn: asyncpg.Connection,
-    slug: str,
-    indice_id: uuid.UUID,
-    *,
-    retain_until: datetime,
-    agotado: bool = False,
-) -> None:
-    schema = tenant_schema(slug)
-    await conn.execute(
-        f'UPDATE "{schema}".expediente_indice SET worm_protegido_at = now(), '
-        "worm_object_id = $2, worm_retain_until = $3, worm_renovacion_agotado = $4 "
-        "WHERE id = $1",
-        indice_id,
-        uuid.uuid4(),
-        retain_until,
-        agotado,
-    )
 
 
 async def _seed_acta_firmada(
@@ -213,142 +188,73 @@ async def _mark_acta_protegido(
     )
 
 
-async def _seed_expediente_aip_empaquetado(
-    conn: asyncpg.Connection,
-    slug: str,
-    name: str,
-    *,
-    disposition: str = "CT",
-    archivo_gestion_years: int = 15,
-    archivo_central_years: int = 10,
-) -> uuid.UUID:
-    """Expediente 'closed' con una serie TRD real (disposición
-    PARAMETRIZABLE) y su AIP (`expediente_aip`, migración 033) marcado
-    'empaquetado' DIRECTAMENTE vía `AipRepository` -- mismo atajo que
-    `_seed_expediente_indice_firmado`/`_seed_acta_firmada`, sin invocar
-    `AipWiringService.intentar_empaquetar` (que exige un índice VIGENTE
-    firmado+protegido bajo WORM y document-service/storage-service reales,
-    fuera del alcance de ESTE incremento: solo interesa el estado FINAL
-    'empaquetado' del AIP para ejercitar la 5ª fase de RENOVACIÓN). Devuelve
-    `expediente_id` -- SIN poblar `worm_retain_until` (ver
-    `_mark_aip_protegido`)."""
-    archive = ArchiveService(conn, slug)
-    serie = await archive.create_trd_serie(
-        TrdSerieCreate(
-            code=f"CTP{uuid.uuid4().hex[:6]}",
-            name="itest serie AIP renovacion CT filter",
-            disposition=disposition,
-            archivo_gestion_years=archivo_gestion_years,
-            archivo_central_years=archivo_central_years,
-        ),
-        actor=None,
-    )
-    # ADR-025 (Increment 1): 'borrador' (DEFAULT nuevo) no gobierna el cierre
-    # de más abajo (D5); 'migrada' es el atajo de test correcto (D6).
-    await convalidate_for_test(conn, serie.id)
-    created = await archive.create_expediente(
-        payload=ExpedienteCreate(name=name, nivel_seguridad=1, trd_serie_id=serie.id),
-        opened_by=None,
-    )
-    await archive.close_expediente(created.id)
-
-    aip_repo = AipRepository(conn)
-    await aip_repo.get_or_create(created.id)
-    affected = await aip_repo.mark_empaquetado(
-        created.id, uuid.uuid4(), indice_file_id=uuid.uuid4(), indice_xml_sha256="c" * 64
-    )
-    assert affected == 1
-    return created.id
-
-
-async def _mark_aip_protegido(
-    conn: asyncpg.Connection,
-    slug: str,
-    expediente_id: uuid.UUID,
-    *,
-    retain_until: datetime,
-    agotado: bool = False,
-) -> None:
-    schema = tenant_schema(slug)
-    await conn.execute(
-        f'UPDATE "{schema}".expediente_aip SET worm_retain_until = $2, '
-        "worm_renovacion_agotado = $3 WHERE expediente_id = $1",
-        expediente_id,
-        retain_until,
-        agotado,
-    )
-
-
 _PRONTO_A_VENCER = datetime.now(tz=UTC) + timedelta(days=30)  # dentro de cualquier ventana razonable
 _LEJOS_DE_VENCER = datetime.now(tz=UTC) + timedelta(days=3650)  # 10 años -- fuera de la ventana
 
 
 # ---------------------------------------------------------------------------
-# (a) Filtro CT ESTRUCTURAL del índice -- una serie E/S/M NUNCA entra al
-# resultado, sin importar cuán próxima esté a vencer.
+# (a) Filtro CT ESTRUCTURAL de los sellos del cierre (ADR-050) -- una serie E/S/M
+# NUNCA se renueva, sin importar cuán próxima esté a vencer.
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.integration
-async def test_list_worm_renovacion_pending_indice_is_fail_closed_for_non_ct(
+async def test_ct_expedientes_is_fail_closed_for_non_ct(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     slug, conn = tenant_ctx
     repo = IndexRepository(conn)
 
-    ct_id, ct_row = await _seed_expediente_indice_firmado(conn, slug, "itest CT vence", disposition="CT")
-    await _mark_indice_protegido(conn, slug, ct_row["id"], retain_until=_PRONTO_A_VENCER)
-
-    e_id, e_row = await _seed_expediente_indice_firmado(conn, slug, "itest E vence", disposition="E")
-    await _mark_indice_protegido(conn, slug, e_row["id"], retain_until=_PRONTO_A_VENCER)
-
-    conserve_id, conserve_row = await _seed_expediente_indice_firmado(
+    ct_id, _ = await _seed_expediente_indice_firmado(conn, slug, "itest CT vence", disposition="CT")
+    e_id, _ = await _seed_expediente_indice_firmado(conn, slug, "itest E vence", disposition="E")
+    conserve_id, _ = await _seed_expediente_indice_firmado(
         conn, slug, "itest conserve vence", disposition="conserve"
     )
-    await _mark_indice_protegido(conn, slug, conserve_row["id"], retain_until=_PRONTO_A_VENCER)
 
-    pending = await repo.list_worm_renovacion_pending(
-        ventana_dias=400, ct_codes=_CT_CODES, limit=50
-    )
-    pending_expediente_ids = {r["expediente_id"] for r in pending}
+    ct = await repo.ct_expedientes([str(ct_id), str(e_id), str(conserve_id)], _CT_CODES)
 
-    # Ambos alias de Conservación Total (AGN "CT" y el alias legado
-    # "conserve", ver `archive/core/disposition.py`) entran; la disposición "E"
-    # (Eliminación) NUNCA, aunque su worm_retain_until esté igual de próximo.
-    assert ct_id in pending_expediente_ids
-    assert conserve_id in pending_expediente_ids
-    assert e_id not in pending_expediente_ids
+    # Ambos alias de Conservación Total (AGN "CT" y el alias legado "conserve", ver
+    # `archive/core/disposition.py`) entran; la disposición "E" (Eliminación) NUNCA.
+    assert ct == {str(ct_id), str(conserve_id)}
 
 
 @pytest.mark.integration
-async def test_list_worm_renovacion_pending_indice_respects_window_and_agotado(
+async def test_run_once_seal_renovacion_renews_only_ct_seals_with_the_real_trd_total(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
+    """La fase entera contra BD real: storage lista dos sellos por vencer; archive filtra
+    por la serie TRD (SQL real) y renueva SOLO el del expediente CT, con el total de la TRD
+    (15 + 10 años) desde hoy."""
+    from contextlib import asynccontextmanager
+
     slug, conn = tenant_ctx
-    repo = IndexRepository(conn)
+    ct_id, _ = await _seed_expediente_indice_firmado(conn, slug, "itest sello CT", disposition="CT")
+    e_id, _ = await _seed_expediente_indice_firmado(conn, slug, "itest sello E", disposition="E")
+    sello_ct, sello_e = uuid.uuid4(), uuid.uuid4()
+    sellos = [
+        {"id": sello_ct, "owner_id": str(ct_id), "retain_until": _PRONTO_A_VENCER},
+        {"id": sello_e, "owner_id": str(e_id), "retain_until": _PRONTO_A_VENCER},
+    ]
 
-    proximo_id, proximo_row = await _seed_expediente_indice_firmado(conn, slug, "itest proximo")
-    await _mark_indice_protegido(conn, slug, proximo_row["id"], retain_until=_PRONTO_A_VENCER)
+    @asynccontextmanager
+    async def _tenant(_slug: str):
+        yield conn
 
-    lejos_id, lejos_row = await _seed_expediente_indice_firmado(conn, slug, "itest lejos")
-    await _mark_indice_protegido(conn, slug, lejos_row["id"], retain_until=_LEJOS_DE_VENCER)
+    nueva = datetime.now(tz=UTC) + timedelta(days=9125)
+    with (
+        patch.object(indice_reconciliation, "list_tenants_conservacion", new=AsyncMock(return_value=[slug])),
+        patch.object(indice_reconciliation, "get_pool", return_value=None),
+        patch.object(indice_reconciliation, "acquire_tenant", _tenant),
+        patch("storage.api.list_seals_expiring", new=AsyncMock(return_value=sellos)),
+        patch("storage.api.renew_seal", new=AsyncMock(return_value=nueva)) as renew,
+    ):
+        summary = await indice_reconciliation.run_once_seal_renovacion()
 
-    agotado_id, agotado_row = await _seed_expediente_indice_firmado(conn, slug, "itest agotado")
-    await _mark_indice_protegido(
-        conn, slug, agotado_row["id"], retain_until=_PRONTO_A_VENCER, agotado=True
-    )
-
-    no_protegido_id, _ = await _seed_expediente_indice_firmado(conn, slug, "itest no protegido")
-
-    pending = await repo.list_worm_renovacion_pending(
-        ventana_dias=400, ct_codes=_CT_CODES, limit=50
-    )
-    pending_expediente_ids = {r["expediente_id"] for r in pending}
-
-    assert proximo_id in pending_expediente_ids
-    assert lejos_id not in pending_expediente_ids  # fuera de la ventana de 400 días
-    assert agotado_id not in pending_expediente_ids  # worm_renovacion_agotado=TRUE
-    assert no_protegido_id not in pending_expediente_ids  # worm_protegido_at IS NULL
+    assert summary == {"vistos": 1, "renovados": 1, "fallidos": 0}
+    renew.assert_awaited_once()
+    kw = renew.await_args.kwargs
+    assert kw["seal_id"] == sello_ct
+    assert kw["retencion_anios"] == 25
 
 
 # ---------------------------------------------------------------------------
@@ -408,120 +314,9 @@ async def test_list_worm_renovacion_pending_acta_respects_window_and_agotado(
 
 
 # ---------------------------------------------------------------------------
-# (b-bis) Filtro CT ESTRUCTURAL del AIP (E10 debt, fast-follow del cableado
-# del AIP) -- gemelo EXACTO de (a)/(b).
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.integration
-async def test_list_worm_renovacion_pending_aip_is_fail_closed_for_non_ct(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    repo = AipRepository(conn)
-
-    ct_id = await _seed_expediente_aip_empaquetado(conn, slug, "itest AIP CT vence", disposition="CT")
-    await _mark_aip_protegido(conn, slug, ct_id, retain_until=_PRONTO_A_VENCER)
-
-    e_id = await _seed_expediente_aip_empaquetado(conn, slug, "itest AIP E vence", disposition="E")
-    await _mark_aip_protegido(conn, slug, e_id, retain_until=_PRONTO_A_VENCER)
-
-    conserve_id = await _seed_expediente_aip_empaquetado(
-        conn, slug, "itest AIP conserve vence", disposition="conserve"
-    )
-    await _mark_aip_protegido(conn, slug, conserve_id, retain_until=_PRONTO_A_VENCER)
-
-    pending = await repo.list_worm_renovacion_pending(ventana_dias=400, ct_codes=_CT_CODES, limit=50)
-    pending_ids = {r["expediente_id"] for r in pending}
-
-    # Ambos alias de Conservación Total (AGN "CT" y el alias legado
-    # "conserve") entran; la disposición "E" (Eliminación) NUNCA, aunque su
-    # worm_retain_until esté igual de próximo.
-    assert ct_id in pending_ids
-    assert conserve_id in pending_ids
-    assert e_id not in pending_ids
-
-
-@pytest.mark.integration
-async def test_list_worm_renovacion_pending_aip_respects_window_and_agotado(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    repo = AipRepository(conn)
-
-    proximo_id = await _seed_expediente_aip_empaquetado(conn, slug, "itest AIP proximo")
-    await _mark_aip_protegido(conn, slug, proximo_id, retain_until=_PRONTO_A_VENCER)
-
-    lejos_id = await _seed_expediente_aip_empaquetado(conn, slug, "itest AIP lejos")
-    await _mark_aip_protegido(conn, slug, lejos_id, retain_until=_LEJOS_DE_VENCER)
-
-    agotado_id = await _seed_expediente_aip_empaquetado(conn, slug, "itest AIP agotado")
-    await _mark_aip_protegido(conn, slug, agotado_id, retain_until=_PRONTO_A_VENCER, agotado=True)
-
-    # AIP 'pendiente' (nunca empaquetado) -- creado pero SIN marcar
-    # 'empaquetado', mismo criterio que "no protegido" para índice/acta.
-    no_empaquetado_expediente_id = await _seed_expediente_aip_empaquetado(
-        conn, slug, "itest AIP base sin empaquetar aun"
-    )
-    schema = tenant_schema(slug)
-    await conn.execute(
-        f'UPDATE "{schema}".expediente_aip SET estado = \'pendiente\', worm_retain_until = NULL '
-        "WHERE expediente_id = $1",
-        no_empaquetado_expediente_id,
-    )
-
-    pending = await repo.list_worm_renovacion_pending(ventana_dias=400, ct_codes=_CT_CODES, limit=50)
-    pending_ids = {r["expediente_id"] for r in pending}
-
-    assert proximo_id in pending_ids
-    assert lejos_id not in pending_ids  # fuera de la ventana de 400 días
-    assert agotado_id not in pending_ids  # worm_renovacion_agotado=TRUE
-    assert no_empaquetado_expediente_id not in pending_ids  # estado <> 'empaquetado'
-
-
-# ---------------------------------------------------------------------------
-# (c) Atomicidad marca<->asiento de `renovar_worm_indice`/`renovar_worm_acta`
+# (c) Atomicidad marca<->asiento de `renovar_worm_acta`
 # contra Postgres real -- commit conjunto.
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.integration
-async def test_renovar_worm_indice_commits_mirror_and_audit_together(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    schema = tenant_schema(slug)
-    expediente_id, row = await _seed_expediente_indice_firmado(conn, slug, "itest renovar indice CT")
-    await _mark_indice_protegido(conn, slug, row["id"], retain_until=_PRONTO_A_VENCER)
-
-    nueva = datetime.now(tz=UTC) + timedelta(days=9125)  # 25 años
-
-    with patch(
-        "storage.api.renew_retention",
-        new=AsyncMock(
-            return_value=WormRenewalOutcome(ok=True, retain_until=nueva, renovado=True)
-        ),
-    ):
-        resultado = await IndexService(conn, slug).renovar_worm_indice(
-            expediente_id, row["id"], intentos_previos=0
-        )
-
-    assert resultado == "renovado"
-
-    indice_row = await conn.fetchrow(
-        f'SELECT worm_retain_until, worm_renovacion_intentos FROM "{schema}".expediente_indice '
-        "WHERE id = $1",
-        row["id"],
-    )
-    audit_row = await conn.fetchrow(
-        "SELECT canal FROM public.audit_log WHERE tenant_slug = $1 AND action = $2",
-        slug,
-        "archive.indice_worm_retencion_renovada",
-    )
-    assert indice_row["worm_retain_until"] == nueva
-    assert indice_row["worm_renovacion_intentos"] == 0
-    assert audit_row is not None
-    assert audit_row["canal"] == "system"
 
 
 @pytest.mark.integration
@@ -559,48 +354,5 @@ async def test_renovar_worm_acta_commits_mirror_and_audit_together(
     )
     assert firma_row["worm_retain_until"] == nueva
     assert firma_row["worm_renovacion_intentos"] == 0
-    assert audit_row is not None
-    assert audit_row["canal"] == "system"
-
-
-@pytest.mark.integration
-async def test_renovar_worm_aip_commits_mirror_and_audit_together(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    """Gemelo EXACTO de `test_renovar_worm_indice_commits_mirror_and_audit_together`
-    para `AipWiringService.renovar_worm_aip` (E10 debt, fast-follow del
-    cableado del AIP, migración 034) -- commit conjunto marca<->asiento
-    contra Postgres real."""
-    slug, conn = tenant_ctx
-    schema = tenant_schema(slug)
-    expediente_id = await _seed_expediente_aip_empaquetado(conn, slug, "itest renovar AIP CT")
-    await _mark_aip_protegido(conn, slug, expediente_id, retain_until=_PRONTO_A_VENCER)
-
-    nueva = datetime.now(tz=UTC) + timedelta(days=9125)  # 25 años
-
-    with patch(
-        "storage.api.renew_retention",
-        new=AsyncMock(
-            return_value=WormRenewalOutcome(ok=True, retain_until=nueva, renovado=True)
-        ),
-    ):
-        resultado = await AipWiringService(conn, slug).renovar_worm_aip(
-            expediente_id, intentos_previos=0
-        )
-
-    assert resultado == "renovado"
-
-    aip_row = await conn.fetchrow(
-        f'SELECT worm_retain_until, worm_renovacion_intentos FROM "{schema}".expediente_aip '
-        "WHERE expediente_id = $1",
-        expediente_id,
-    )
-    audit_row = await conn.fetchrow(
-        "SELECT canal FROM public.audit_log WHERE tenant_slug = $1 AND action = $2",
-        slug,
-        "archive.aip_worm_retencion_renovada",
-    )
-    assert aip_row["worm_retain_until"] == nueva
-    assert aip_row["worm_renovacion_intentos"] == 0
     assert audit_row is not None
     assert audit_row["canal"] == "system"

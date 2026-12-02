@@ -16,7 +16,6 @@ Call sequence (ArchiveService.get_eventos_preservacion):
   fetchval — D-08 gate (require_permission)
   fetchrow — resolve_caller_clearance (caller_clearance)
   fetchrow — get_expediente_by_id (visibilidad, filtrada por clearance)
-  fetchrow — AipRepository.get_aip_object_id (AREA-07-15: el AIP es un `object_ref` más)
   [document_api.fetch_anexos — solo si hay radicados vigentes]
   [storage_api.list_events — HTTP mediado, mockeado aparte]
 """
@@ -62,7 +61,6 @@ async def test_get_eventos_sufficient_clearance_returns_eventos(
     mock_conn.fetchrow.side_effect = [
         {"is_root": True, "max_level": None},  # resolve_caller_clearance
         exp,  # get_expediente_by_id (visible: 3 <= 3)
-        None,  # get_aip_object_id: sin AIP todavía
     ]
     mock_conn.fetch.return_value = []
     payload = [_evento_payload(object_ref=str(EXPEDIENTE_ID))]
@@ -90,12 +88,12 @@ async def test_get_eventos_empty_list_is_200_not_404(
     client_with_conn: tuple[AsyncClient, AsyncMock],
 ) -> None:
     """Expediente visible sin actividad de preservación todavía: [] es una
-    respuesta legítima (200), NO un 404 — a diferencia de `get_aip`, no hay
-    aquí un tercer caso "visible pero ausente" que fundir con el no-read-up."""
+    respuesta legítima (200), NO un 404: no hay un tercer caso "visible pero
+    ausente" que fundir con el no-read-up."""
     client, mock_conn = client_with_conn
     exp = make_expediente_record(exp_id=EXPEDIENTE_ID, nivel_seguridad=1)
     mock_conn.fetchval.return_value = True
-    mock_conn.fetchrow.side_effect = [None, exp, None]
+    mock_conn.fetchrow.side_effect = [None, exp]
     mock_conn.fetch.return_value = []
 
     with patch(
@@ -122,7 +120,7 @@ async def test_get_eventos_deja_asiento_de_acceso(
     client, mock_conn = client_with_conn
     exp = make_expediente_record(exp_id=EXPEDIENTE_ID, nivel_seguridad=3)
     mock_conn.fetchval.return_value = True
-    mock_conn.fetchrow.side_effect = [{"is_root": True, "max_level": None}, exp, None]
+    mock_conn.fetchrow.side_effect = [{"is_root": True, "max_level": None}, exp]
     mock_conn.fetch.return_value = []
     payload = [_evento_payload(object_ref=str(EXPEDIENTE_ID))]
     append = AsyncMock()
@@ -200,7 +198,7 @@ async def test_get_eventos_storage_unavailable_returns_503(
     client, mock_conn = client_with_conn
     exp = make_expediente_record(exp_id=EXPEDIENTE_ID, nivel_seguridad=1)
     mock_conn.fetchval.return_value = True  # D-08 gate granted
-    mock_conn.fetchrow.side_effect = [None, exp, None]
+    mock_conn.fetchrow.side_effect = [None, exp]
     mock_conn.fetch.return_value = []
 
     with patch(
@@ -238,24 +236,24 @@ async def test_get_eventos_requires_permission_gate(
 
 
 # ---------------------------------------------------------------------------
-# AREA-07-15 — los eventos de ficheros y AIP también son del expediente
+# AREA-07-15 — los eventos de los ficheros también son del expediente
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_get_eventos_incluye_el_aip_y_los_file_id_de_los_anexos(
+async def test_get_eventos_incluye_los_file_id_de_los_anexos(
     client_with_conn: tuple[AsyncClient, AsyncMock],
 ) -> None:
-    """`list_eventos` recibe el expediente, el id del AIP y los `file_id` de los anexos
-    VIGENTES; antes solo el expediente y la pestaña Preservación omitía el resto."""
+    """`list_eventos` recibe el expediente y los `file_id` de los anexos VIGENTES; antes solo
+    el expediente y la pestaña Preservación omitía el resto."""
     from tests.archive.conftest import make_radicado_link_record
 
     client, mock_conn = client_with_conn
     exp = make_expediente_record(exp_id=EXPEDIENTE_ID, nivel_seguridad=1)
     rad_vigente, rad_excluido = uuid.uuid4(), uuid.uuid4()
-    aip_id, file_a, file_b = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    file_a, file_b = uuid.uuid4(), uuid.uuid4()
     mock_conn.fetchval.return_value = True
-    mock_conn.fetchrow.side_effect = [None, exp, {"aip_worm_object_id": aip_id}]
+    mock_conn.fetchrow.side_effect = [None, exp]
     mock_conn.fetch.return_value = [
         make_radicado_link_record(radicado_id=rad_vigente, estado="vinculado"),
         make_radicado_link_record(radicado_id=rad_excluido, estado="excluido"),
@@ -278,7 +276,7 @@ async def test_get_eventos_incluye_el_aip_y_los_file_id_de_los_anexos(
 
     assert response.status_code == 200
     refs = lista.await_args.kwargs["object_refs"]
-    assert refs == [str(EXPEDIENTE_ID), str(aip_id), str(file_a), str(file_b)]
+    assert refs == [str(EXPEDIENTE_ID), str(file_a), str(file_b)]
     # solo los radicados vigentes, y con el clearance del llamante (sin fuga de existencia)
     assert doc.await_args.kwargs["radicado_ids"] == [rad_vigente]
     assert doc.await_args.kwargs["max_clearance"] == 1
@@ -296,7 +294,7 @@ async def test_get_eventos_con_document_service_caido_es_503_no_una_lista_parcia
     client, mock_conn = client_with_conn
     exp = make_expediente_record(exp_id=EXPEDIENTE_ID, nivel_seguridad=1)
     mock_conn.fetchval.return_value = True
-    mock_conn.fetchrow.side_effect = [None, exp, None]
+    mock_conn.fetchrow.side_effect = [None, exp]
     mock_conn.fetch.return_value = [make_radicado_link_record(estado="vinculado")]
 
     with (

@@ -386,7 +386,7 @@ def test_la_documentacion_de_registro_y_orquestacion_dice_lo_que_hay() -> None:
 def test_c6_la_documentacion_no_afirma_la_deuda_lta_que_c6_cerro() -> None:
     """La deuda LTA de B10 se escribió cuando era cierta y C-6 la cerró: `/verify` evalúa el
     `TimeStampValidationData`, la revocación de la TSA también sale de un OCSP, `firma.lta_renovada` es una
-    señal SIN consumidor por diseño (archive concilia por barrido) y el AIP se versiona.
+    señal SIN consumidor por diseño.
 
     Cada frase se prohíbe MIENTRAS el hecho del código exista. Quedan fuera a propósito los changelogs y el
     roadmap: son historia (cada línea fue cierta el día que se escribió)."""
@@ -395,9 +395,6 @@ def test_c6_la_documentacion_no_afirma_la_deuda_lta_que_c6_cerro() -> None:
     ocsp = _leer("services/docuboto/signature/core/ocsp.py")
     assert "def _evaluar_tsvd(" in local, "el hecho ya no existe: el guardián vigilaría el vacío"
     assert "def verify_ocsp_tsa(" in ocsp and "FUENTE_OCSP" in tsa
-    # El barrido de archive existe: reempaquetar ya no «queda abierto».
-    reconciliacion = _leer("services/docuboto/archive/jobs/indice_reconciliation.py")
-    assert "run_once_aip_reempaquetado" in reconciliacion
 
     vigiladas = (
         "docs/es/adr/ADR-034-xmldsig-conforme-firma-verificable-por-terceros.md",
@@ -418,8 +415,6 @@ def test_c6_la_documentacion_no_afirma_la_deuda_lta_que_c6_cerro() -> None:
         "**No se renueva** (§5.5.3): deuda",
         "no se ha probado contra una TSA con OCSP únicamente",
         "OCSP de la TSA no soportado",
-        "reempaquetarlo queda abierto",
-        "un AIP empaquetado antes de una renovación no se rehace",
         "`/verify` does NOT evaluate the `TimeStampValidationData`",
     )
     for rel in vigiladas:

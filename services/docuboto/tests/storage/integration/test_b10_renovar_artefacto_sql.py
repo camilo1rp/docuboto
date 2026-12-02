@@ -262,19 +262,6 @@ async def test_la_segunda_renovacion_hereda_el_mayor_retain_until_de_la_cadena(t
 
 
 @pytest.mark.asyncio
-async def test_el_anterior_que_no_es_artefacto_de_firma_se_rechaza(tenant_ctx) -> None:
-    from storage.services.preservation_worm_service import ArtefactoNoEsDeFirmaError
-
-    slug, conn = tenant_ctx
-    req, _ = await _escenario(conn, slug, tipo="aip")
-    with pytest.raises(ArtefactoNoEsDeFirmaError):
-        await PreservationWormService(conn, slug).renovar_artefacto(req, actor="sys")
-    assert await _cuenta(
-        conn, slug, "SELECT count(*) FROM preservacion_worm_objeto WHERE tipo='firma_lta_renovada'"
-    ) == 0
-
-
-@pytest.mark.asyncio
 async def test_el_nuevo_que_no_es_xml_se_rechaza(tenant_ctx) -> None:
     from storage.services.preservation_worm_service import ArtefactoNoEsDeFirmaError
 

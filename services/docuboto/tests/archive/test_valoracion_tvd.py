@@ -227,7 +227,6 @@ async def test_ct_fija_la_retencion_ANTES_de_levantar_el_hold() -> None:
     assert res == "aplicada"
     assert orden == ["fijar_retencion", "levantar", "marcar"]
     assert st.set_deferred_retention.await_args.kwargs["retencion_anios"] == 10
-    svc._repo.propagar_espejo_retencion.assert_awaited_once()  # el espejo local deja de ser NULL
     assert svc._repo.marcar_aplicada.await_args.args[1] == "retencion_ct"
     assert audit.await_args.kwargs["action"] == "archive.expediente_valoracion_aplicada"
     assert audit.await_args.kwargs["payload"]["resultado"] == "retencion_ct"

@@ -11,9 +11,9 @@
 
 Una lista de admisión que crece aparte del sistema que vigila cubre lo que alguien
 recordó, no lo que hay. Aquí se recalcula desde la cadena de migraciones de tenant:
-toda tabla con columnas `worm_reconcile_agotado` / `worm_renovacion_agotado` (y el
-estado `'agotado'` del empaquetado del AIP) tiene su combinación en
-`COMBINACIONES`, y viceversa.
+toda tabla con columnas `worm_reconcile_agotado` / `worm_renovacion_agotado` (y
+`seal_request_agotado`, la petición del sello del cierre, ADR-050) tiene su
+combinación en `COMBINACIONES`, y viceversa.
 
 Mutación que debe caer: añadir una migración con `worm_renovacion_agotado` en una
 tabla nueva sin añadirla a `metricas_repository.COMBINACIONES`.
@@ -25,13 +25,17 @@ import importlib.util
 import re
 from pathlib import Path
 
-from tests._chain import CHAIN, create_table
+from tests._chain import CHAIN
 
 RAIZ = Path(__file__).resolve().parents[2]
 MIGRACIONES = CHAIN / "tenant"
 REPO = RAIZ / "services" / "docuboto" / "archive" / "repositories" / "metricas_repository.py"
 
-_FASES = {"worm_reconcile_agotado": "reconcile", "worm_renovacion_agotado": "renewal"}
+_FASES = {
+    "worm_reconcile_agotado": "reconcile",
+    "worm_renovacion_agotado": "renewal",
+    "seal_request_agotado": "reconcile",
+}
 
 
 def _combinaciones_del_repositorio() -> set[tuple[str, str]]:
@@ -71,17 +75,9 @@ def test_control_positivo_el_censo_encuentra_las_tablas_conocidas() -> None:
 
 def test_toda_tabla_worm_tiene_su_metrica_y_viceversa() -> None:
     repo = _combinaciones_del_repositorio()
-    # el empaquetado del AIP es un estado, no una columna: se declara aparte
-    repo_columnas = {c for c in repo if c[1] != "packaging"}
-    assert ("expediente_aip", "packaging") in repo
     de_migraciones = _combinaciones_de_las_migraciones()
-    assert de_migraciones == repo_columnas, (
-        f"sin métrica: {sorted(de_migraciones - repo_columnas)}; "
-        f"métrica sin columna: {sorted(repo_columnas - de_migraciones)}"
+    assert de_migraciones == repo, (
+        f"sin métrica: {sorted(de_migraciones - repo)}; "
+        f"métrica sin columna: {sorted(repo - de_migraciones)}"
     )
 
-
-def test_el_estado_agotado_del_aip_existe_en_su_check() -> None:
-    sql = create_table("expediente_aip")
-    # pg_dump lo imprime como `estado IN (...)` o como `estado = ANY (ARRAY[...])`.
-    assert re.search(r"CHECK \(\(estado (?:IN \(|= ANY \(ARRAY\[)[^)\]]*'agotado'", sql)

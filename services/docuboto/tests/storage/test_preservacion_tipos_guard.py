@@ -64,11 +64,12 @@ def test_content_y_control_son_disjuntos():
     assert CONTENT_TIPOS.isdisjoint(CONTROL_INSTRUMENT_TIPOS)
 
 
-def test_indice_y_aip_nunca_se_excluyen_del_gate():
+def test_el_indice_nunca_se_excluye_del_gate():
     """El contenido documental JAMÁS debe estar en el set de exclusión del gate
     (excluirlo abriría un borrado prematuro del contenido)."""
     assert "indice" not in CONTROL_INSTRUMENT_TIPOS
-    assert "aip" not in CONTROL_INSTRUMENT_TIPOS
+    assert "firma_lta_renovada" not in CONTROL_INSTRUMENT_TIPOS
+    assert "aip" not in ALL_WORM_TIPOS  # ADR-050: el AIP se retiró
 
 
 def test_all_worm_tipos_coincide_con_el_check_de_la_migracion():

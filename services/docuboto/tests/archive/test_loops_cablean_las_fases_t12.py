@@ -45,8 +45,8 @@ async def _una_vuelta(monkeypatch, loop_fn, intervalo_attr: str) -> None:
 async def test_el_loop_del_indice_corre_el_backfill_del_origen_legado(monkeypatch) -> None:
     fases = {}
     for nombre in (
-        "_reconcile_indices_once", "_reconcile_worm_once", "_reconcile_worm_renovacion_once",
-        "_reconcile_aip_once", "_completar_origen_legado_once",
+        "_reconcile_indices_once", "_seal_request_once", "_reconcile_worm_renovacion_once",
+        "_seal_renovacion_once", "_reconcile_valoracion_holds_once", "_completar_origen_legado_once",
     ):
         fases[nombre] = AsyncMock(return_value={})
         monkeypatch.setattr(app_main, nombre, fases[nombre])

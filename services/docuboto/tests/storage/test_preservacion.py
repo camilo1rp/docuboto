@@ -116,7 +116,7 @@ async def test_get_plan_not_found(client_with_conn) -> None:
 @pytest.mark.asyncio
 async def test_get_plan_forbidden_without_permission(client_with_conn) -> None:
     """GET /plan expone `politica_migracion`/`contingencia` — gateado igual
-    que `GET /aip/{expediente_id}` (hallazgo de auditoría Increment B)."""
+    que el resto de las lecturas de preservación (hallazgo de auditoría Increment B)."""
     client, mock_conn, _ = client_with_conn
     mock_conn.fetchval.return_value = False  # check_permission → denegado
     resp = await client.get("/api/v1/preservacion/plan", headers=TENANT_HEADERS)
@@ -175,7 +175,6 @@ async def test_record_evento_forbidden_without_permission(client_with_conn) -> N
     mock_conn.fetchrow.assert_not_called()
 
 
-# El AIP real (BagIt + PREMIS v3, E10 Increment B) tiene su propia suite:
-# ver tests/storage/test_aip_real.py. La lectura de eventos de otros dominios: test_api_eventos.py.
+# La lectura de eventos de otros dominios: test_api_eventos.py.
 # — el stub previo (texto sintético, sin RBAC ni
 # bytes reales) fue reemplazado por completo.

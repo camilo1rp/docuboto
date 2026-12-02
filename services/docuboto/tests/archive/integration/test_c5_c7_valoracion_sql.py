@@ -259,8 +259,14 @@ async def test_no_se_aplica_con_un_artefacto_pendiente(
     tvd = await _tvd(conn, slug, disposition="E")
     exp = await _expediente(conn)
     await _hold(conn, exp, tvd.id)
-    # el AIP del expediente aún está por empaquetar/proteger
-    await conn.execute("INSERT INTO expediente_aip (expediente_id, estado) VALUES ($1, 'pendiente')", exp)
+    # el índice está firmado pero el sello del cierre (ADR-050) aún no se pidió
+    indice_id = await conn.fetchval(
+        "INSERT INTO expediente_indice (expediente_id, version, xml, xml_sha256, content_hash, "
+        "num_documentos, estado, firmado_file_id) "
+        "VALUES ($1, 1, '<indice/>', $2, $2, 0, 'firmado', gen_random_uuid()) RETURNING id",
+        exp,
+        "a" * 64,
+    )
     svc = ValoracionService(conn, slug)
     fijar, levantar = _storage()
     with (
@@ -274,35 +280,14 @@ async def test_no_se_aplica_con_un_artefacto_pendiente(
             "SELECT aplicada_at FROM expediente_valoracion_hold WHERE expediente_id = $1", exp
         ) is None
 
-        # control positivo: protegido el AIP, se aplica
-        await conn.execute("UPDATE expediente_aip SET estado = 'empaquetado' WHERE expediente_id = $1", exp)
+        # control positivo: pedido el sello, se aplica
+        await conn.execute(
+            "UPDATE expediente_indice SET seal_requested_at = now(), seal_id = gen_random_uuid() "
+            "WHERE id = $1",
+            indice_id,
+        )
         assert await svc.aplicar_expediente(exp) == "aplicada"
     levantar.assert_awaited_once()
-
-
-async def test_aplicar_ct_propaga_la_fecha_al_espejo_local_del_aip(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    """El AIP nació con `worm_retain_until` NULL; tras fijar la retención CT el espejo lleva la
-    fecha y la renovación (fase 5, que solo selecciona filas con fecha) lo recoge."""
-    slug, conn = tenant_ctx
-    await conn.execute(f'SET search_path TO "{tenant_schema(slug)}"')
-    tvd = await _tvd(conn, slug, disposition="CT")
-    exp = await _expediente(conn)
-    await _hold(conn, exp, tvd.id)
-    await conn.execute(
-        "INSERT INTO expediente_aip (expediente_id, estado, worm_retain_until) "
-        "VALUES ($1, 'empaquetado', NULL)", exp,
-    )
-    fijar, levantar = _storage()
-    with (
-        patch("storage.api.set_deferred_retention", new=fijar),
-        patch("storage.api.lift_legal_hold", new=levantar),
-    ):
-        await ValoracionService(conn, slug).registrar_valoracion(tvd.id, _PAYLOAD, actor=uuid.uuid4())
-    assert await conn.fetchval(
-        "SELECT worm_retain_until FROM expediente_aip WHERE expediente_id = $1", exp
-    ) is not None
 
 
 async def test_la_cadena_de_auditoria_queda_integra(

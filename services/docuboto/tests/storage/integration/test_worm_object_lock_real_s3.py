@@ -252,7 +252,7 @@ async def test_la_retencion_se_extiende_pero_no_se_acorta(cliente):
     bucket = await _bucket_worm(cliente)
     hasta = datetime.now(tz=UTC) + timedelta(days=5)
     clave, version = await _poner(
-        cliente, bucket, b"aip", retention=Retention(COMPLIANCE, hasta)
+        cliente, bucket, b"sellado", retention=Retention(COMPLIANCE, hasta)
     )
 
     with pytest.raises(S3Error):
@@ -328,42 +328,12 @@ async def test_lo_que_el_almacen_reporta_coincide_con_lo_que_se_asienta(cliente)
 
 
 # ---------------------------------------------------------------------------
-# 6. La réplica hereda el candado — o no es una segunda copia de preservación
-# ---------------------------------------------------------------------------
-
-
-async def test_la_copia_de_respaldo_hereda_la_proteccion(cliente):
-    """Una réplica borrable no es una copia de preservación.
-
-    `aip_replica_service.py` copia con `retention` y `legal_hold`, y hoy nadie
-    comprueba que el destino quede protegido. Si no hereda, la mitigación «tenemos
-    N copias» es una copia protegida y N-1 borrables.
-    """
-    from miniopy_async.commonconfig import CopySource  # type: ignore[attr-defined]
-
-    origen = await _bucket_worm(cliente)
-    destino = await _bucket_worm(cliente)
-    hasta = datetime.now(tz=UTC) + timedelta(days=2)
-    clave, _ = await _poner(cliente, origen, b"replica", retention=Retention(COMPLIANCE, hasta))
-
-    resultado = await cliente.copy_object(
-        destino, clave, CopySource(origen, clave),
-        retention=Retention(COMPLIANCE, hasta),
-    )
-    version_destino = resultado.version_id
-    assert version_destino, "la copia no quedó versionada: no puede estar bajo WORM"
-
-    with pytest.raises(S3Error):
-        await cliente.remove_object(destino, clave, version_id=version_destino)
-
-
-# ---------------------------------------------------------------------------
-# 7. Re-proteger una clave ya bloqueada (el defecto que tuvo RustFS)
+# 6. Re-proteger una clave ya bloqueada (el defecto que tuvo RustFS)
 # ---------------------------------------------------------------------------
 
 
 async def test_se_puede_escribir_una_version_nueva_sobre_una_clave_bloqueada(cliente):
-    """El índice y el AIP se re-protegen: la clave se reescribe con versión nueva.
+    """Un artefacto se re-protege: la clave se reescribe con versión nueva.
 
     RustFS tuvo justo este defecto (#3174): con una versión bajo COMPLIANCE, el
     `put_object` sobre la misma clave fallaba. Eso no es «más seguro»: impide

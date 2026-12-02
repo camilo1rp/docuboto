@@ -31,7 +31,7 @@ import pytest
 
 from docuboto import config as config_module
 from storage import api as storage_api
-from storage.schemas.preservacion import AipCreate, ProtegerIndiceRequest, RenovarRetencionRequest
+from storage.schemas.preservacion import ProtegerIndiceRequest, RenovarRetencionRequest
 from storage.services.preservation_worm_service import (
     PreservationWormService,
     WormSingletonConflictError,
@@ -56,14 +56,6 @@ def _body(extra: dict) -> dict:
 _ESQUEMAS = [
     (ProtegerIndiceRequest, {"file_id": str(uuid.uuid4())}),
     (ProtegerIndiceRequest, {"file_id": str(uuid.uuid4()), "tipo": "acta_transferencia"}),
-    (
-        AipCreate,
-        {
-            "documentos": [
-                {"document_id": "R-1", "nombre": "a.pdf", "file_id": str(uuid.uuid4())}
-            ]
-        },
-    ),
 ]
 
 

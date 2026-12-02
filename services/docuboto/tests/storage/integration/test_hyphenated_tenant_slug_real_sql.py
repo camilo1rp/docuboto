@@ -25,7 +25,7 @@ que `SET search_path` confina de verdad al schema correcto):
      schema literal con guion (que ni siquiera es un identificador Postgres
      válido sin comillas, y que `tenant_ctx` jamás provisiona).
   2. `StorageService.upload` de punta a punta (MinIO mockeado, mismo
-     criterio que `test_aip_concurrent_real_sql.py`): un tenant hyphenado
+     criterio que el resto de este directorio): un tenant hyphenado
      sube un archivo con normalidad y la fila aterriza en el schema
      correcto.
 """

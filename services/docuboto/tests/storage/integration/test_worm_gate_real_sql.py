@@ -20,7 +20,7 @@ ejercita el repositorio contra un Postgres real (schema de tenant desechable,
 migraciones tenant reales de storage-service aplicadas) y verifica el
 comportamiento de la matriz completa del remedio (E10 Inc.2):
 
-  1. Contenido (`indice`/`aip`) con `retain_until` futuro → bloquea.
+  1. Contenido (`indice`/`firma_lta_renovada`) con `retain_until` futuro → bloquea.
   2. SOLO un `acta_transferencia` con `retain_until` futuro → YA NO bloquea
      (el cambio central de este remedio).
   3. `legal_hold` en el acta → bloquea incondicionalmente, sin importar
@@ -96,22 +96,22 @@ async def test_content_indice_blocks_with_real_sql(
 
 
 @pytest.mark.asyncio
-async def test_content_aip_blocks_with_real_sql(
+async def test_content_firma_lta_renovada_blocks_with_real_sql(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
-    """Matriz #1 (variante `aip`): mismo bloqueo que `indice` — el gate no
+    """Matriz #1 (variante `firma_lta_renovada`): mismo bloqueo que `indice` — el gate no
     filtra por tipo de contenido, solo excluye instrumentos de control."""
     slug, conn = tenant_ctx
     repo = PreservacionWormRepository(conn, slug)
     exp = f"EXP-{uuid.uuid4().hex[:8]}"
-    await _insert(repo, expediente_id=exp, tipo="aip", retain_until=_FUTURE)
+    await _insert(repo, expediente_id=exp, tipo="firma_lta_renovada", retain_until=_FUTURE)
 
     lock = await repo.active_lock_for_expediente(
         exp, exclude_retention_tipos=tuple(CONTROL_INSTRUMENT_TIPOS)
     )
 
     assert lock is not None
-    assert lock["tipo"] == "aip"
+    assert lock["tipo"] == "firma_lta_renovada"
 
 
 @pytest.mark.asyncio
@@ -119,7 +119,7 @@ async def test_acta_alone_no_longer_blocks_content_real_sql(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     """Matriz #2 — EL CAMBIO CENTRAL del remedio: un `acta_transferencia` con
-    retención futura, SIN ningún índice/aip vigente en el expediente, ya NO
+    retención futura, SIN ningún índice vigente en el expediente, ya NO
     bloquea la purga del contenido cuando se excluyen los instrumentos de
     control."""
     slug, conn = tenant_ctx
@@ -168,9 +168,8 @@ async def test_unclassified_tipo_blocks_fail_closed_real_sql(
     `exclude_retention_tipos` bloquea, sea cual sea su nombre.
 
     El CHECK `preservacion_worm_objeto_tipo_check` (migración 010) ya actúa
-    como un allowlist a nivel de esquema (`indice`, `aip`,
-    `acta_transferencia`) — hoy es estructuralmente imposible que llegue a la
-    tabla un `tipo` fuera de esos tres, así que el escenario "tipo
+    como un allowlist a nivel de esquema — hoy es estructuralmente imposible que llegue a la
+    tabla un `tipo` fuera de él, así que el escenario "tipo
     completamente desconocido" que pide la matriz no es alcanzable con el
     esquema intacto. Para probar el mecanismo SQL genérico
     (`tipo <> ALL($2::text[])`, exclusión por nombre — NO por pertenecer a un

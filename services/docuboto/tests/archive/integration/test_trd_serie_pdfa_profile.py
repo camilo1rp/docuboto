@@ -10,9 +10,8 @@
 """Perfil PDF/A configurable por serie/TRD (E10 debt, follow-up de
 Increment C2b, RF-FIR-15) contra Postgres REAL.
 
-Complementa `tests/test_trd_series_pdfa_profile.py` (Pydantic/HTTP, mockeado)
-y `tests/test_aip_wiring_service_pdfa_profile.py` (`_resolve_aip_pdfa_profile`,
-mockeado): aquí se prueba lo que un mock NO puede demostrar --
+Complementa `tests/test_trd_series_pdfa_profile.py` (Pydantic/HTTP, mockeado):
+aquí se prueba lo que un mock NO puede demostrar --
 
   (a) la persistencia REAL de `trd_series.pdfa_profile` a través de
       `ArchiveService.create_trd_serie`/`update_trd_serie`/
@@ -22,11 +21,6 @@ mockeado): aquí se prueba lo que un mock NO puede demostrar --
       whitelist inyectado por SQL crudo (bypass deliberado de la capa
       Pydantic, mismo criterio que `test_worm_renovacion_ct_filter.py`
       prueba el filtro CT "en la consulta SQL, no en el código Python");
-  (d) el cableado end-to-end de `AipWiringService._resolve_aip_pdfa_profile`
-      leyendo una fila `trd_series` REAL (no un `TrdSerie` construido a
-      mano) y entregando el perfil resuelto a `storage_api.
-      empaquetar_aip_internal` (mockeado, mismo compromiso que el resto de
-      este directorio: sin tráfico HTTP real a storage-service).
 
 Gating: `RUN_INTEGRATION=1` + Postgres real (ver CLAUDE.md de este servicio
 y el docstring de `tests/integration/conftest.py`).
@@ -35,19 +29,15 @@ y el docstring de `tests/integration/conftest.py`).
 from __future__ import annotations
 
 import uuid
-from unittest.mock import AsyncMock, patch
 
 import asyncpg
 import pytest
 from orpycamcp_common.database import tenant_schema
 
-from archive.schemas.archive import ExpedienteCreate, RadicadoLink, TrdSerieCreate, TrdSerieUpdate
-from archive.services.aip_wiring_service import AipWiringService
+from archive.schemas.archive import TrdSerieCreate, TrdSerieUpdate
 from archive.services.archive_service import ArchiveService
-from storage.api import AipPackagingOutcome
-from tests.archive.conftest import datos_radicado
 
-from .conftest import DSN, convalidate_for_test
+from .conftest import DSN
 
 # ---------------------------------------------------------------------------
 # (a) Persistencia real: CRUD de la serie con perfil.
@@ -166,114 +156,3 @@ async def test_check_constraint_accepts_null_and_all_valid_profiles_raw_sql(
                 profile,
             )
             assert row["pdfa_profile"] == profile
-
-
-# ---------------------------------------------------------------------------
-# (d) Cableado end-to-end: `_resolve_aip_pdfa_profile` sobre una fila
-# `trd_series` REAL -> `storage_api.package_aip` (mockeado).
-# ---------------------------------------------------------------------------
-
-
-async def _seed_ready_with_serie(
-    conn: asyncpg.Connection, slug: str, name: str, *, pdfa_profile: str | None
-) -> tuple[uuid.UUID, uuid.UUID]:
-    """Expediente `closed`, índice VIGENTE `firmado` + protegido bajo WORM
-    (precondición dura de `intentar_empaquetar`), UN radicado vigente, y una
-    serie TRD real con el `pdfa_profile` indicado -- gemelo de `_seed_ready`
-    en `test_aip_wiring_atomicity.py`, pero exponiendo el parámetro que ese
-    helper no necesitaba."""
-    archive = ArchiveService(conn, slug)
-    serie = await archive.create_trd_serie(
-        TrdSerieCreate(
-            code=f"E2E{uuid.uuid4().hex[:6]}",
-            name="itest serie AIP end-to-end pdfa_profile",
-            archivo_gestion_years=5,
-            archivo_central_years=5,
-            pdfa_profile=pdfa_profile,
-        ),
-        actor=None,
-    )
-    # ADR-025 (Increment 1): 'borrador' (DEFAULT nuevo) no gobierna el cierre
-    # de más abajo (D5); 'migrada' es el atajo de test correcto (D6) -- no
-    # relacionado con lo que este helper aísla (`pdfa_profile`).
-    await convalidate_for_test(conn, serie.id)
-    created = await archive.create_expediente(
-        payload=ExpedienteCreate(name=name, nivel_seguridad=1, trd_serie_id=serie.id),
-        opened_by=None,
-    )
-    radicado_id = uuid.uuid4()
-    await archive.link_radicado(
-        created.id,
-        RadicadoLink(**datos_radicado(radicado_id)),
-        user_id=None,
-    )
-    await archive.close_expediente(created.id)
-
-    schema = tenant_schema(slug)
-    file_id = uuid.uuid4()
-    await conn.execute(
-        f'UPDATE "{schema}".expediente_indice SET estado = \'firmado\', firma_id = $2, '
-        f"firmado_file_id = $3 WHERE expediente_id = $1 AND estado <> 'firmado'",
-        created.id,
-        uuid.uuid4(),
-        file_id,
-    )
-    await conn.execute(
-        f'UPDATE "{schema}".expediente_indice SET worm_protegido_at = now(), '
-        f"worm_object_id = $2 WHERE expediente_id = $1",
-        created.id,
-        uuid.uuid4(),
-    )
-    return created.id, radicado_id
-
-
-@pytest.mark.integration
-async def test_aip_wiring_passes_real_serie_pdfa_profile_to_storage_client(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    expediente_id, radicado_id = await _seed_ready_with_serie(
-        conn, slug, "itest AIP e2e con perfil", pdfa_profile="2u"
-    )
-    anexos = {str(radicado_id): [{"file_id": str(uuid.uuid4()), "filename": "oficio-e2e.pdf"}]}
-
-    with (
-        patch(
-            "document.api.fetch_anexos",
-            new=AsyncMock(return_value=anexos),
-        ),
-        patch(
-            "archive.services.aip_wiring_service.storage_api.package_aip",
-            new=AsyncMock(return_value=AipPackagingOutcome(ok=True, aip_id=uuid.uuid4())),
-        ) as mock_storage,
-    ):
-        resultado = await AipWiringService(conn, slug).intentar_empaquetar(expediente_id)
-
-    assert resultado == "empaquetado"
-    assert mock_storage.await_args.kwargs["pdfa_profile"] == "2u"
-
-
-@pytest.mark.integration
-async def test_aip_wiring_passes_none_when_real_serie_has_no_pdfa_profile(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    expediente_id, radicado_id = await _seed_ready_with_serie(
-        conn, slug, "itest AIP e2e sin perfil", pdfa_profile=None
-    )
-    anexos = {str(radicado_id): [{"file_id": str(uuid.uuid4()), "filename": "oficio-e2e.pdf"}]}
-
-    with (
-        patch(
-            "document.api.fetch_anexos",
-            new=AsyncMock(return_value=anexos),
-        ),
-        patch(
-            "archive.services.aip_wiring_service.storage_api.package_aip",
-            new=AsyncMock(return_value=AipPackagingOutcome(ok=True, aip_id=uuid.uuid4())),
-        ) as mock_storage,
-    ):
-        resultado = await AipWiringService(conn, slug).intentar_empaquetar(expediente_id)
-
-    assert resultado == "empaquetado"
-    assert mock_storage.await_args.kwargs["pdfa_profile"] is None
