@@ -719,6 +719,44 @@ async def crear_o_recuperar(
     )
 
 
+# El circuito de convalidación de la TRD (ADR-025 D2): `borrador → aprobada` con el acta del
+# Comité, `aprobada → convalidada` con el acto del Consejo. Fechas FIJAS y no «hoy»: dos
+# ejecuciones tienen que dejar el mismo archivo, y una convalidación fechada el día en que
+# alguien corrió el seed sería un dato distinto en cada entorno.
+ACTO_COMITE = {
+    "acta_comite": "Acta CIGD 01-2026 (demostración)",
+    "fecha_aprobacion_comite": "2026-01-20",
+}
+ACTO_CONVALIDACION = {
+    "acto_administrativo": "Acuerdo 003 de 2026 (demostración)",
+    "fecha_convalidacion": "2026-02-16",
+    "instancia_convalidante": "Consejo Departamental de Archivos (demostración)",
+}
+
+
+async def convalidar_serie(api: Api, serie: dict[str, Any]) -> dict[str, Any]:
+    """Lleva la serie hasta `convalidada` por el circuito real; converge si ya lo está.
+
+    Sin una versión convalidada (o migrada) ningún expediente de la serie se puede
+    cerrar (`409 trd_version_no_vigente`), y con él queda fuera todo lo que cuelga
+    del cierre: índice firmado, sellado (ADR-050), transferencias, eliminación. Se
+    hace por la API, con sus dos actos, y no con SQL: el seed solo deja estados que
+    el propio sistema puede producir.
+
+    Retoma desde donde esté: una ejecución interrumpida entre aprobar y convalidar
+    deja la serie `aprobada`, y la siguiente solo da el paso que falta.
+    """
+    code, version = serie["code"], serie["version"]
+    base = f"/api/v1/trd/{code}/versiones/{version}"
+    if serie["estado"] == "borrador":
+        serie = await api.post(f"{base}/aprobar", json=ACTO_COMITE)
+    if serie["estado"] == "aprobada":
+        serie = await api.post(f"{base}/convalidar", json=ACTO_CONVALIDACION)
+    if serie["estado"] not in ("convalidada", "migrada"):
+        raise Fallo(f"la serie {code} v{version} quedó en «{serie['estado']}», no vigente")
+    return serie
+
+
 async def ids_de(api: Api, usuarios: tuple[str, ...]) -> list[str]:
     """Los ids de esos usuarios, tal como los conoce el sistema.
 
@@ -888,6 +926,11 @@ async def sembrar(api: Api, user_id: str) -> dict[str, Any]:
     )
     creado["tipo"] = tipo
     ok("tipo documental «Petición ciudadana» colgando de la serie")
+
+    # Convalidada: el expediente del recorrido se tiene que poder CERRAR, y sin
+    # versión vigente el cierre responde 409 `trd_version_no_vigente`.
+    creado["serie"] = serie = await convalidar_serie(api, serie)
+    ok("serie DEM-100 aprobada por el Comité y convalidada — sus expedientes se pueden cerrar")
 
     # ── Radicación: el acto que da origen a todo ──
     paso("Radicación: una Entrada con su anexo")

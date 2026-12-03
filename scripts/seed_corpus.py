@@ -72,6 +72,7 @@ from seed_demo import (  # noqa: E402
     Api,
     Fallo,
     aviso,
+    convalidar_serie,
     ok,
     paso,
     pdf_documento,
@@ -108,6 +109,13 @@ SERIES = (
 # C-4/C8: la dependencia productora de cada serie (códigos de `DEPENDENCIAS_EXTRA`). Sin ella
 # la serie no entra al cuadro de clasificación ni se puede aprobar.
 PRODUCTORAS = {"COR-200": 906, "CON-300": 904, "HIS-400": 905, "INF-500": 906}
+
+# Las series que el seed deja CONVALIDADAS (ADR-025): sin versión vigente ningún
+# expediente se cierra (`409 trd_version_no_vigente`), y con el cierre se pierde
+# todo lo que cuelga de él —índice firmado, sellado, transferencias, eliminación—.
+# Tres de las cuatro, con la de eliminación (`E`) y la de selección (`S`) dentro.
+# INF-500 se queda en `borrador` a propósito: es la que enseña el 409.
+CONVALIDADAS = ("COR-200", "CON-300", "HIS-400")
 
 TIPOS = (
     ("COR-PET", "COR-200", "Petición"),
@@ -242,7 +250,13 @@ async def instrumentos(api: Api) -> dict[str, Any]:
         nuevas += 1
     ok(f"{len(DEPENDENCIAS_EXTRA)} dependencias operativas ({nuevas} nuevas)")
 
-    series_previas = {s["code"]: s for s in await _listar(api, "/api/v1/trd")}
+    # `incluir_en_tramite`: por omisión `/trd` solo lista lo vigente, así que una serie
+    # en `borrador` no aparecía y la segunda ejecución la volvía a crear (409). Con
+    # todas las versiones, se queda la más reciente de cada código.
+    series_previas: dict[str, Any] = {}
+    for s in await _listar(api, "/api/v1/trd", {"incluir_en_tramite": "true"}):
+        if s["code"] not in series_previas or s["version"] > series_previas[s["code"]]["version"]:
+            series_previas[s["code"]] = s
     series: dict[str, Any] = {}
     for code, nombre, gestion, central, disposicion, descripcion in SERIES:
         if code in series_previas:
@@ -279,6 +293,13 @@ async def instrumentos(api: Api) -> dict[str, Any]:
             esperado=(200, 201, 409),
         )
     ok(f"{len(TIPOS)} tipos documentales colgando de sus series")
+
+    for code in CONVALIDADAS:
+        series[code] = await convalidar_serie(api, series[code])
+    ok(
+        f"{', '.join(CONVALIDADAS)} convalidadas (sus expedientes se pueden cerrar); "
+        "INF-500 queda en borrador para enseñar el 409 trd_version_no_vigente"
+    )
     return {"series": series}
 
 
