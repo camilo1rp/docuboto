@@ -49,7 +49,6 @@ function baseData(overrides = {}) {
     plan: { data: null, error: { status: 404 } },
     versions: { data: [], error: null },
     indicesPendientes: { data: [], error: null },
-    wormPendientes: { data: [], error: null },
     ...overrides,
   };
 }

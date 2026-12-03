@@ -9,131 +9,154 @@
 
 
 
-"""El read-back de la retención está CABLEADO en los caminos WORM que la escriben.
+"""El read-back de la retención está CABLEADO en el sellado (ADR-050).
 
-`test_la_retencion_se_relee.py` prueba `verificar_retencion_aplicada` AISLADA (la
-pieza). Con la llamada borrada de `proteger` o de `renovar_retencion`, toda la suite unitaria seguía en verde (mutación ejecutada en la
-revisión de la tanda T12, AREA-08-15): el único test que lo vería necesita un S3 real
-y `RUN_S3_WORM=1`, y además su control negativo (bucket sin Object Lock) lo ataja antes
-otro guard (`ensure_object_lock_bucket`), no el read-back.
+`test_la_retencion_se_relee.py` prueba `verificar_retencion_aplicada` AISLADA (la pieza).
+Con la llamada borrada de `cloud.seal_blob`, el resto de la suite unitaria seguiría en
+verde: la batería contra un S3 real (`RUN_S3_SEAL=1`) es la única otra que lo vería.
 
 Aquí el almacén doble ACEPTA la orden y al releer dice que no hay retención (el caso
-SeaweedFS). El servicio debe abortar y NO asentar: ni fila WORM, ni UPDATE de
-renovación, ni evento `ok`, ni asiento. Por `storage.api` el aborto llega como
-`transient` (reintentable), nunca como `ok`."""
+SeaweedFS), o que no hay hold. `seal_blob` debe abortar, y `SealService.process` dejar
+el sello `pending` con el fallo anotado: ni objeto marcado como sellado ni sello
+`sealed`."""
 
 from __future__ import annotations
 
-import hashlib
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from docuboto import config as config_module
-from storage import api as storage_api
+from storage.core import blobs, cloud
 from storage.core.minio_client import RetencionNoVerificadaError
-from tests.storage.conftest import (
-    TENANT_SLUG,
-    make_file_record,
-    make_worm_row,
-)
+from storage.services.seal_service import SealService
+from tests.storage.conftest import TENANT_SLUG
 
-_XML = b"<acta_fuid>firmada</acta_fuid>"
-_SHA = hashlib.sha256(_XML).hexdigest()
+_HASTA = datetime(2031, 1, 1, tzinfo=UTC)
 
 
-@pytest.fixture(autouse=True)
-def _preservation_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(config_module.storage, "preservation_enabled", True)
+async def _blob(contenido: bytes = b"<indice>firmado</indice>") -> str:
+    return await blobs.put(contenido, slug=TENANT_SLUG)
 
 
-def _almacen_que_no_cumple(mock_minio) -> None:
-    mock_minio.get_object_retention = AsyncMock(return_value=None)
-
-
-def _objeto(content: bytes) -> AsyncMock:
-    obj = MagicMock()
-    obj.read = AsyncMock(return_value=content)
-    obj.close = MagicMock()
-    return AsyncMock(return_value=obj)
-
-
-def _abortado_por_read_back(caplog: pytest.LogCaptureFixture) -> bool:
-    """El `transient` lo causó el read-back, no otro fallo del doble."""
-    return any(
-        r.exc_info and isinstance(r.exc_info[1], RetencionNoVerificadaError)
-        for r in caplog.records
+def _almacen(monkeypatch: pytest.MonkeyPatch, *, existente_sha: str | None = None, cumple: bool) -> MagicMock:
+    """Un almacén con Object Lock que acepta toda orden. Si `cumple`, al releer devuelve lo
+    que se le pidió; si no, ni retención ni hold."""
+    minio = MagicMock()
+    minio.bucket_exists = AsyncMock(return_value=True)
+    minio.get_object_lock_config = AsyncMock(return_value=MagicMock())
+    minio.stat_object = AsyncMock(
+        return_value=SimpleNamespace(metadata={"X-Amz-Meta-Sha256": existente_sha}, version_id="v0")
+        if existente_sha
+        else None
     )
+    pedido: dict[str, object] = {}
+
+    async def _fput(*_a, **kw):
+        pedido["retention"] = kw.get("retention")
+        pedido["hold"] = kw.get("legal_hold")
+        return SimpleNamespace(version_id="v1")
+
+    async def _set_ret(_b, _k, retention, **_kw):
+        pedido["retention"] = retention
+
+    async def _hold_on(*_a, **_kw):
+        pedido["hold"] = True
+
+    minio.fput_object = AsyncMock(side_effect=_fput)
+    minio.set_object_retention = AsyncMock(side_effect=_set_ret)
+    minio.enable_object_legal_hold = AsyncMock(side_effect=_hold_on)
+
+    async def _get_ret(*_a, **_kw):
+        if not cumple or pedido.get("retention") is None:
+            return None
+        r = pedido["retention"]
+        return SimpleNamespace(mode=r.mode, retain_until_date=r.retain_until_date)
+
+    async def _get_hold(*_a, **_kw):
+        return bool(pedido.get("hold")) if cumple else False
+
+    minio.get_object_retention = AsyncMock(side_effect=_get_ret)
+    minio.is_object_legal_hold_enabled = AsyncMock(side_effect=_get_hold)
+    monkeypatch.setattr(cloud, "get_minio", lambda: minio)
+    return minio
 
 
-def _sqls(mock_conn) -> list[str]:
-    out = [c.args[0] for c in mock_conn.fetchrow.call_args_list if c.args]
-    out += [c.args[0] for c in mock_conn.execute.call_args_list if c.args]
-    return out
+async def _sellar(sha: str, *, retain_until=_HASTA, legal_hold: bool = False) -> str | None:
+    return await cloud.seal_blob(
+        sha, slug=TENANT_SLUG, retain_until=retain_until, mode="COMPLIANCE", legal_hold=legal_hold
+    )
 
 
 @pytest.mark.asyncio
-async def test_proteger_aborta_y_no_asienta_si_el_almacen_no_cumple(
-    client_with_conn, caplog
-) -> None:
-    _client, mock_conn, mock_minio = client_with_conn
-    file_id = uuid.uuid4()
-    mock_conn.fetchval.return_value = True
-    mock_conn.fetchrow.side_effect = [
-        None,  # sin protección previa
-        make_file_record(
-            file_id=file_id, filename="acta.xml", mime_type="application/xml",
-            sha256=_SHA,
-        ),
-        make_worm_row(expediente_id="EXP-1", tipo="acta_transferencia"),  # NO debe consumirse
-    ]
-    mock_minio.get_object = _objeto(_XML)
-    _almacen_que_no_cumple(mock_minio)
-
-    outcome = await storage_api.protect_artifact(
-        tenant_slug=TENANT_SLUG, actor_id=str(uuid.uuid4()), file_id=str(file_id),
-        expediente_id="EXP-1", tipo="acta_transferencia",
-        retencion_anios=5, fecha_inicio=date(2026, 1, 1),
-    )
-
-    assert not outcome.ok
-    assert outcome.transient
-    assert _abortado_por_read_back(caplog)
-
-    mock_minio.get_object_retention.assert_awaited()
-    sqls = _sqls(mock_conn)
-    assert not any("INSERT INTO preservacion_worm_objeto" in q for q in sqls)
-    assert not any("INSERT INTO preservacion_evento" in q for q in sqls)
-    assert not any("INSERT INTO public.audit_log" in q for q in sqls)
+async def test_control_positivo_un_almacen_que_cumple_sella(monkeypatch) -> None:
+    """Sin esto, un `seal_blob` que siempre falla «aprobaría» las pruebas de abajo."""
+    sha = await _blob()
+    _almacen(monkeypatch, cumple=True)
+    assert await _sellar(sha) == "v1"
+    assert await _sellar(sha, retain_until=None, legal_hold=True) == "v1"
 
 
 @pytest.mark.asyncio
-async def test_renovar_aborta_y_no_asienta_si_el_almacen_no_cumple(
-    client_with_conn, caplog
-) -> None:
-    _client, mock_conn, mock_minio = client_with_conn
-    existing = make_worm_row(
-        expediente_id="EXP-1", tipo="indice",
-        retain_until=datetime(2028, 1, 1, tzinfo=UTC),
-        bucket="orpycamcp-demo-preservation", object_key="EXP-1/indice.xml",
-        version_id="v1", retention_mode="COMPLIANCE",
-    )
-    mock_conn.fetchrow.side_effect = [existing]
-    _almacen_que_no_cumple(mock_minio)
+async def test_objeto_nuevo_aborta_si_al_releer_no_hay_retencion(monkeypatch) -> None:
+    sha = await _blob()
+    minio = _almacen(monkeypatch, cumple=False)
+    with pytest.raises(RetencionNoVerificadaError):
+        await _sellar(sha)
+    minio.fput_object.assert_awaited_once()  # lo subió...
+    minio.get_object_retention.assert_awaited()  # ...y lo releyó
 
-    outcome = await storage_api.renew_retention(
-        tenant_slug=TENANT_SLUG, expediente_id="EXP-1", tipo="indice",
-        retencion_anios=5, fecha_inicio=date(2026, 1, 1),
-    )
 
-    assert not outcome.ok
-    assert outcome.transient
-    assert _abortado_por_read_back(caplog)
+@pytest.mark.asyncio
+async def test_extender_un_objeto_ya_sellado_aborta_si_no_se_aplico(monkeypatch) -> None:
+    """El mismo blob en un segundo sello solo extiende la retención: esa orden también se
+    relee."""
+    sha = await _blob()
+    minio = _almacen(monkeypatch, existente_sha=sha, cumple=False)
+    with pytest.raises(RetencionNoVerificadaError):
+        await _sellar(sha)
+    minio.fput_object.assert_not_awaited()
+    minio.set_object_retention.assert_awaited_once()
 
-    mock_minio.set_object_retention.assert_awaited_once()  # lo ordenó...
-    mock_minio.get_object_retention.assert_awaited()       # ...y lo releyó
-    sqls = _sqls(mock_conn)
-    assert not any("UPDATE preservacion_worm_objeto" in q for q in sqls)
-    assert not any("audit_log" in q for q in sqls)
+
+@pytest.mark.asyncio
+async def test_retencion_diferida_aborta_si_el_hold_no_quedo_puesto(monkeypatch) -> None:
+    """Sin fecha, lo único que protege el objeto es el hold: también se relee."""
+    sha = await _blob()
+    minio = _almacen(monkeypatch, cumple=False)
+    with pytest.raises(RetencionNoVerificadaError):
+        await _sellar(sha, retain_until=None, legal_hold=True)
+    minio.is_object_legal_hold_enabled.assert_awaited()
+    minio.get_object_retention.assert_not_awaited()  # no hay fecha que releer
+
+
+@pytest.mark.asyncio
+async def test_el_sello_queda_pendiente_y_no_marca_el_objeto(monkeypatch) -> None:
+    """`process` anota el fallo con backoff y no da por sellado ni el objeto ni el sello."""
+    sha = await _blob()
+    _almacen(monkeypatch, cumple=False)
+    seal_id = uuid.uuid4()
+    sello = {
+        "id": seal_id,
+        "status": "pending",
+        "expediente_id": None,
+        "retain_until": _HASTA,
+        "retention_mode": "COMPLIANCE",
+        "legal_hold": False,
+        "manifest_file_id": None,
+    }
+    svc = SealService(AsyncMock(), TENANT_SLUG)
+    repo = AsyncMock()
+    repo.get.return_value = sello
+    repo.objects.return_value = [{"file_id": uuid.uuid4(), "sha256": sha, "sealed_at": None}]
+    repo.record_failure.return_value = 1
+    svc._repo = repo
+
+    assert await svc.process(seal_id) == "pending"
+
+    repo.mark_object_sealed.assert_not_awaited()
+    repo.mark_sealed.assert_not_awaited()
+    repo.record_failure.assert_awaited_once()
+    assert "RetencionNoVerificadaError" in repo.record_failure.await_args.args[1]

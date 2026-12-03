@@ -10,7 +10,7 @@
 """C-6 — la consulta de administración de sellos de archivo contra Postgres REAL.
 
 Lo que un doble no puede decir: que el SQL clasifica bien (`vencido`/`por_vencer`/`sin_revocacion`/
-`pendiente_worm`/`rechazado`), que solo cuenta el ÚLTIMO eslabón, que el orden es el declarado
+`pendiente_sello`/`rechazado`), que solo cuenta el ÚLTIMO eslabón, que el orden es el declarado
 (`vence_at ASC, firma_id`), que el total sale del MISMO filtro que las filas y que el acotado por
 clearance se decide en la consulta. También los productores y el CHECK de la migración 027.
 
@@ -77,7 +77,7 @@ async def _sembrar(conn, slug) -> dict[str, uuid.UUID]:  # noqa: ANN001
     await _eslabon(conn, f["B"], 0, vence_en_dias=200)                                   # sana
     await _eslabon(conn, f["C"], 0, vence_en_dias=-5, estado="caducado")                 # vencido
     await _eslabon(conn, f["D"], 0, vence_en_dias=60, fuente="ninguna")                  # por_vencer + sin_revocacion
-    await _eslabon(conn, f["E"], 0, vence_en_dias=400, estado="pendiente_worm")          # pendiente_worm
+    await _eslabon(conn, f["E"], 0, vence_en_dias=400, estado="pendiente_sello")          # pendiente_sello
     await _eslabon(conn, f["F"], 0, vence_en_dias=300, fuente="ocsp",
                    aviso="rechazada:xml_no_coincide_con_el_registro")                    # rechazado
     await _eslabon(conn, f["G"], 0, vence_en_dias=300, cadena_en_dias=20)                # por_vencer por la CA
@@ -101,7 +101,7 @@ async def test_clasifica_cada_situacion(tenant_ctx) -> None:  # noqa: ANN001
         f["A"]: {"por_vencer"},
         f["C"]: {"vencido"},
         f["D"]: {"por_vencer", "sin_revocacion"},
-        f["E"]: {"pendiente_worm"},
+        f["E"]: {"pendiente_sello"},
         f["F"]: {"rechazado"},
         f["G"]: {"por_vencer"},
         f["I"]: {"sin_revocacion"},
@@ -139,7 +139,7 @@ async def test_el_total_sale_del_mismo_filtro_que_las_filas(tenant_ctx) -> None:
     """Para cada filtro y cada página: el total NO cambia con la página y es el de las filas sin paginar."""
     slug, conn = tenant_ctx
     await _sembrar(conn, slug)
-    for sit in (None, ["por_vencer"], ["sin_revocacion"], ["vencido", "pendiente_worm"], ["rechazado"]):
+    for sit in (None, ["por_vencer"], ["sin_revocacion"], ["vencido", "pendiente_sello"], ["rechazado"]):
         todas, total = await _lista(conn, situaciones=sit)
         assert total == len(todas) > 0
         pagina1, t1 = await _lista(conn, situaciones=sit, limit=2, offset=0)
@@ -164,7 +164,7 @@ async def test_resumen_cuenta_por_situacion(tenant_ctx) -> None:  # noqa: ANN001
     slug, conn = tenant_ctx
     await _sembrar(conn, slug)
     assert await FirmaRepository(conn).resumen_sellos_archivo(dias=90) == {
-        "por_vencer": 3, "vencido": 1, "sin_revocacion": 2, "pendiente_worm": 1, "rechazado": 1,
+        "por_vencer": 3, "vencido": 1, "sin_revocacion": 2, "pendiente_sello": 1, "rechazado": 1,
     }
 
 

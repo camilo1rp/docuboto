@@ -117,7 +117,7 @@ def _tsv(tmp: Path, lineas: list[str]) -> Path:
 
 
 def _obj(clave: str, modo: str = "COMPLIANCE", hasta: str = FUTURO, ver: str = "v1", hold: str = "OFF", ultima: int = 1) -> str:
-    return "\t".join(["OBJETO", f"orpycamcp-demo-documents/{clave}", modo, hasta, ver, hold, str(ultima)])
+    return "\t".join(["OBJETO", f"orpycamcp-demo-sealed/{clave}", modo, hasta, ver, hold, str(ultima)])
 
 
 def test_la_bateria_tiene_los_ficheros() -> None:
@@ -137,13 +137,13 @@ def test_un_put_object_retention_que_falla_hace_fallar_la_restauracion(tmp_path:
     r = _bash(tmp_path, f'reponer_retencion "{tsv}"; echo "rc=$?"', FALLAN="b")
     assert "rc=1" in r.stdout, r.stdout + r.stderr
     assert "2/3 retenciones" in r.stdout
-    assert "no se repuso la retención de orpycamcp-demo-documents/b" in r.stderr
+    assert "no se repuso la retención de orpycamcp-demo-sealed/b" in r.stderr
 
 
 def test_la_retencion_legal_activa_se_repone_y_si_falla_se_falla(tmp_path: Path) -> None:
     tsv = _tsv(tmp_path, [_obj("a", modo="-", hasta="-", hold="ON")])
     r = _bash(tmp_path, f'reponer_retencion "{tsv}"; echo "rc=$?"')
-    assert "rc=0" in r.stdout and "put-object-legal-hold --bucket orpycamcp-demo-documents --key a" in (
+    assert "rc=0" in r.stdout and "put-object-legal-hold --bucket orpycamcp-demo-sealed --key a" in (
         tmp_path / "llamadas.log"
     ).read_text()
     r = _bash(tmp_path, f'reponer_retencion "{tsv}"; echo "rc=$?"', FALLA_HOLD="1")
@@ -158,7 +158,7 @@ def test_una_retencion_vencida_no_se_inventa_ni_cuenta_como_faltante(tmp_path: P
 
 
 def test_un_respaldo_del_formato_anterior_se_sigue_leyendo(tmp_path: Path) -> None:
-    tsv = _tsv(tmp_path, [f"OBJETO\torpycamcp-demo-documents/viejo\tCOMPLIANCE\t{FUTURO}"])
+    tsv = _tsv(tmp_path, [f"OBJETO\torpycamcp-demo-sealed/viejo\tCOMPLIANCE\t{FUTURO}"])
     r = _bash(tmp_path, f'reponer_retencion "{tsv}"; echo "rc=$?"')
     assert "rc=0" in r.stdout and "1/1 retenciones" in r.stdout
 
@@ -194,7 +194,7 @@ def test_se_emite_el_mapa_de_version_id_viejo_a_nuevo(tmp_path: Path) -> None:
     mapa = tmp_path / "mapa.tsv"
     r = _bash(tmp_path, f'reponer_retencion "{tsv}" "{mapa}"; echo "rc=$?"')
     assert "rc=0" in r.stdout
-    assert mapa.read_text().strip() == "OBJETO\torpycamcp-demo-documents/a\tvieja-7\tNUEVA-VERSION"
+    assert mapa.read_text().strip() == "OBJETO\torpycamcp-demo-sealed/a\tvieja-7\tNUEVA-VERSION"
 
 
 def test_el_respaldo_guarda_versiones_y_retencion_legal(tmp_path: Path) -> None:
@@ -265,11 +265,11 @@ def test_lo_que_guarda_el_respaldo_lo_repone_la_restauracion(tmp_path: Path) -> 
     (tmp_path / "hold-doc.pdf-v2.json").write_text('{"LegalHold":{"Status":"ON"}}')
     tsv = tmp_path / "rt.tsv"
     tsv.write_text("")
-    r = _bash(tmp_path, f'respaldar_retencion_bucket orpycamcp-x "{tsv}"; reponer_retencion "{tsv}"; echo "rc=$?"')
+    r = _bash(tmp_path, f'respaldar_retencion_bucket orpycamcp-demo-sealed "{tsv}"; reponer_retencion "{tsv}"; echo "rc=$?"')
     assert "rc=0" in r.stdout, r.stdout + r.stderr
     log = (tmp_path / "llamadas.log").read_text()
-    assert "put-object-retention --bucket orpycamcp-x --key doc.pdf" in log
-    assert "put-object-legal-hold --bucket orpycamcp-x --key doc.pdf" in log
+    assert "put-object-retention --bucket orpycamcp-demo-sealed --key doc.pdf" in log
+    assert "put-object-legal-hold --bucket orpycamcp-demo-sealed --key doc.pdf" in log
 
 
 # ── Estructura de los scripts que usan la librería ────────────────────────────

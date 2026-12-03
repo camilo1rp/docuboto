@@ -26,6 +26,8 @@ bloque `transaction()` en el método correspondiente de `ArchiveService`.
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -65,6 +67,50 @@ async def _asientos(conn: asyncpg.Connection, slug: str, accion: str) -> int:
         "SELECT count(*) FROM public.audit_log WHERE tenant_slug = $1 AND action = $2",
         slug,
         accion,
+    )
+
+
+@contextmanager
+def storage_en_esta_conexion(conn: asyncpg.Connection, slug: str) -> Iterator[None]:
+    """storage lee sus tablas (`seal`, `seal_object`) por `acquire_tenant`, que en este
+    carril no tiene pool: se le da la MISMA conexión del test con el `search_path` del
+    tenant. Así `storage_api.get_seals` consulta la tabla `seal` real del schema."""
+
+    @asynccontextmanager
+    async def _tenant(_slug: str) -> AsyncIterator[asyncpg.Connection]:
+        await conn.execute(f'SET search_path = "{tenant_schema(slug)}"')
+        yield conn
+
+    with patch("orpycamcp_common.database.acquire_tenant", _tenant):
+        yield
+
+
+async def sembrar_sello(
+    conn: asyncpg.Connection,
+    slug: str,
+    *,
+    event: str,
+    owner_type: str,
+    owner_id: str,
+    status: str = "sealed",
+    expediente_id: str | None = None,
+    retain_until_dias: int = 36500,
+) -> uuid.UUID:
+    """Una fila REAL de `seal` (la que storage escribiría al sellar): `sealed` lleva su
+    manifiesto y `sealed_at` (CHECK `seal_sealed_manifest_check`)."""
+    sellado = status == "sealed"
+    return await conn.fetchval(
+        f'INSERT INTO "{tenant_schema(slug)}".seal (event, owner_type, owner_id, expediente_id, '
+        "status, retain_until, retention_mode, manifest_file_id, sealed_at) "
+        "VALUES ($1, $2, $3, $4, $5, now() + ($6 * interval '1 day'), 'COMPLIANCE', "
+        "CASE WHEN $7 THEN gen_random_uuid() END, CASE WHEN $7 THEN now() END) RETURNING id",
+        event,
+        owner_type,
+        owner_id,
+        expediente_id,
+        status,
+        retain_until_dias,
+        sellado,
     )
 
 
@@ -165,11 +211,12 @@ async def test_anular_con_el_asiento_roto_NO_deja_el_lote_anulado(tenant_ctx) ->
 # ── ejecutar (marcar_lote_ejecutado + asiento) ───────────────────────────────
 
 
-async def _sembrar_lote_avalado_con_acta_protegida(
+async def _sembrar_lote_avalado_con_acta_sellada(
     conn: asyncpg.Connection, slug: str
 ) -> uuid.UUID:
     """Un lote avalado SIN expedientes (la destrucción no es lo que se mide aquí)
-    con su acta firmada y protegida bajo WORM, que son las precondiciones."""
+    con su acta firmada y su sello `elimination_act_signed` ya `sealed` en storage,
+    que son las precondiciones."""
     await conn.execute(f'SET search_path TO "{tenant_schema(slug)}"')
     lote_id = await conn.fetchval(
         "INSERT INTO eliminacion_lotes (codigo, creado_por) "
@@ -184,34 +231,51 @@ async def _sembrar_lote_avalado_con_acta_protegida(
         lote_id,
         "a" * 64,
     )
+    seal_id = await sembrar_sello(
+        conn, slug, event="elimination_act_signed", owner_type="lote", owner_id=str(lote_id)
+    )
     await conn.execute(
-        "INSERT INTO eliminacion_acta_firma (lote_id, estado, firma_id, firmado_file_id, "
-        "firmado_at, worm_protegido_at) "
-        "VALUES ($1, 'firmado', gen_random_uuid(), gen_random_uuid(), now(), now())",
+        f'INSERT INTO "{tenant_schema(slug)}".eliminacion_acta_firma (lote_id, estado, firma_id, '
+        "firmado_file_id, firmado_at, seal_requested_at, seal_id) "
+        "VALUES ($1, 'firmado', gen_random_uuid(), gen_random_uuid(), now(), now(), $2)",
         lote_id,
+        seal_id,
     )
     return lote_id
 
 
+@contextmanager
+def _sin_lapidas() -> Iterator[AsyncMock]:
+    """El sello de las lápidas tras ejecutar es best-effort y tiene su propio test
+    (`test_eliminacion_acta_seal_sql.py`): aquí no se mide."""
+    doble = AsyncMock(return_value="pedido")
+    with patch.object(ArchiveService, "sellar_lapidas", doble):
+        yield doble
+
+
 async def test_ejecutar_con_el_asiento_roto_NO_deja_el_lote_ejecutado(tenant_ctx) -> None:
     slug, conn = tenant_ctx
-    lote_id = await _sembrar_lote_avalado_con_acta_protegida(conn, slug)
+    lote_id = await _sembrar_lote_avalado_con_acta_sellada(conn, slug)
 
-    with _audit_que_falla(), pytest.raises(_Boom):
-        await ArchiveService(conn, slug).ejecutar_lote_eliminacion(lote_id, actor=uuid.uuid4())
+    with storage_en_esta_conexion(conn, slug), _sin_lapidas() as lapidas:
+        with _audit_que_falla(), pytest.raises(_Boom):
+            await ArchiveService(conn, slug).ejecutar_lote_eliminacion(lote_id, actor=uuid.uuid4())
 
     assert await _estado(conn, slug, lote_id) == "avalado"
+    lapidas.assert_not_awaited()  # el lote no se ejecutó: no hay lápidas que sellar
 
 
 async def test_ejecutar_sin_fallo_marca_ejecutado_y_deja_su_asiento(tenant_ctx) -> None:
     slug, conn = tenant_ctx
-    lote_id = await _sembrar_lote_avalado_con_acta_protegida(conn, slug)
+    lote_id = await _sembrar_lote_avalado_con_acta_sellada(conn, slug)
 
-    respuesta = await ArchiveService(conn, slug).ejecutar_lote_eliminacion(
-        lote_id, actor=uuid.uuid4()
-    )
+    with storage_en_esta_conexion(conn, slug), _sin_lapidas() as lapidas:
+        respuesta = await ArchiveService(conn, slug).ejecutar_lote_eliminacion(
+            lote_id, actor=uuid.uuid4()
+        )
 
     assert respuesta.estado == "ejecutado"
+    lapidas.assert_awaited_once()
     assert await _estado(conn, slug, lote_id) == "ejecutado"
     assert await _asientos(conn, slug, "archive.eliminacion_lote_ejecutado") == 1
 
@@ -222,9 +286,9 @@ async def test_el_avalador_no_ejecuta_ni_toca_el_lote(tenant_ctx) -> None:
     from fastapi import HTTPException
 
     slug, conn = tenant_ctx
-    lote_id = await _sembrar_lote_avalado_con_acta_protegida(conn, slug)
+    lote_id = await _sembrar_lote_avalado_con_acta_sellada(conn, slug)
 
-    with pytest.raises(HTTPException) as exc:
+    with storage_en_esta_conexion(conn, slug), pytest.raises(HTTPException) as exc:
         await ArchiveService(conn, slug).ejecutar_lote_eliminacion(lote_id, actor=AVALADOR)
 
     assert exc.value.status_code == 409

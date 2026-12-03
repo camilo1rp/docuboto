@@ -188,7 +188,7 @@ def test_restore_sin_operador_sale_1_sin_tocar_nada(tmp_path: Path) -> None:
     (tmp_path / "OK").write_text("ok\n")
     (tmp_path / "postgres.dump").write_text("x")
     env_file = tmp_path / "env"
-    env_file.write_text("DB_USER=u\nDB_NAME=d\nMINIO_ROOT_USER=a\nMINIO_ROOT_PASSWORD=b\n")
+    env_file.write_text("DB_USER=u\nDB_NAME=d\nMINIO_ENDPOINT=s3.invalid:443\nMINIO_ACCESS_KEY=a\nMINIO_SECRET_KEY=b\n")
     for operador in ({}, {"RESTORE_OPERADOR": "ab"}):
         r = subprocess.run(
             ["bash", str(RESTORE), str(tmp_path)],
@@ -256,3 +256,24 @@ def test_los_scripts_siguen_siendo_validos() -> None:
     for ruta in (BACKUP, RESTORE):
         r = subprocess.run(["bash", "-n", str(ruta)], capture_output=True, text=True, check=False)
         assert r.returncode == 0, r.stderr
+
+
+def test_el_almacen_es_la_nube_de_la_entidad() -> None:
+    """ADR-050 §1: no hay almacén en la máquina. Los scripts hablan con el endpoint y la
+    credencial de la app (`MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`), no con un servicio de
+    compose, y solo tocan los buckets `orpycamcp-*` de la nube de la entidad."""
+    for ruta in (BACKUP, RESTORE):
+        t = _sin_comentarios(ruta)
+        assert '$MINIO_ENDPOINT' in t and '"$MINIO_ACCESS_KEY"' in t, ruta.name
+        assert "minio:9000" not in t and "MINIO_ROOT_" not in t, ruta.name
+    assert "starts_with(Name, 'orpycamcp-')" in _sin_comentarios(BACKUP)
+
+
+def test_la_restauracion_no_intenta_borrar_el_archivo_sellado() -> None:
+    """Lo sellado después del respaldo sigue bajo COMPLIANCE: `sync --delete` sobre
+    `-sealed` fallaría y abortaría la restauración. Se repone lo que falte, sin borrar."""
+    t = _sin_comentarios(RESTORE)
+    i = t.index("BORRAR=(--delete)")
+    bloque = t[i : i + 400]
+    assert "*-sealed) BORRAR=()" in bloque
+    assert '${BORRAR[@]+"${BORRAR[@]}"}' in bloque and " --delete " not in bloque.split("\n", 1)[1]

@@ -7,22 +7,24 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Retenciones legales por MOTIVO y retención diferida (C-5/C7, ADR-043). Unitarias (conexión y
-almacén de mentira); la atomicidad y el SQL real viven en `tests/integration/`.
+"""Retenciones legales por MOTIVO (C-5/C7, ADR-043) sobre los sellos (ADR-050). Unitarias
+(conexión de mentira); el SQL real, el lock y lo que el hold hace en los sellos viven en
+`tests/storage/integration/test_legal_hold_real_sql.py` y `test_seal_real_sql.py`.
 
-Sin rutas HTTP (ADR-047): se llama a `storage.api` (holds, retención diferida) o, cuando
-hace falta un campo que la API no devuelve, al servicio que envolvía la ruta interna.
+Sin rutas HTTP (ADR-047): se llama a `storage.api`. Fijar o levantar escribe el registro
+(`preservacion_legal_hold`) y su asiento en una transacción, bajo el lock exclusivo del hold
+del expediente, y después lleva el registro a los sellos con `SealService.sync_legal_hold`
+(best-effort: el bucle `seal-pending` repara la diferencia). Aquí `sync_legal_hold` es un doble
+que anota cuándo se llamó.
 
-Cada prueba dice qué MUTACIÓN del código la pondría en rojo (no se ejecutaron: la verificación se
-hace una vez al cierre del lote C).
+Cada prueba dice qué MUTACIÓN del código la pondría en rojo.
 """
 
 from __future__ import annotations
 
-import contextlib
 import uuid
-from datetime import UTC, date, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from pydantic import ValidationError
@@ -30,20 +32,9 @@ from pydantic import ValidationError
 from docuboto import config as config_module
 from storage import api as storage_api
 from storage.api import StorageLegalHoldError
-from storage.core.constants import SYSTEM_RECONCILER_ID
-from storage.schemas.preservacion import (
-    HoldFijarRequest,
-    HoldLevantarRequest,
-    ProtegerIndiceRequest,
-    ProtegerIndiceResponse,
-    RenovarRetencionRequest,
-)
-from storage.services.preservation_worm_service import (
-    PreservationWormService,
-    RetencionDiferidaSinHoldError,
-    SinRetencionQueRenovarError,
-)
-from tests.storage.conftest import TENANT_SLUG, make_file_record, make_worm_row
+from storage.core.hold_lock import hold_lock_key
+from storage.schemas.preservacion import HoldFijarRequest, HoldLevantarRequest
+from tests.storage.conftest import TENANT_SLUG
 
 _EXP = "EXP-1"
 _ACTOR = str(uuid.uuid4())
@@ -101,14 +92,16 @@ class _Tx:
 
 
 class _Db:
-    """Doble en memoria del registro de holds y de `preservacion_worm_objeto`, despachando por la
-    forma del SQL. Registra el ORDEN de lo que importa (almacén, filas, asientos)."""
+    """Doble en memoria del registro de holds, despachando por la forma del SQL. Registra el
+    ORDEN de lo que importa (lock, registro, asientos, sincronización de sellos)."""
 
-    def __init__(self, filas: list[dict] | None = None, holds: list[dict] | None = None) -> None:
-        self.filas = [dict(f) for f in (filas or [])]
+    def __init__(self, holds: list[dict] | None = None, *, sellos_cambiados: int = 0) -> None:
         self.holds = {h["id"]: dict(h) for h in (holds or [])}
         self.eventos: list[str] = []
         self.acciones: list[str] = []
+        self.locks: list[tuple[str, int]] = []
+        self.sync = AsyncMock(side_effect=self._sync)
+        self._sellos_cambiados = sellos_cambiados
 
     def instalar(self, conn: AsyncMock) -> _Db:
         conn.transaction = lambda: _Tx(self)
@@ -118,29 +111,26 @@ class _Db:
         conn.fetchval.return_value = None
         return self
 
+    async def _sync(self, expediente_id: str, *, actor: str | None) -> int:
+        self.eventos.append("sync")
+        return self._sellos_cambiados
+
     async def execute(self, sql: str, *args: object) -> None:
         if "INSERT INTO public.audit_log" in sql:
             self.eventos.append("audit")
             self.acciones.append(str(args[4]))
+        elif "pg_advisory_lock(" in sql:
+            self.eventos.append("lock")
+            self.locks.append(("lock", int(args[0])))
+        elif "pg_advisory_unlock(" in sql:
+            self.eventos.append("unlock")
+            self.locks.append(("unlock", int(args[0])))
         return None
 
     def _activos(self, exp: str) -> list[dict]:
         return [h for h in self.holds.values() if h["expediente_id"] == exp and h["levantado_at"] is None]
 
     async def fetch(self, sql: str, *args: object) -> list[dict]:
-        if "advisory" in sql:
-            return []
-        if "FROM preservacion_worm_objeto" in sql:
-            filas = [f for f in self.filas if f["expediente_id"] == args[0]]
-            if "retencion_origen = 'valoracion_pendiente'" in sql:
-                filas = [
-                    f
-                    for f in filas
-                    if f["retencion_origen"] == "valoracion_pendiente" and f["retain_until"] is None
-                ]
-            return filas
-        if "SELECT motivo_tipo FROM preservacion_legal_hold" in sql:
-            return [{"motivo_tipo": h["motivo_tipo"]} for h in self._activos(str(args[0]))]
         if "id <> $2" in sql:
             return [h for h in self._activos(str(args[0])) if h["id"] != args[1]]
         if "FROM preservacion_legal_hold" in sql and "ORDER BY" in sql:
@@ -159,6 +149,7 @@ class _Db:
             if h["levantado_at"] is not None:
                 return None
             h["levantado_at"] = datetime.now(tz=UTC)
+            h["levantado_por"] = args[1]
             self.eventos.append("levantar_hold")
             return h
         if "motivo_tipo = 'valoracion_pendiente'" in sql and "FROM preservacion_legal_hold" in sql:
@@ -168,34 +159,10 @@ class _Db:
             )
         if "FROM preservacion_legal_hold WHERE id = $1" in sql:
             return self.holds.get(args[0])
-        if "UPDATE preservacion_worm_objeto" in sql and "SET legal_hold" in sql:
-            f = next(f for f in self.filas if f["id"] == args[0])
-            f["legal_hold"] = args[1]
-            if args[2] and f["retencion_origen"] == "valoracion_pendiente":
-                f["retencion_origen"] = "valorada_sin_retencion"
-            self.eventos.append("update_fila")
-            return f
-        if "UPDATE preservacion_worm_objeto" in sql and "SET retain_until = $2" in sql:
-            f = next(f for f in self.filas if f["id"] == args[0])
-            if f["retain_until"] is not None or f["retencion_origen"] != "valoracion_pendiente":
-                return None
-            f["retain_until"], f["retention_mode"], f["retencion_origen"] = args[1], args[2], "calendario"
-            self.eventos.append("fijar_retencion_fila")
-            return f
-        if "INSERT INTO preservacion_evento" in sql:
-            return {"id": uuid.uuid4()}
         raise AssertionError(f"fetchrow no previsto: {sql[:90]}")
 
-
-def _almacen(db: _Db, mock_minio: MagicMock) -> None:
-    async def _on(*a: object, **k: object) -> None:
-        db.eventos.append("minio_on")
-
-    async def _off(*a: object, **k: object) -> None:
-        db.eventos.append("minio_off")
-
-    mock_minio.enable_object_legal_hold = AsyncMock(side_effect=_on)
-    mock_minio.disable_object_legal_hold = AsyncMock(side_effect=_off)
+    def parche(self):
+        return patch("storage.services.seal_service.SealService.sync_legal_hold", new=self.sync)
 
 
 _CUERPO_FIJAR = {
@@ -218,51 +185,73 @@ def _cuerpo_levantar(motivo: str) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_fijar_hold_sobre_expediente_sin_objetos_lo_crea(client_with_conn) -> None:
-    """H2: antes era 404 `sin_objetos_protegidos`. Un expediente sin índice todavía se puede
-    congelar, y deja asiento aunque no haya objeto que alcanzar.
+async def test_fijar_hold_sobre_expediente_sin_sellos_lo_crea(client_with_conn) -> None:
+    """H2: un expediente sin sellos todavía se puede congelar (los sellos que nazcan después
+    heredan el hold), y deja asiento aunque no haya sello que alcanzar.
 
-    Mutación: restaurar `if not filas: raise WormObjectNotFoundError` -> lanza y este test cae."""
-    _client, conn, minio = client_with_conn
-    db = _Db(filas=[]).instalar(conn)
-    _almacen(db, minio)
+    Mutación: exigir sellos antes de fijar -> lanza y este test cae."""
+    _client, conn, _minio = client_with_conn
+    db = _Db(sellos_cambiados=0).instalar(conn)
 
-    cuerpo = await _fijar()
+    with db.parche():
+        cuerpo = await _fijar()
 
     assert cuerpo["creado"] is True and cuerpo["objetos_afectados"] == 0
-    minio.enable_object_legal_hold.assert_not_awaited()
     assert db.acciones == ["preservacion.legal_hold_fijado"]
     assert len(db._activos(_EXP)) == 1
 
 
 @pytest.mark.asyncio
-async def test_fijar_hold_pone_el_hold_en_s3_solo_en_las_filas_que_aun_no_lo_tienen(
-    client_with_conn,
-) -> None:
-    _client, conn, minio = client_with_conn
-    ya = make_worm_row(expediente_id=_EXP, legal_hold=True, tipo="indice")
-    nueva = make_worm_row(expediente_id=_EXP, legal_hold=False, tipo="indice")
-    db = _Db(filas=[ya, nueva]).instalar(conn)
-    _almacen(db, minio)
+async def test_fijar_hold_registra_y_luego_lo_lleva_a_los_sellos_bajo_el_lock(client_with_conn) -> None:
+    """Orden: lock exclusivo -> registro + asiento (una tx) -> `sync_legal_hold` -> unlock.
+    `objetos_afectados` es lo que cambió la sincronización.
 
-    cuerpo = await _fijar()
+    Mutación: sincronizar antes de registrar -> `sync_legal_hold` relee un registro sin el
+    hold nuevo; el índice de 'sync' ya no sigue al de 'tx_exit' y este test cae."""
+    _client, conn, _minio = client_with_conn
+    db = _Db(sellos_cambiados=3).instalar(conn)
 
-    assert cuerpo["objetos_afectados"] == 1
-    minio.enable_object_legal_hold.assert_awaited_once_with(
-        nueva["bucket"], nueva["object_key"], version_id=nueva["version_id"]
-    )
-    # El almacén va ANTES que el registro (un exceso de hold es seguro; lo contrario no).
-    assert db.eventos.index("minio_on") < db.eventos.index("insert_hold")
+    with db.parche():
+        cuerpo = await _fijar()
+
+    assert cuerpo["objetos_afectados"] == 3
+    ev = db.eventos
+    assert ev.index("lock") < ev.index("tx_enter") < ev.index("insert_hold") < ev.index("audit")
+    assert ev.index("audit") < ev.index("tx_exit") < ev.index("sync") < ev.index("unlock")
+    db.sync.assert_awaited_once()
+    assert db.sync.await_args.args == (_EXP,) and db.sync.await_args.kwargs["actor"] == _ACTOR
+    clave = hold_lock_key(TENANT_SLUG, _EXP)
+    assert db.locks == [("lock", clave), ("unlock", clave)]
+
+
+@pytest.mark.asyncio
+async def test_si_la_sincronizacion_falla_el_hold_queda_declarado(client_with_conn) -> None:
+    """Best-effort: un fallo al llevar el hold a los sellos no deshace el acto (el gate de
+    disposición ya bloquea por el registro y `seal-pending` repara la diferencia), y el lock
+    se suelta igual.
+
+    Mutación: dejar subir la excepción de `sync_legal_hold` -> 503 y este test cae."""
+    _client, conn, _minio = client_with_conn
+    db = _Db().instalar(conn)
+    db.sync.side_effect = RuntimeError("nube caída")
+
+    with db.parche():
+        cuerpo = await _fijar()
+
+    assert cuerpo["creado"] is True and cuerpo["objetos_afectados"] == 0
+    assert len(db._activos(_EXP)) == 1
+    assert db.acciones == ["preservacion.legal_hold_fijado"]
+    assert db.eventos[-1] == "unlock"
 
 
 @pytest.mark.asyncio
 async def test_fijar_hold_registra_a_la_persona_que_lo_fija(client_with_conn) -> None:
     """`fijado_por` sale del `actor_id` que pasa archive, no de una cabecera."""
-    _client, conn, minio = client_with_conn
+    _client, conn, _minio = client_with_conn
     db = _Db().instalar(conn)
-    _almacen(db, minio)
 
-    cuerpo = await _fijar(actor_id=_ACTOR)
+    with db.parche():
+        cuerpo = await _fijar(actor_id=_ACTOR)
 
     assert db.holds[uuid.UUID(cuerpo["hold_id"])]["fijado_por"] == uuid.UUID(_ACTOR)
 
@@ -273,38 +262,42 @@ async def test_fijar_hold_judicial_sin_actor_identificado_es_actor_requerido(
 ) -> None:
     """Un hold que no es de sistema necesita persona detrás (CHECK `ck_plh_fijado_por`).
     Mutación: quitar `HoldActorRequeridoError` -> fallo genérico (503) por violación del CHECK."""
-    _client, conn, minio = client_with_conn
-    _almacen(_Db().instalar(conn), minio)
+    _client, conn, _minio = client_with_conn
+    db = _Db().instalar(conn)
 
-    with pytest.raises(StorageLegalHoldError) as exc:
+    with db.parche(), pytest.raises(StorageLegalHoldError) as exc:
         await _fijar(actor_id=None)
 
     assert exc.value.status == 422 and exc.value.code == "actor_requerido"
+    assert db.eventos == [] and not db.sync.await_count
 
 
 @pytest.mark.asyncio
 async def test_fijar_valoracion_pendiente_es_idempotente_y_sin_actor(client_with_conn) -> None:
-    """El hold de SISTEMA nace sin persona; repetirlo no crea otro (`creado=false`).
-    Mutación: quitar la consulta `valoracion_activa` -> doble alta y rebota `ux_plh_valoracion_activa`."""
-    _client, conn, minio = client_with_conn
+    """El hold de SISTEMA nace sin persona; repetirlo no crea otro (`creado=false`) ni vuelve a
+    sincronizar. Mutación: quitar la consulta `valoracion_activa` -> doble alta y rebota
+    `ux_plh_valoracion_activa`."""
+    _client, conn, _minio = client_with_conn
     db = _Db().instalar(conn)
-    _almacen(db, minio)
     cuerpo = {"motivo_tipo": "valoracion_pendiente", "acta_ref": "TVD S-1 v2"}
 
-    primero = await _fijar(actor_id=None, **cuerpo)
-    segundo = await _fijar(actor_id=None, **cuerpo)
+    with db.parche():
+        primero = await _fijar(actor_id=None, **cuerpo)
+        segundo = await _fijar(actor_id=None, **cuerpo)
 
     assert primero["creado"] is True and segundo["creado"] is False
-    assert primero["hold_id"] == segundo["hold_id"]
+    assert primero["hold_id"] == segundo["hold_id"] and segundo["objetos_afectados"] == 0
     assert len(db._activos(_EXP)) == 1
     assert db.holds[uuid.UUID(primero["hold_id"])]["fijado_por"] is None
+    assert db.sync.await_count == 1
+    assert db.locks[-1][0] == "unlock", "el atajo idempotente también suelta el lock"
 
 
 @pytest.mark.asyncio
 async def test_fijar_con_un_motivo_fuera_del_catalogo_es_422(client_with_conn) -> None:
     _client, conn, _ = client_with_conn
-    _Db().instalar(conn)
-    with pytest.raises(StorageLegalHoldError) as exc:
+    db = _Db().instalar(conn)
+    with db.parche(), pytest.raises(StorageLegalHoldError) as exc:
         await _fijar(motivo_tipo="capricho")
     assert exc.value.status == 422
 
@@ -313,146 +306,131 @@ async def test_fijar_con_un_motivo_fuera_del_catalogo_es_422(client_with_conn) -
 async def test_hold_con_preservacion_desactivada_es_503(client_with_conn, monkeypatch) -> None:
     monkeypatch.setattr(config_module.storage, "preservation_enabled", False)
     _client, conn, _ = client_with_conn
-    _Db().instalar(conn)
-    with pytest.raises(StorageLegalHoldError) as exc:
+    db = _Db([_hold("judicial")]).instalar(conn)
+    with db.parche(), pytest.raises(StorageLegalHoldError) as fijar:
         await _fijar()
-    assert exc.value.status == 503 and exc.value.code == "preservation_disabled"
+    with db.parche(), pytest.raises(StorageLegalHoldError) as levantar:
+        await _levantar(next(iter(db.holds)), "judicial")
+    assert fijar.value.status == 503 and fijar.value.code == "preservation_disabled"
+    assert levantar.value.status == 503 and levantar.value.code == "preservation_disabled"
+    assert db.eventos == []
 
 
 # ── levantar ──────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_levantar_valoracion_con_un_hold_judicial_vivo_NO_libera_s3(client_with_conn) -> None:
-    """H1, el defecto central: levantar la valoración no puede liberar lo que sostiene un hold
-    judicial. Se verifica el almacén, la fila y la respuesta.
+async def test_levantar_valoracion_con_un_hold_judicial_vivo_cuenta_el_restante(
+    client_with_conn,
+) -> None:
+    """H1: levantar la valoración no levanta el judicial, y la respuesta dice que queda uno.
+    Que los sellos sigan con hold lo decide `sync_legal_hold` releyendo el registro (lo prueba
+    `test_legal_hold_real_sql.py` contra Postgres real).
 
-    Mutación que debe caer: liberar S3 sin contar los holds restantes (quitar `restantes == 0`)
-    -> `disable_object_legal_hold` se espera y este test cae."""
-    _client, conn, minio = client_with_conn
+    Mutación: contar los activos sin excluir el que se levanta -> `holds_restantes == 2`."""
+    _client, conn, _minio = client_with_conn
     judicial = _hold("judicial")
     valoracion = _hold("valoracion_pendiente")
-    fila = make_worm_row(expediente_id=_EXP, diferida=True)
-    db = _Db(filas=[fila], holds=[judicial, valoracion]).instalar(conn)
-    _almacen(db, minio)
+    db = _Db([judicial, valoracion], sellos_cambiados=0).instalar(conn)
 
-    res = await _levantar(valoracion["id"], "valoracion_pendiente")
+    with db.parche():
+        res = await _levantar(valoracion["id"], "valoracion_pendiente")
 
     assert res == {
         "hold_id": str(valoracion["id"]),
         "objetos_liberados_s3": 0,
         "holds_restantes": 1,
     }
-    minio.disable_object_legal_hold.assert_not_awaited()
-    assert db.filas[0]["legal_hold"] is True  # sigue con hold (judicial)
-    assert db.filas[0]["retencion_origen"] == "valorada_sin_retencion"  # ya no «pendiente»
     assert db.holds[judicial["id"]]["levantado_at"] is None
+    assert db.holds[valoracion["id"]]["levantado_at"] is not None
 
 
 @pytest.mark.asyncio
-async def test_levantar_el_ultimo_hold_libera_s3_con_solicitud_antes_y_la_fila_en_la_tx(
+async def test_levantar_el_ultimo_hold_registra_y_luego_sincroniza_los_sellos(
     client_with_conn,
 ) -> None:
-    """Orden al LEVANTAR: asiento de solicitud -> almacén -> registro + fila + asiento final.
-    Mutación: mover el almacén antes del asiento de solicitud -> el índice de 'audit' ya no
-    precede a 'minio_off'."""
-    _client, conn, minio = client_with_conn
+    """Orden al LEVANTAR: lock -> registro + asiento (una tx) -> `sync_legal_hold` -> unlock.
+    `objetos_liberados_s3` es lo que cambió la sincronización. Mutación: sincronizar antes de
+    levantar en el registro -> los sellos seguirían con hold (el registro aún lo tiene activo)."""
+    _client, conn, _minio = client_with_conn
     judicial = _hold("judicial")
-    fila = make_worm_row(expediente_id=_EXP, legal_hold=True, file_id=uuid.uuid4())
-    db = _Db(filas=[fila], holds=[judicial]).instalar(conn)
-    _almacen(db, minio)
+    db = _Db([judicial], sellos_cambiados=2).instalar(conn)
 
-    res = await _levantar(judicial["id"], "judicial")
+    with db.parche():
+        res = await _levantar(judicial["id"], "judicial")
 
-    assert res["objetos_liberados_s3"] == 1 and res["holds_restantes"] == 0
-    minio.disable_object_legal_hold.assert_awaited_once_with(
-        fila["bucket"], fila["object_key"], version_id=fila["version_id"]
-    )
-    assert db.eventos.index("audit") < db.eventos.index("minio_off") < db.eventos.index("levantar_hold")
-    assert db.acciones == [
-        "worm.legal_hold_levantamiento_solicitado",
-        "worm.legal_hold_levantado",
-        "preservacion.legal_hold_levantado",
-    ]
-    assert db.filas[0]["legal_hold"] is False
+    assert res["objetos_liberados_s3"] == 2 and res["holds_restantes"] == 0
+    ev = db.eventos
+    assert ev.index("lock") < ev.index("levantar_hold") < ev.index("audit") < ev.index("tx_exit")
+    assert ev.index("tx_exit") < ev.index("sync") < ev.index("unlock")
+    assert db.acciones == ["preservacion.legal_hold_levantado"]
+    assert db.holds[judicial["id"]]["levantado_por"] == uuid.UUID(_ACTOR)
 
 
 @pytest.mark.asyncio
 async def test_levantar_confirmando_otro_motivo_es_409_y_no_toca_nada(client_with_conn) -> None:
     """Un acto no puede levantar el hold de otro. Mutación: quitar la comparación de
     `motivo_tipo` -> el hold judicial queda levantado por un acto de valoración."""
-    _client, conn, minio = client_with_conn
+    _client, conn, _minio = client_with_conn
     judicial = _hold("judicial")
-    db = _Db(filas=[make_worm_row(expediente_id=_EXP, legal_hold=True)], holds=[judicial]).instalar(conn)
-    _almacen(db, minio)
+    db = _Db([judicial]).instalar(conn)
 
-    with pytest.raises(StorageLegalHoldError) as exc:
+    with db.parche(), pytest.raises(StorageLegalHoldError) as exc:
         await _levantar(judicial["id"], "valoracion_pendiente")
 
     assert exc.value.status == 409 and exc.value.code == "motivo_no_coincide"
-    minio.disable_object_legal_hold.assert_not_awaited()
     assert db.holds[judicial["id"]]["levantado_at"] is None
-    assert db.acciones == []
+    assert db.acciones == [] and not db.sync.await_count
+    assert db.eventos[-1] == "unlock"
 
 
 @pytest.mark.asyncio
 async def test_levantar_un_hold_ya_levantado_es_409_y_uno_inexistente_404(client_with_conn) -> None:
-    _client, conn, minio = client_with_conn
+    _client, conn, _minio = client_with_conn
     viejo = _hold("judicial", levantado=True)
-    db = _Db(holds=[viejo]).instalar(conn)
-    _almacen(db, minio)
+    db = _Db([viejo]).instalar(conn)
 
-    with pytest.raises(StorageLegalHoldError) as ya:
-        await _levantar(viejo["id"], "judicial")
-    with pytest.raises(StorageLegalHoldError) as no:
-        await _levantar(uuid.uuid4(), "judicial")
+    with db.parche():
+        with pytest.raises(StorageLegalHoldError) as ya:
+            await _levantar(viejo["id"], "judicial")
+        with pytest.raises(StorageLegalHoldError) as no:
+            await _levantar(uuid.uuid4(), "judicial")
 
     assert ya.value.status == 409 and ya.value.code == "hold_ya_levantado"
     assert no.value.status == 404 and no.value.code == "hold_not_found"
+    assert not db.sync.await_count
 
 
 @pytest.mark.asyncio
-async def test_fallo_del_almacen_al_levantar_deja_solicitud_y_fallo_y_el_hold_sigue_activo(
-    client_with_conn,
-) -> None:
-    _client, conn, minio = client_with_conn
-    judicial = _hold("judicial")
-    db = _Db(filas=[make_worm_row(expediente_id=_EXP, legal_hold=True)], holds=[judicial]).instalar(conn)
-    minio.disable_object_legal_hold = AsyncMock(side_effect=RuntimeError("s3 caido"))
+async def test_levantar_relee_el_hold_bajo_el_lock(client_with_conn) -> None:
+    """El estado que cuenta es el de DESPUÉS de esperar el lock: si otro acto lo levantó
+    mientras tanto, es 409 y no un segundo levantamiento.
 
-    with pytest.raises(StorageLegalHoldError, match="s3 caido") as exc:
+    Mutación: decidir con la lectura previa al lock -> intenta levantar y el doble lo vería."""
+    _client, conn, _minio = client_with_conn
+    judicial = _hold("judicial")
+    db = _Db([judicial]).instalar(conn)
+    original = db.execute
+
+    async def _execute(sql: str, *args: object) -> None:
+        await original(sql, *args)
+        if "pg_advisory_lock(" in sql:  # otro acto lo levantó mientras se esperaba el lock
+            db.holds[judicial["id"]]["levantado_at"] = datetime.now(tz=UTC)
+
+    conn.execute.side_effect = _execute
+
+    with db.parche(), pytest.raises(StorageLegalHoldError) as exc:
         await _levantar(judicial["id"], "judicial")
 
-    assert exc.value.status == 503
-    assert db.holds[judicial["id"]]["levantado_at"] is None
-    assert "levantar_hold" not in db.eventos and "update_fila" not in db.eventos
-    assert db.acciones == [
-        "worm.legal_hold_levantamiento_solicitado",
-        "worm.legal_hold_levantamiento_fallido",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_levantar_un_hold_alcanza_la_version_exacta_de_cada_objeto(client_with_conn) -> None:
-    """AREA-08-07: el freeze se levanta sobre la `version_id` exacta de cada objeto WORM, una
-    llamada por objeto (ya no hay réplica que alcanzar, ADR-050)."""
-    _client, conn, minio = client_with_conn
-    judicial = _hold("judicial")
-    fila = make_worm_row(expediente_id=_EXP, legal_hold=True, tipo="acta_transferencia")
-    db = _Db(filas=[fila], holds=[judicial]).instalar(conn)
-    _almacen(db, minio)
-
-    await _levantar(judicial["id"], "judicial")
-
-    assert minio.disable_object_legal_hold.await_count == 1
-    assert minio.disable_object_legal_hold.await_args.kwargs["version_id"] == fila["version_id"]
+    assert exc.value.code == "hold_ya_levantado"
+    assert "levantar_hold" not in db.eventos and db.acciones == []
 
 
 @pytest.mark.asyncio
 async def test_listar_devuelve_activos_y_levantados(client_with_conn) -> None:
     _client, conn, _ = client_with_conn
     a, b = _hold("judicial"), _hold("fiscal", levantado=True)
-    _Db(holds=[a, b]).instalar(conn)
+    _Db([a, b]).instalar(conn)
 
     holds = await storage_api.list_legal_holds(tenant_slug=TENANT_SLUG, expediente_id=_EXP)
 
@@ -460,241 +438,13 @@ async def test_listar_devuelve_activos_y_levantados(client_with_conn) -> None:
     assert sum(1 for h in holds if h["levantado_at"] is not None) == 1
 
 
-# ── protección: el objeto nace con el hold y la retención diferida exige hold ──────────
-
-
-def _payload_indice(file_id: uuid.UUID, **extra: object) -> dict:
-    return {"file_id": str(file_id), "expediente_id": _EXP, **extra}
-
-
-async def _proteger_indice(conn: AsyncMock, payload: dict) -> tuple[ProtegerIndiceResponse, bool]:
-    """Lo que hacía la ruta interna del índice: tipo fijo y actor de sistema."""
-    return await PreservationWormService(conn, TENANT_SLUG).proteger_indice(
-        ProtegerIndiceRequest(**payload).model_copy(update={"tipo": "indice"}),
-        actor=str(SYSTEM_RECONCILER_ID),
-    )
-
-
-def _registro_indice(file_id: uuid.UUID) -> dict:
-    import hashlib
-
-    contenido = b"<indice>firmado</indice>"
-    return make_file_record(
-        file_id=file_id,
-        filename="indice.xml",
-        mime_type="application/xml",
-        sha256=hashlib.sha256(contenido).hexdigest(),
-    ), contenido
-
-
-def _get_object(contenido: bytes) -> AsyncMock:
-    obj = MagicMock()
-    obj.read = AsyncMock(return_value=contenido)
-    obj.close = MagicMock()
-    return AsyncMock(return_value=obj)
-
-
-def _fetch_con_holds(conn: AsyncMock, motivos: list[str]) -> None:
-    async def _fetch(sql: str, *a: object) -> list[dict]:
-        if "SELECT motivo_tipo FROM preservacion_legal_hold" in sql:
-            return [{"motivo_tipo": m} for m in motivos]
-        return []
-
-    conn.fetch.side_effect = _fetch
-
-
-@pytest.mark.asyncio
-async def test_un_objeto_protegido_con_un_hold_vivo_nace_con_legal_hold(client_with_conn) -> None:
-    """H2b: antes `legal_hold` era siempre False al proteger. Ahora = existe un hold activo.
-
-    Mutación: fijar `legal_hold=False` en el put/insert -> este test cae (put_object y fila)."""
-    _client, conn, minio = client_with_conn
-    fid = uuid.uuid4()
-    registro, contenido = _registro_indice(fid)
-    _fetch_con_holds(conn, ["judicial"])
-    conn.fetchrow.side_effect = [
-        None,
-        registro,
-        make_worm_row(expediente_id=_EXP, legal_hold=True),
-        {"id": uuid.uuid4()},
-        {"id": uuid.uuid4()},
-    ]
-    minio.get_object = _get_object(contenido)
-
-    outcome = await storage_api.protect_index_as_system(
-        tenant_slug=TENANT_SLUG,
-        file_id=str(fid),
-        expediente_id=_EXP,
-        retencion_anios=5,
-        fecha_inicio=date(2026, 1, 1),
-    )
-
-    assert outcome.ok is True, outcome
-    assert minio.put_object.await_args.kwargs["legal_hold"] is True
-    insert = next(
-        c for c in conn.fetchrow.call_args_list if "INSERT INTO preservacion_worm_objeto" in c.args[0]
-    )
-    assert insert.args[9] is True  # legal_hold
-    minio.is_object_legal_hold_enabled.assert_awaited()  # se RELEE, no se cree al almacén
-
-
-@pytest.mark.asyncio
-async def test_retencion_diferida_sin_hold_de_valoracion_falla_y_no_sube_nada(
-    client_with_conn,
-) -> None:
-    """Un objeto sin retención y sin hold quedaría borrable. Mutación: quitar la comprobación
-    `valoracion_pendiente in holds` -> put_object se espera y el error desaparece."""
-    _client, conn, minio = client_with_conn
-    fid = uuid.uuid4()
-    registro, contenido = _registro_indice(fid)
-    _fetch_con_holds(conn, ["judicial"])  # hay un hold, pero NO el de valoración
-    conn.fetchrow.side_effect = [None, registro]
-    minio.get_object = _get_object(contenido)
-
-    with pytest.raises(RetencionDiferidaSinHoldError):
-        await _proteger_indice(conn, _payload_indice(fid, retencion_diferida="valoracion_pendiente"))
-
-    minio.put_object.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_retencion_diferida_con_hold_escribe_solo_hold_sin_retencion(client_with_conn) -> None:
-    """Control positivo: con el hold de valoración, el objeto se escribe SIN `Retention`, con
-    legal hold, y la fila nace `valoracion_pendiente` con retain_until/mode NULL.
-
-    Mutación: pasar una `Retention` calculada (el clamp viejo) -> `retention is None` cae."""
-    _client, conn, minio = client_with_conn
-    fid = uuid.uuid4()
-    registro, contenido = _registro_indice(fid)
-    _fetch_con_holds(conn, ["valoracion_pendiente"])
-    conn.fetchrow.side_effect = [
-        None,
-        registro,
-        make_worm_row(expediente_id=_EXP, diferida=True),
-        {"id": uuid.uuid4()},
-        {"id": uuid.uuid4()},
-    ]
-    minio.get_object = _get_object(contenido)
-
-    cuerpo, creado = await _proteger_indice(
-        conn, _payload_indice(fid, retencion_diferida="valoracion_pendiente")
-    )
-
-    assert creado is True
-    assert cuerpo.retain_until is None and cuerpo.retention_mode is None
-    assert cuerpo.retencion_origen == "valoracion_pendiente" and cuerpo.legal_hold is True
-    put = minio.put_object.await_args
-    assert put.kwargs["retention"] is None and put.kwargs["legal_hold"] is True
-    minio.get_object_retention.assert_not_awaited()  # no hay fecha que releer
-
-
-def test_retencion_diferida_es_excluyente_y_solo_del_indice() -> None:
-    fid = uuid.uuid4()
-    with pytest.raises(ValidationError):  # mezclada con calendario
-        ProtegerIndiceRequest(
-            **_payload_indice(fid, retencion_diferida="valoracion_pendiente", retencion_anios=5)
-        )
-    with pytest.raises(ValidationError):  # un acta no admite retención diferida
-        ProtegerIndiceRequest(
-            **_payload_indice(fid, tipo="acta_transferencia", retencion_diferida="valoracion_pendiente")
-        )
-    with pytest.raises(ValidationError):  # renovar solo extiende fechas
-        RenovarRetencionRequest(
-            expediente_id=_EXP, tipo="indice", retencion_diferida="valoracion_pendiente"
-        )
-
-
-@pytest.mark.asyncio
-async def test_renovar_una_fila_sin_retain_until_es_sin_retencion_que_renovar(
-    client_with_conn,
-) -> None:
-    """`nueva <= None` reventaba con TypeError. Mutación: quitar el guard -> TypeError."""
-    _client, conn, minio = client_with_conn
-    conn.fetchrow.side_effect = [make_worm_row(expediente_id=_EXP, diferida=True)]
-
-    with pytest.raises(SinRetencionQueRenovarError):
-        await PreservationWormService(conn, TENANT_SLUG).renovar_retencion(
-            RenovarRetencionRequest(
-                expediente_id=_EXP, tipo="indice", retencion_anios=5, fecha_inicio="2026-01-01"
-            ),
-            actor=str(SYSTEM_RECONCILER_ID),
-        )
-
-    minio.set_object_retention.assert_not_awaited()
-
-
-# ── set_deferred_retention (valoración CT) ─────────────────────────────────
-
-
-async def _fijar_retencion(retencion_anios: int = 10, fecha_inicio: date = date(2026, 10, 1)) -> dict:
-    """Los sellos diferidos (ADR-050) se resuelven en su propia conexión: aquí se aíslan para
-    medir solo los objetos WORM; su SQL real lo cubre `test_seal_real_sql.py`."""
-
-    @contextlib.asynccontextmanager
-    async def _sin_bd(_slug):
-        yield MagicMock()
-
-    with (
-        patch("orpycamcp_common.database.acquire_tenant", new=_sin_bd),
-        patch(
-            "storage.services.seal_service.SealService.resolve_deferred",
-            new=AsyncMock(return_value=0),
-        ),
-    ):
-        return await storage_api.set_deferred_retention(
-            tenant_slug=TENANT_SLUG,
-            expediente_id=_EXP,
-            retencion_anios=retencion_anios,
-            fecha_inicio=fecha_inicio,
-        )
-
-
-@pytest.mark.asyncio
-async def test_fijar_retencion_solo_toca_filas_pendientes_nunca_calendario(client_with_conn) -> None:
-    """Fila `calendario` + fila `valoracion_pendiente`: solo la segunda recibe retención (en el
-    almacén y en la fila); la primera no se toca (la retención no se reasigna).
-
-    Mutación: quitar `retain_until IS NULL AND retencion_origen='valoracion_pendiente'` del
-    repositorio -> el doble (que lo modela) dejaría pasar la fila `calendario` y este test cae."""
-    _client, conn, minio = client_with_conn
-    calendario = make_worm_row(expediente_id=_EXP, tipo="acta_transferencia")
-    pendiente = make_worm_row(expediente_id=_EXP, tipo="indice", diferida=True)
-    db = _Db(filas=[calendario, pendiente]).instalar(conn)
-    original = calendario["retain_until"]
-
-    res = await _fijar_retencion()
-
-    assert res["filas_fijadas"] == 1 and res["filas_pendientes_restantes"] == 0
-    minio.set_object_retention.assert_awaited_once()
-    assert minio.set_object_retention.await_args.args[1] == pendiente["object_key"]
-    assert db.filas[0]["retain_until"] == original
-    assert db.filas[1]["retencion_origen"] == "calendario" and db.filas[1]["retain_until"] is not None
-    # Se relee la retención recién escrita (no se cree al almacén).
-    minio.get_object_retention.assert_awaited()
-
-
-@pytest.mark.asyncio
-async def test_fijar_retencion_es_idempotente(client_with_conn) -> None:
-    _client, conn, minio = client_with_conn
-    db = _Db(filas=[make_worm_row(expediente_id=_EXP, diferida=True)]).instalar(conn)
-
-    primera = await _fijar_retencion()
-    segunda = await _fijar_retencion()
-
-    assert primera["filas_fijadas"] == 1 and segunda["filas_fijadas"] == 0
-    assert minio.set_object_retention.await_count == 1
-    assert db.filas[0]["retencion_origen"] == "calendario"
-
-
-@pytest.mark.asyncio
-async def test_fijar_retencion_respeta_el_piso_y_techo_de_storage(client_with_conn) -> None:
-    _client, conn, minio = client_with_conn
-    _Db(filas=[make_worm_row(expediente_id=_EXP, diferida=True)]).instalar(conn)
-    with pytest.raises(StorageLegalHoldError) as exc:
-        await _fijar_retencion(retencion_anios=100, fecha_inicio=date(2100, 1, 1))
-    # Fuera del techo `preservation_max_retention_years`.
-    assert exc.value.code == "invalid_retention"
-    minio.set_object_retention.assert_not_awaited()
+def test_la_clave_del_lock_es_estable_y_distingue_tenant_y_expediente() -> None:
+    """SHA-256 y no `hash()`: la misma clave en todos los procesos, en rango bigint."""
+    clave = hold_lock_key(TENANT_SLUG, _EXP)
+    assert clave == hold_lock_key(TENANT_SLUG, _EXP)
+    assert -(2**63) <= clave < 2**63
+    assert clave != hold_lock_key(TENANT_SLUG, "EXP-2")
+    assert clave != hold_lock_key("otro", _EXP)
 
 
 def test_levantar_ddhh_exige_el_acto_de_la_autoridad_explicado() -> None:

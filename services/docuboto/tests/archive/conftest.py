@@ -546,16 +546,15 @@ def _fixity_premis_doble() -> Iterator[AsyncMock]:
         yield doble
 
 
-# AREA-07-10: igual con el Object-Lock de la firma personal (`proteger_worm_firma_personal`,
-# post-commit, HTTP a storage-service). El método real se prueba en
-# `tests/test_firma_personal_worm.py`.
-PROTEGER_WORM_FIRMA_PERSONAL_REAL = _TransferenciaService.proteger_worm_firma_personal
+# AREA-07-10 / ADR-050: igual con el sello de la firma personal (`sellar_firma_personal`,
+# post-commit, best-effort). El método real se prueba en `test_firma_personal_seal.py`.
+SELLAR_FIRMA_PERSONAL_REAL = _TransferenciaService.sellar_firma_personal
 
 
 @pytest.fixture(autouse=True)
-def _firma_personal_worm_doble() -> Iterator[AsyncMock]:
-    doble = AsyncMock(return_value="protegido")
-    with patch.object(_TransferenciaService, "proteger_worm_firma_personal", doble):
+def _firma_personal_sello_doble() -> Iterator[AsyncMock]:
+    doble = AsyncMock(return_value="pedido")
+    with patch.object(_TransferenciaService, "sellar_firma_personal", doble):
         yield doble
 
 

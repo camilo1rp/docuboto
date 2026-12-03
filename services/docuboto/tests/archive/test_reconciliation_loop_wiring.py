@@ -32,16 +32,14 @@ from archive import main
 _FASES_INDICE = [
     "_reconcile_indices_once",
     "_seal_request_once",
-    "_reconcile_worm_renovacion_once",
     "_seal_renovacion_once",
     "_reconcile_valoracion_holds_once",
     "_completar_origen_legado_once",
 ]
 _FASES_ACTA = [
     "_reconcile_actas_once",
-    "_reconcile_actas_worm_once",
-    "_reconcile_actas_eliminacion_worm_once",
-    "_reconcile_firmas_personales_worm_once",
+    "_transfer_seal_request_once",
+    "_elimination_seal_request_once",
     "_reconcile_fixity_premis_once",
 ]
 

@@ -245,7 +245,7 @@ async def test_hyphenated_tenant_slug_worker_lands_verdict(
 ) -> None:
     """Antes de la remediación, `FileRepository._SLUG_RE` (`^[a-z0-9_]+$`)
     rechazaba CUALQUIER guion -- a diferencia de
-    `PreservacionRepository`/`PreservacionWormRepository`/
+    `PreservacionRepository`/
     `app.core.database.tenant_schema()`, que ya normalizaban '-'->'_'. Un
     `tenant_slug` con guion -- la forma VÁLIDA y habitual de un slug real
     (tenant-service los admite, ver

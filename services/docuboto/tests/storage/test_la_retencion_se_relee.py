@@ -11,20 +11,21 @@
 
 Hasta este cambio el sistema **ordenaba** la retención y no volvía a mirarla
 nunca: `set_object_retention` aparecía en tres ficheros y `get_object_retention`
-en **ninguno**. Después escribía `retention_mode='COMPLIANCE'` en
-`preservacion_worm_objeto` y un evento PREMIS `FIJACION` con `resultado='ok'`,
-es decir, **atestiguaba** una protección que jamás había comprobado.
+en **ninguno**. Después daba el objeto por protegido en la base y en un evento
+PREMIS con `resultado='ok'`, es decir, **atestiguaba** una protección que jamás
+había comprobado.
 
 Que eso no es teórico lo demostró SeaweedFS: aceptaba `PutObjectRetention` con
 `Mode=COMPLIANCE` devolviendo 200 y el `DeleteObject` seguía funcionando. Con un
 almacén así, el acta de transferencia —con su huella y su firma XAdES— afirmaría
 una garantía inexistente: un documento criptográficamente impecable y falso en su
-contenido, que es peor que no tener WORM.
+contenido, que es peor que no sellar.
 
 Estas pruebas son de la LÓGICA: comprueban que el servicio aborta cuando el
 almacén no confirma. Que un almacén concreto cumpla de verdad no lo puede probar
-un doble —lo prueba `tests/integration/test_worm_object_lock_real_s3.py` contra
-un S3 real, donde MinIO y RustFS dan 7/7 y Garage 0/7.
+un doble —lo prueba `tests/storage/integration/test_seal_object_lock_real_s3.py`
+contra un S3 real. Que la pieza esté cableada en el sellado lo prueba
+`test_la_retencion_se_relee_cableado.py`.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -57,8 +58,8 @@ def _retencion(mode: str, hasta: datetime) -> MagicMock:
 async def _verificar(minio, *, modo="COMPLIANCE", hasta=HASTA):
     await verificar_retencion_aplicada(
         minio,
-        "bucket-worm",
-        "worm/expediente/indice.xml",
+        "bucket-sealed",
+        "a" * 64,
         version_id="v1",
         modo_esperado=modo,
         hasta_esperado=hasta,

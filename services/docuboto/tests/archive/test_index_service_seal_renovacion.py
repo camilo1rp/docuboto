@@ -13,7 +13,7 @@
 
 Todo pure-unit (conexión mockeada). Qué sellos se renuevan (solo los de series CT)
 lo decide `run_once_seal_renovacion`, ver `test_indice_reconciliation_seal.py` y,
-con Postgres real, `tests/archive/integration/test_worm_renovacion_ct_filter.py`.
+con Postgres real, `tests/archive/integration/test_seal_renovacion_ct_filter.py`.
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ async def test_renovar_sello_sin_trd_resoluble_no_toca_storage() -> None:
 
 # ---------------------------------------------------------------------------
 # `_resolve_ct_retencion_anios` -- total TRD (ambas fases), SIN exigir
-# `closed_at` (a diferencia de `_resolve_worm_retention`, la ventana rodante
+# `closed_at` (a diferencia de `_resolve_seal_retention`, la ventana rodante
 # de renovación siempre usa `fecha_inicio=hoy`).
 # ---------------------------------------------------------------------------
 
