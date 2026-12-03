@@ -30,6 +30,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `refactor(storage,archive,signature,infra,frontend)!`: **ADR-050 (PR 2b-2) — todo lo firmado se sella; el WORM desaparece.**
+  *Por qué*: tras el PR 2b-1 las actas de transferencia y eliminación, las firmas personales y las renovaciones LTA seguían bajo el WORM por objeto en un almacén de la misma máquina.
+  *Qué cambia*:
+  - **Un sello por artefacto firmado.** Eventos `transfer_received` (acta), `transfer_signature` (firma personal), `transfer_exception` (constancia o revocación, con su sobre), `elimination_act_signed` (acta de eliminación), `elimination_executed` (lápidas XML deterministas, `urn:orpycamcp:eliminacion-lapidas:v1`) y `signature_renewed` (XML renovado por LTA). `seal.expediente_id` hace que un hold del expediente alcance también su acta y sus firmas; la disposición sigue esperando solo al sello del contenido.
+  - **Eliminación.** Ejecutar un lote exige el sello del acta en `sealed` (`409 acta_sin_sello`); las actas y lápidas se retienen 100 años.
+  - **Renovación LTA.** `storage_api.seal_renewal` hereda la retención más larga y el expediente de los sellos del XML anterior; la firma queda en `pendiente_sello` hasta que storage acepta el sello.
+  - **Barridos** `run_once_transfer_seal_request` y `run_once_elimination_seal_request`; métrica `orpycamcp_seal_request_exhausted{artifact}` y alerta `SelloAgotado`. Un error inesperado de storage cuenta ya como intento (antes reintentaba sin backoff).
+  - **Fuera**: `preservacion_worm_objeto`, el servicio WORM, las tablas `*_worm` de transferencia, `/indices/pendientes-renovacion`, los dos `worm/reintentar` y la pestaña de renovación WORM.
+  - **Producción** apunta `MINIO_ENDPOINT` a la nube de la entidad (obligatorio), enciende la réplica de blobs y retira el RustFS local. El job de CI es `storage-seal-real`.
+  *Impacto*: `!` por rutas, tablas, métrica y variables retiradas; esquema editado en sitio (`reset-entorno.sh`). Los buckets `-sealed` pueden necesitar que un operador los cree con Object Lock desde la consola del proveedor.
+
 - `refactor(storage,archive,infra)!`: **ADR-050 (PR 2b-1) — el cierre del expediente se sella; el AIP desaparece.**
   *Por qué*: ADR-050 §1 y §4 sustituyen el WORM por objeto y el AIP BagIt/PREMIS por un sello por hecho con un manifiesto firmado.
   *Qué cambia*:

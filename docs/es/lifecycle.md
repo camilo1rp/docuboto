@@ -158,17 +158,21 @@ Cierre del expediente
    ├─► Se genera/firma el índice electrónico XML (E15)
    │     firma XAdES-B con sello institucional → el expediente queda inmutable
    │
-   ├─► Se sube el índice (y, si aplica, el AIP BagIt/PREMIS) a un bucket
-   │     con WORM/Object-Lock (E10) bajo retención derivada de la TRD
-   │     → mientras la retención esté vigente, la disposición final queda
-   │        BLOQUEADA (no se puede eliminar antes de tiempo)
+   ├─► Se sella el índice firmado con los anexos de sus radicados (ADR-050):
+   │     sello `expediente_closed` bajo la retención de la TRD; el bucle
+   │     `seal-pending` pone cada objeto bajo Object Lock en el bucket
+   │     `-sealed` y firma el manifiesto XML con el sello institucional
+   │     → mientras un sello del expediente esté pendiente, vigente o con
+   │        retención legal, la disposición final queda BLOQUEADA
    │
    └─► Al vencer la retención y llegar la transferencia (E12), se genera el
          FUID y el expediente pasa a `transferred` (queda congelado)
 ```
 
 Esto significa que la disposición final (tabla de arriba) **no ocurre por el solo
-paso del tiempo**: el sistema verifica que el WORM ya no retenga el artefacto antes
-de permitir eliminación o transferencia secundaria.
+paso del tiempo**: el sistema verifica que ningún sello del expediente lo retenga antes
+de admitirlo en un lote de eliminación, y el paquete de entrega de la transferencia
+secundaria exige el sello del cierre ya `sealed`. La transferencia y la eliminación sellan
+a su vez lo que firman (acta y firmas de la transferencia, acta y lápidas de la eliminación).
 
 <!-- TODO: translate to English -->

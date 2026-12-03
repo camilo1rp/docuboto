@@ -25,14 +25,15 @@ One figure, for an entity of **up to 50 staff** (ADR-053 §6):
 
 **2 vCPU / 4 GB / 20 GB SSD**
 
-plus whatever object storage the archive's growth needs (attachments and
-preservation packages live there, not on the system disk). This is the only
+plus whatever disk the `app-data` volume needs as the archive grows (attachment
+bytes live there, ADR-050) and space in the entity's S3 cloud for the replica and
+the seals. This is the only
 hardware figure in the documentation: any other is a mistake.
 
 A guard (`shared/tests/test_hardware_figure.py`) adds up the `deploy.resources.limits`
 of the default profile in `infra/docker-compose.prod.yml` and fails if they exceed
 this figure. **Today they do** (no gateway or worker since ADR-047, no Keycloak since ADR-048 and
-no Redis since ADR-049, but the object store is still there): the figure is the redesign's target
+no Redis since ADR-049, no local object store since ADR-050): the figure is the redesign's target
 (ADR-050), and the guard is marked as a strict expected failure until the
 manifest fits. When it fits, the mark comes off.
 
@@ -70,7 +71,7 @@ sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-
 sudo chmod +x /usr/local/bin/docker-compose
 
 # Create the data directory (outside the source tree)
-sudo mkdir -p /srv/orpyca/{postgres,minio,certs}
+sudo mkdir -p /srv/orpyca/{postgres,certs}
 sudo chown $USER:$USER /srv/orpyca -R
 ```
 
@@ -212,7 +213,6 @@ cp infra/.env.example .env
 
 # 2. Generate strong passwords
 openssl rand -base64 32  # PostgreSQL password
-openssl rand -base64 32  # object-store password
 openssl rand -base64 32  # IDENTITY_KEY_ENCRYPTION_KEY
 
 # 3. Edit .env with the real values
@@ -226,12 +226,13 @@ nano .env
 | `INTELLIGENCE_CREDENTIAL_KEK` | KEK (base64 of 32 bytes) that seals the intelligence pseudonym and return keys. **`init_tenant.py` will not create an entity without it**, with or without the intelligence overlay (ADR-053 §5) | `<openssl rand -base64 32>` |
 | `DB_USER` | PostgreSQL user | `orpycamcp_prod` |
 | `DB_PASSWORD` | PostgreSQL password (32+ characters) | `<openssl rand -base64 32>` |
-| `MINIO_ROOT_PASSWORD` | Object-store root password (the `MINIO_` prefix is historical, ADR-027) | `<openssl rand -base64 32>` |
+| `MINIO_ENDPOINT` | The entity's S3 cloud endpoint, `host:port` without a scheme (ADR-050; the `MINIO_` prefix is the S3 client's contract) | `objectstorage.sa-bogota-1.example:443` |
+| `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` | The entity's S3 credential, carrying the `infra/politica-s3-app.json` policy. **The app refuses to start without them** | whatever the provider issues |
+| `MINIO_USE_SSL` | `true` against the entity's cloud | `true` |
 | `IDENTITY_KEY_ENCRYPTION_KEY` | KEK (base64 of 32 bytes) that seals the private keys the app signs its JWTs with (ADR-048). **The app won't start without it**; losing it forces a signing-key rotation and ends every session | `<openssl rand -base64 32>` |
 | `FRONTEND_HOSTNAME` | Public FQDN of the SSR frontend (defines `ORIGIN`) | `app.yourdomain.com` |
 | `API_PUBLIC_HOSTNAME` | Public FQDN of the API (the app, behind `edge`). `https://${API_PUBLIC_HOSTNAME}` is the JWTs' `iss` (`IDENTITY_ISSUER`) | `api.yourdomain.com` |
 | `SIGNATURE_SECRET` | HMAC key for signature sealing (E06). Random, rotate it. **The app refuses to start without it** | `<openssl rand -base64 32>` |
-| `MINIO_ROOT_USER` | Object store user. **The app refuses to start without it** | `orpyca_prod` |
 | `SMTP_HOST` | SMTP host | `smtp.gmail.com` |
 | `SMTP_PASSWORD` | SMTP password or application token | `app-specific-password` |
 
@@ -241,7 +242,35 @@ inside one process: `X-Internal-Token`, every `*_INTERNAL_TOKEN`, every `*_SERVI
 ADR-048 so are `KEYCLOAK_HOSTNAME`, `KEYCLOAK_ADMIN_USER`, `KEYCLOAK_ADMIN_PASSWORD` and
 `KEYCLOAK_AUTH_SERVICE_SECRET`. If your
 `infra/.env` comes from an earlier version, delete them: nothing reads them. The other variable names
-don't change; the app reads all of them from `docuboto/config.py`.
+don't change; the app reads all of them from `docuboto/config.py`. Since ADR-050 `MINIO_ROOT_USER`
+and `MINIO_ROOT_PASSWORD` are gone too: there is no local store.
+
+### The entity's S3 store (ADR-050)
+
+Production deploys no object store of its own: a copy on the same disk does not protect against
+losing it. Working bytes live in the `app-data` volume; every blob's replica
+(`orpycamcp-{slug}-blobs`, versioned) and the sealed archive (`orpycamcp-{slug}-sealed`, Object
+Lock in COMPLIANCE mode) go to the entity's S3 cloud (Oracle Cloud in Bogotá by default, any
+S3-compatible store).
+
+1. Create a credential at the provider with the `infra/politica-s3-app.json` policy: it reads,
+   writes, sets retention and legal hold on `orpycamcp-*-blobs` and `orpycamcp-*-sealed`; it denies
+   `BypassGovernanceRetention` on `-sealed` and any change to a bucket's policy or Object Lock
+   configuration. `backup.sh` and `restore.sh` use the same credential.
+2. Set `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` and `MINIO_USE_SSL=true` in
+   `infra/.env` to that S3 (`MINIO_REGION` is optional). `docker-compose.prod.yml` won't start
+   without them (`:?`).
+3. **The `-sealed` buckets may have to be created from the provider's console.** The app creates
+   missing buckets and asks for `-sealed` with Object Lock, but its policy denies it
+   `PutBucketObjectLockConfiguration`, and some providers only enable Object Lock that way. If
+   `orpycamcp-<slug>-sealed` does not end up with Object Lock, create it from the console **with
+   Object Lock enabled** before the first expediente is closed. A `-sealed` bucket without Object
+   Lock makes sealing fail (`ObjectLockNotEnabledError`): the app does not seal on a false
+   guarantee and the seal stays `pending`.
+
+Check it against the endpoint with
+`aws s3api get-object-lock-configuration --bucket orpycamcp-<slug>-sealed`: it must answer
+`"ObjectLockEnabled": "Enabled"`.
 
 ### App variables (optional)
 
@@ -250,8 +279,8 @@ don't change; the app reads all of them from `docuboto/config.py`.
 | `HEAVY_JOBS_CONCURRENCY` | `1` | Slots for heavy work (veraPDF, format migration, LTA renewal, the `worker` queue of `trabajo_fuera`). They share one semaphore inside the process; raise it only if the machine has spare CPU |
 | `RATE_LIMIT_PER_USER` | `120` | Requests per person per minute (§4, rate limiting) |
 | `FORMAT_MIGRATION_ENABLED` | `true` in the manifests | Loop that migrates obsolete formats; runs in the app (it used to run in the `worker` container) |
-| `BLOB_REPLICA_ENABLED` | `true` in dev, `false` in production until ADR-050 PR 2b | Loop that replicates every blob to the versioned `orpycamcp-{slug}-blobs` bucket (ADR-050). Interval `BLOB_REPLICA_INTERVAL_SECONDS` (60), batch `BLOB_REPLICA_BATCH_SIZE` (200) |
-| `FIXITY_CHECK_ENABLED` | `true` in the manifests | Periodic fixity check of the blobs and their replica, per tenant on its preservation plan (`FIXITY_DEFAULT_PERIOD_DAYS`, 7, without a plan). Looks every `FIXITY_CHECK_INTERVAL_SECONDS` (3600) for tenants that are due |
+| `BLOB_REPLICA_ENABLED` | `true` in the manifests | Loop that replicates every blob to the versioned `orpycamcp-{slug}-blobs` bucket (ADR-050). Interval `BLOB_REPLICA_INTERVAL_SECONDS` (60), batch `BLOB_REPLICA_BATCH_SIZE` (200) |
+| `FIXITY_CHECK_ENABLED` | `true` in the manifests | Periodic fixity check of the blobs, their replica and the sealed objects, per tenant on its preservation plan (`FIXITY_DEFAULT_PERIOD_DAYS`, 7, without a plan). Looks every `FIXITY_CHECK_INTERVAL_SECONDS` (3600) for tenants that are due |
 | `TRUSTED_PROXIES` | `172.20.128.0/17` in prod | Hops allowed to write `X-Forwarded-For` (see above); the app reads it |
 
 ### Variables that block startup when missing
@@ -355,7 +384,7 @@ and the script exits **4**; `restore.sh` refuses that backup unless
 `RESTORE_ACEPTAR_RETENCION_INCOMPLETA=1`. A previous version under live COMPLIANCE fails
 the restore unless `RESTORE_ACEPTAR_PERDIDA_VERSIONES=1`; the restore is recorded by
 `auth.ops.registrar_restauracion` (`storage.restauracion` audit entry plus
-`preservacion_worm_objeto.version_id` update, one transaction). `restore.sh` reuses it instead of the previous heredoc.
+`seal_object.version_id` update, one transaction). `restore.sh` reuses it instead of the previous heredoc.
 In development, `BACKUP_AUDIT_EXCLUIR_PREFIJOS="itest"` leaves out the disposable tenants
 the integration tests left behind (the record is append-only and cannot be deleted);
 **do not set it in production**.
@@ -438,15 +467,17 @@ JRE, veraPDF and Ghostscript for PDF/A validation. There is no `api-gateway`, no
 |---|---|---|
 | `migrate-docuboto` | yes, one-shot (`app` image) | yes, one-shot |
 | `postgres` | yes | yes (`127.0.0.1:15432`) |
-| `minio` (RustFS) | yes | yes (`19900`) |
+| `minio` (RustFS) | no: the entity's S3 cloud (ADR-050) | yes (`19900`) |
 | `app` | yes | yes (`127.0.0.1:19000`) |
 | `frontend` | yes | yes (`19300`) |
 | `edge` (nginx) | yes, the only one with `ports:` | no |
 | `mailpit` | no | optional (own profile) |
 
-**ADR-047's target —four containers: `app`, `postgres`, `edge`, `frontend`— isn't reached yet.**
-Keycloak left with ADR-048 and Redis with ADR-049 (events live in PostgreSQL); the object store stays
-in the manifest until ADR-050 (bytes on disk) retires it.
+**ADR-047's target —four containers: `app`, `postgres`, `edge`, `frontend`— is reached in
+production.** Keycloak left with ADR-048, Redis with ADR-049 (events live in PostgreSQL) and the local
+object store with ADR-050: working files live in the `app-data` volume (mounted at `/data` in the
+`app` container), and the replica and the sealed archive go to the entity's S3 cloud, off the machine
+(see "The entity's S3 store"). In development and CI, RustFS still plays that S3.
 
 ### Using docker-compose.prod.yml
 
@@ -482,8 +513,8 @@ docker compose -f infra/docker-compose.prod.yml exec -e GRANT_ROOT_PASSWORD='<pa
 
 **One installation, one entity (ADR-047 §3).** `public.tenants` is the configuration row of the
 installation's entity: it has no lifecycle states (`status`, `provisioning_status`), there is no
-HTTP entity registry and no suspended-entity veto. The `tenant_{slug}` schema stays. One declared
-leftover: buckets are still named per entity (`orpycamcp-<slug>-documents`; ADR-050 retires them)
+HTTP entity registry and no suspended-entity veto. The `tenant_{slug}` schema stays. Buckets are named per
+entity (`orpycamcp-<slug>-blobs` and `orpycamcp-<slug>-sealed`, ADR-050).
 `init_tenant.py` creates the intelligence service account in `public.auth_service_accounts` (ADR-048).
 
 **Personal signing certificate.** After you issue a person's certificate offline with
@@ -504,11 +535,10 @@ docker compose logs -f app           # Application errors
 # Try the health check (through Nginx if it is configured)
 curl -k https://api.yourdomain.com/.well-known/openid-configuration
 
-# Verify the object store is running
-#
-# There is no `mc` client inside the container any more: the engine is RustFS
-# (ADR-027) and MinIO pulled its client from the registries too. Use `aws-cli`.
-docker compose exec minio curl -fsS http://localhost:9000/health
+# Verify the entity's S3 cloud answers and that `-sealed` has Object Lock
+# (`s3.env`, mode 600: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; not passed with `-e`)
+docker run --rm --env-file s3.env amazon/aws-cli --endpoint-url "https://$MINIO_ENDPOINT" \
+  s3api get-object-lock-configuration --bucket orpycamcp-<entity>-sealed
 
 # Check that the bus consumers aren't piling up unconfirmed deliveries
 docker compose exec postgres psql -U "$DB_USER" -d "$DB_NAME" \
@@ -620,8 +650,10 @@ ENV_FILE=infra/.env BACKUP_DIR=/srv/orpyca/backups ./infra/backup.sh
 ```
 
 Dumps PostgreSQL (every schema: `public`, holding the entity's row and the
-`audit_log`, plus one `tenant_*` per institution) and mirrors the object store. Three
-guarantees worth knowing because they change how you operate it:
+`audit_log`, plus one `tenant_*` per institution), copies the **files** of the `app-data`
+volume (`archivos.tar`; since ADR-050 every attachment's bytes live on disk, at
+`{slug}/{aa}/{sha256}`) and mirrors the entity's buckets in its cloud (`-blobs` and `-sealed`, with
+the same endpoint and credential as the app). Guarantees worth knowing because they change how you operate it:
 
 1. **The dump is verified before it is accepted** (`pg_restore --list` parses the
    header and the full index). A truncated file fails here, not six months later.
@@ -634,6 +666,9 @@ guarantees worth knowing because they change how you operate it:
 5. **The object store retention** (Object-Lock) is saved for **every version** of every
    object —the exact `RetainUntilDate` instant and the legal hold (`LegalHold`)— in
    `minio-retencion.tsv`.
+6. **The files must be complete**: the tar must contain the directory of every entity
+   not removed. With the app down or the volume unmounted, the backup **fails** instead
+   of finishing "successfully" without bytes.
 
 `custom` format (`-Fc`): already compressed, allows selective and parallel restore,
 and —what makes point 1 possible— can be inspected without restoring it.
@@ -686,8 +721,9 @@ RESTORE_OPERADOR="First Last" ENV_FILE=infra/.env ./infra/restore.sh /srv/orpyca
 
 `RESTORE_OPERADOR` is **mandatory** (the person running the restore; the script exits before asking for confirmation or stopping anything if it is missing): the `storage.restauracion` record in `audit_log` is attributed to `operador:<name>` and declares, per tenant, the **lost-trail window** —the end of `audit_log` (count, id and hash of the last entry) is noted *before* `pg_restore` and compared with the restored one—. Restoring a backup older than the live state lawfully drops the later entries; the record says which `(from_id, to_id]` and how many.
 
-Stops the application services but **leaves Postgres and the object store
-running**, since they are the target of the work. It requires a typed
+Stops the application services but **leaves Postgres running**, since it is the
+target of the work (the store is the entity's cloud, at the same endpoint as the app); the
+`app-data` files are restored with a one-shot container. It requires a typed
 confirmation: restoring destroys the current state and is irreversible.
 
 **The step that makes this a tested restore** is the last one: it recomputes the
@@ -702,7 +738,7 @@ of every object, and **exits with an error** if a single valid retention or acti
 hold is left unrestored (deletable objects behind a green message is the defect this
 prevents). An already expired retention is left as is. **Previous** versions with
 retention cannot be restored (the mirror only copies the current version) and are
-**reported**. Since after a restore the `version_id` in `preservacion_worm_objeto` no
+**reported**. Since after a restore the `version_id` in `seal_object` no
 longer matches any object, the script writes `mapa-version-id-<date>.tsv`, next to the
 backups, with `OBJETO <bucket/key> <old version> <new version>`: the list for the record
 that ADR-027 requires.
@@ -731,16 +767,18 @@ stopping services and before `pg_restore`** (pre-flight) it creates or checks ea
 with `get-object-lock-configuration` and requires `Enabled`; if not (the bucket existed without it and
 that cannot be enabled afterwards), it **aborts with nothing stopped or restored**: "no data has been
 touched" is true. `backup.sh` no longer swallows a failure while listing
-buckets: it requires the mirror to contain `orpycamcp-<slug>-documents` for every entity registered in `public.tenants`;
-with the object store unresponsive or the wrong network the backup **fails** instead of finishing
-"successfully" with an empty mirror. Both scripts take the network of the `minio` service and use
-`amazon/aws-cli` by tag and digest (`S3_CLI_IMAGEN` overrides it).
+buckets, and requires `archivos.tar` to contain the directory of every entity registered in
+`public.tenants`; with the volume unreadable the backup **fails** instead of finishing
+"successfully" without files. `restore.sh` restores the `app-data` volume from `archivos.tar` with a
+one-shot container of the `app` image (the app is stopped) and refuses to continue if the backup
+lacks it. Both scripts talk to `MINIO_ENDPOINT` (the scheme comes from `MINIO_USE_SSL`; `S3_ENDPOINT`
+overrides it) and use `amazon/aws-cli` by tag and digest (`S3_CLI_IMAGEN` overrides it).
 
 Two things that are not obvious:
 
 - Objects under **Object-Lock in COMPLIANCE mode cannot be deleted** even if the
   backup does not contain them, not even by root, until their retention expires.
-  That is correct: WORM immutability outranks this restore.
+  That is correct: the seal's immutability outranks this restore.
 - After restoring, check **a radicado with an attachment: open it and download it**.
   That is the only check that exercises the database and the object store at once;
   with only one of the two, a half-restore looks complete.
@@ -959,7 +997,7 @@ measurement (cache of `METRICS_TTL_SECONDS`, 30 s by default, 10 s deadline).
 | `orpycamcp_signal_last_success_timestamp_seconds{signal}` | all | epoch of the last complete measurement |
 | `orpycamcp_dlq_pending_events` | `dlq` | pending events in the workflow, signature and notification dead-letter groups |
 | `orpycamcp_dlq_oldest_pending_timestamp_seconds` | same | oldest pending event (absent if none) |
-| `orpycamcp_worm_exhausted_artifacts{artifact,phase}` | `worm` | WORM artifacts whose retry was exhausted |
+| `orpycamcp_seal_request_exhausted{artifact}` | `seal` | artifacts whose seal request exhausted its retries |
 | `orpycamcp_audit_chain_breaks`, `_declared_breaks`, `_verification_ok`, `_last_verification_timestamp_seconds` | `audit_chain` | last **complete** `verify_audit_chains` run |
 | `orpycamcp_intelligence_sends`, `_barrier_denials`, `_fallbacks`, `_suspensions` | `intelligence` | sends and denials of the intelligence gateway |
 
@@ -1012,8 +1050,8 @@ groups:
       - alert: DeadLetterHasEvents
         expr: max(orpycamcp_dlq_pending_events) by (job, instance) > 0
         for: 1h
-      - alert: WormExhausted
-        expr: sum(orpycamcp_worm_exhausted_artifacts) > 0
+      - alert: SelloAgotado
+        expr: sum(orpycamcp_seal_request_exhausted) > 0
       - alert: AuditChainBroken
         expr: orpycamcp_audit_chain_breaks > 0 or orpycamcp_audit_chain_verification_ok == 0
       - alert: AuditVerificationStale
@@ -1054,7 +1092,7 @@ Configure alerts for:
 
 - [ ] All services have TLS enabled (`scripts/preflight-prod.sh`)
 - [ ] PostgreSQL is not externally accessible (manifest: guard; host: `preflight-prod.sh`)
-- [ ] The object store requires authentication (no public access)
+- [ ] The `-blobs` and `-sealed` buckets in the entity's cloud are not public, the credential carries `infra/politica-s3-app.json` and `-sealed` has Object Lock
 - [ ] Both domains have a valid certificate and `edge` serves them; `IDENTITY_KEY_ENCRYPTION_KEY` is unique to the installation
 - [ ] Only `edge` publishes ports (80 and 443): Docker bypasses ufw for published ports (manifest: guard; host: `scripts/preflight-prod.sh`)
 - [ ] `TRUSTED_PROXIES` without the network's gateway (`172.20.128.0/17`, not the `/16`)
@@ -1071,7 +1109,7 @@ headers: it is the three things that depend on `X-Forwarded-*` and fail silently
 without them — the origin SvelteKit checks on the login form, the real client IP sealed into
 `audit_log` (an evidentiary record), and per-IP rate limiting. It also sets
 `proxy_buffering off`, without which nginx re-buffers to disk every download the
-system streams in chunks (attachments, expediente ZIP, AIP).
+system streams in chunks (attachments, expediente ZIP, delivery package).
 
 **HSTS belongs in the proxy, not in the application.** It is a promise about the
 whole domain, and the party that can make it is the one terminating TLS; that is
@@ -1131,32 +1169,31 @@ docker compose exec postgres psql -U postgres -c \
   "ALTER USER orpycamcp PASSWORD 'new-password';"
 ```
 
-### The object store won't sync with buckets
+### The entity's S3 store doesn't answer or doesn't seal
 
-The engine is **RustFS** since ADR-027 and ships no `mc` client, so these checks run
-with `aws-cli` from a throwaway container on the same network.
+Production has no store of its own: run the checks with `aws-cli` from a throwaway container
+against `MINIO_ENDPOINT`, with the app's credential in an env file (`s3.env`, mode 600:
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`; not passed with `-e`).
 
 ```bash
-alias s3orp='docker run --rm --network orpycamcp-net \
-  -e AWS_ACCESS_KEY_ID="$MINIO_ROOT_USER" \
-  -e AWS_SECRET_ACCESS_KEY="$MINIO_ROOT_PASSWORD" \
-  amazon/aws-cli --endpoint-url http://minio:9000'
-
-# Object-store health
-docker compose exec minio curl -fsS http://localhost:9000/health
+alias s3orp='docker run --rm --env-file s3.env amazon/aws-cli --endpoint-url "https://$MINIO_ENDPOINT"'
 
 # List the buckets
 s3orp s3 ls
 
-# Recreate a bucket: **with Object Lock**, or it stops being a preservation bucket.
-# Locking can ONLY be enabled at creation time.
-s3orp s3api create-bucket --bucket orpycamcp-tenant-documents \
-  --object-lock-enabled-for-bucket
+# Does the sealed bucket have Object Lock?
+s3orp s3api get-object-lock-configuration --bucket orpycamcp-<entity>-sealed
 ```
 
-> **Never delete a preservation bucket to "recreate it clean".** Its objects are under
-> COMPLIANCE retention: they cannot be deleted or overwritten — and if you manage to,
-> the store is not enforcing the guarantee the transfer record asserts.
+A seal stuck in `pending` (`GET /api/v1/expedientes/{id}/seals`, `last_error`) is usually a
+`-sealed` bucket without Object Lock or a credential without the policy. **Locking can only be
+enabled when the bucket is created**, and the app's credential cannot do it afterwards
+(`PutBucketObjectLockConfiguration` is denied): create it from the provider's console with
+Object Lock enabled.
+
+> **Never delete a `-sealed` bucket to "recreate it clean".** Its objects are under COMPLIANCE
+> retention: they cannot be deleted or overwritten — and if you manage to, the store is not
+> enforcing the guarantee the manifest asserts.
 
 ### High memory usage
 
