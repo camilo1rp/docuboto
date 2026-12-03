@@ -38,9 +38,9 @@ from storage.services.format_migration_service import (
     MigradorNoDisponibleError,
 )
 from storage.services.format_migration_service import (
-    # Alias explícito: `preservation_worm_service` exporta otra excepción con
-    # el MISMO nombre, y dejar que una tape a la otra haría que un `except`
-    # capturara la equivocada sin que nada avisara.
+    # Alias explícito: el nombre es genérico y otros servicios tienen el suyo;
+    # que una excepción tape a otra haría que un `except` capturara la
+    # equivocada sin que nada avisara.
     FixityMismatchError as MigracionFixityMismatchError,
 )
 from storage.services.storage_service import StorageService

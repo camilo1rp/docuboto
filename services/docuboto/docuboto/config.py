@@ -405,7 +405,7 @@ class ArchiveSettings(CommonSettings):
     # `valoracion_pendiente`. Ya no es un clamp de `retain_until`. Debe SUPERAR el piso
     # de storage (`PRESERVATION_MIN_RETENTION_DAYS`, 365): con exactamente el piso, un
     # día de bisiesto en la aritmética de años dejaría una retención natural por debajo.
-    worm_piso_margen_dias: int = 400
+    seal_floor_margin_days: int = 400
     # Valoración de la TVD (ADR-043): expedientes cuyo hold `valoracion_pendiente` se
     # levanta de forma síncrona al registrar el acto; el resto lo aplica la fase
     # `run_once_valoracion_holds` en lotes de `valoracion_hold_batch_size` por barrida.
@@ -466,22 +466,20 @@ class ArchiveSettings(CommonSettings):
     # `archive.core.params_entidad`).
     acta_firma_personal_require: Literal["off", "clasificados", "todos"] = "clasificados"
 
-    # --- Renovación de retención WORM para series CT (E10 debt) ---
-    # Ventana de antelación (días) antes del vencimiento de `worm_retain_until`
-    # en la que un objeto de serie CT se vuelve elegible para renovación (ver
-    # `IndexRepository.list_worm_renovacion_pending`/`app/jobs/
-    # indice_reconciliation.py::run_once_worm_renovacion`) -- ventana rodante,
-    # `nueva = now() + total_TRD`, NUNCA una fecha lejana/9999. Debe superar
-    # holgadamente el intervalo de barrida + horizonte de backoff de
-    # `indice_reconciliation_*` (reutilizados sin duplicar, ver ese job) o el
-    # lock COMPLIANCE podría vencer antes de que una renovación tenga éxito.
-    worm_renovacion_ventana_dias: int = 400
+    # --- Renovación de los sellos de series CT (ADR-050) ---
+    # Ventana de antelación (días) antes del vencimiento de la retención de un sello
+    # en la que, si su expediente es de conservación total, se renueva
+    # (`indice_reconciliation.py::run_once_seal_renovacion`) -- ventana rodante,
+    # `nueva = hoy + total_TRD`, NUNCA una fecha lejana/9999. Debe superar
+    # holgadamente el intervalo de barrida, o la retención COMPLIANCE podría vencer
+    # antes de que una renovación tenga éxito.
+    seal_renewal_window_days: int = 400
 
 
 archive = ArchiveSettings()
 
 
-# Modos de retención WORM válidos (espejo de miniopy_async.commonconfig.{GOVERNANCE,COMPLIANCE}).
+# Modos de retención válidos del sellado (espejo de miniopy_async.commonconfig.{GOVERNANCE,COMPLIANCE}).
 _VALID_RETENTION_MODES = frozenset({"GOVERNANCE", "COMPLIANCE"})
 
 
@@ -505,7 +503,7 @@ class StorageSettings(CommonSettings):
 
     # Entorno de despliegue ("development" | "production"); no hay indicador común
     # en el proyecto, así que storage-service define el suyo (autocontenido). Solo
-    # gatea el guard de arranque de preservación WORM (ver `preservation_startup_guard`).
+    # gatea el guard de arranque del sellado (ver `preservation_startup_guard`).
     app_env: str = "development"
 
     # Export de expediente (E02/export): el ZIP se arma en un fichero temporal en
@@ -516,12 +514,11 @@ class StorageSettings(CommonSettings):
     export_min_free_bytes: int = 256 * 1024 * 1024
     export_tmp_dir: str = ""
 
-    # Preservación WORM del índice electrónico firmado (E10 Increment A, ADR-016/E15).
-    # Feature flag/kill-switch: con False, POST /preservacion/proteger-indice responde 503.
+    # Sellado (ADR-050). Interruptor: con False el bucle `seal-pending` no corre (los
+    # sellos se registran y esperan) y fijar/levantar un hold responde 503.
     preservation_enabled: bool = False
-    preservation_bucket_suffix: str = "preservation"
     # COMPLIANCE = ni siquiera root puede acortar/eliminar la retención (irreversible,
-    # el valor legalmente correcto para el índice electrónico). GOVERNANCE existe
+    # el valor legalmente correcto para lo sellado). GOVERNANCE existe
     # solo para necesidades operativas explícitas — ver guard de arranque abajo.
     preservation_retention_mode: str = "COMPLIANCE"
     # Piso de seguridad: rechaza `retain_until` que implique menos días que esto,
@@ -698,7 +695,7 @@ class StorageSettings(CommonSettings):
         return upper
 
     def preservation_startup_guard(self) -> list[str]:
-        """Avisos de arranque sobre la config de preservación WORM.
+        """Avisos de arranque sobre la config del sellado.
 
         En ``app_env=="production"`` con modo distinto de COMPLIANCE, el llamador
         (``main.py::lifespan``) trata estos avisos como FATALES (rechaza el arranque):
@@ -711,7 +708,7 @@ class StorageSettings(CommonSettings):
         if self.preservation_retention_mode != "COMPLIANCE":
             warnings.append(
                 f"PRESERVATION_RETENTION_MODE={self.preservation_retention_mode} "
-                "(no COMPLIANCE): la retención WORM del índice electrónico es evadible "
+                "(no COMPLIANCE): la retención de lo sellado es evadible "
                 "por un usuario con permiso bypass-governance de MinIO."
             )
         # AREA-08-02: el validador PDF/A se pidió real y no hay binario utilizable.

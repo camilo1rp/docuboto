@@ -14,7 +14,7 @@
  *
  * Allowlist: `rol`, `causa` (vocabulario cerrado), `fundamento` (20–2000) y `totp_code?` (firma personal de quien revoca;
  * no se registra ni se devuelve). Misma puerta que declarar; el
- * backend la aplica. La constancia original y su Object-Lock no se tocan: la
+ * backend la aplica. La constancia original y su sello no se tocan: la
  * revocación es una fila nueva.
  */
 

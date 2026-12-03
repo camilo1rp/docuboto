@@ -260,7 +260,7 @@
     {
       label: "Preservación",
       description:
-        "Plan de preservación digital, índices pendientes de sellado XAdES y artefactos WORM en riesgo de retención (E10, AGN 001/2024).",
+        "Plan de preservación digital, índices pendientes de sellado XAdES y sellos de archivo (E10, AGN 001/2024).",
       icon: "fas fa-shield-halved",
       href: "/admin/preservacion",
       // Lectura con USUA_PERM_EXPEDIENTE (mismo gate que el backend) o, para la faceta de

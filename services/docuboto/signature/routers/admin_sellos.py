@@ -11,7 +11,7 @@
 
 La cadena de ``ArchiveTimeStamp`` de una firma (``firma_sello_archivo``) vale mientras viva el
 certificado de su TSA y el de la CA de esa TSA. El job de renovación la mantiene, pero cuando no puede
-—TSA por vencer, sin revocación de la TSA, renovación rechazada, paso WORM pendiente— lo deja anotado
+—TSA por vencer, sin revocación de la TSA, renovación rechazada, sello del XML renovado pendiente— lo deja anotado
 (``ultimo_aviso``) y asienta UNA vez. Esta consulta es lo que lo hace visible a una persona: un plazo que
 corre sin que nadie lo vea es el defecto de B9.
 

@@ -51,8 +51,6 @@
     algoritmoHuella,
     CAUSAS_REVOCACION,
     ETIQUETA_CAUSA,
-    puedeReintentarWorm,
-    resumenReintento,
     descargarXml,
     AVISO_FUNDAMENTO,
     AYUDA_HUELLA,
@@ -330,43 +328,6 @@
     }
   }
 
-  // ------------------------------------------------- reintentar protección WORM
-  /** @type {Record<string, {cargando: boolean, error: string, resultado: any}>} */
-  let reint = {};
-
-  /** @param {string} id @param {string} acto */
-  async function reintentarWorm(id, acto) {
-    const k = `${acto}:${id}`;
-    reint = { ...reint, [k]: { cargando: true, error: "", resultado: null } };
-    const ruta = acto === "revocacion" ? "revocacion/worm/reintentar" : "worm/reintentar";
-    try {
-      const res = await fetch(
-        `/transferencias/api/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible/${encodeURIComponent(id)}/${ruta}`,
-        { method: "POST" },
-      );
-      const result = await res.json().catch(() => ({}));
-      if (res.ok) avisarCambio();
-      reint = {
-        ...reint,
-        [k]: res.ok
-          ? { cargando: false, error: "", resultado: result }
-          : {
-              cargando: false,
-              error: mensajeError(
-                result,
-                `No se pudo reintentar la protección (error ${res.status}).`,
-              ),
-              resultado: null,
-            },
-      };
-    } catch {
-      reint = {
-        ...reint,
-        [k]: { cargando: false, error: "No se pudo conectar con el servidor.", resultado: null },
-      };
-    }
-  }
-
   // ----------------------------------------------------------------- revocar
   let revocarAbierto = false;
   let rRol = "";
@@ -575,14 +536,14 @@
                 </dd>
               </div>
               <div>
-                <dt>Protección de la revocación</dt>
-                <dd data-testid="revocacion-worm">
-                  {#if e.revocacion_worm_protegido === true}
-                    Protegida en el almacén
-                  {:else if e.revocacion_worm_protegido === false}
-                    Protección pendiente: aún no se puede declarar de nuevo
+                <dt>Sello de la revocación</dt>
+                <dd data-testid="revocacion-sello">
+                  {#if e.revocacion_seal_requested_at}
+                    Sello pedido
+                  {:else if e.revocacion_seal_request_agotado}
+                    Petición de sello agotada
                   {:else}
-                    Sin dato
+                    Sello pendiente
                   {/if}
                 </dd>
               </div>
@@ -597,11 +558,6 @@
             </p>
           {:else if e.enlace_valido === true}
             <p class="exc__ord" data-testid="enlace-ok">Enlace de la cadena verificado.</p>
-          {/if}
-          {#if e.worm_retain_until}
-            <p class="exc__ord" data-testid="worm-retain">
-              Sello retenido hasta {fmt(e.worm_retain_until)}.
-            </p>
           {/if}
           {#if (e.advertencias ?? []).length > 0}
             <p class="exc__warn">
@@ -660,29 +616,6 @@
               {/if}
             </div>
           {/if}
-          {#each [["excepcion", "Reintentar protección de la constancia"], ["revocacion", "Reintentar protección de la revocación"]] as [acto, rotulo] (acto)}
-            {#if puedeReintentarWorm($permissionLevels, e, acto)}
-              {@const r = reint[`${acto}:${e.id}`]}
-              <div class="exc__verif">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="fas fa-lock"
-                  loading={r?.cargando}
-                  on:click={() => reintentarWorm(e.id, acto)}
-                >
-                  {rotulo}<span class="sr-only"> — {quien(e)}</span>
-                </Button>
-                <div aria-live="polite">
-                  {#if r?.error}
-                    <p class="exc__error">{r.error}</p>
-                  {:else if r?.resultado}
-                    <p data-testid="reintento-resultado">{resumenReintento(r.resultado).texto}</p>
-                  {/if}
-                </div>
-              </div>
-            {/if}
-          {/each}
           {#if puedeVerificar && e.id}
             <div class="exc__verif">
               <Button

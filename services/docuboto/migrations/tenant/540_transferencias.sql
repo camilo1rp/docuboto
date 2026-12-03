@@ -90,17 +90,12 @@ CREATE TABLE transferencia_acta_firma (
     reconcile_agotado boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     firmado_at timestamp with time zone,
-    worm_protegido_at timestamp with time zone,
-    worm_object_id uuid,
-    worm_reconcile_intentos integer DEFAULT 0 NOT NULL,
-    worm_reconcile_proximo_at timestamp with time zone,
-    worm_reconcile_ultimo_error text,
-    worm_reconcile_agotado boolean DEFAULT false NOT NULL,
-    worm_retain_until timestamp with time zone,
-    worm_renovacion_intentos integer DEFAULT 0 NOT NULL,
-    worm_renovacion_proximo_at timestamp with time zone,
-    worm_renovacion_ultimo_error text,
-    worm_renovacion_agotado boolean DEFAULT false NOT NULL,
+    seal_requested_at timestamp with time zone,
+    seal_id uuid,
+    seal_request_intentos integer DEFAULT 0 NOT NULL,
+    seal_request_proximo_at timestamp with time zone,
+    seal_request_ultimo_error text,
+    seal_request_agotado boolean DEFAULT false NOT NULL,
     fixity_premis_detalle jsonb,
     fixity_premis_at timestamp with time zone,
     fixity_premis_intentos integer DEFAULT 0 NOT NULL,
@@ -126,27 +121,13 @@ COMMENT ON COLUMN transferencia_acta_firma.reconcile_proximo_at IS 'Próximo int
 
 COMMENT ON COLUMN transferencia_acta_firma.reconcile_agotado IS 'TRUE cuando se agotó indice_reconciliation_max_intentos: permanece pendiente_firma, requiere reintento manual (POST /transferencias/{id}/acta/firmar).';
 
-COMMENT ON COLUMN transferencia_acta_firma.worm_protegido_at IS 'Instante en que storage-service confirmó la copia WORM/Object-Lock del acta (E10 Inc.2 wiring); NULL = todavía no protegido.';
+COMMENT ON COLUMN transferencia_acta_firma.seal_requested_at IS 'Instante en que storage registró el sello transfer_received del acta firmada (ADR-050); NULL = aún no pedido. El sellado en la nube lo completa storage (seal-pending).';
 
-COMMENT ON COLUMN transferencia_acta_firma.worm_object_id IS 'id de la fila preservacion_worm_objeto (storage-service, tipo=acta_transferencia) que registra la copia inmutable — foránea lógica, cruza servicio.';
+COMMENT ON COLUMN transferencia_acta_firma.seal_id IS 'seal.id del sello del acta (storage) -- foránea lógica, cruza dominio.';
 
-COMMENT ON COLUMN transferencia_acta_firma.worm_reconcile_intentos IS 'Reintentos consumidos por run_once_actas_worm (job de reconciliación) intentando confirmar la protección WORM.';
+COMMENT ON COLUMN transferencia_acta_firma.seal_request_intentos IS 'Intentos fallidos de PEDIR el sello (sin TRD resoluble, petición rechazada), con backoff (run_once_transfer_seal_request).';
 
-COMMENT ON COLUMN transferencia_acta_firma.worm_reconcile_proximo_at IS 'Próximo intento elegible de run_once_actas_worm (backoff exponencial); NULL = elegible de inmediato.';
-
-COMMENT ON COLUMN transferencia_acta_firma.worm_reconcile_ultimo_error IS 'Motivo del último fallo al proteger bajo WORM (p. ej. trd_sin_retencion, worm_disabled, worm_no_confirmado).';
-
-COMMENT ON COLUMN transferencia_acta_firma.worm_reconcile_agotado IS 'TRUE cuando se agotaron los reintentos automáticos: permanece sin proteger, requiere intervención manual.';
-
-COMMENT ON COLUMN transferencia_acta_firma.worm_retain_until IS 'Espejo LOCAL del retain_until vigente en preservacion_worm_objeto (storage-service, tipo=acta_transferencia) -- poblado al proteger (mark_acta_worm_protegido) y actualizado al renovar (mark_acta_worm_renovado). NULL mientras worm_protegido_at sea NULL.';
-
-COMMENT ON COLUMN transferencia_acta_firma.worm_renovacion_intentos IS 'Reintentos consumidos por run_once_worm_renovacion (5ª fase) intentando extender retain_until antes de su vencimiento, para el acta de expedientes de series CT.';
-
-COMMENT ON COLUMN transferencia_acta_firma.worm_renovacion_proximo_at IS 'Próximo intento elegible de run_once_worm_renovacion (backoff exponencial); NULL = elegible de inmediato.';
-
-COMMENT ON COLUMN transferencia_acta_firma.worm_renovacion_ultimo_error IS 'Motivo del último fallo al renovar la retención WORM del acta (p. ej. trd_sin_retencion, worm_disabled, worm_no_confirmado, worm_object_not_found).';
-
-COMMENT ON COLUMN transferencia_acta_firma.worm_renovacion_agotado IS 'TRUE cuando se agotaron los reintentos automáticos de renovación: el acta de una serie CT queda sin extender, requiere intervención manual URGENTE.';
+COMMENT ON COLUMN transferencia_acta_firma.seal_request_agotado IS 'TRUE cuando se agotaron los reintentos: el acta queda sin sello pedido, requiere intervención manual.';
 
 COMMENT ON COLUMN transferencia_acta_firma.fixity_premis_detalle IS 'Detalle de la fixity de la recepción (documentos_ok, huella_indice_ok, documentos_sin_huella...) tal como se verificó en la tx de recibir(); NULL en las recepciones anteriores a la migración 056.';
 
@@ -154,8 +135,7 @@ COMMENT ON COLUMN transferencia_acta_firma.fixity_premis_at IS 'Instante en que 
 
 CREATE INDEX ix_transferencia_acta_firma_fixity_premis_pendiente ON transferencia_acta_firma USING btree (fixity_premis_proximo_at) WHERE ((fixity_premis_detalle IS NOT NULL) AND (fixity_premis_at IS NULL) AND (fixity_premis_agotado = false));
 CREATE INDEX ix_transferencia_acta_firma_pendiente ON transferencia_acta_firma USING btree (reconcile_proximo_at) WHERE ((estado = 'pendiente_firma'::text) AND (reconcile_agotado = false));
-CREATE INDEX ix_transferencia_acta_firma_worm_pendiente ON transferencia_acta_firma USING btree (worm_reconcile_proximo_at) WHERE ((estado = 'firmado'::text) AND (worm_protegido_at IS NULL) AND (worm_reconcile_agotado = false));
-CREATE INDEX ix_transferencia_acta_firma_worm_renovacion_pendiente ON transferencia_acta_firma USING btree (worm_renovacion_proximo_at) WHERE ((worm_protegido_at IS NOT NULL) AND (worm_renovacion_agotado = false));
+CREATE INDEX ix_transferencia_acta_firma_seal_pendiente ON transferencia_acta_firma USING btree (seal_request_proximo_at) WHERE ((estado = 'firmado'::text) AND (seal_requested_at IS NULL) AND (seal_request_agotado = false));
 
 -- ── transferencia_acta_firma_personal ─────────────────────────────────────────
 
@@ -190,36 +170,6 @@ CREATE INDEX ix_transferencia_acta_firma_personal_transferencia ON transferencia
 
 -- Append-only for the application role.
 REVOKE UPDATE, DELETE ON TABLE transferencia_acta_firma_personal FROM orpycamcp_app;
-
--- ── transferencia_acta_firma_personal_worm ────────────────────────────────────
-
-CREATE TABLE transferencia_acta_firma_personal_worm (
-    firma_personal_id uuid NOT NULL,
-    worm_protegido_at timestamp with time zone,
-    worm_object_id uuid,
-    worm_retain_until timestamp with time zone,
-    worm_reconcile_intentos integer DEFAULT 0 NOT NULL,
-    worm_reconcile_proximo_at timestamp with time zone,
-    worm_reconcile_ultimo_error text,
-    worm_reconcile_agotado boolean DEFAULT false NOT NULL,
-    worm_renovacion_intentos integer DEFAULT 0 NOT NULL,
-    worm_renovacion_proximo_at timestamp with time zone,
-    worm_renovacion_ultimo_error text,
-    worm_renovacion_agotado boolean DEFAULT false NOT NULL,
-    CONSTRAINT transferencia_acta_firma_personal_worm_pkey PRIMARY KEY (firma_personal_id),
-    CONSTRAINT transferencia_acta_firma_personal_worm_firma_personal_id_fkey FOREIGN KEY (firma_personal_id) REFERENCES transferencia_acta_firma_personal(id) ON DELETE CASCADE
-);
-
-COMMENT ON TABLE transferencia_acta_firma_personal_worm IS 'Estado del cableado WORM (Object-Lock) del XML de cada firma personal del acta de transferencia (AREA-07-10). 1:1 con transferencia_acta_firma_personal; mutable por diseño (backoff), a diferencia de aquella.';
-
-COMMENT ON COLUMN transferencia_acta_firma_personal_worm.worm_object_id IS 'id de la fila preservacion_worm_objeto (storage-service, tipo acta_firma_<rol>) -- foránea lógica, cruza servicio.';
-
-COMMENT ON COLUMN transferencia_acta_firma_personal_worm.worm_renovacion_intentos IS 'Reintentos consumidos por run_once_worm_renovacion extendiendo retain_until del XML de la firma personal (series CT).';
-
-COMMENT ON COLUMN transferencia_acta_firma_personal_worm.worm_renovacion_agotado IS 'TRUE cuando se agotaron los reintentos automáticos: la firma personal de una serie CT queda sin extender, requiere intervención manual URGENTE.';
-
-CREATE INDEX ix_transferencia_acta_firma_personal_worm_pendiente ON transferencia_acta_firma_personal_worm USING btree (worm_reconcile_proximo_at) WHERE ((worm_protegido_at IS NULL) AND (worm_reconcile_agotado = false));
-CREATE INDEX ix_transferencia_acta_firma_personal_worm_renovacion_pendiente ON transferencia_acta_firma_personal_worm USING btree (worm_renovacion_proximo_at) WHERE ((worm_protegido_at IS NOT NULL) AND (worm_renovacion_agotado = false));
 
 -- ── transferencia_acta_firma_excepcion ────────────────────────────────────────
 
@@ -303,7 +253,7 @@ COMMENT ON COLUMN transferencia_acta_firma_excepcion.declarante_fuente IS 'De d�
 
 COMMENT ON COLUMN transferencia_acta_firma_excepcion.fundamento_hmac IS 'HMAC-SHA256 del fundamento con la clave por entidad (signature-service, HKDF fundamento_excepcion). NULL en constancias v1.';
 
-COMMENT ON COLUMN transferencia_acta_firma_excepcion.fundamento_sal IS 'Sal aleatoria de 32 bytes del compromiso del fundamento (constancia v3). SECRETA: solo administración nivel 3; nunca en audit_log. No es WORM.';
+COMMENT ON COLUMN transferencia_acta_firma_excepcion.fundamento_sal IS 'Sal aleatoria de 32 bytes del compromiso del fundamento (constancia v3). SECRETA: solo administración nivel 3; nunca en audit_log. No se sella.';
 
 COMMENT ON COLUMN transferencia_acta_firma_excepcion.fundamento_compromiso IS 'SHA-256(sal || texto_utf8) en hex (constancia v3). NULL en constancias v1/v2 (v2 usa fundamento_hmac, legado).';
 
@@ -313,32 +263,6 @@ CREATE INDEX ix_transferencia_acta_firma_excepcion_transferencia ON transferenci
 
 -- Append-only for the application role.
 REVOKE UPDATE, DELETE ON TABLE transferencia_acta_firma_excepcion FROM orpycamcp_app;
-
--- ── transferencia_acta_firma_excepcion_worm ───────────────────────────────────
-
-CREATE TABLE transferencia_acta_firma_excepcion_worm (
-    excepcion_id uuid NOT NULL,
-    artefacto text NOT NULL,
-    worm_protegido_at timestamp with time zone,
-    worm_object_id uuid,
-    worm_retain_until timestamp with time zone,
-    worm_reconcile_intentos integer DEFAULT 0 NOT NULL,
-    worm_reconcile_proximo_at timestamp with time zone,
-    worm_reconcile_ultimo_error text,
-    worm_reconcile_agotado boolean DEFAULT false NOT NULL,
-    worm_renovacion_intentos integer DEFAULT 0 NOT NULL,
-    worm_renovacion_proximo_at timestamp with time zone,
-    worm_renovacion_ultimo_error text,
-    worm_renovacion_agotado boolean DEFAULT false NOT NULL,
-    CONSTRAINT transferencia_acta_firma_excepcion_worm_artefacto_check CHECK ((artefacto = ANY (ARRAY['sello'::text, 'personal'::text, 'sobre'::text]))),
-    CONSTRAINT transferencia_acta_firma_excepcion_worm_pkey PRIMARY KEY (excepcion_id, artefacto),
-    CONSTRAINT transferencia_acta_firma_excepcion_worm_excepcion_id_fkey FOREIGN KEY (excepcion_id) REFERENCES transferencia_acta_firma_excepcion(id) ON DELETE CASCADE
-);
-
-COMMENT ON TABLE transferencia_acta_firma_excepcion_worm IS 'Estado del cableado WORM de los XML firmados de la constancia de firma inobtenible (AREA-07-10): protección inicial y renovación CT, con backoff. Mutable por diseño.';
-
-CREATE INDEX ix_firma_excepcion_worm_pendiente ON transferencia_acta_firma_excepcion_worm USING btree (worm_reconcile_proximo_at) WHERE ((worm_protegido_at IS NULL) AND (worm_reconcile_agotado = false));
-CREATE INDEX ix_firma_excepcion_worm_renovacion_pendiente ON transferencia_acta_firma_excepcion_worm USING btree (worm_renovacion_proximo_at) WHERE ((worm_protegido_at IS NOT NULL) AND (worm_renovacion_agotado = false));
 
 -- ── transferencia_acta_firma_excepcion_revocacion ─────────────────────────────
 
@@ -391,31 +315,37 @@ COMMENT ON COLUMN transferencia_acta_firma_excepcion_revocacion.sobre_file_id IS
 -- Append-only for the application role.
 REVOKE UPDATE, DELETE ON TABLE transferencia_acta_firma_excepcion_revocacion FROM orpycamcp_app;
 
--- ── transferencia_acta_firma_excepcion_revocacion_worm ────────────────────────
+-- ── transferencia_seal_request ────────────────────────────────────────────────
 
-CREATE TABLE transferencia_acta_firma_excepcion_revocacion_worm (
-    revocacion_id uuid NOT NULL,
-    artefacto text NOT NULL,
-    worm_protegido_at timestamp with time zone,
-    worm_object_id uuid,
-    worm_retain_until timestamp with time zone,
-    worm_reconcile_intentos integer DEFAULT 0 NOT NULL,
-    worm_reconcile_proximo_at timestamp with time zone,
-    worm_reconcile_ultimo_error text,
-    worm_reconcile_agotado boolean DEFAULT false NOT NULL,
-    worm_renovacion_intentos integer DEFAULT 0 NOT NULL,
-    worm_renovacion_proximo_at timestamp with time zone,
-    worm_renovacion_ultimo_error text,
-    worm_renovacion_agotado boolean DEFAULT false NOT NULL,
-    CONSTRAINT transferencia_acta_firma_excepcion_revocacion_worm_artefacto_ch CHECK ((artefacto = ANY (ARRAY['sello'::text, 'personal'::text, 'sobre'::text]))),
-    CONSTRAINT transferencia_acta_firma_excepcion_revocacion_worm_pkey PRIMARY KEY (revocacion_id, artefacto),
-    CONSTRAINT transferencia_acta_firma_excepcion_revocacio_revocacion_id_fkey FOREIGN KEY (revocacion_id) REFERENCES transferencia_acta_firma_excepcion_revocacion(id) ON DELETE CASCADE
+CREATE TABLE transferencia_seal_request (
+    event text NOT NULL,
+    owner_type text NOT NULL,
+    owner_id text NOT NULL,
+    transferencia_id uuid NOT NULL,
+    firma_personal_id uuid,
+    excepcion_id uuid,
+    revocacion_id uuid,
+    seal_requested_at timestamp with time zone,
+    seal_id uuid,
+    seal_request_intentos integer DEFAULT 0 NOT NULL,
+    seal_request_proximo_at timestamp with time zone,
+    seal_request_ultimo_error text,
+    seal_request_agotado boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT transferencia_seal_request_pkey PRIMARY KEY (event, owner_type, owner_id),
+    CONSTRAINT transferencia_seal_request_event_check CHECK ((event = ANY (ARRAY['transfer_signature'::text, 'transfer_exception'::text]))),
+    -- Exactamente un acto firmado detrás de cada petición, y el que corresponde al hecho.
+    CONSTRAINT transferencia_seal_request_acto_check CHECK ((((event = 'transfer_signature'::text) AND (owner_type = 'transferencia'::text) AND (firma_personal_id IS NOT NULL) AND (excepcion_id IS NULL) AND (revocacion_id IS NULL)) OR ((event = 'transfer_exception'::text) AND (owner_type = 'acto'::text) AND (firma_personal_id IS NULL) AND ((excepcion_id IS NULL) <> (revocacion_id IS NULL))))),
+    CONSTRAINT transferencia_seal_request_transferencia_id_fkey FOREIGN KEY (transferencia_id) REFERENCES transferencias(id) ON DELETE CASCADE,
+    CONSTRAINT transferencia_seal_request_firma_personal_id_fkey FOREIGN KEY (firma_personal_id) REFERENCES transferencia_acta_firma_personal(id) ON DELETE CASCADE,
+    CONSTRAINT transferencia_seal_request_excepcion_id_fkey FOREIGN KEY (excepcion_id) REFERENCES transferencia_acta_firma_excepcion(id) ON DELETE CASCADE,
+    CONSTRAINT transferencia_seal_request_revocacion_id_fkey FOREIGN KEY (revocacion_id) REFERENCES transferencia_acta_firma_excepcion_revocacion(id) ON DELETE CASCADE
 );
 
-COMMENT ON TABLE transferencia_acta_firma_excepcion_revocacion_worm IS 'Estado del cableado WORM de los XML firmados de la REVOCACIÓN de una constancia de firma inobtenible (protección inicial y renovación CT, con backoff). Mutable por diseño.';
+COMMENT ON TABLE transferencia_seal_request IS 'Petición del sello (ADR-050) de cada acto firmado de la transferencia que no es el acta: cada firma personal (transfer_signature, dueño transferencia/"{transferencia_id}:{rol}") y cada constancia de firma inobtenible o su revocación, con su sobre (transfer_exception, dueño acto/"{excepcion_id}" o "revocacion:{revocacion_id}"). La fila nace en la MISMA tx que el acto; la petición va después, best-effort, y run_once_transfer_seal_request la reintenta con backoff. Mutable por diseño: los actos son append-only.';
 
-CREATE INDEX ix_firma_excepcion_revocacion_worm_pendiente ON transferencia_acta_firma_excepcion_revocacion_worm USING btree (worm_reconcile_proximo_at) WHERE ((worm_protegido_at IS NULL) AND (worm_reconcile_agotado = false));
-CREATE INDEX ix_firma_excepcion_revocacion_worm_renovacion_pendiente ON transferencia_acta_firma_excepcion_revocacion_worm USING btree (worm_renovacion_proximo_at) WHERE ((worm_protegido_at IS NOT NULL) AND (worm_renovacion_agotado = false));
+CREATE INDEX ix_transferencia_seal_request_pendiente ON transferencia_seal_request USING btree (seal_request_proximo_at) WHERE ((seal_requested_at IS NULL) AND (seal_request_agotado = false));
+CREATE UNIQUE INDEX ux_transferencia_seal_request_revocacion ON transferencia_seal_request USING btree (revocacion_id) WHERE (revocacion_id IS NOT NULL);
 
 -- ── Functions ─────────────────────────────────────────────────────────────────
 
@@ -448,22 +378,13 @@ BEGIN
                 USING ERRCODE = '23514', CONSTRAINT = 'ck_firma_excepcion_cadena_invalida';
         END IF;
         SELECT * INTO v_rev FROM transferencia_acta_firma_excepcion_revocacion WHERE excepcion_id = v_prev.id;
-        -- La revocación debe existir, estar sellada y tener TODOS sus artefactos con Object-Lock
-        -- confirmado: la constancia sustituida es prueba y su baja también.
+        -- La revocación debe existir, estar firmada y tener su sello pedido: la constancia
+        -- sustituida es prueba y su baja también.
         IF NOT FOUND OR v_rev.firma_id IS NULL
-           OR NOT EXISTS (SELECT 1 FROM transferencia_acta_firma_excepcion_revocacion_worm w
-                           WHERE w.revocacion_id = v_rev.id AND w.artefacto = 'sello'
-                             AND w.worm_protegido_at IS NOT NULL)
-           OR (v_rev.firma_personal_id IS NOT NULL AND NOT EXISTS (
-                   SELECT 1 FROM transferencia_acta_firma_excepcion_revocacion_worm w
-                    WHERE w.revocacion_id = v_rev.id AND w.artefacto = 'personal'
-                      AND w.worm_protegido_at IS NOT NULL))
-           OR (v_rev.sobre_file_id IS NOT NULL AND NOT EXISTS (
-                   SELECT 1 FROM transferencia_acta_firma_excepcion_revocacion_worm w
-                    WHERE w.revocacion_id = v_rev.id AND w.artefacto = 'sobre'
-                      AND w.worm_protegido_at IS NOT NULL)) THEN
-            RAISE EXCEPTION 'la revocación de la constancia sustituida no está sellada y protegida WORM'
-                USING ERRCODE = '23514', CONSTRAINT = 'ck_firma_excepcion_revocacion_sin_proteger';
+           OR NOT EXISTS (SELECT 1 FROM transferencia_seal_request r
+                           WHERE r.revocacion_id = v_rev.id AND r.seal_requested_at IS NOT NULL) THEN
+            RAISE EXCEPTION 'la revocación de la constancia sustituida no tiene su sello pedido'
+                USING ERRCODE = '23514', CONSTRAINT = 'ck_firma_excepcion_revocacion_sin_sello';
         END IF;
     END IF;
     RETURN NEW;

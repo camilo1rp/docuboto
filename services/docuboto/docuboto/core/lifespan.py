@@ -190,7 +190,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         _NON_PROD = {"development", "dev", "local", "test", "testing", "ci"}
         if settings.storage.app_env.strip().lower() not in _NON_PROD:
             raise RuntimeError(
-                "Config de preservación WORM insegura: "
+                "Config del sellado insegura: "
                 + "; ".join(preservation_warnings)
             )
         for warning in preservation_warnings:

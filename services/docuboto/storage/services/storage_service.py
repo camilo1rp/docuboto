@@ -21,9 +21,10 @@ Soft-delete vs. purge (D-04, constitución inv. 12):
   `delete()`               → marks deleted_at, audits the act. Bytes untouched.
   `purge_for_disposition()` → hard-deletes the row THEN collects the blob.
                               Only for TRD final-disposition workflows. Gated by
-                              the WORM lock (E10 Increment A): blocked while the
-                              expediente's protected índice is still under active
-                              retention or legal hold — see `WormLockActiveError`.
+                              the expediente's seal (ADR-050): blocked while its
+                              content seal is pending, under active retention or
+                              legal hold, or while a legal hold is registered —
+                              see `SealLockActiveError`.
 """
 
 import hashlib
@@ -37,10 +38,9 @@ from orpycamcp_common import audit
 
 from docuboto.config import storage as settings
 from storage.core import blobs, cloud
-from storage.core.preservacion_tipos import CONTROL_INSTRUMENT_TIPOS
 from storage.models.file_record import FileRecord
 from storage.repositories.file_repository import CitaConstancia, FileRepository
-from storage.repositories.preservacion_worm_repository import PreservacionWormRepository
+from storage.repositories.legal_hold_repository import LegalHoldRepository
 from storage.repositories.seal_repository import SealRepository
 from storage.schemas.preservacion import canonicalize_expediente_id
 from storage.schemas.storage import FileResponse
@@ -59,20 +59,22 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class PurgaHuerfano:
     file_id: uuid.UUID
-    # purgado | no_encontrado | preexistente | referenciado | protegido_worm | error
+    # purgado | no_encontrado | preexistente | referenciado | protegido_sello | error
     resultado: str
     detalle: str | None = None
 
 
-class WormLockActiveError(Exception):
-    """Se intentó purgar un archivo de un expediente con protección WORM activa.
+class SealLockActiveError(Exception):
+    """Se intentó purgar un archivo de un expediente que su sello aún protege.
 
-    Bloquea la disposición final mientras exista, para ESTE `expediente_id`, un
-    objeto en `preservacion_worm_objeto` con `retain_until` futuro o
-    `legal_hold = true` (E10 Increment A, AGN 001/2024 Art. 4.3.2.6). Retención
-    WORM y disparo de disposición derivan de la MISMA TRD y normalmente expiran
-    juntos — este gate es la red de seguridad contra la eliminación prematura,
-    no el mecanismo primario que decide CUÁNDO disponer.
+    Bloquea la disposición final mientras el sello del CONTENIDO del expediente
+    (``owner_type='expediente'``) esté pendiente, con retención vigente o con legal
+    hold, o mientras haya un hold activo en el registro (ADR-050, AGN 001/2024 Art.
+    4.3.2.6). Los sellos de instrumentos de control (el acta y las firmas de la
+    transferencia) NO bloquean: sobreviven al contenido como prueba del acto. Retención
+    y disparo de disposición derivan de la MISMA TRD y normalmente vencen juntos: este
+    gate es la red de seguridad contra la eliminación prematura, no lo que decide
+    CUÁNDO disponer.
     """
 
 
@@ -347,34 +349,27 @@ class StorageService:
         """Physical removal as part of TRD final disposition.
 
         The file may be either active or already soft-deleted when disposition
-        is executed. Sequence: WORM gate → hard-delete DB row → audit → commit →
+        is executed. Sequence: seal gate → hard-delete DB row → audit → commit →
         collect the blob if no other row names the same content (ADR-050: rows
         share blobs). If the collection fails, the barrido collects it later.
 
-        `expediente_id` identifies the case file this purge belongs to — the WORM
-        gate (E10 Increment A) rejects the ENTIRE purge for that expediente while
-        a CONTENT WORM object (índice) is under active retention, or while
-        ANY WORM object (content or control instrument) is under `legal_hold`,
-        even if `file_id` itself is not the protected object. Retention on a
-        CONTROL INSTRUMENT (acta_transferencia — see
-        `app.core.preservacion_tipos.CONTROL_INSTRUMENT_TIPOS`) does NOT block
-        content disposition: E10 Inc.2 remedy, the acta survives the content as
-        evidence of the act (Ley 594/2000 art. 26 + elimination procedure
-        Ac. AGN 004/2013 art. 22) and must not postpone disposition mandated by
-        the TRD (Ley 594 arts. 24-26).
+        `expediente_id` identifies the case file this purge belongs to: the gate
+        rejects the ENTIRE purge for that expediente while its CONTENT seal
+        (`owner_type='expediente'`) is pending, under active retention or under
+        legal hold, or while a legal hold is registered, even if `file_id` itself is
+        not a sealed object. Seals of CONTROL INSTRUMENTS (the transfer act and its
+        signatures) do NOT block content disposition: the act survives the content
+        as evidence (Ley 594/2000 art. 26, Ac. AGN 004/2013 art. 22) and must not
+        postpone disposition mandated by the TRD (Ley 594 arts. 24-26). A legal hold
+        reaches those seals too, but the register gate already covers it.
 
         Returns False if no record exists (already purged or never existed).
-        Raises `WormLockActiveError` if the expediente is still under WORM lock.
+        Raises `SealLockActiveError` if the expediente is still protected.
         """
-        # Mismo string canónico que `ProtegerIndiceRequest` exige al proteger:
-        # el gate de abajo llavea por igualdad exacta contra ese valor
-        # (hallazgo de auditoría Increment A) — sin esto, un `expediente_id`
-        # con espacios incidentales distintos entre protección y disposición
-        # dejaría pasar la purga sin bloquear.
+        # Mismo string canónico que el sello: el gate llavea por igualdad exacta.
         expediente_id = canonicalize_expediente_id(expediente_id)
 
-        worm_repo = PreservacionWormRepository(self._conn, self._tenant_slug)
-        bloqueo_worm: dict[str, object] | None = None
+        bloqueo: dict[str, object] | None = None
         citas: list[CitaConstancia] = []
         record: FileRecord | None = None
         purgado = False
@@ -385,14 +380,9 @@ class StorageService:
             if record is None:
                 return False
 
-            active_lock = await worm_repo.active_lock_for_expediente(
-                expediente_id, exclude_retention_tipos=tuple(CONTROL_INSTRUMENT_TIPOS)
-            )
-            # ADR-050: un sello del expediente bloquea igual que un objeto WORM de
-            # contenido mientras esté pendiente, con retención vigente o con hold.
             sello = await SealRepository(self._conn).blocking_for_expediente(expediente_id)
             if sello is not None:
-                bloqueo_worm = {
+                bloqueo = {
                     "seal_id": str(sello["id"]),
                     "seal_status": sello["status"],
                     "retain_until": sello["retain_until"].isoformat()
@@ -400,25 +390,19 @@ class StorageService:
                     else None,
                     "legal_hold": sello["legal_hold"],
                 }
-            elif active_lock is not None:
-                bloqueo_worm = {
-                    "worm_object_id": str(active_lock["id"]),
-                    "retain_until": active_lock["retain_until"].isoformat()
-                    if active_lock["retain_until"] is not None
-                    else None,
-                    "legal_hold": active_lock["legal_hold"],
-                }
             else:
                 # C-5/C7: un hold del registro bloquea AUNQUE el expediente no tenga ningún
-                # objeto WORM (H2): no se puede depender de que exista una fila de objeto.
-                hold = await worm_repo.hold_activo_del_expediente(expediente_id)
+                # sello (H2): no se puede depender de que exista uno.
+                hold = await LegalHoldRepository(self._conn, self._tenant_slug).activo_del_expediente(
+                    expediente_id
+                )
                 if hold is not None:
-                    bloqueo_worm = {
+                    bloqueo = {
                         "hold_id": str(hold["id"]),
                         "motivo_tipo": hold["motivo_tipo"],
                         "legal_hold": True,
                     }
-            if bloqueo_worm is None:
+            if bloqueo is None:
                 # (2) Otra sentencia: instantánea nueva, ya con la fila bloqueada.
                 citas = await self._repo.citas_vigentes(file_id)
                 if not citas:
@@ -445,22 +429,22 @@ class StorageService:
             return True
 
         # Bloqueada. Los asientos van FUERA de la tx del bloqueo: tienen que persistir.
-        if bloqueo_worm is not None:
+        if bloqueo is not None:
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,
                 service=_SERVICE,
-                action="file.purga_bloqueada_worm",
+                action="file.purga_bloqueada_sello",
                 object_type="file",
                 object_ref=str(file_id),
                 actor=str(actor) if actor else None,
-                payload={"expediente_id": expediente_id, **bloqueo_worm},
+                payload={"expediente_id": expediente_id, **bloqueo},
                 canal="system",
             )
-            raise WormLockActiveError(
-                f"El expediente {expediente_id} tiene un objeto bajo protección "
-                f"WORM (retain_until={bloqueo_worm.get('retain_until')}, "
-                f"legal_hold={bloqueo_worm['legal_hold']}); disposición rechazada"
+            raise SealLockActiveError(
+                f"El expediente {expediente_id} sigue protegido por su sello "
+                f"(retain_until={bloqueo.get('retain_until')}, "
+                f"legal_hold={bloqueo['legal_hold']}); disposición rechazada"
             )
         assert record is not None
         await self._asentar_bloqueo_por_constancia(file_id, record, citas, actor, "purga")
@@ -483,7 +467,7 @@ class StorageService:
           1. existe y NO es anterior a `subido_desde` (lo creó esa importación; una
              coincidencia de hash con algo preexistente nunca se toca);
           2. nada lo referencia (`FileRepository.referencias`: anexos de cualquier
-             radicado, correos, borradores, WORM, migraciones, versiones);
+             radicado, correos, borradores, sellos, migraciones, versiones);
           3. ningún `upload` lo devolvió por deduplicación (`files.dedup_hit_at`, mig. 017):
              un objeto COMPARTIDO por dedup se conserva siempre, aunque la otra
              operación aún no haya commiteado su referencia. La marca la escribe un
@@ -503,9 +487,9 @@ class StorageService:
                 return PurgaHuerfano(file_id, "referenciado", "files.dedup_hit_at")
             fuentes = await repo.referencias(file_id)
             if fuentes:
-                worm = any(f.startswith(("preservacion_worm_objeto", "seal_object")) for f in fuentes)
+                sellado = any(f.startswith("seal_object") for f in fuentes)
                 return PurgaHuerfano(
-                    file_id, "protegido_worm" if worm else "referenciado", ", ".join(fuentes)
+                    file_id, "protegido_sello" if sellado else "referenciado", ", ".join(fuentes)
                 )
             await repo.purge(file_id)
             await audit.append(

@@ -46,10 +46,13 @@ from storage.core.constants import canal_del_acto
 from storage.models.file_record import FileRecord
 from storage.repositories.file_repository import FileRepository
 from storage.schemas.preservacion import ExportZipCreate
-from storage.services.preservation_worm_service import FileNotFoundForPreservationError
 
 #: Tamaño del trozo con el que se lee del almacén y se escribe al ZIP.
 CHUNK_SIZE = 1024 * 1024
+
+
+class FileNotFoundForPreservationError(Exception):
+    """El `file_id` indicado no existe en este tenant."""
 
 
 class ExportFixityError(Exception):

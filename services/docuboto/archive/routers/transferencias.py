@@ -37,7 +37,6 @@ from archive.schemas.transferencia import (
     TransferenciaCreate,
     TransferenciaRechazo,
     TransferenciaResponse,
-    WormReintentoResponse,
 )
 from archive.services.transferencia_service import TransferenciaService
 
@@ -306,7 +305,7 @@ async def transferencia_acta_firma_inobtenible_fundamento_lectura(
 @router.get(
     "/{transferencia_id}/acta/firma-inobtenible/{excepcion_id}/sobre",
     response_model=SobreFundamentoResponse,
-    summary="Sirve el sobre de revelación del fundamento (texto + sal, sellado y bajo Object-Lock)",
+    summary="Sirve el sobre de revelación del fundamento (texto + sal, tal como se selló)",
     # Único camino de lectura del sobre: texto en claro (puede referir salud o fallecimiento) +
     # sal. Administración nivel 3 y asiento de lectura en el servicio; jamás OAI/EAD/CMIS.
     dependencies=[Depends(require_permission("USUA_PERM_ADMIN", min_crud=3))],
@@ -358,43 +357,6 @@ async def transferencia_paquete_entrega(
             "Cache-Control": "no-store",
         },
         background=BackgroundTask(paquete.close),
-    )
-
-
-@router.post(
-    "/{transferencia_id}/acta/firma-inobtenible/{excepcion_id}/worm/reintentar",
-    response_model=WormReintentoResponse,
-    summary="Sale de `agotado` el Object-Lock de la constancia y lo reintenta (A4)",
-    # Acto ADMINISTRATIVO sobre la prueba: administración nivel 3, como declarar y revocar.
-    dependencies=[Depends(require_permission("USUA_PERM_ADMIN", min_crud=3))],
-)
-async def transferencia_acta_firma_inobtenible_worm_reintentar(
-    transferencia_id: uuid.UUID,
-    excepcion_id: uuid.UUID,
-    tenant_slug: str = Depends(_require_tenant),
-    actor: Actor = Depends(require_actor),
-    conn: asyncpg.Connection = Depends(get_db_conn),
-) -> WormReintentoResponse:
-    return await TransferenciaService(conn, tenant_slug).reintentar_worm_firma_excepcion(
-        transferencia_id, excepcion_id, actor, acto="excepcion"
-    )
-
-
-@router.post(
-    "/{transferencia_id}/acta/firma-inobtenible/{excepcion_id}/revocacion/worm/reintentar",
-    response_model=WormReintentoResponse,
-    summary="Sale de `agotado` el Object-Lock de la revocación y lo reintenta (A4)",
-    dependencies=[Depends(require_permission("USUA_PERM_ADMIN", min_crud=3))],
-)
-async def transferencia_acta_firma_inobtenible_revocacion_worm_reintentar(
-    transferencia_id: uuid.UUID,
-    excepcion_id: uuid.UUID,
-    tenant_slug: str = Depends(_require_tenant),
-    actor: Actor = Depends(require_actor),
-    conn: asyncpg.Connection = Depends(get_db_conn),
-) -> WormReintentoResponse:
-    return await TransferenciaService(conn, tenant_slug).reintentar_worm_firma_excepcion(
-        transferencia_id, excepcion_id, actor, acto="revocacion"
     )
 
 

@@ -31,17 +31,17 @@ async def _repair_hold_drift(conn, slug: str, servicio: SealService) -> int:
     """Expedientes cuyos sellos no casan con su registro de holds (un `sync_legal_hold`
     que falló tras fijar o levantar). Se alinean con el lock EXCLUSIVO del hold, el
     mismo que toman fijar y levantar."""
-    from storage.services.preservation_worm_service import _worm_lock_key
+    from storage.core.hold_lock import hold_lock_key
 
     expedientes = await conn.fetch(
-        "SELECT DISTINCT s.owner_id FROM seal s WHERE s.owner_type = 'expediente' "
+        "SELECT DISTINCT s.expediente_id AS owner_id FROM seal s WHERE s.expediente_id IS NOT NULL "
         "AND s.legal_hold <> (s.deferred_reason IS NOT NULL OR EXISTS ("
         "SELECT 1 FROM preservacion_legal_hold h "
-        "WHERE h.expediente_id = s.owner_id AND h.levantado_at IS NULL))"
+        "WHERE h.expediente_id = s.expediente_id AND h.levantado_at IS NULL))"
     )
     cambiados = 0
     for fila in expedientes:
-        clave = _worm_lock_key(slug, fila["owner_id"], "legal_hold")
+        clave = hold_lock_key(slug, fila["owner_id"])
         if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", clave):
             continue  # alguien fija o levanta ahora mismo: ya sincroniza él
         try:

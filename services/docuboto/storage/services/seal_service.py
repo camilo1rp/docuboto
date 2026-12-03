@@ -36,6 +36,7 @@ from orpycamcp_common import audit
 
 from docuboto.config import storage as settings
 from storage.core import cloud
+from storage.core.hold_lock import legal_hold_compartido
 from storage.repositories.seal_repository import SealArtifact, SealRepository
 from storage.schemas.preservacion import canonicalize_expediente_id
 from storage.services import seal_manifest
@@ -69,16 +70,14 @@ def _metadata(valor: Any) -> dict[str, Any]:
 
 
 @contextlib.asynccontextmanager
-async def _hold_lock(conn: asyncpg.Connection, slug: str, owner_type: str, owner_id: str) -> AsyncIterator[None]:
-    """El advisory lock COMPARTIDO del hold del expediente (C-5/C7), el mismo que toman
-    los escritores WORM: fijar o levantar un hold lo toma exclusivo, así que no hay
-    ventana entre «¿hay hold activo?» y escribir el sello o su objeto."""
-    if owner_type != "expediente":
+async def _hold_lock(conn: asyncpg.Connection, slug: str, expediente_id: str | None) -> AsyncIterator[None]:
+    """El advisory lock COMPARTIDO del hold del expediente (C-5/C7): fijar o levantar
+    un hold lo toma exclusivo, así que no hay ventana entre «¿hay hold activo?» y
+    escribir el sello o su objeto."""
+    if expediente_id is None:
         yield
         return
-    from storage.services.preservation_worm_service import legal_hold_compartido
-
-    async with legal_hold_compartido(conn, slug, owner_id):
+    async with legal_hold_compartido(conn, slug, expediente_id):
         yield
 
 
@@ -99,12 +98,19 @@ class SealService:
         deferred_reason: str | None,
         metadata: dict[str, Any],
         requested_by: str | None,
+        expediente_id: str | None = None,
     ) -> SealOutcome:
-        """Registra el sello ``pending``. Idempotente por (event, owner)."""
+        """Registra el sello ``pending``. Idempotente por (event, owner).
+
+        ``expediente_id`` es el expediente al que pertenece lo sellado (su acta, sus
+        firmas); para el contenido del expediente es el propio dueño."""
         if not artifacts:
             raise SealRequestError("un sello necesita al menos un artefacto")
         if owner_type == "expediente":
             owner_id = canonicalize_expediente_id(owner_id)
+            expediente_id = owner_id
+        elif expediente_id is not None:
+            expediente_id = canonicalize_expediente_id(expediente_id)
         if (retain_until is None) == (deferred_reason is None):
             raise SealRequestError("un sello lleva fecha de retención O motivo de diferimiento")
         if retain_until is not None:
@@ -133,14 +139,15 @@ class SealService:
             }
             for a in artifacts
         ]
-        async with _hold_lock(self._conn, self._slug, owner_type, owner_id):
+        async with _hold_lock(self._conn, self._slug, expediente_id):
             # Nace con hold si la retención es diferida o si el expediente tiene un hold
-            # activo (igual que un objeto WORM, C-5/C7).
-            hold = deferred_reason is not None or await self._hold_activo(owner_type, owner_id)
+            # activo (C-5/C7).
+            hold = deferred_reason is not None or await self._hold_activo(expediente_id)
             seal_id, creado = await self._repo.create(
                 event=event,
                 owner_type=owner_type,
                 owner_id=owner_id,
+                expediente_id=expediente_id,
                 retain_until=retain_until,
                 deferred_reason=deferred_reason,
                 retention_mode=settings.preservation_retention_mode,
@@ -229,7 +236,7 @@ class SealService:
     async def _seal_pending_objects(self, seal_id: uuid.UUID) -> None:
         cabecera = await self._repo.get(seal_id)
         assert cabecera is not None
-        async with _hold_lock(self._conn, self._slug, cabecera["owner_type"], cabecera["owner_id"]):
+        async with _hold_lock(self._conn, self._slug, cabecera["expediente_id"]):
             # Releída bajo el lock: un hold fijado mientras tanto ya está en la fila.
             sello = await self._repo.get(seal_id)
             assert sello is not None
@@ -282,14 +289,14 @@ class SealService:
 
     # ── retención después de sellar ─────────────────────────────────────────
 
-    async def _hold_activo(self, owner_type: str, owner_id: str) -> bool:
-        if owner_type != "expediente":
+    async def _hold_activo(self, expediente_id: str | None) -> bool:
+        if expediente_id is None:
             return False
         return bool(
             await self._conn.fetchval(
                 "SELECT 1 FROM preservacion_legal_hold "
                 "WHERE expediente_id = $1 AND levantado_at IS NULL LIMIT 1",
-                owner_id,
+                expediente_id,
             )
         )
 
@@ -299,9 +306,9 @@ class SealService:
         quien fija o levanta un hold, con el lock exclusivo ya tomado. Un blob que otro
         sello con hold también contiene no se libera. Devuelve cuántos sellos cambió."""
         expediente_id = canonicalize_expediente_id(expediente_id)
-        activo = await self._hold_activo("expediente", expediente_id)
+        activo = await self._hold_activo(expediente_id)
         cambiados = 0
-        for sello in await self._repo.for_owner("expediente", expediente_id):
+        for sello in await self._repo.for_expediente(expediente_id):
             deseado = activo or sello["deferred_reason"] is not None
             if bool(sello["legal_hold"]) == deseado:
                 continue
@@ -337,7 +344,7 @@ class SealService:
         validate_retain_until(retain_until)
         expediente_id = canonicalize_expediente_id(expediente_id)
         resueltos = 0
-        for sello in await self._repo.for_owner("expediente", expediente_id):
+        for sello in await self._repo.for_expediente(expediente_id):
             if sello["deferred_reason"] is None:
                 continue
             await self._conn.execute(

@@ -7,16 +7,16 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Aritmética de retención TRD compartida por el cableado WORM del índice
-(`IndexService._resolve_worm_retention`/`_resolve_ct_retencion_anios`, E10
-Inc.1 + debt) y del acta (`TransferenciaService._resolve_worm_retention_acta`/
-`_resolve_ct_retencion_anios_acta`, E10 Inc.2 wiring + debt).
+"""Aritmética de retención TRD compartida por los sellos del cierre
+(`IndexService._resolve_seal_retention`/`_resolve_ct_retencion_anios`) y de los
+artefactos de la transferencia (`TransferenciaService._resolve_seal_retention_acta`),
+ADR-050.
 
 Extraído para que la MISMA regla de cordura (suma de las dos fases de la TRD,
 acotada a ``[1, 100]`` años -- defensa en profundidad, espejo del piso/techo
 que `storage-service.app.services.retention_policy.validate_retain_until` ya
 aplica del otro lado del cableado) no diverja entre los cuatro sitios que la
-necesitan (protección índice/acta, renovación índice/acta)."""
+necesitan (sello del cierre y de la transferencia, y su renovación)."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def total_trd_years(
     """Total de años de retención (archivo de gestión + archivo central) de
     una serie TRD, o ``None`` si el total resuelto queda fuera del rango
     ``[1, 100]`` que exige `RetentionMixin` del lado de storage-service
-    (fail-closed: ningún llamador de este helper debe intentar cablear WORM
+    (fail-closed: ningún llamador de este helper debe intentar sellar
     con un total fuera de ese rango)."""
     if archivo_central_years is None:
         # C-4/C6: la fase central es obligatoria (CHECK de la 069). Faltante = dato
@@ -47,7 +47,7 @@ def total_trd_years(
 
 @dataclass(frozen=True, slots=True)
 class RetencionDiferida:
-    """Resultado de `base_worm` para el CONTENIDO de un fondo acumulado cuyo calendario ya
+    """Resultado de `base_retencion` para el CONTENIDO de un fondo acumulado cuyo calendario ya
     venció (ADR-043, enmienda de ADR-026 D4.4): NO hay `retain_until` que fijar. El objeto se
     protege solo con el legal hold `valoracion_pendiente`, reversible, hasta que el Comité
     valore la TVD. Un COMPLIANCE sobre contenido ya vencido sería irreversible y no tendría
@@ -56,7 +56,7 @@ class RetencionDiferida:
     motivo: Literal["valoracion_pendiente"] = "valoracion_pendiente"
 
 
-def base_worm(
+def base_retencion(
     *,
     origen: str,
     closed_at: datetime | None,
@@ -85,7 +85,7 @@ def base_worm(
       el natural. Sin `fecha_extrema_final` (el CHECK de la base lo impide, pero no
       se asume): `None` y el llamador pospone, fail-closed.
 
-    `margen_dias` (config `worm_piso_margen_dias`) debe superar el piso de storage
+    `margen_dias` (config `seal_floor_margin_days`) debe superar el piso de storage
     (`PRESERVATION_MIN_RETENTION_DAYS`, 365 por defecto) para que un día de más por
     bisiesto no deje una retención natural justo por debajo de él.
     """
