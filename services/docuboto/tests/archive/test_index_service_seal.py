@@ -8,7 +8,7 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 """Sello del cierre del expediente (ADR-050 §1):
-`IndexService._resolve_worm_retention` (derivación de retención desde la TRD,
+`IndexService._resolve_seal_retention` (derivación de retención desde la TRD,
 fail-closed) y `IndexService.sellar_expediente` (petición best-effort del sello con
 el índice firmado y los anexos vigentes, marca atómica + asiento,
 backoff/agotamiento).
@@ -67,12 +67,12 @@ def _indice_row(**overrides) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# _resolve_worm_retention — derivación fail-closed desde la TRD
+# _resolve_seal_retention — derivación fail-closed desde la TRD
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_resolve_worm_retention_sums_gestion_and_central_years() -> None:
+async def test_resolve_seal_retention_sums_gestion_and_central_years() -> None:
     conn = _mock_conn()
     index = IndexService(conn, TENANT)
     serie_id = uuid.uuid4()
@@ -87,44 +87,44 @@ async def test_resolve_worm_retention_sums_gestion_and_central_years() -> None:
         ),
     ]
 
-    result = await index._resolve_worm_retention(expediente_id)
+    result = await index._resolve_seal_retention(expediente_id)
 
     assert result == (13, date(2026, 3, 15))
 
 
 @pytest.mark.asyncio
-async def test_resolve_worm_retention_none_when_expediente_missing() -> None:
+async def test_resolve_seal_retention_none_when_expediente_missing() -> None:
     conn = _mock_conn()
     index = IndexService(conn, TENANT)
     conn.fetchrow.return_value = None
 
-    assert await index._resolve_worm_retention(uuid.uuid4()) is None
+    assert await index._resolve_seal_retention(uuid.uuid4()) is None
 
 
 @pytest.mark.asyncio
-async def test_resolve_worm_retention_none_when_not_closed() -> None:
+async def test_resolve_seal_retention_none_when_not_closed() -> None:
     conn = _mock_conn()
     index = IndexService(conn, TENANT)
     conn.fetchrow.return_value = make_expediente_record(
         trd_serie_id=uuid.uuid4(), exp_status="open", closed_at=None
     )
 
-    assert await index._resolve_worm_retention(uuid.uuid4()) is None
+    assert await index._resolve_seal_retention(uuid.uuid4()) is None
 
 
 @pytest.mark.asyncio
-async def test_resolve_worm_retention_none_when_no_trd_serie() -> None:
+async def test_resolve_seal_retention_none_when_no_trd_serie() -> None:
     conn = _mock_conn()
     index = IndexService(conn, TENANT)
     conn.fetchrow.return_value = make_expediente_record(
         trd_serie_id=None, exp_status="closed", closed_at=datetime.now(tz=UTC)
     )
 
-    assert await index._resolve_worm_retention(uuid.uuid4()) is None
+    assert await index._resolve_seal_retention(uuid.uuid4()) is None
 
 
 @pytest.mark.asyncio
-async def test_resolve_worm_retention_none_when_serie_not_found() -> None:
+async def test_resolve_seal_retention_none_when_serie_not_found() -> None:
     conn = _mock_conn()
     index = IndexService(conn, TENANT)
     serie_id = uuid.uuid4()
@@ -135,11 +135,11 @@ async def test_resolve_worm_retention_none_when_serie_not_found() -> None:
         None,  # get_trd_serie_by_id: serie borrada/no encontrada
     ]
 
-    assert await index._resolve_worm_retention(uuid.uuid4()) is None
+    assert await index._resolve_seal_retention(uuid.uuid4()) is None
 
 
 @pytest.mark.asyncio
-async def test_resolve_worm_retention_none_when_total_is_zero() -> None:
+async def test_resolve_seal_retention_none_when_total_is_zero() -> None:
     """TRD sin años de retención declarados (ambos None/0) — fail-closed, NO
     se inventa una retención mínima arbitraria."""
     conn = _mock_conn()
@@ -152,11 +152,11 @@ async def test_resolve_worm_retention_none_when_total_is_zero() -> None:
         make_trd_serie_record(serie_id=serie_id, archivo_gestion_years=None, archivo_central_years=None),
     ]
 
-    assert await index._resolve_worm_retention(uuid.uuid4()) is None
+    assert await index._resolve_seal_retention(uuid.uuid4()) is None
 
 
 @pytest.mark.asyncio
-async def test_resolve_worm_retention_none_when_total_exceeds_100_years() -> None:
+async def test_resolve_seal_retention_none_when_total_exceeds_100_years() -> None:
     """Defensa en profundidad: el mismo techo [1, 100] que exige
     `RetentionMixin` de storage-service, verificado TAMBIÉN en este lado."""
     conn = _mock_conn()
@@ -169,7 +169,7 @@ async def test_resolve_worm_retention_none_when_total_exceeds_100_years() -> Non
         make_trd_serie_record(serie_id=serie_id, archivo_gestion_years=60, archivo_central_years=60),
     ]
 
-    assert await index._resolve_worm_retention(uuid.uuid4()) is None
+    assert await index._resolve_seal_retention(uuid.uuid4()) is None
 
 
 # ---------------------------------------------------------------------------
@@ -197,7 +197,7 @@ def _expediente(expediente_id: uuid.UUID) -> MagicMock:
 
 def _preparar(index: IndexService, row: dict, *, retencion=(10, date(2026, 3, 15))) -> MagicMock:
     exp = _expediente(row["expediente_id"])
-    index._resolve_worm_retention = AsyncMock(return_value=retencion)
+    index._resolve_seal_retention = AsyncMock(return_value=retencion)
     index._archive.get_expediente_by_id = AsyncMock(return_value=exp)
     index._archive.get_trd_serie_by_id = AsyncMock(return_value=MagicMock(code="S-100"))
     return exp
@@ -427,7 +427,7 @@ async def test_sellar_expediente_hold_de_valoracion_no_fijado_entra_al_backoff()
     row = _indice_row()
     conn.fetchrow.return_value = row
     _preparar(index, row)
-    index._resolve_worm_retention = AsyncMock(side_effect=ValoracionHoldError("storage caído"))
+    index._resolve_seal_retention = AsyncMock(side_effect=ValoracionHoldError("storage caído"))
 
     with patch("storage.api.seal", new=AsyncMock()) as seal:
         resultado = await index.sellar_expediente(

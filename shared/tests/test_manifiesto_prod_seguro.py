@@ -79,8 +79,10 @@ def test_toda_credencial_es_obligatoria_y_sin_defecto() -> None:
     for nombre, op in _REF.findall(texto):
         if _CRED.search(nombre):
             ops.setdefault(nombre, set()).add(op or None)
-    # 14 desde ADR-050 PR 2b (se fue el almacén secundario de la réplica del AIP).
-    assert len(ops) >= 14, f"solo {len(ops)} credenciales detectadas: guardián ciego"
+    # 15 desde ADR-050 PR 2b: se fue el almacén secundario de la réplica del AIP, y la
+    # raíz del RustFS local (MINIO_ROOT_PASSWORD) cede a la credencial de la nube de la
+    # entidad (MINIO_ACCESS_KEY y MINIO_SECRET_KEY).
+    assert len(ops) >= 15, f"solo {len(ops)} credenciales detectadas: guardián ciego"
     con_defecto = sorted(n for n, o in ops.items() if o & {":-", "-"} and n not in DEFECTO_DECLARADO)
     sin_obligatoria = sorted(
         n for n, o in ops.items() if ":?" not in o and n not in DEFECTO_DECLARADO
@@ -115,8 +117,8 @@ def test_imagenes_de_terceros_con_tag_y_digest() -> None:
             mal.append(f"{nombre}: latest: {imagen}")
         elif not re.search(r"@sha256:[0-9a-f]{64}$", imagen):
             mal.append(f"{nombre}: sin digest @sha256 (un tag se puede mover): {imagen}")
-    # 3 desde ADR-049 (postgres, el almacén de objetos y edge).
-    assert terceros >= 3, "no se encontraron imágenes de terceros: guardián ciego"
+    # 2 desde ADR-050 PR 2b (postgres y edge): el almacén de objetos es la nube de la entidad.
+    assert terceros >= 2, "no se encontraron imágenes de terceros: guardián ciego"
     assert not mal, "\n  ".join(mal)
 
 

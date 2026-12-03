@@ -10,7 +10,7 @@
 
 """AREA-07-01: el índice se valida contra su XSD ANTES de pedir el sello.
 
-Sellar (XAdES-T) y proteger (WORM) un índice que su propio contrato rechaza es
+Sellar (XAdES-T) y pedir el sello (Object Lock) de un índice que su propio contrato rechaza es
 irreversible. Si no valida: `pendiente_firma`, motivo `xsd_invalido`, asiento, y
 `signature-service` NUNCA se llama. La reconciliación firma por su cuenta
 (`sign_as_system`), así que tiene su propio gate: se prueban los dos caminos.

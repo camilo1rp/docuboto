@@ -85,7 +85,7 @@ from archive.services.cuadro_clasificacion import (
     armar_cuadro,
     nodos_desde_arbol,
 )
-from archive.services.eliminacion_acta import construir_acta_xml
+from archive.services.eliminacion_acta import construir_acta_xml, construir_lapidas_xml
 from archive.services.metadata_service import validate_metadata
 from docuboto.config import archive as settings
 from docuboto.core.local_time import local_now, local_today
@@ -96,12 +96,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Conservación PERMANENTE del acta de eliminación, materializada como el máximo
-# que admite el contrato de storage-service (`retencion_anios <= 100`):
-# Object-Lock exige una FECHA, no un infinito. No es una retención archivística
-# —el acta no se elimina jamás, es lo único que sobrevive a lo eliminado—, es la
-# forma de decirle al almacén que no deje borrarlo; y es renovable por la misma
-# vía que las series de Conservación Total.
+# Conservación PERMANENTE del acta de eliminación y de sus lápidas, materializada
+# como el máximo que admite el sellado (`retencion_anios <= 100`): Object Lock exige
+# una FECHA, no un infinito. No es una retención archivística —el acta no se elimina
+# jamás, es lo único que sobrevive a lo eliminado—, es la forma de decirle al
+# almacén que no deje borrarlo.
 _ACTA_ELIMINACION_RETENCION_ANIOS = 100
 
 _SERVICE = "archive-service"
@@ -831,9 +830,9 @@ class ArchiveService:
         user_id: uuid.UUID | None = None,
         canal: str = "system",
     ) -> list[dict]:
-        """Lectura mediada de los sellos del expediente (ADR-050 §1): el del cierre y
-        los que vengan después. storage no modela `nivel_seguridad`; archive resuelve
-        el clearance VIGENTE del llamante y confirma visibilidad ANTES de pedir los
+        """Lectura mediada de los sellos del expediente (ADR-050 §1): el del cierre, el
+        acta y las firmas de su transferencia y sus renovaciones LTA. storage no modela
+        `nivel_seguridad`; archive resuelve el clearance VIGENTE del llamante y confirma visibilidad ANTES de pedir los
         sellos, mismo criterio no-read-up que `get_expediente`.
 
         404 NEUTRO (`_expediente_not_found`) si el expediente no existe o está por
@@ -852,10 +851,9 @@ class ArchiveService:
         from storage import api as storage_api  # perezoso, mismo patrón que index_service.py
 
         try:
-            sellos = await storage_api.get_seals(
+            sellos = await storage_api.get_expediente_seals(
                 tenant_slug=self._tenant_slug,
-                owner_type="expediente",
-                owner_id=str(expediente.id),
+                expediente_id=str(expediente.id),
             )
         except Exception as exc:  # noqa: BLE001 — cualquier fallo del almacén es un 503
             raise HTTPException(
@@ -2270,7 +2268,7 @@ class ArchiveService:
         Antes del perfil v4 esos tres datos los aportaba (o no) quien vinculaba; los vínculos
         viejos quedaron en NULL y el índice los declara con `productoraPresente="false"`. Se
         completan SOLO las columnas NULL —nunca se pisa un valor ya declarado— y SOLO en
-        expedientes abiertos: los cerrados son probatorios (su índice está firmado y WORM) y
+        expedientes abiertos: los cerrados son probatorios (su índice está firmado y sellado) y
         no se tocan. Cada vínculo se intenta UNA vez (`origen_completado_at`): un NULL puede
         ser legítimo (sin anexos no hay formato) y sin la marca se reelegiría para siempre.
 
@@ -3051,7 +3049,7 @@ class ArchiveService:
         Calendario ya vencido (`fin_archivo_central < hoy`) es el caso
         NORMAL en fondo acumulado, no un error (D4.4): se devuelve tal cual,
         sin redondear hacia adelante. El clamp de `retain_until`
-        (no fijar retención WORM si `retain_until <= now()`) es del
+        (no fijar retención si `retain_until <= now()`) es del
         sellado (ADR-050), NO de este método -- aquí solo se
         declara la fecha, no se cablea Object-Lock."""
         serie = await self._repo.get_trd_serie_by_id(serie_id)
@@ -3066,7 +3064,7 @@ class ArchiveService:
             )
         if serie.archivo_central_years is None:
             # El CHECK `trd_series_fases_check` (069) lo impide en la base; si llegara, un
-            # 0 silencioso sería «retención cero» y, aguas abajo, un candado WORM mal fijado.
+            # 0 silencioso sería «retención cero» y, aguas abajo, un sello mal fijado.
             raise self._http(
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
                 "trd_sin_fase_central",
@@ -4886,8 +4884,8 @@ class ArchiveService:
         candidatos = await self._repo.list_candidatos_eliminacion(
             expediente_ids, max_clearance=clearance
         )
-        # El candado efectivo es el MÁXIMO del acta (WORM, de archive) y de los
-        # sellos del expediente (ADR-050, de storage): un pendiente ya tiene su fecha.
+        # El candado efectivo es la retención más larga de los sellos del contenido
+        # del expediente (ADR-050, de storage): un pendiente ya tiene su fecha.
         from storage import api as storage_api
 
         sellos = await storage_api.seal_retention_by_owner(
@@ -4899,10 +4897,7 @@ class ArchiveService:
         for c in candidatos:
             candidato = dict(c)
             sello = sellos.get(str(c["id"]))
-            if sello is not None and (
-                candidato["worm_retain_until"] is None or candidato["worm_retain_until"] < sello
-            ):
-                candidato["worm_retain_until"] = sello
+            candidato["seal_retain_until"] = sello
             por_id[c["id"]] = candidato
         prestadas = await FisicoRepository(
             self._conn, self._tenant_slug
@@ -4957,7 +4952,6 @@ class ArchiveService:
                     )
                 )
                 continue
-            worm = fila["worm_retain_until"]
             admitidos.append(
                 {
                     "expediente_id": exp_id,
@@ -4970,7 +4964,7 @@ class ArchiveService:
                     "fecha_extrema_final": fila["fecha_extrema_final"],
                     "nivel_seguridad": fila["nivel_seguridad"],
                     "radicados_incluidos": fila["radicados_incluidos"],
-                    "worm_retain_until": None if _sin_worm(worm) else worm,
+                    "seal_retain_until": fila["seal_retain_until"],
                 }
             )
 
@@ -5552,6 +5546,7 @@ class ArchiveService:
                     "status": 403,
                 },
             )
+        sello = await self._sello_acta_eliminacion(lote_id)
         return ActaEliminacionResponse(
             lote_id=lote_id,
             acta_xml=acta["acta_xml"],
@@ -5566,8 +5561,8 @@ class ArchiveService:
             acreditado=bool(acta["acreditado"]),
             firmado_at=acta["firmado_at"],
             last_error=acta["last_error"],
-            worm_protegido_at=acta["worm_protegido_at"],
-            worm_retain_until=acta["worm_retain_until"],
+            seal_status=sello["status"] if sello else None,
+            seal_retain_until=sello["retain_until"] if sello else None,
         )
 
     async def firmar_acta_eliminacion_retry(
@@ -5592,11 +5587,10 @@ class ArchiveService:
         if acta["firma_estado"] == "firmado":
             # No es un error: es el estado que se quería. Devolverla firmada
             # evita que un doble clic parezca un fallo. **Pero si le falta el
-            # candado WORM, el reintento lo completa** (AREA-06-02): firmada y
-            # sin proteger es justo el estado que bloquea `ejecutar`, y sin
-            # esto el único desbloqueo manual era inalcanzable.
-            if acta["worm_protegido_at"] is None:
-                await self._proteger_worm_acta_eliminacion(lote_id, actor=actor)
+            # sello pedido, el reintento lo pide** (AREA-06-02): firmada y sin
+            # sello es justo el estado que bloquea `ejecutar`.
+            if acta["seal_requested_at"] is None:
+                await self.sellar_acta_eliminacion(lote_id, actor=actor)
             return await self.get_acta_eliminacion(lote_id, actor=actor)
         await self._sellar_acta_eliminacion(lote_id, acta_xml=acta["acta_xml"], actor=actor)
         return await self.get_acta_eliminacion(lote_id, actor=actor)
@@ -5671,12 +5665,11 @@ class ArchiveService:
                             },
                             canal=audit.CANAL_PETICION,
                         )
-                # Cableado WORM del acta recién firmada, FUERA de la tx que
-                # acaba de comprometerse (mismo motivo que el sellado corre
-                # fuera de la tx que congeló el acta). Si `afectadas` es 0
-                # —carrera perdida— no se dispara: quien ganó ya lo hará.
+                # El sello del acta recién firmada (ADR-050), FUERA de la tx que
+                # acaba de comprometerse. Si `afectadas` es 0 —carrera perdida—
+                # no se pide: quien ganó ya lo hará.
                 if afectadas:
-                    await self._proteger_worm_acta_eliminacion(lote_id, actor=actor)
+                    await self.sellar_acta_eliminacion(lote_id, actor=actor)
                 return
             if outcome.seal_absent:
                 await self._degradar_acta_eliminacion(
@@ -5690,35 +5683,20 @@ class ArchiveService:
             lote_id, actor=actor, motivo="sellado_xades_no_obtenido"
         )
 
-    async def _proteger_worm_acta_eliminacion(
-        self, lote_id: uuid.UUID, *, actor: uuid.UUID
-    ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
-        """Object-Lock del acta de eliminación ya firmada (E10 + RF-TRD-07).
+    async def sellar_acta_eliminacion(
+        self, lote_id: uuid.UUID, *, actor: uuid.UUID | None
+    ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
+        """Pide el sello `elimination_act_signed` del acta de eliminación ya firmada, ANTES
+        de ejecutar (ADR-050): el acta es lo único que sobrevive a lo eliminado.
 
-        Cierra la deuda que la fase 4 dejó declarada: el acta tenía sus tres
-        garantías locales —trigger append-only, SHA en `audit_log` y firma
-        XAdES— y no tenía candado. La razón era de MODELO: el almacén WORM
-        asumía que todo artefacto protegido pertenece a un expediente, y un
-        acta de eliminación cubre N expedientes que además van a dejar de
-        existir. Ahora el almacén admite un propietario de tipo `lote`.
+        El sello es del LOTE (`owner_type='lote'`, sin expediente: cubre N expedientes que
+        van a dejar de existir). **Conservación permanente se materializa como 100 años**, el
+        máximo que el almacén admite: Object Lock exige una fecha, no un infinito.
 
-        **Conservación permanente se materializa como 100 años**, que es el
-        máximo que el contrato admite: Object-Lock exige una fecha, no un
-        infinito. No es una retención archivística —el acta no se elimina
-        jamás—, es la forma de decirle al almacén «no dejes borrar esto»; y es
-        renovable por la misma vía que ya usan las series de Conservación
-        Total.
-
-        **Best-effort y NUNCA lanza**, igual que su gemelo del acta de
-        transferencia: la firma ya es un hecho consumado y este cableado no
-        puede revertirla. Un fallo queda anotado con su motivo y **programa su
-        reintento** (AREA-06-02): backoff exponencial y, agotado el umbral,
-        `worm_reconcile_agotado` con su asiento. Lo consume
-        `run_once_actas_eliminacion_worm` (`app/jobs/indice_reconciliation.py`),
-        y `ejecutar_lote_eliminacion` exige el candado antes de destruir.
-
-        Devuelve el desenlace para el resumen del job; el disparo síncrono lo
-        ignora."""
+        **Best-effort y NUNCA lanza**: la firma ya es un hecho consumado. Un fallo queda
+        anotado con su motivo y programa su reintento (backoff exponencial y, agotado,
+        `seal_request_agotado` con su asiento); lo consume `run_once_elimination_seal_request`.
+        `ejecutar_lote_eliminacion` exige el sello ya `sealed` antes de destruir."""
         from storage import api as storage_api
 
         acta = None
@@ -5726,123 +5704,226 @@ class ArchiveService:
             acta = await self._repo.get_acta_eliminacion(lote_id)
             if acta is None or acta["firma_estado"] != "firmado":
                 return "omitido"
-            if acta["worm_protegido_at"] is not None:
+            if acta["seal_requested_at"] is not None or not acta["firmado_file_id"]:
                 return "omitido"
-            if not acta["firmado_file_id"]:
-                return "omitido"
-            # `file_id` se DERIVA de la clave del artefacto firmado
-            # (`"{file_id}/{filename}"`), nunca de una entrada externa — misma
-            # frontera de confianza que el acta de transferencia.
-            file_id = str(acta["firmado_file_id"])
-
-            outcome = await storage_api.protect_artifact(
-                tenant_slug=self._tenant_slug,
-                actor_id=str(actor),
-                file_id=file_id,
-                expediente_id=str(lote_id),
-                tipo="acta_eliminacion",
-                retencion_anios=_ACTA_ELIMINACION_RETENCION_ANIOS,
-                fecha_inicio=local_today(),
-                objeto_tipo="lote",
-            )
-            if not outcome.ok:
-                return await self._bump_worm_backoff_acta_eliminacion(
-                    lote_id,
-                    intentos_previos=int(acta["worm_reconcile_intentos"] or 0),
-                    motivo="worm_no_obtenido",
+            lote = await self._repo.get_lote_row(lote_id)
+            try:
+                outcome = await storage_api.seal(
+                    tenant_slug=self._tenant_slug,
+                    event="elimination_act_signed",
+                    owner_type="lote",
+                    owner_id=str(lote_id),
+                    artifacts=[
+                        storage_api.SealArtifactInput(
+                            acta["firmado_file_id"], "acta", "acta-eliminacion.xml"
+                        )
+                    ],
+                    retencion_anios=_ACTA_ELIMINACION_RETENCION_ANIOS,
+                    fecha_inicio=local_today(),
+                    metadata={
+                        "lote_codigo": lote["codigo"] if lote is not None else "",
+                        "acta_sha256": acta["acta_sha256"],
+                    },
+                    requested_by=str(actor or SYSTEM_RECONCILER_ID),
                 )
-
+            except storage_api.SealInvalidError as exc:
+                logger.warning("Sello del acta de eliminación rechazado (lote %s): %s", lote_id, exc)
+                return await self._bump_seal_acta_eliminacion(
+                    lote_id, intentos_previos=int(acta["seal_request_intentos"]), motivo="sello_invalido"
+                )
             async with self._conn.transaction():
-                afectadas = await self._repo.mark_acta_eliminacion_worm(
-                    lote_id,
-                    worm_object_id=outcome.protected_object_id,
-                    worm_retain_until=outcome.retain_until,
+                afectadas = await self._repo.mark_acta_eliminacion_seal_requested(
+                    lote_id, outcome.seal_id
                 )
                 if afectadas:
                     await audit.append(
                         self._conn,
                         tenant_slug=self._tenant_slug,
-                        service="archive-service",
-                        action="archive.eliminacion_acta_worm_protegida",
+                        service=_SERVICE,
+                        action="archive.eliminacion_acta_seal_requested",
                         object_type="eliminacion_acta",
                         object_ref=str(lote_id),
-                        actor=str(actor),
+                        actor=str(actor or SYSTEM_RECONCILER_ID),
                         payload={
-                            "worm_object_id": str(outcome.protected_object_id),
-                            "retain_until": (
-                                outcome.retain_until.isoformat()
-                                if outcome.retain_until
-                                else None
-                            ),
+                            "seal_id": str(outcome.seal_id),
+                            "retencion_anios": _ACTA_ELIMINACION_RETENCION_ANIOS,
                         },
-                        canal=audit.CANAL_PETICION,
+                        canal=audit.CANAL_PETICION if actor else "system",
                     )
-            return "protegido"
+            return "pedido" if afectadas else "omitido"
         except Exception:  # noqa: BLE001 — best-effort, ver el docstring.
             logger.warning(
-                "No se pudo cablear el WORM del acta de eliminación del lote %s",
-                lote_id,
-                exc_info=True,
+                "No se pudo pedir el sello del acta de eliminación del lote %s", lote_id, exc_info=True
             )
             if acta is None:
                 return "pendiente"
             try:
-                return await self._bump_worm_backoff_acta_eliminacion(
+                return await self._bump_seal_acta_eliminacion(
                     lote_id,
-                    intentos_previos=int(acta["worm_reconcile_intentos"] or 0),
-                    motivo="worm_excepcion",
+                    intentos_previos=int(acta["seal_request_intentos"] or 0),
+                    motivo="sello_excepcion",
                 )
             except Exception:  # noqa: BLE001 — nunca degrada el resultado.
                 logger.warning(
-                    "No se pudo programar el reintento WORM del acta del lote %s",
+                    "No se pudo programar el reintento del sello del acta del lote %s",
                     lote_id,
                     exc_info=True,
                 )
                 return "pendiente"
 
-    async def _bump_worm_backoff_acta_eliminacion(
-        self, lote_id: uuid.UUID, *, intentos_previos: int, motivo: str
-    ) -> Literal["pendiente", "agotado"]:
-        """Registra un intento fallido del WORM del acta de eliminación con
-        backoff exponencial -- gemelo de
-        `TransferenciaService._bump_worm_backoff_acta` (mismo umbral y misma
-        fórmula, que viven en `settings` y `archive/services/backoff.py`)."""
-        intentos_tras_este = intentos_previos + 1
-        agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
+    def _seal_backoff(self, intentos_previos: int) -> tuple[int, bool, datetime | None]:
+        """``(intentos_tras_este, agotado, proximo_at)``: mismo umbral y fórmula que el
+        sellado XAdES (`settings` y `archive/services/backoff.py`)."""
+        intentos = intentos_previos + 1
+        agotado = intentos >= settings.indice_reconciliation_max_intentos
         proximo_at = (
             None
             if agotado
             else datetime.now(tz=UTC)
             + timedelta(
                 seconds=next_backoff_seconds(
-                    intentos_tras_este,
+                    intentos,
                     base=settings.indice_reconciliation_backoff_base_seconds,
                     cap=settings.indice_reconciliation_backoff_cap_seconds,
                 )
             )
         )
-        await self._repo.mark_acta_eliminacion_worm_fallido(
-            lote_id, motivo=motivo, proximo_at=proximo_at, agotado=agotado
-        )
-        if not agotado:
-            return "pendiente"
+        return intentos, agotado, proximo_at
+
+    async def _asentar_seal_agotado(self, action: str, lote_id: uuid.UUID, payload: dict) -> None:
         try:
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,
                 service=_SERVICE,
-                action="archive.eliminacion_acta_worm_reconcile_agotado",
-                object_type="eliminacion_acta",
+                action=action,
+                object_type="eliminacion_lote",
                 object_ref=str(lote_id),
                 actor=str(SYSTEM_RECONCILER_ID),
                 canal="system",
-                payload={"reconcile_intentos": intentos_tras_este, "motivo": motivo},
+                payload=payload,
             )
         except Exception:  # noqa: BLE001 — la visibilidad no degrada el resultado.
-            logger.warning(
-                "audit.append(archive.eliminacion_acta_worm_reconcile_agotado) failed",
-                exc_info=True,
-            )
+            logger.warning("audit.append(%s) failed", action, exc_info=True)
+
+    async def _bump_seal_acta_eliminacion(
+        self, lote_id: uuid.UUID, *, intentos_previos: int, motivo: str
+    ) -> Literal["pendiente", "agotado"]:
+        intentos, agotado, proximo_at = self._seal_backoff(intentos_previos)
+        await self._repo.bump_acta_eliminacion_seal_request(
+            lote_id, motivo=motivo, proximo_at=proximo_at, agotado=agotado
+        )
+        if not agotado:
+            return "pendiente"
+        await self._asentar_seal_agotado(
+            "archive.eliminacion_acta_seal_request_agotado",
+            lote_id,
+            {"seal_request_intentos": intentos, "motivo": motivo},
+        )
+        return "agotado"
+
+    async def _sello_acta_eliminacion(self, lote_id: uuid.UUID) -> dict | None:
+        """El sello `elimination_act_signed` del lote tal como lo ve storage, o `None`."""
+        from storage import api as storage_api
+
+        sellos = await storage_api.get_seals(
+            tenant_slug=self._tenant_slug, owner_type="lote", owner_id=str(lote_id)
+        )
+        return next((s for s in sellos if s["event"] == "elimination_act_signed"), None)
+
+    async def sellar_lapidas(
+        self, lote_id: uuid.UUID, *, actor: uuid.UUID | None
+    ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
+        """Pide el sello `elimination_executed` de las lápidas del lote ejecutado (ADR-050):
+        un XML (`urn:orpycamcp:eliminacion-lapidas:v1`) generado de `expediente_lapida`, que
+        se sube a storage una sola vez y se sella con la retención del acta (100 años).
+        Best-effort y NUNCA lanza; `run_once_elimination_seal_request` lo reintenta."""
+        from storage import api as storage_api
+
+        lote = None
+        try:
+            lote = await self._repo.get_lote_row(lote_id)
+            if lote is None or lote["estado"] != "ejecutado" or lote["tombstones_seal_requested_at"]:
+                return "omitido"
+            file_id = lote["tombstones_file_id"]
+            if file_id is None:
+                acta = await self._repo.get_acta_eliminacion(lote_id)
+                lapidas = await self._repo.list_lapidas_de_lote(lote_id)
+                xml = construir_lapidas_xml(
+                    lote=lote, acta_sha256=acta["acta_sha256"] if acta else "", lapidas=lapidas
+                )
+                subido = await storage_api.upload_system_artifact(
+                    tenant_slug=self._tenant_slug,
+                    filename=f"lapidas-{lote['codigo']}.xml",
+                    mime_type="application/xml",
+                    data=xml,
+                    uploaded_by=actor,
+                )
+                await self._repo.set_tombstones_file(lote_id, subido.file_id)
+                lote = await self._repo.get_lote_row(lote_id)
+                file_id = lote["tombstones_file_id"]
+            try:
+                outcome = await storage_api.seal(
+                    tenant_slug=self._tenant_slug,
+                    event="elimination_executed",
+                    owner_type="lote",
+                    owner_id=str(lote_id),
+                    artifacts=[storage_api.SealArtifactInput(file_id, "tombstones", "lapidas.xml")],
+                    retencion_anios=_ACTA_ELIMINACION_RETENCION_ANIOS,
+                    fecha_inicio=local_today(),
+                    metadata={"lote_codigo": lote["codigo"]},
+                    requested_by=str(actor or SYSTEM_RECONCILER_ID),
+                )
+            except storage_api.SealInvalidError as exc:
+                logger.warning("Sello de las lápidas rechazado (lote %s): %s", lote_id, exc)
+                return await self._bump_seal_lapidas(
+                    lote_id,
+                    intentos_previos=int(lote["tombstones_seal_request_intentos"]),
+                    motivo="sello_invalido",
+                )
+            async with self._conn.transaction():
+                afectadas = await self._repo.mark_tombstones_seal_requested(lote_id, outcome.seal_id)
+                if afectadas:
+                    await audit.append(
+                        self._conn,
+                        tenant_slug=self._tenant_slug,
+                        service=_SERVICE,
+                        action="archive.eliminacion_lapidas_seal_requested",
+                        object_type="eliminacion_lote",
+                        object_ref=str(lote_id),
+                        actor=str(actor or SYSTEM_RECONCILER_ID),
+                        payload={"seal_id": str(outcome.seal_id), "file_id": str(file_id)},
+                        canal=audit.CANAL_PETICION if actor else "system",
+                    )
+            return "pedido" if afectadas else "omitido"
+        except Exception:  # noqa: BLE001 — best-effort: el lote ya está ejecutado.
+            logger.warning("No se pudo pedir el sello de las lápidas del lote %s", lote_id, exc_info=True)
+            if lote is None:
+                return "pendiente"
+            try:
+                return await self._bump_seal_lapidas(
+                    lote_id,
+                    intentos_previos=int(lote["tombstones_seal_request_intentos"] or 0),
+                    motivo="sello_excepcion",
+                )
+            except Exception:  # noqa: BLE001
+                logger.warning("No se pudo programar el reintento del sello de lápidas", exc_info=True)
+                return "pendiente"
+
+    async def _bump_seal_lapidas(
+        self, lote_id: uuid.UUID, *, intentos_previos: int, motivo: str
+    ) -> Literal["pendiente", "agotado"]:
+        intentos, agotado, proximo_at = self._seal_backoff(intentos_previos)
+        await self._repo.bump_tombstones_seal_request(
+            lote_id, motivo=motivo, proximo_at=proximo_at, agotado=agotado
+        )
+        if not agotado:
+            return "pendiente"
+        await self._asentar_seal_agotado(
+            "archive.eliminacion_lapidas_seal_request_agotado",
+            lote_id,
+            {"seal_request_intentos": intentos, "motivo": motivo},
+        )
         return "agotado"
 
     async def _degradar_acta_eliminacion(
@@ -5884,7 +5965,8 @@ class ArchiveService:
         **Seis precondiciones, y ninguna es un formalismo**: lote `avalado`,
         **ejecutor distinto del avalador** (409 `separacion_de_funciones`:
         quien autoriza no destruye), acta existente, acta **firmada**, acta
-        **bajo WORM** (409 `acta_sin_worm`), y el inventario congelado como
+        **sellada** (409 `acta_sin_sello`: su sello `elimination_act_signed` en
+        estado `sealed`), y el inventario congelado como
         única fuente de qué se destruye. Todas se comprueban ANTES de destruir
         el primer expediente: una guarda tras el bucle llegaría tarde. Exigir la firma antes de destruir puede
         bloquear la ejecución si signature-service está caído — y es
@@ -5961,26 +6043,25 @@ class ArchiveService:
                 },
             )
 
-        if acta["worm_protegido_at"] is None:
-            # El acta es lo único que sobrevive a lo eliminado: sin candado, el
-            # objeto firmado podría borrarse del almacén justo después de que
-            # se destruya aquello que describe. El cableado WORM es best-effort
-            # y puede haber fallado; la reconciliación o el reintento manual
-            # (`/acta/firmar`) lo completan.
+        sello = await self._sello_acta_eliminacion(lote_id)
+        if sello is None or sello["status"] != "sealed":
+            # El acta es lo único que sobrevive a lo eliminado: sin sello, el
+            # objeto firmado podría borrarse justo después de que se destruya
+            # aquello que describe. La petición es best-effort y el sellado en la
+            # nube asíncrono; la reconciliación o el reintento manual
+            # (`/acta/firmar`) la completan.
+            if sello is None:
+                causa = acta["seal_request_ultimo_error"] or "sello no pedido"
+            else:
+                causa = sello.get("last_error") or "sello pendiente en el almacén"
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={
-                    "error": "acta_sin_worm",
+                    "error": "acta_sin_sello",
                     "detail": (
-                        "El acta está firmada pero todavía no está protegida bajo "
-                        "retención (WORM)"
-                        + (
-                            f" ({acta['worm_last_error']})"
-                            if acta["worm_last_error"]
-                            else ""
-                        )
-                        + ". Reintente el sellado antes de ejecutar: no se destruye "
-                        "lo que el acta describe mientras el acta puede borrarse."
+                        f"El acta está firmada pero todavía no está sellada ({causa}). "
+                        "No se destruye lo que el acta describe mientras el acta puede "
+                        "borrarse."
                     ),
                     "status": 409,
                 },
@@ -6076,6 +6157,11 @@ class ArchiveService:
                         },
                         canal=audit.CANAL_PETICION,
                     )
+
+        if ejecutado:
+            # ADR-050: las lápidas se sellan después de la purga, best-effort; la
+            # reconciliación reintenta si el almacén no responde.
+            await self.sellar_lapidas(lote_id, actor=actor)
 
         return EjecucionLoteResponse(
             lote_id=lote_id,
@@ -6302,7 +6388,7 @@ class ArchiveService:
                     fecha_extrema_final=i["fecha_extrema_final"],
                     nivel_seguridad=i["nivel_seguridad"],
                     radicados_incluidos=i["radicados_incluidos"],
-                    worm_retain_until=i["worm_retain_until"],
+                    seal_retain_until=i["seal_retain_until"],
                 )
                 for i in items
             ],
@@ -6639,7 +6725,7 @@ def _to_evento_response(r) -> ExpedienteEventoResponse:
 _AGN_DISPOSITION: dict[str, tuple[str, str]] = {
     # Derivado de `CT_DISPOSITION_CODES` (archive/core/disposition.py) -- fuente
     # ÚNICA de qué códigos/alias equivalen a Conservación Total, compartida
-    # con el filtro SQL de la renovación de retención WORM (E10 debt) para
+    # con el filtro de la renovación de los sellos de series CT (ADR-050) para
     # que ambos no diverjan si se agrega un alias nuevo.
     **{code: ("CT", "Conservación Total") for code in CT_DISPOSITION_CODES},
     "E": ("E", "Eliminación"),
@@ -6654,15 +6740,6 @@ _AGN_DISPOSITION: dict[str, tuple[str, str]] = {
 # Valor centinela de `holds_activos` cuando el registro de holds no existe (ver
 # `ArchiveRepository.list_candidatos_eliminacion`).
 HOLDS_DESCONOCIDOS = "__desconocido__"
-
-
-def _sin_worm(valor: object) -> bool:
-    """`GREATEST(...)` sobre tres `COALESCE(..., '-infinity')` devuelve
-    `-infinity` cuando el expediente no tiene NINGÚN candado. Se traduce a
-    «sin candado» en un solo sitio: dejar el `-infinity` llegar a la fila del
-    inventario lo pintaría como una fecha, y una fecha imposible en un
-    inventario de eliminación es peor que un hueco."""
-    return valor is None or (isinstance(valor, datetime) and valor.year <= 1)
 
 
 def _motivo_de_rechazo(
@@ -6702,7 +6779,7 @@ def _motivo_de_rechazo(
             "una eliminación efectiva (ADR-025 D5).",
         )
     # Condición 6 (C-5 / C7, ADR-043): sin retención legal activa. Un expediente con hold
-    # `valoracion_pendiente` no tiene `worm_retain_until` (NULL -> «-infinity» en el GREATEST) y
+    # `valoracion_pendiente` tiene sellos diferidos, sin fecha (`seal_retain_until` NULL), y
     # parecería VENCIDO: el lote se avalaría y la purga fallaría. Fail-closed si el registro de
     # holds no existe: no se puede afirmar que no hay retención.
     try:
@@ -6730,11 +6807,11 @@ def _motivo_de_rechazo(
             f"Tiene una retención legal activa ({holds.replace(',', ', ')}): la disposición "
             "final está congelada hasta que se levante.",
         )
-    worm = fila["worm_retain_until"]
-    if not _sin_worm(worm) and worm > ahora:
+    retencion = fila.get("seal_retain_until")
+    if retencion is not None and retencion > ahora:
         return (
-            "worm_vigente",
-            f"Su retención WORM no expira hasta {worm.date().isoformat()}. "
+            "sello_vigente",
+            f"Su sello no expira hasta {retencion.date().isoformat()}. "
             "En modo COMPLIANCE nadie puede borrar antes de esa fecha, ni el "
             "administrador: aceptarlo ahora daría un lote imposible de ejecutar.",
         )

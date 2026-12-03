@@ -17,7 +17,7 @@ so tests run without real infrastructure.
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import ExitStack, asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -92,64 +92,6 @@ def make_file_record(
         "pdfa_status": pdfa_status,
         "pdfa_profile": pdfa_profile,
         "pdfa_checked_at": pdfa_checked_at,
-    }
-
-
-def make_worm_row(
-    *,
-    worm_id: uuid.UUID | None = None,
-    expediente_id: str = "EXP-1",
-    tipo: str = "indice",
-    bucket: str = f"orpycamcp-{TENANT_SLUG}-preservation",
-    object_key: str | None = None,
-    version_id: str | None = "v1",
-    sha256: str = SHA256,
-    retain_until: datetime | None = None,
-    retention_mode: str = "COMPLIANCE",
-    legal_hold: bool = False,
-    created_at: datetime | None = None,
-    file_id: uuid.UUID | None = None,
-    # E10 debt (renovación de retención WORM para series CT, migración 011):
-    # ambos NULLABLE/con default (filas anteriores a esa migración quedan
-    # `renovaciones=0`/`renovado_at=None`) — el default aquí cubre ambos
-    # casos sin que cada test que NO versa sobre renovación tenga que
-    # declararlos explícitamente.
-    renovaciones: int = 0,
-    renovado_at: datetime | None = None,
-    # C-5/C7 (migración 024): `calendario` por defecto. `diferida=True` modela una fila escrita
-    # solo con legal hold (retain_until/retention_mode NULL, exige legal_hold).
-    retencion_origen: str = "calendario",
-    diferida: bool = False,
-) -> dict:
-    if diferida:
-        retencion_origen = "valoracion_pendiente"
-        legal_hold = True
-    return {
-        "id": worm_id or uuid.uuid4(),
-        "expediente_id": expediente_id,
-        "tipo": tipo,
-        # Migración 014: DE QUÉ es `expediente_id`. Se deriva del `tipo` en vez
-        # de ser otro parámetro con default, porque el CHECK de la base impone
-        # la pareja — un doble que pudiera declarar una combinación imposible
-        # dejaría pasar tests sobre filas que la base rechazaría.
-        "objeto_tipo": "lote" if tipo == "acta_eliminacion" else "expediente",
-        "bucket": bucket,
-        "object_key": object_key or f"{uuid.uuid4()}/indice.xml",
-        "version_id": version_id,
-        "sha256": sha256,
-        "retain_until": (
-            None if retencion_origen != "calendario" else (retain_until or (NOW + timedelta(days=1825)))
-        ),
-        "retention_mode": None if retencion_origen != "calendario" else retention_mode,
-        "legal_hold": legal_hold,
-        "retencion_origen": retencion_origen,
-        "created_at": created_at or NOW,
-        # E10 Inc.1 (migración 009): `file_id` NULLABLE (filas anteriores a
-        # esa migración quedan NULL) — el default `None` aquí cubre AMBOS
-        # casos sin que cada test tenga que declararlo explícitamente.
-        "file_id": file_id,
-        "renovaciones": renovaciones,
-        "renovado_at": renovado_at,
     }
 
 
@@ -236,15 +178,13 @@ def _make_mock_minio() -> MagicMock:
     minio.make_bucket = AsyncMock()
     minio.remove_object = AsyncMock()
     minio.list_buckets = AsyncMock(return_value=[])
-    # WORM (E10 Increment A): default = bucket ya existe CON Object Lock (no
-    # levanta S3Error) — el caso "sin lock" lo fuerza cada test que lo necesite.
+    # Bucket sellado (ADR-050): default = ya existe CON Object Lock (no levanta
+    # S3Error) — el caso "sin lock" lo fuerza cada test que lo necesite.
     minio.get_object_lock_config = AsyncMock(return_value=MagicMock())
-    # E10 debt (renovación de retención WORM para series CT): distinto de
-    # `put_object` -- `PreservationWormService.renovar_retencion` SOLO llama
-    # esto (nunca vuelve a subir bytes), ver tests/test_preservacion_worm_renovacion.py.
-    # Registra igual que `put_object`: la renovación también se relee, así que un
-    # doble que aceptara la extensión sin recordarla haría fallar al verificador
-    # por una carencia del doble y no del código.
+    # Extender la retención de un objeto ya sellado no vuelve a subir bytes:
+    # llama esto. Registra igual que `put_object`: la retención también se
+    # relee, así que un doble que aceptara la extensión sin recordarla haría
+    # fallar al verificador por una carencia del doble y no del código.
     def _recordar_extension(*args, **kwargs):
         for candidato in args[2:]:
             if hasattr(candidato, "mode"):
@@ -260,14 +200,14 @@ def _make_mock_minio() -> MagicMock:
     #
     # No es un detalle de fontanería. `verificar_retencion_aplicada` relee la
     # retención recién escrita y aborta si no coincide, porque hasta entonces el
-    # sistema asentaba `retention_mode='COMPLIANCE'` y un evento PREMIS en `ok`
-    # sobre la palabra del almacén. Un doble que devolviera cualquier cosa haría
+    # sistema daba por aplicada la retención COMPLIANCE sobre la palabra del
+    # almacén. Un doble que devolviera cualquier cosa haría
     # fallar a todos los tests por un motivo que no es el suyo; y uno que
     # devolviera siempre «correcto» sin mirar lo pedido sería una afirmación
     # gratuita sobre el colaborador.
     #
     # Que el almacén REAL cumpla no lo prueba este doble —no puede—: lo prueba la
-    # batería de `tests/integration/test_worm_object_lock_real_s3.py` contra un S3
+    # batería de `tests/storage/integration/test_seal_object_lock_real_s3.py` contra un S3
     # de verdad. Aquí solo se sostiene el contrato para que los tests de la lógica
     # midan la lógica.
     # `None` EXPLÍCITO: `minio` es un `MagicMock`, así que el default de
@@ -289,7 +229,7 @@ def _make_mock_minio() -> MagicMock:
         return getattr(minio, "_ultima_retencion", None)
 
     minio.get_object_retention = AsyncMock(side_effect=_leer_retencion)
-    # C-5/C7: el legal hold también se relee (objeto de retención diferida: es lo único que lo
+    # C-5/C7: el legal hold también se relee (sello de retención diferida: es lo único que lo
     # protege). Doble de un almacén que CUMPLE; los tests del caso negativo lo pisan.
     minio.is_object_legal_hold_enabled = AsyncMock(return_value=True)
     minio.enable_object_legal_hold = AsyncMock()
@@ -300,7 +240,7 @@ def _make_mock_minio() -> MagicMock:
 def minio_get_object(content: bytes) -> AsyncMock:
     """Mock de `Minio.get_object` que devuelve `content` al leerlo.
 
-    Para los tests de WORM, que descargan bytes de MinIO para recalcular la fixity.
+    Para los tests que descargan bytes del almacén para recalcular la fixity.
     """
     obj = MagicMock()
     obj.read = AsyncMock(return_value=content)
@@ -330,15 +270,9 @@ def _minio_patches(mock_minio: MagicMock):
 
     Every module does `from storage.core.minio_client import get_minio`, which binds
     its OWN local name — patching the source module alone does not affect
-    already-imported references, so each consumer must be patched independently
-    (WORM: `preservation_worm_service.py`, E10 Increment A).
+    already-imported references, so each consumer must be patched independently.
     """
-    return (
-        patch("storage.core.minio_client.get_minio", return_value=mock_minio),
-        patch("storage.services.preservation_worm_service.get_minio", return_value=mock_minio),
-        # C-5/C7: el servicio de holds por motivo importa `get_minio` por su cuenta.
-        patch("storage.services.legal_hold_service.get_minio", return_value=mock_minio),
-    )
+    return (patch("storage.core.minio_client.get_minio", return_value=mock_minio),)
 
 
 # ── El nivel caliente en las pruebas (ADR-050) ───────────────────────────────
@@ -347,7 +281,7 @@ def _minio_patches(mock_minio: MagicMock):
 # `DATA_DIR` en `tmp_path`, así que lo que sube una prueba lo lee de verdad del
 # disco.
 #
-# Muchas pruebas de preservación fabrican los bytes del ORIGEN con el doble de
+# Muchas pruebas fabrican los bytes del ORIGEN con el doble de
 # `get_object` (p. ej. bytes que no casan con la huella de la fila, para probar
 # la fixity). En vez de reescribir cada una, `_disco` sirve `blobs.get` y
 # `blobs.stream` así: primero el disco real; si el blob no está y la prueba

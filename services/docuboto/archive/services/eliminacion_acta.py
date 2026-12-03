@@ -139,3 +139,40 @@ def construir_acta_xml(
             _texto(c, "excepcionId", r["excepcion_id"])
 
     return ET.canonicalize(ET.tostring(root, encoding="unicode"))
+
+
+NS_LAPIDAS = "urn:orpycamcp:eliminacion-lapidas:v1"
+
+
+def construir_lapidas_xml(*, lote: Any, acta_sha256: str, lapidas: list[Any]) -> bytes:
+    """Las lápidas de un lote ejecutado como XML canónico (ADR-050): lo que el sello
+    `elimination_executed` conserva junto al acta. Una `lapida` por expediente destruido,
+    con lo mismo que `expediente_lapida` (content-free por construcción: código, serie,
+    fechas extremas, volumen, el acto y quién y cuándo), en orden de código.
+
+    Sin instante de generación propio: el documento depende solo de las filas, así que
+    regenerarlo da los mismos bytes (y la misma huella)."""
+
+    def texto(padre: ET.Element, etiqueta: str, valor: Any) -> None:
+        ET.SubElement(padre, f"{{{NS_LAPIDAS}}}{etiqueta}").text = "" if valor is None else str(valor)
+
+    root = ET.Element(f"{{{NS_LAPIDAS}}}lapidas", attrib={"total": str(len(lapidas))})
+    lote_el = ET.SubElement(root, f"{{{NS_LAPIDAS}}}lote")
+    texto(lote_el, "loteId", lote["id"])
+    texto(lote_el, "loteCodigo", lote["codigo"])
+    texto(lote_el, "actaComite", lote["acta_comite"])
+    texto(lote_el, "actoAdministrativo", lote["acto_administrativo"])
+    texto(lote_el, "actaSha256", acta_sha256)
+    texto(lote_el, "ejecutadoAt", lote["ejecutado_at"].isoformat() if lote["ejecutado_at"] else None)
+    for lap in sorted(lapidas, key=lambda r: r["expediente_code"]):
+        e = ET.SubElement(root, f"{{{NS_LAPIDAS}}}lapida")
+        texto(e, "expedienteId", lap["expediente_id"])
+        texto(e, "expedienteCode", lap["expediente_code"])
+        texto(e, "trdSerieCode", lap["trd_serie_code"])
+        texto(e, "fechaExtremaInicial", lap["fecha_extrema_inicial"])
+        texto(e, "fechaExtremaFinal", lap["fecha_extrema_final"])
+        texto(e, "radicadosEliminados", lap["radicados_eliminados"])
+        texto(e, "anexosEliminados", lap["anexos_eliminados"])
+        texto(e, "eliminadoPor", lap["eliminado_por"])
+        texto(e, "eliminadoAt", lap["eliminado_at"].isoformat() if lap["eliminado_at"] else None)
+    return ET.canonicalize(ET.tostring(root, encoding="unicode")).encode()

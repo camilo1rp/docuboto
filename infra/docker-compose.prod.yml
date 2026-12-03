@@ -12,7 +12,7 @@ name: orpyca-mcp
 # SECURITY CHECKLIST before deploy:
 # ✓ All credentials from environment variables (.env file)
 # ✓ PostgreSQL backup strategy configured
-# ✓ MinIO access logs enabled
+# ✓ Access logs enabled on the entity's S3 store (sealed and blobs buckets)
 # ✓ TLS certificates installed for the public hostnames
 # ✓ All services have resource limits
 # ✓ External logging configured (ELK, Datadog, etc.)
@@ -43,12 +43,6 @@ volumes:
   postgres-data:
     # In production, use named volumes on persistent storage
     # E.g., AWS EBS, Google Persistent Disk, etc.
-  # `minio-data` se conserva DECLARADO aunque ya no lo monte nadie: en un
-  # despliegue real guarda el fondo del motor anterior, y bajo Object-Lock en
-  # COMPLIANCE sus objetos NO se pueden borrar ni reescribir. Retirarlo es una
-  # decisión de la entidad, después de migrar y con acta.
-  minio-data:
-  objectstore-data:
   # Los bytes de cada archivo (ADR-050), direccionados por contenido. Entra en el
   # respaldo (`infra/backup.sh`): sin él, la base nombra archivos que no existen.
   app-data:
@@ -138,77 +132,6 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  minio:
-    # RustFS, no MinIO. Tag FIJO y con digest, no `latest`: aquí vive el
-    # Object-Lock en modo COMPLIANCE, donde una retención mal aplicada es
-    # IRREVERSIBLE durante décadas. Que la imagen cambie sola en el siguiente
-    # `pull` —con el comportamiento de retención que traiga esa versión— no es un
-    # riesgo aceptable para el almacén de preservación. Actualizarla es un acto
-    # deliberado, con su ensayo y con la batería de conformidad WORM de nuevo en
-    # verde ANTES de desplegar.
-    # Digest de esta versión (verificable con `docker image inspect`):
-    #   sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff
-    #
-    # Por qué se cambió de motor: MinIO **archivó su proyecto de código abierto**
-    # y retiró sus imágenes de todos los registros públicos —quay.io responde
-    # `denied`, Docker Hub 404, el binario de dl.min.io 410 y el digest anotado
-    # tampoco resuelve—. La lección, anotada aquí porque es donde más importa: un
-    # registro público es un canal de distribución, **no un archivo**. Para un
-    # almacén de preservación que debe durar décadas, la entidad debería guardar
-    # su propia copia de la imagen (`docker save`) junto al resto de sus
-    # instrumentos de recuperación.
-    #
-    # Por qué RustFS: lo decidió una batería de conformidad WORM contra el
-    # almacén REAL (`services/docuboto/tests/storage/integration/
-    # test_worm_object_lock_real_s3.py`). Medido: RustFS 1.0.0 **7/7**, MinIO
-    # **7/7** (línea base), Garage **0/7** (control negativo). Las siete pruebas
-    # incluyen borrar la versión retenida con credencial RAÍZ, que es lo que
-    # distingue COMPLIANCE de GOVERNANCE y lo que el Ac. AGN 001/2024
-    # art. 4.3.2.4 P1 exige para el verbo «eliminados».
-    #
-    # Las variables `MINIO_*` de los demás servicios NO cambian: son el contrato
-    # interno del cliente S3. Léanse como «el almacén de objetos».
-    image: rustfs/rustfs:1.0.0@sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff
-    container_name: orpycamcp-minio-prod
-    restart: unless-stopped
-    environment:
-      # Mismos nombres de variable que antes —el operador no tiene que rehacer su
-      # `.env`— y misma exigencia: sin secreto, el servicio no arranca.
-      RUSTFS_ACCESS_KEY: ${MINIO_ROOT_USER:?usuario raíz del almacén de objetos requerido}
-      RUSTFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?clave raíz del almacén de objetos requerida}
-      RUSTFS_VOLUMES: /data
-    networks:
-      - orpycamcp-net
-    volumes:
-      # Volumen nuevo: la compatibilidad on-disk de RustFS con MinIO la marcan sus
-      # propios autores como preview, así que NO se reinterpreta el fondo
-      # existente. En un despliegue con datos reales esto exige una migración
-      # explícita (`mc mirror` u homólogo) y re-sellar la retención, que es una
-      # decisión de la entidad y no un efecto colateral de un `up -d`.
-      - objectstore-data:/data
-    # SECURITY: Only expose the S3 API to the internal network.
-    # Use a reverse proxy (Nginx) for external access.
-    expose:
-      - "9000"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-    deploy:
-      resources:
-        limits:
-          cpus: '2'
-          memory: 4G
-        reservations:
-          cpus: '1'
-          memory: 2G
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-
   app:
     # Proceso unificado Docuboto 2.0. Imagen publicada por `release.yml` en cada
     # tag X.Y.Z y fijada por digest en `release-<versión>.yml`. Un proceso (ADR-047): los
@@ -226,16 +149,19 @@ services:
       ALTCHA_TTL_SEGUNDOS: ${ALTCHA_TTL_SEGUNDOS:-300}
       ALTCHA_MAXNUMBER: ${ALTCHA_MAXNUMBER:-100000}
       TZ_RADICACION: ${TZ_RADICACION:-America/Bogota}
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-      MINIO_USE_SSL: "false"
+      # El almacén de objetos es la nube de la entidad (ADR-050 §1; Oracle Cloud en
+      # Bogotá por defecto, cualquier S3 compatible): la réplica versionada
+      # (`orpycamcp-{slug}-blobs`) y el archivo sellado con Object Lock
+      # (`orpycamcp-{slug}-sealed`). No hay almacén en esta máquina: una copia en
+      # el mismo disco no protege de perderlo. Las variables `MINIO_*` son el
+      # contrato del cliente S3; léanse como «el almacén de la entidad».
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:?endpoint S3 de la nube de la entidad requerido (host:puerto)}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?clave de acceso S3 de la nube de la entidad requerida}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?clave secreta S3 de la nube de la entidad requerida}
+      MINIO_USE_SSL: ${MINIO_USE_SSL:?MINIO_USE_SSL requerido (true con la nube de la entidad)}
       DATA_DIR: /data/blobs
-      # Fixity sí; la réplica de blobs no todavía: `MINIO_ENDPOINT` es aún el almacén
-      # de esta misma máquina, y una copia en el mismo disco no protege de perderlo.
-      # ADR-050 PR 2b apunta el almacén a la nube de la entidad y la enciende.
       FIXITY_CHECK_ENABLED: "true"
-      BLOB_REPLICA_ENABLED: "false"
+      BLOB_REPLICA_ENABLED: "true"
       PRESERVATION_ENABLED: "true"
       PDFA_PROFILE: ${PDFA_PROFILE:-2b}
       # Bucles que antes corrían en el `worker` (ADR-047): migración de formato,
@@ -288,8 +214,6 @@ services:
       migrate-docuboto:
         condition: service_completed_successfully
       postgres:
-        condition: service_healthy
-      minio:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]

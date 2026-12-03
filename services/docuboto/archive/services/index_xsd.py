@@ -12,8 +12,8 @@
 
 El XML lo produce `index_builder.build_xml` y el XSD (`schemas/indice-v*.xsd`) existía
 solo como documentación: nada en `app/` lo aplicaba, así que un índice con un hijo
-fuera de orden o un campo obligatorio ausente se sellaba XAdES-T y se protegía bajo
-WORM (irreversible) con un contenido que su propio contrato rechaza.
+fuera de orden o un campo obligatorio ausente se sellaba XAdES-T y se archivaba
+bajo Object Lock (irreversible) con un contenido que su propio contrato rechaza.
 
 Los esquemas se cargan UNA vez, al importar, y se eligen por el espacio de nombres del
 elemento raíz: una fila anterior al perfil v4 (v2/v3) se valida contra su XSD, no

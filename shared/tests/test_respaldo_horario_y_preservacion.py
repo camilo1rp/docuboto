@@ -7,7 +7,7 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Respaldo horario dump-then-files y política del cubo de preservación."""
+"""Respaldo horario dump-then-files y política de la credencial S3 de la app (ADR-050)."""
 
 from __future__ import annotations
 
@@ -59,22 +59,32 @@ def test_el_volcado_termina_antes_de_copiar_archivos() -> None:
     assert etapa_pg < etapa_obj
 
 
-def test_la_politica_niega_borrar_preservacion_y_cambiar_el_cubo() -> None:
+def test_la_politica_no_deja_saltarse_el_sellado_ni_cambiar_el_cubo() -> None:
+    """ADR-050: lo que impide borrar el archivo sellado antes de tiempo es Object Lock
+    en COMPLIANCE (`test_seal_object_lock_real_s3.py`), no la política. La credencial de
+    la app SÍ borra en `-sealed` —la eliminación ejecutada termina ahí, con la retención
+    vencida— y en `-blobs`; lo que se le niega es debilitar el bloqueo: saltarse la
+    retención, tocar la configuración de Object Lock o la política, borrar el bucket."""
     politica = json.loads(POLITICA.read_text(encoding="utf-8"))
     deny = [s for s in politica["Statement"] if s["Effect"] == "Deny"]
     acciones = {a for s in deny for a in s["Action"]}
-    assert "s3:DeleteObject" in acciones
-    assert "s3:DeleteObjectVersion" in acciones
+    assert "s3:BypassGovernanceRetention" in acciones
+    assert "s3:DeleteBucket" in acciones
     assert "s3:PutBucketPolicy" in acciones
     assert "s3:PutObjectLockConfiguration" in acciones or "s3:PutBucketObjectLockConfiguration" in acciones
-    recursos = " ".join(r for s in deny for r in s["Resource"])
-    assert "preservation" in recursos
+    recursos_deny = " ".join(r for s in deny for r in s["Resource"])
+    assert "-sealed" in recursos_deny
     allow = [s for s in politica["Statement"] if s["Effect"] == "Allow"]
     assert allow, "tiene que poder escribir y retener"
+    permitidas = {a for s in allow for a in s["Action"]}
+    assert {"s3:PutObjectRetention", "s3:PutObjectLegalHold", "s3:DeleteObjectVersion"} <= permitidas
+    recursos_allow = " ".join(r for s in allow for r in s["Resource"])
+    assert "orpycamcp-*-sealed" in recursos_allow and "orpycamcp-*-blobs" in recursos_allow
+    assert "preservation" not in POLITICA.read_text(encoding="utf-8"), "el bucket -preservation ya no existe"
 
 
 def test_la_descarga_lee_el_disco() -> None:
-    """ADR-050: los bytes de trabajo viven en disco; el almacén S3 es solo preservación."""
+    """ADR-050: los bytes de trabajo viven en disco; el almacén S3 es la réplica y el sellado."""
     for nombre in ("open_file_stream", "_read_bytes"):
         nombres = _nombres(_metodo(STORAGE_API, nombre))
         assert "blobs" in nombres, nombre

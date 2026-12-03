@@ -30,10 +30,12 @@ Por firma candidata (la última fila `vigente` con la TSA a menos de `lta_renova
      El plazo de cada eslabón es lo primero que caduque de la TSA y de su CA (`vence_at`, C-6).
      Los asientos de rechazo, TSA por vencer y sin revocación se escriben UNA vez por motivo y
      eslabón (`ultimo_aviso`); las pasadas siguientes solo dejan un WARNING en el log.
-  3. Se construye el XML renovado, se sube, y en UNA tx se inserta el eslabón (`pendiente_worm`) y el
+  3. Se construye el XML renovado, se sube, y en UNA tx se inserta el eslabón (`pendiente_sello`) y el
      asiento `firma.lta_renovada`.
-  4. Storage hereda la política WORM y deja el evento PREMIS; entonces el eslabón pasa a `vigente`.
-     Si el paso 4 falla, el eslabón queda `pendiente_worm` y la siguiente vuelta reintenta SOLO eso.
+  4. Si el XML anterior está sellado (ADR-050), storage sella el renovado heredando la retención más
+     larga y el expediente de sus sellos; si no lo está, no hay nada que heredar. Entonces el eslabón
+     pasa a `vigente`. Si el paso 4 falla, el eslabón queda `pendiente_sello` y la siguiente vuelta
+     reintenta SOLO eso.
 
 Exclusión mutua por firma: advisory lock de sesión `hashtext('lta:'||firma_id)`.
 """
@@ -115,23 +117,33 @@ async def _aviso_unico(
     )
 
 
-async def _completar_worm(
+async def _completar_sello(
     conn: asyncpg.Connection, slug: str, sello: asyncpg.Record, xml_file_id_anterior: uuid.UUID
 ) -> bool:
-    """Paso de storage (herencia WORM + PREMIS) y cierre del eslabón. `False` si storage falló."""
+    """Paso de storage (sello del XML renovado, ADR-050) y cierre del eslabón. `False` si storage falló.
+
+    Si el XML anterior está contenido en algún sello (sellado o aún pendiente), el renovado se sella
+    heredando su retención y su expediente (``seal_renewal``, idempotente por firma y ordinal). Si no
+    está sellado, no hay nada que heredar: el eslabón pasa directamente a ``vigente``."""
+    seal_id: uuid.UUID | None = None
     try:
-        await storage_api.renew_artifact(
-            tenant_slug=slug,
-            file_id_anterior=xml_file_id_anterior,
-            file_id_nuevo=sello["xml_file_id"],
-            sha256_nuevo=sello["xml_sha256"],
-            firma_id=sello["firma_id"],
-            ordinal=sello["ordinal"],
+        sellados = await storage_api.sealed_files(
+            tenant_slug=slug, file_ids=[xml_file_id_anterior], include_pending=True
         )
+        if xml_file_id_anterior in sellados:
+            resultado = await storage_api.seal_renewal(
+                tenant_slug=slug,
+                previous_file_id=xml_file_id_anterior,
+                new_file_id=sello["xml_file_id"],
+                firma_id=sello["firma_id"],
+                ordinal=sello["ordinal"],
+                metadata={"xml_sha256": sello["xml_sha256"]},
+            )
+            seal_id = resultado.seal_id
     except storage_api.StorageError:
         logger.warning(
-            "renovación LTA firma=%s ordinal=%s: storage no registró la herencia WORM; "
-            "queda pendiente_worm y se reintenta",
+            "renovación LTA firma=%s ordinal=%s: storage no selló el XML renovado; "
+            "queda pendiente_sello y se reintenta",
             sello["firma_id"], sello["ordinal"], exc_info=True,
         )
         return False
@@ -145,6 +157,8 @@ async def _completar_worm(
                 "ordinal": sello["ordinal"],
                 "xml_sha256": sello["xml_sha256"],
                 "file_id": str(sello["xml_file_id"]),
+                # El sello que protege el XML renovado; sin clave si no había nada que heredar.
+                **({"seal_id": str(seal_id)} if seal_id else {}),
             },
         )
         # Aviso (B10 §8) en la misma transacción que el paso a `vigente` (ADR-049).
@@ -162,7 +176,7 @@ async def _completar_worm(
 
 async def _renovar_firma(conn: asyncpg.Connection, slug: str, c: asyncpg.Record) -> str:
     """Renueva UNA firma candidata. Devuelve el resultado: renovada | rechazada | tsa_por_vencer |
-    pendiente_worm | error."""
+    pendiente_sello | error."""
     repo = FirmaRepository(conn)
     firma_id = c["firma_id"]
     margen = timedelta(days=settings.lta_renovacion_margen_dias)
@@ -288,7 +302,7 @@ async def _renovar_firma(conn: asyncpg.Connection, slug: str, c: asyncpg.Record)
             tsa_cadena_not_after=renovacion.tsa_cadena_not_after,
             tsa_revocacion_fuente=renovacion.tsa_revocacion_fuente,
             revocacion_tsa_previa=renovacion.revocacion_tsa_previa,
-            estado="pendiente_worm",
+            estado="pendiente_sello",
         )
         await _asiento(
             conn, slug, "firma.lta_renovada", firma_id,
@@ -304,24 +318,24 @@ async def _renovar_firma(conn: asyncpg.Connection, slug: str, c: asyncpg.Record)
             },
         )
 
-    # 4. Herencia WORM + PREMIS en storage.
-    return "renovada" if await _completar_worm(conn, slug, sello, c["xml_file_id"]) else "pendiente_worm"
+    # 4. Sello del XML renovado en storage.
+    return "renovada" if await _completar_sello(conn, slug, sello, c["xml_file_id"]) else "pendiente_sello"
 
 
 async def renovar_tenant(conn: asyncpg.Connection, slug: str) -> dict[str, int]:
     """Una pasada sobre un tenant: primero los pasos de storage pendientes, luego las candidatas."""
     resumen = {
         "pendientes_completados": 0, "renovadas": 0, "rechazadas": 0,
-        "tsa_por_vencer": 0, "pendiente_worm": 0, "errores": 0, "caducadas": 0,
+        "tsa_por_vencer": 0, "pendiente_sello": 0, "errores": 0, "caducadas": 0,
         "sin_revocacion": 0, "tsa_revocada": 0,
     }
     repo = FirmaRepository(conn)
 
-    for pendiente in await repo.renovaciones_pendientes_worm():
+    for pendiente in await repo.renovaciones_pendientes_sello():
         if not await conn.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", f"lta:{pendiente['firma_id']}"):
             continue
         try:
-            if await _completar_worm(conn, slug, pendiente, pendiente["xml_file_id_anterior"]):
+            if await _completar_sello(conn, slug, pendiente, pendiente["xml_file_id_anterior"]):
                 resumen["pendientes_completados"] += 1
         finally:
             await conn.execute("SELECT pg_advisory_unlock(hashtext($1))", f"lta:{pendiente['firma_id']}")

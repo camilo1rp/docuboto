@@ -50,7 +50,6 @@ REFERENCIAS_DE_ARCHIVO: tuple[tuple[str, str], ...] = (
     ("email_mensaje", "crudo_file_id"),  # document-service: correo original
     ("borrador", "documento_file_id"),  # document-service: PDF/A del borrador
     ("postal_shipment", "acuse_file_id"),  # document-service: acuse de recibo del envío (T13)
-    ("preservacion_worm_objeto", "file_id"),  # protegido bajo WORM (Object-Lock)
     ("seal_object", "file_id"),  # sellado (ADR-050): artefacto de un hecho archivístico
     ("seal", "manifest_file_id"),  # sellado (ADR-050): el manifiesto firmado del sello
     ("preservacion_migracion", "file_id_origen"),
@@ -66,6 +65,7 @@ REFERENCIAS_DE_ARCHIVO: tuple[tuple[str, str], ...] = (
     ("transferencia_acta_firma_excepcion_revocacion", "firmado_personal_file_id"),
     ("transferencia_acta_firma_excepcion_revocacion", "sobre_file_id"),
     ("eliminacion_acta_firma", "firmado_file_id"),
+    ("eliminacion_lotes", "tombstones_file_id"),
     ("firma", "firmado_file_id"),
     ("firma_sello_archivo", "xml_file_id"),
     # archive-service (C-5/C14, ADR-043): vista CONTRATO con las constancias de «firma inobtenible»

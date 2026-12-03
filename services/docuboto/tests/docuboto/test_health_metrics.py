@@ -128,4 +128,4 @@ def test_metrics_con_cabeceras_de_proxy_es_404() -> None:
 
 def test_metrics_reune_las_senales_de_los_dominios() -> None:
     nombres = {s.nombre for s in metrics._SENALES}
-    assert {"dlq", "audit_chain", "worm", "intelligence"} <= nombres
+    assert {"dlq", "audit_chain", "seal", "intelligence"} <= nombres

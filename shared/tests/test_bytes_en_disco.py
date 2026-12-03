@@ -11,9 +11,9 @@
 
 Desde ADR-050 cada archivo está en ``{DATA_DIR}/{slug}/{aa}/{sha256}``
 (``storage/core/blobs.py``) y los demás dominios guardan su ``file_id``. El
-almacén S3 queda SOLO para la preservación (WORM, sellado, retención legal) y
-para la réplica de cada blob en la nube (``storage/core/cloud.py``, ADR-050 PR 2a),
-hasta que ADR-050 PR 2b reduzca todo a ``cloud.py``.
+almacén S3 queda SOLO para el nivel nube (``storage/core/cloud.py``): la réplica
+versionada de cada blob y el archivo sellado con Object Lock, con su retención
+legal.
 
 Este guardián falla si vuelve el bucket de documentos, si un módulo fuera de la
 preservación habla con el cliente S3, o si reaparece una columna que guarda una
@@ -35,7 +35,6 @@ PRESERVACION = frozenset(
         # La réplica de cada blob en la nube de la entidad (ADR-050 PR 2a).
         "storage/core/cloud.py",
         "storage/services/legal_hold_service.py",
-        "storage/services/preservation_worm_service.py",
         # `/health` informa del almacén de preservación; no lee ni escribe objetos.
         "docuboto/routers/health.py",
     }

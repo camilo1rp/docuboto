@@ -29,7 +29,6 @@ import {
   etiquetaCadenaMotivo,
   etiquetaMotivoEnlace,
   etiquetaMotivosEnlace,
-  etiquetaArtefacto,
 } from "$lib/utils/firmaInobtenible.js";
 
 const T = {
@@ -284,10 +283,5 @@ describe("etiquetas de la cadena", () => {
   it("un motivo desconocido no se esconde ni inventa", () => {
     expect(etiquetaMotivoEnlace("algo_nuevo")).toMatch(/algo_nuevo/);
     expect(etiquetaMotivosEnlace("ordinal_distinto, ")).toMatch(/número de declaración/);
-  });
-  it("describe los artefactos del reintento", () => {
-    expect(etiquetaArtefacto("sobre", "agotado")).toBe(
-      "sobre firmado: se agotaron los reintentos automáticos",
-    );
   });
 });

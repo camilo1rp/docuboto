@@ -254,7 +254,7 @@ CREATE TABLE firma_sello_archivo (
     tsa_cadena_not_after timestamp with time zone,
     tsa_revocacion_fuente character varying(12),
     revocacion_tsa_previa character varying(12),
-    CONSTRAINT firma_sello_archivo_estado_check CHECK ((estado IN ('pendiente_worm', 'vigente', 'caducado'))),
+    CONSTRAINT firma_sello_archivo_estado_check CHECK ((estado IN ('pendiente_sello', 'vigente', 'caducado'))),
     CONSTRAINT firma_sello_archivo_ordinal_check CHECK ((ordinal >= 0)),
     CONSTRAINT fsa_revocacion_tsa_previa_check CHECK ((revocacion_tsa_previa IN ('crl', 'ocsp', 'autofirmada'))),
     CONSTRAINT fsa_tsa_revocacion_fuente_check CHECK ((tsa_revocacion_fuente IN ('crl', 'ocsp', 'crl_ocsp', 'autofirmada', 'ninguna'))),

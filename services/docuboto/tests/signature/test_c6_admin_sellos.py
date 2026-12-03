@@ -152,7 +152,7 @@ async def test_resumen_completa_con_ceros_y_lleva_el_margen(client_with_conn, _a
     resp = await client.get(f"{BASE}/resumen?dias=45", headers=TENANT_HEADERS)
     assert resp.status_code == 200
     assert resp.json() == {
-        "por_vencer": 5, "vencido": 2, "sin_revocacion": 0, "pendiente_worm": 0, "rechazado": 0,
+        "por_vencer": 5, "vencido": 2, "sin_revocacion": 0, "pendiente_sello": 0, "rechazado": 0,
         "margen_dias": 45,
     }
     _asiento.assert_awaited_once()
@@ -191,4 +191,4 @@ def test_todo_productor_de_eslabones_pasa_las_tres_columnas() -> None:
 
 
 def test_las_situaciones_del_contrato() -> None:
-    assert SITUACIONES_SELLO == ("por_vencer", "vencido", "sin_revocacion", "pendiente_worm", "rechazado")
+    assert SITUACIONES_SELLO == ("por_vencer", "vencido", "sin_revocacion", "pendiente_sello", "rechazado")

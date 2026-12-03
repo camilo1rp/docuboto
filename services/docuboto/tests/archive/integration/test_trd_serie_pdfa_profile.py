@@ -19,7 +19,7 @@ aquí se prueba lo que un mock NO puede demostrar --
   (b) el CHECK de `trd_series.pdfa_profile` (última línea fail-closed, defensa en
       profundidad tras la validación Pydantic) rechazando un valor fuera de
       whitelist inyectado por SQL crudo (bypass deliberado de la capa
-      Pydantic, mismo criterio que `test_worm_renovacion_ct_filter.py`
+      Pydantic, mismo criterio que `test_seal_renovacion_ct_filter.py`
       prueba el filtro CT "en la consulta SQL, no en el código Python");
 
 Gating: `RUN_INTEGRATION=1` + Postgres real (ver CLAUDE.md de este servicio

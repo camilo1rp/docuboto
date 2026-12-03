@@ -59,8 +59,9 @@ validar ni sin comillas en un `SET search_path`.
 | Recurso | Patrón | Ejemplo |
 |---|---|---|
 | Schema PostgreSQL | `tenant_{slug con guion → guion bajo}` | `tenant_gobernacion_caldas` |
-| Bucket de documentos | `orpycamcp-{slug}-documents` | `orpycamcp-gobernacion-caldas-documents` |
-| Bucket de preservación (WORM) | `orpycamcp-{slug}-preservation` | `orpycamcp-gobernacion-caldas-preservation` |
+| Archivos de trabajo (disco, ADR-050) | `{DATA_DIR}/{slug}/{aa}/{sha256}` | `/data/blobs/gobernacion-caldas/3f/3f9a…` |
+| Bucket de réplica (versionado) | `orpycamcp-{slug}-blobs` | `orpycamcp-gobernacion-caldas-blobs` |
+| Bucket sellado (Object Lock) | `orpycamcp-{slug}-sealed` | `orpycamcp-gobernacion-caldas-sealed` |
 | Stream de eventos (columna `stream` de la tabla `eventos` del schema de la entidad) | `orpycamcp.{service}.events` | `orpycamcp.document.events` |
 
 El stream **no lleva el slug**: es uno por servicio, y desde ADR-049 los eventos viven en el schema

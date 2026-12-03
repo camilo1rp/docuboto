@@ -49,7 +49,7 @@ pasar jamás por el circuito"). Cualquier otro `serie_estado`
 
 Hoy (2026-08) **no existe ningún job que ejecute esa eliminación** -- el
 único job de disposición real en este servicio es la renovación de la
-retención WORM para series de Conservación Total (ver
+retención de los sellos de series de Conservación Total (ver
 `app.core.disposition.CT_DISPOSITION_CODES`, que NO elimina nada, solo
 renueva). Este módulo existe deliberadamente SIN caller todavía: la regla se
 escribe ahora, junto al resto de los gates de disposición de este paquete

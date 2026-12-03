@@ -51,7 +51,7 @@ _ESTADO_TERMINAL = {
     "no_encontrado": "purgado",  # ya no estaba: es el estado que se buscaba
     "referenciado": "conservado",
     "preexistente": "conservado",
-    "protegido_worm": "protegido",
+    "protegido_sello": "protegido",
 }
 
 

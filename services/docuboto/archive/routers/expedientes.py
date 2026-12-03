@@ -342,7 +342,7 @@ async def fijar_legal_hold_expediente(
     conn: asyncpg.Connection = Depends(get_db_conn),
 ) -> LegalHoldFijado:
     """Congela la disposición final del expediente por un motivo (`judicial`, `disciplinario`,
-    `fiscal`, `administrativo`). Existe aunque el expediente aún no tenga objetos WORM: los que
+    `fiscal`, `administrativo`). Existe aunque el expediente aún no tenga sellos: los que
     nazcan después lo heredan. `valoracion_pendiente` es del sistema (422 `hold_de_sistema`).
     `404` neutro si el expediente no existe o supera el clearance del llamante."""
     clearance = await resolve_caller_clearance(conn, actor.id)

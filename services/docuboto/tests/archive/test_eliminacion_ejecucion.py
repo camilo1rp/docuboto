@@ -33,13 +33,51 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from archive.services.archive_service import ArchiveService
 from document.api import PurgeIncompleteError
+from storage.api import SealInvalidError, SealRequestOutcome, UploadedFile
 from tests.archive.conftest import TENANT_HEADERS, USER_ID
 
 LOTE = uuid.uuid4()
 RUTA = f"/api/v1/eliminacion/lotes/{LOTE}/ejecutar"
 EXP_A = uuid.uuid4()
 EXP_B = uuid.uuid4()
+
+
+#: Los sellos del lote que devuelve storage (`get_seals`). Por omisión, el del acta
+#: ya `sealed`: la precondición que esta suite no ejerce se da por cumplida.
+_SELLO_ACTA_SELLADO = {
+    "event": "elimination_act_signed",
+    "status": "sealed",
+    "retain_until": datetime(2126, 8, 29, tzinfo=UTC),
+    "last_error": None,
+}
+_SELLOS_DEL_LOTE: list[dict] = []
+
+
+@pytest.fixture
+def lapidas_reales() -> None:
+    """Pedida por nombre: la prueba usa el `sellar_lapidas` REAL en vez del doble."""
+
+
+@pytest.fixture(autouse=True)
+def _storage_sin_base(request: pytest.FixtureRequest):
+    """`ejecutar` lee de storage el sello del acta; tras ejecutar, `sellar_lapidas`
+    pide el de las lápidas. Sin base en el carril unit: el primero se declara y el
+    segundo es un doble espía salvo que la prueba pida `lapidas_reales`."""
+    _SELLOS_DEL_LOTE[:] = [_SELLO_ACTA_SELLADO]
+
+    async def _get_seals(*, tenant_slug, owner_type, owner_id):
+        assert owner_type == "lote" and owner_id == str(LOTE)
+        return list(_SELLOS_DEL_LOTE)
+
+    with patch("storage.api.get_seals", AsyncMock(side_effect=_get_seals)):
+        if "lapidas_reales" in request.fixturenames:
+            yield None
+            return
+        espia = AsyncMock(return_value="pedido")
+        with patch.object(ArchiveService, "sellar_lapidas", espia):
+            yield espia
 
 
 def _estado(estado="avalado", *, avalado_por=None) -> dict:
@@ -54,7 +92,7 @@ def _estado(estado="avalado", *, avalado_por=None) -> dict:
     }
 
 
-def _acta(firma_estado="firmado", last_error=None, *, worm=True) -> dict:
+def _acta(firma_estado="firmado", last_error=None, *, seal_error=None) -> dict:
     return {
         "lote_id": LOTE,
         "acta_xml": "<actaEliminacion/>",
@@ -70,9 +108,13 @@ def _acta(firma_estado="firmado", last_error=None, *, worm=True) -> dict:
         "acreditado": False,
         "last_error": last_error,
         "firmado_at": datetime(2026, 8, 29, tzinfo=UTC),
-        # AREA-06-02: `ejecutar` exige el candado WORM del acta.
-        "worm_protegido_at": datetime(2026, 8, 29, tzinfo=UTC) if worm else None,
-        "worm_last_error": None,
+        # La petición del sello del acta (ADR-050). Lo que `ejecutar` exige no es
+        # esta marca local sino el sello `sealed` que dice storage (`get_seals`).
+        "seal_requested_at": None if seal_error else datetime(2026, 8, 29, tzinfo=UTC),
+        "seal_id": None,
+        "seal_request_intentos": 1 if seal_error else 0,
+        "seal_request_ultimo_error": seal_error,
+        "seal_request_agotado": False,
     }
 
 
@@ -234,21 +276,78 @@ async def test_NO_ejecuta_quien_avalo_y_NO_se_destruye_nada(client_with_conn) ->
 
 
 @pytest.mark.asyncio
-async def test_NO_se_destruye_con_el_acta_firmada_pero_sin_candado_WORM(
-    client_with_conn,
-) -> None:
-    """AREA-06-02: el acta es lo único que sobrevive a lo eliminado; sin
-    candado, el objeto firmado podría borrarse del almacén justo después."""
+async def test_NO_se_destruye_con_el_acta_firmada_pero_SIN_sello(client_with_conn) -> None:
+    """AREA-06-02 / ADR-050: el acta es lo único que sobrevive a lo eliminado; sin
+    sello, el objeto firmado podría borrarse del almacén justo después. Sin sello
+    pedido el error dice el motivo del último intento."""
     client, mock_conn = client_with_conn
     mock_conn.fetchval.return_value = 1
-    mock_conn.fetchrow.side_effect = [_estado(), _acta(worm=False)]
+    mock_conn.fetchrow.side_effect = [_estado(), _acta(seal_error="sello_invalido")]
+    _SELLOS_DEL_LOTE.clear()
 
     with _purga() as purga:
         resp = await client.post(RUTA, headers=TENANT_HEADERS)
 
     assert resp.status_code == 409
-    assert resp.json()["detail"]["error"] == "acta_sin_worm"
+    detalle = resp.json()["detail"]
+    assert detalle["error"] == "acta_sin_sello"
+    assert "sello_invalido" in detalle["detail"]
     purga.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_NO_se_destruye_con_el_sello_del_acta_aun_PENDIENTE(client_with_conn) -> None:
+    """Pedido no es sellado: mientras el sello esté `pending` en storage, el objeto
+    no está protegido en la nube y la destrucción espera."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = 1
+    mock_conn.fetchrow.side_effect = [_estado(), _acta()]
+    _SELLOS_DEL_LOTE[:] = [
+        {**_SELLO_ACTA_SELLADO, "status": "pending", "last_error": "nube inalcanzable"}
+    ]
+
+    with _purga() as purga:
+        resp = await client.post(RUTA, headers=TENANT_HEADERS)
+
+    assert resp.status_code == 409
+    detalle = resp.json()["detail"]
+    assert detalle["error"] == "acta_sin_sello"
+    assert "nube inalcanzable" in detalle["detail"]
+    purga.assert_not_awaited()
+    sql = " ".join(str(c.args[0]) for c in mock_conn.execute.call_args_list)
+    assert "DELETE FROM expedientes" not in sql
+
+
+@pytest.mark.asyncio
+async def test_el_sello_de_OTRO_hecho_del_lote_no_cuenta_como_el_del_acta(
+    client_with_conn,
+) -> None:
+    """Un sello `elimination_executed` sellado (de otra ejecución, o mal leído) no
+    sustituye al del acta: solo `elimination_act_signed` desbloquea."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = 1
+    mock_conn.fetchrow.side_effect = [_estado(), _acta()]
+    _SELLOS_DEL_LOTE[:] = [{**_SELLO_ACTA_SELLADO, "event": "elimination_executed"}]
+
+    with _purga() as purga:
+        resp = await client.post(RUTA, headers=TENANT_HEADERS)
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["error"] == "acta_sin_sello"
+    purga.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_con_el_sello_del_acta_SELLADO_se_ejecuta(client_with_conn) -> None:
+    client, mock_conn = client_with_conn
+    _entorno(mock_conn, items=[_item(EXP_A)])
+
+    with _purga() as purga:
+        resp = await client.post(RUTA, headers=TENANT_HEADERS)
+
+    assert resp.status_code == 200
+    assert resp.json()["estado"] == "ejecutado"
+    purga.assert_awaited_once()
 
 
 # ── La destrucción ───────────────────────────────────────────────────────────
@@ -275,6 +374,170 @@ async def test_ejecutar_destruye_escribe_la_lapida_y_deja_asiento(client_with_co
     ]
     assert "archive.expediente_eliminado_trd" in acciones
     assert "archive.eliminacion_lote_ejecutado" in acciones
+
+
+@pytest.mark.asyncio
+async def test_tras_ejecutar_se_piden_las_lapidas(client_with_conn, _storage_sin_base) -> None:
+    client, mock_conn = client_with_conn
+    _entorno(mock_conn, items=[_item(EXP_A)])
+
+    with _purga():
+        await client.post(RUTA, headers=TENANT_HEADERS)
+
+    _storage_sin_base.assert_awaited_once()
+    assert _storage_sin_base.await_args.args == (LOTE,)
+    assert _storage_sin_base.await_args.kwargs == {"actor": USER_ID}
+
+
+@pytest.mark.asyncio
+async def test_sin_ejecutar_el_lote_NO_se_piden_las_lapidas(
+    client_with_conn, _storage_sin_base
+) -> None:
+    """Un lote con un expediente fallido no es `ejecutado`: sus lápidas no están
+    completas y no se sella un conjunto parcial."""
+    client, mock_conn = client_with_conn
+    _entorno(mock_conn, items=[_item(EXP_A)])
+
+    with _purga(error=PurgeIncompleteError("bytes vivos")):
+        await client.post(RUTA, headers=TENANT_HEADERS)
+
+    _storage_sin_base.assert_not_awaited()
+
+
+def _lote_ejecutado(**extra) -> dict:
+    return {
+        **_lote_row(),
+        "estado": "ejecutado",
+        "ejecutado_at": datetime(2026, 9, 10, tzinfo=UTC),
+        "tombstones_file_id": None,
+        "tombstones_seal_requested_at": None,
+        "tombstones_seal_request_intentos": 0,
+        **extra,
+    }
+
+
+def _entorno_lapidas(mock_conn, *, items):
+    """`_entorno` más las lecturas del `sellar_lapidas` REAL tras ejecutar: el lote
+    (sin XML todavía), el acta, las lápidas y el lote releído con su `file_id`."""
+    _entorno(mock_conn, items=items)
+    file_id = uuid.uuid4()
+    mock_conn.fetchrow.side_effect = [
+        *mock_conn.fetchrow.side_effect,
+        _lote_ejecutado(),
+        _acta(),
+        _lote_ejecutado(tombstones_file_id=file_id),
+    ]
+    lapida = {
+        "expediente_id": EXP_A,
+        "expediente_code": "EXP-2020-0001",
+        "trd_serie_code": "DEM-100",
+        "fecha_extrema_inicial": date(2020, 1, 1),
+        "fecha_extrema_final": date(2020, 12, 31),
+        "radicados_eliminados": 12,
+        "anexos_eliminados": 30,
+        "eliminado_por": USER_ID,
+        "eliminado_at": datetime(2026, 9, 10, tzinfo=UTC),
+    }
+    mock_conn.fetch.side_effect = [*mock_conn.fetch.side_effect, [lapida]]
+    return file_id
+
+
+def _subida(file_id):
+    return patch(
+        "storage.api.upload_system_artifact",
+        AsyncMock(
+            return_value=UploadedFile(file_id=file_id, sha256="0" * 64, file_size=1)
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_las_lapidas_se_suben_y_se_piden_como_elimination_executed(
+    client_with_conn, lapidas_reales
+) -> None:
+    client, mock_conn = client_with_conn
+    file_id = _entorno_lapidas(mock_conn, items=[_item(EXP_A)])
+    mock_conn.execute.return_value = "UPDATE 1"
+    seal_id = uuid.uuid4()
+
+    with (
+        _purga(),
+        _subida(file_id) as subir,
+        patch(
+            "storage.api.seal", AsyncMock(return_value=SealRequestOutcome(seal_id, "pending", True))
+        ) as pedir,
+    ):
+        resp = await client.post(RUTA, headers=TENANT_HEADERS)
+
+    assert resp.status_code == 200
+    assert resp.json()["estado"] == "ejecutado"
+    xml = subir.await_args.kwargs["data"]
+    assert b"urn:orpycamcp:eliminacion-lapidas:v1" in xml
+    assert b"EXP-2020-0001" in xml
+    kwargs = pedir.await_args.kwargs
+    assert kwargs["event"] == "elimination_executed"
+    assert kwargs["owner_type"] == "lote"
+    assert kwargs["owner_id"] == str(LOTE)
+    assert kwargs["retencion_anios"] == 100
+    [artefacto] = kwargs["artifacts"]
+    assert (artefacto.file_id, artefacto.role) == (file_id, "tombstones")
+    acciones = [
+        c.args[5]
+        for c in mock_conn.execute.call_args_list
+        if isinstance(c.args[0], str) and "INSERT INTO public.audit_log" in c.args[0]
+    ]
+    assert "archive.eliminacion_lapidas_seal_requested" in acciones
+
+
+@pytest.mark.asyncio
+async def test_si_la_peticion_de_lapidas_falla_la_ejecucion_NO_falla(
+    client_with_conn, lapidas_reales
+) -> None:
+    """La destrucción ya ocurrió: un almacén que rechaza las lápidas no la convierte
+    en un error. Queda el reintento programado para la reconciliación."""
+    client, mock_conn = client_with_conn
+    file_id = _entorno_lapidas(mock_conn, items=[_item(EXP_A)])
+    mock_conn.execute.return_value = "UPDATE 1"
+
+    with (
+        _purga(),
+        _subida(file_id),
+        patch("storage.api.seal", AsyncMock(side_effect=SealInvalidError("rechazada"))),
+    ):
+        resp = await client.post(RUTA, headers=TENANT_HEADERS)
+
+    assert resp.status_code == 200
+    assert resp.json()["estado"] == "ejecutado"
+    bump = next(
+        c.args
+        for c in mock_conn.execute.call_args_list
+        if isinstance(c.args[0], str) and "tombstones_seal_request_ultimo_error = $2" in c.args[0]
+    )
+    # (sql, lote_id, motivo, proximo_at, agotado)
+    assert bump[1] == LOTE and bump[2] == "sello_invalido"
+    assert bump[3] is not None and bump[4] is False
+
+
+@pytest.mark.asyncio
+async def test_si_la_subida_de_lapidas_revienta_la_ejecucion_NO_falla(
+    client_with_conn, lapidas_reales
+) -> None:
+    client, mock_conn = client_with_conn
+    _entorno_lapidas(mock_conn, items=[_item(EXP_A)])
+    mock_conn.execute.return_value = "UPDATE 1"
+
+    with (
+        _purga(),
+        patch("storage.api.upload_system_artifact", AsyncMock(side_effect=RuntimeError("boom"))),
+        patch("storage.api.seal", AsyncMock()) as pedir,
+    ):
+        resp = await client.post(RUTA, headers=TENANT_HEADERS)
+
+    assert resp.status_code == 200
+    assert resp.json()["estado"] == "ejecutado"
+    pedir.assert_not_awaited()
+    sql = " ".join(str(c.args[0]) for c in mock_conn.execute.call_args_list)
+    assert "tombstones_seal_request_ultimo_error = $2" in sql
 
 
 @pytest.mark.asyncio
@@ -390,7 +653,7 @@ async def test_los_recuentos_son_los_REALES_no_los_pedidos(client_with_conn) -> 
 
 @pytest.mark.asyncio
 async def test_la_ejecucion_no_acepta_ningun_parametro_del_cliente(client_with_conn) -> None:
-    """No hay `dry_run`, ni `forzar`, ni `omitir_worm`: un acto irreversible no
+    """No hay `dry_run`, ni `forzar`, ni `omitir_sello`: un acto irreversible no
     debe tener parámetros que cambien lo que hace."""
     client, mock_conn = client_with_conn
     _entorno(mock_conn, items=[_item(EXP_A)])

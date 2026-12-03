@@ -179,7 +179,7 @@ class SelloInstitucionalVencidoError(RuntimeError):
     """El certificado del sello institucional está caducado (o aún no vigente): no se firma
     (ARC-M2). Fail-closed ANTES de producir nada; el router lo traduce a 503
     ``sello_institucional_vencido``. Antes se firmaba y solo ``/verify`` lo rechazaba, así que
-    el sistema emitía y archivaba (WORM) firmas que nacían inverificables."""
+    el sistema emitía y sellaba firmas que nacían inverificables."""
 
 
 class CertificadoPersonalVencidoError(RuntimeError):

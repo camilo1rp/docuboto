@@ -16,10 +16,9 @@ reconciliación (o una llamada de servicio-a-servicio equivalente) en vez de un
 usuario humano. NO es una fila real en `auth_users`: nunca debe usarse para
 autorizar (RBAC), solo para trazabilidad.
 
-Usado por `POST /preservacion/proteger-indice-internal` (D-02, gate
-`require_internal_token`, E10 Inc.1): el disparo del cableado WORM desde la
-3ra fase de reconciliación de archive-service (`app/jobs/indice_reconciliation.py
-::run_once_worm`) no tiene un `X-User-Id` real que enviar.
+Lo usan los actos de sistema del sellado (ADR-050): la petición de un sello desde
+la reconciliación de archive, la renovación LTA, el bucle `seal-pending`; ninguno
+tiene un `X-User-Id` real que enviar.
 """
 
 import uuid

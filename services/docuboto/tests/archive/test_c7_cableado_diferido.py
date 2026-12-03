@@ -42,7 +42,7 @@ async def _sellar(resolver_value=None, *, side_effect=None):
     conn.fetchrow.return_value = row
     conn.execute.return_value = "UPDATE 1"
     _preparar(index, row)
-    index._resolve_worm_retention = AsyncMock(return_value=resolver_value, side_effect=side_effect)
+    index._resolve_seal_retention = AsyncMock(return_value=resolver_value, side_effect=side_effect)
     index._index.bump_seal_request_intento = AsyncMock()
     with (
         patch("document.api.fetch_anexos", new=AsyncMock(return_value={})),

@@ -25,8 +25,8 @@
 # Un respaldo cuya restauración no se ha probado no es un respaldo: es un fichero.
 #
 # Tres cosas que este script hace y el anterior no:
-#   1. Para las APLICACIONES pero deja en pie Postgres y MinIO, que son
-#      exactamente los que necesita para trabajar. Los archivos del volumen
+#   1. Para las APLICACIONES pero deja en pie Postgres, que es exactamente lo
+#      que necesita para trabajar (el almacén S3 es la nube de la entidad). Los archivos del volumen
 #      `app-data` se reponen con un contenedor de un solo uso.
 #   2. Exige confirmación escrita: restaurar DESTRUYE el estado actual, y es
 #      irreversible.
@@ -127,8 +127,9 @@ fi
 set -a; . "$ENV_FILE"; set +a
 : "${DB_USER:?DB_USER no definido en $ENV_FILE}"
 : "${DB_NAME:?DB_NAME no definido en $ENV_FILE}"
-: "${MINIO_ROOT_USER:?}"
-: "${MINIO_ROOT_PASSWORD:?}"
+: "${MINIO_ENDPOINT:?MINIO_ENDPOINT no definido en $ENV_FILE}"
+: "${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY no definido en $ENV_FILE}"
+: "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY no definido en $ENV_FILE}"
 
 COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
 
@@ -145,7 +146,7 @@ echo "══ RESTAURACIÓN desde $ORIGEN ══"
 echo "Operador: $RESTORE_OPERADOR"
 cat "$ORIGEN/OK"
 echo ""
-echo "Esto DESTRUYE el contenido actual de la base '$DB_NAME' y de MinIO."
+echo "Esto DESTRUYE el contenido actual de la base '$DB_NAME' y de la réplica en la nube de la entidad."
 read -r -p "Escribe RESTAURAR para continuar: " CONFIRMACION
 if [ "$CONFIRMACION" != "RESTAURAR" ]; then
     echo "Cancelado."
@@ -155,7 +156,7 @@ fi
 # ---------------------------------------------------------------------------
 # 1. Parar las aplicaciones — NO la infraestructura
 # ---------------------------------------------------------------------------
-# Postgres y MinIO tienen que seguir arriba: son el destino de la restauración.
+# Postgres tiene que seguir arriba: es el destino de la restauración.
 # La app se para: las personas, sus sesiones y las claves de firma de los JWT
 # viven en la misma base (ADR-048).
 
@@ -184,7 +185,7 @@ errores_de_pg_restore_inocuos() {
 # El Object-Lock de un bucket protegido tiene que estar `Enabled` ANTES de tocar datos.
 # El `|| true` de `put-object-lock-configuration` tolera «ya configurado», pero también
 # esconde que el bucket existía SIN bloqueo (no se puede habilitar a posteriori): las
-# versiones previas subirían sin WORM y solo la retención por objeto lo detectaría,
+# versiones previas subirían sin bloqueo y solo la retención por objeto lo detectaría,
 # DESPUÉS del `sync --delete`. Necesita `s3api`. $1: bucket. Sale 1 si no está habilitado.
 exigir_object_lock_habilitado() {
     local estado
@@ -207,15 +208,6 @@ exigir_object_lock_habilitado() {
 # comprueban) los buckets protegidos primero: si algo falla, no se ha parado ni
 # restaurado nada. Crear un bucket vacío con bloqueo no destruye datos.
 echo "── Preparando el acceso al almacén..."
-RED="$("${COMPOSE[@]}" config --format json \
-    | python3 -c 'import json,sys; d=json.load(sys.stdin); k=next(iter(d["services"]["minio"].get("networks") or {"default": None})); print(d.get("networks", {}).get(k, {}).get("name") or (d.get("name", "") + "_" + k))' 2>/dev/null || echo "")"
-# La red es la del SERVICIO `minio`, con el nombre ya resuelto por compose. Antes se
-# tomaba la primera red declarada del fichero: en producción esa es `default` (la
-# del `migrate-docuboto`), en la que el almacén no está, y el espejo salía vacío.
-RED_ARG=()
-if [ -n "$RED" ]; then
-    RED_ARG=(--network "$RED")
-fi
 
 # Credenciales por fichero, no por `-e`: con `-e` las lee cualquiera que pueda
 # hablar con el demonio de Docker.
@@ -229,15 +221,18 @@ trap 'rm -f "$CREDENCIALES"; limpiar_descifrado' EXIT
 # script estaba roto y no se había notado. `aws-cli` es Apache 2.0, está mantenida
 # y cubre `put-object-retention`, sin lo cual la inmutabilidad no se puede reponer.
 {
-    printf 'AWS_ACCESS_KEY_ID=%s\n' "$MINIO_ROOT_USER"
-    printf 'AWS_SECRET_ACCESS_KEY=%s\n' "$MINIO_ROOT_PASSWORD"
+    printf 'AWS_ACCESS_KEY_ID=%s\n' "$MINIO_ACCESS_KEY"
+    printf 'AWS_SECRET_ACCESS_KEY=%s\n' "$MINIO_SECRET_KEY"
     printf 'AWS_DEFAULT_REGION=%s\n' "${MINIO_REGION:-us-east-1}"
     printf 'AWS_EC2_METADATA_DISABLED=true\n'
 } > "$CREDENCIALES"
 
 # Un solo sitio que sepa invocar el cliente S3.
 S3_IMAGEN="${S3_CLI_IMAGEN:-amazon/aws-cli:2.37.12@sha256:ce44b800602264c12298bbf3399055a4cefdb9ed4a098abe564afe26e7071bce}"
-S3_ENDPOINT="${S3_ENDPOINT:-http://minio:9000}"
+# El almacén es la nube de la entidad (ADR-050 §1): el mismo endpoint y la misma
+# credencial que usa la app, leídos del `.env`. No hay red de compose que unir.
+if [ "${MINIO_USE_SSL:-true}" = "true" ]; then S3_ESQUEMA=https; else S3_ESQUEMA=http; fi
+S3_ENDPOINT="${S3_ENDPOINT:-$S3_ESQUEMA://$MINIO_ENDPOINT}"
 
 # shellcheck source=lib-retencion-s3.sh
 . "$SCRIPT_DIR/lib-retencion-s3.sh"
@@ -248,7 +243,7 @@ S3_MONTAR=""
 s3api() {
     local MONTAJE=()
     [ -n "$S3_MONTAR" ] && MONTAJE=(-v "$S3_MONTAR:$S3_MONTAR:ro")
-    docker run --rm "${RED_ARG[@]}" ${MONTAJE[@]+"${MONTAJE[@]}"} --env-file "$CREDENCIALES" \
+    docker run --rm ${MONTAJE[@]+"${MONTAJE[@]}"} --env-file "$CREDENCIALES" \
         "$S3_IMAGEN" --endpoint-url "$S3_ENDPOINT" s3api "$@" 2>/dev/null
 }
 
@@ -365,16 +360,17 @@ echo "── Restaurando los archivos..."
     || { echo "ERROR: no se pudieron restaurar los archivos." >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
-# 3. MinIO
+# 3. Almacén de la entidad
 # ---------------------------------------------------------------------------
-# `--overwrite --remove` deja el almacén EXACTAMENTE como el respaldo. Sin
-# `--remove`, los objetos creados después de la copia sobrevivirían y el estado
+# `sync --delete` deja la réplica (`-blobs`) EXACTAMENTE como el respaldo. Sin
+# `--delete`, los objetos creados después de la copia sobrevivirían y el estado
 # resultante no correspondería a ningún instante real del sistema.
 #
-# ATENCIÓN: los objetos bajo Object-Lock en modo COMPLIANCE **no se pueden
-# borrar** hasta que venza su retención — ni por root. Si el bucket de
-# preservación tiene objetos protegidos, `--remove` los dejará donde están y eso
-# es lo correcto: la inmutabilidad WORM está por encima de esta restauración.
+# El archivo sellado (`-sealed`) va SIN `--delete`: sus objetos bajo Object-Lock en
+# modo COMPLIANCE **no se pueden borrar** hasta que venza su retención — ni por
+# root —, así que el borrado fallaría y abortaría la restauración. Lo sellado
+# después del respaldo se queda donde está, y eso es lo correcto: el sellado está
+# por encima de esta restauración. Se repone lo que falte.
 
 
 # (El acceso al almacén y el bloqueo de los buckets protegidos se prepararon arriba,
@@ -407,18 +403,20 @@ if [ -f "$ORIGEN/minio-versiones.tsv" ] && [ -f "$ORIGEN/minio-retencion.tsv" ];
     S3_MONTAR=""
 fi
 
-echo "── Restaurando MinIO..."
+echo "── Restaurando los buckets de la entidad..."
 # El respaldo guarda `<origen>/minio/<bucket>/...`, así que se vuelca bucket a
 # bucket: `aws s3 sync` no tiene un equivalente de `mc mirror` sobre el alias.
 for D in "$ORIGEN"/minio/*/; do
     [ -d "$D" ] || continue
     B="$(basename "$D")"
     s3api create-bucket --bucket "$B" >/dev/null || true
-    docker run --rm "${RED_ARG[@]}" \
+    BORRAR=(--delete)
+    case "$B" in *-sealed) BORRAR=() ;; esac
+    docker run --rm \
         -v "$D:/respaldo:ro" \
         --env-file "$CREDENCIALES" \
         "$S3_IMAGEN" --endpoint-url "$S3_ENDPOINT" \
-        s3 sync /respaldo "s3://$B" --delete --only-show-errors \
+        s3 sync /respaldo "s3://$B" ${BORRAR[@]+"${BORRAR[@]}"} --only-show-errors \
         || { echo "ERROR: no se pudo restaurar el bucket $B." >&2; exit 1; }
 done
 
@@ -456,7 +454,7 @@ fi
 
 # El acto de restaurar deja traza INMUTABLE y la BD vuelve a apuntar a los version_id
 # nuevos: un solo módulo, una sola transacción (asiento `storage.restauracion` en
-# public.audit_log + preservacion_worm_objeto.version_id). Va SIEMPRE, también sin
+# public.audit_log + seal_object.version_id del bucket `-sealed`). Va SIEMPRE, también sin
 # retención que reponer: el acta nombra al operador y declara la ventana de traza
 # perdida (ARC-M4). La captura previa y el mapa viajan por stdin: el contenedor no monta
 # nada en escritura (regla 3).
@@ -539,5 +537,5 @@ echo "── Levantando servicios..."
 echo "══ RESTAURACIÓN COMPLETA ══"
 echo "Comprueba antes de dar el servicio por bueno:"
 echo "  - login de un usuario real (las sesiones restauradas son las del respaldo)"
-echo "  - un radicado con anexo: consultarlo y DESCARGARLO (BD + MinIO a la vez)"
+echo "  - un radicado con anexo: consultarlo y DESCARGARLO (BD + archivos a la vez)"
 echo "  - GET /api/v1/audit/verify de un tenant, desde la aplicación"

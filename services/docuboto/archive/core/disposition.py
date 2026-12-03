@@ -8,16 +8,15 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 """Códigos de disposición final AGN compartidos (E04 TRD + E10 debt:
-renovación de retención WORM para series de Conservación Total).
+renovación de los sellos de series de Conservación Total, ADR-050).
 
 `trd_series.disposition` (columna `VARCHAR(20)`, SIN `CHECK` a nivel BD --
 verificado contra `services/docuboto/migrations/tenant/500_trd_series.sql`)
 admite tanto los códigos AGN (``CT``/``E``/``S``/``M``) como alias de texto
 libre heredados (``conserve``/``eliminate``/``digitize``/``select``) — ver
 ``app.services.archive_service._agn_disposition`` (visualización). La
-renovación de retención WORM (E10 debt, `archive/services/index_service.py`::
-`renovar_worm_indice` / `archive/services/transferencia_service.py::
-renovar_worm_acta`) necesita la MISMA equivalencia para decidir qué series
+renovación de los sellos (`archive/jobs/indice_reconciliation.py::
+run_once_seal_renovacion`, `IndexService.renovar_sello`) necesita la MISMA equivalencia para decidir qué series
 son PERPETUAS: vive aquí, en `archive/core/` (sin dependencias), como fuente
 única — ni `archive_service.py` (visualización) ni los repositorios (filtro
 SQL del job de reconciliación) deben mantener su propia copia de esta lista,
@@ -46,7 +45,7 @@ lo que decida esa valoración, nunca renovarse por adelantado bajo el supuesto
 de que terminará en CT. ``M``/``digitize`` (Microfilmación/Digitalización)
 también queda fuera por la misma razón: es un MEDIO de disposición del
 soporte físico, no una declaración de conservación permanente del artefacto
-WORM que protege este servicio. Si se detecta un código de conservación
+sellado. Si se detecta un código de conservación
 perpetua no cubierto aquí, añadirlo a este set (nunca a una copia local) --
 el fail-closed actual es seguro contra sobre-fijar un artefacto no-CT, pero
 sub-retendría (dejaría vencer) un CT genuino mal etiquetado con ese código.

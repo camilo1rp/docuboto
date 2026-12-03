@@ -78,7 +78,7 @@ class FileProcedenciaResponse(BaseModel):
 class PurgaDisposicionRequest(BaseModel):
     """`POST /api/v1/storage/internal/purgar-disposicion` (E04, RF-TRD-07 fase 5).
 
-    `expediente_id` no es decorativo: es la llave del **gate WORM**, que se
+    `expediente_id` no es decorativo: es la llave del **gate del sello**, que se
     evalúa por expediente y no por archivo. Sin él, la purga se saltaría la red
     de seguridad contra la eliminación prematura.
 
@@ -114,7 +114,7 @@ class PurgaHuerfanosRequest(BaseModel):
     """`POST /api/v1/storage/internal/purgar-huerfanos` (AREA-09-14).
 
     Binarios que una importación fallida subió y que ningún radicado referencia.
-    A diferencia de la purga por disposición NO hay expediente ni gate WORM por
+    A diferencia de la purga por disposición NO hay expediente ni gate de sello por
     expediente: la seguridad es la comprobación de referencias del tenant entero
     (storage deduplica por SHA-256) y `subido_desde`, que acota el borrado a los
     objetos CREADOS por esa importación: una coincidencia de hash con un objeto
@@ -138,7 +138,7 @@ class PurgaHuerfanosRequest(BaseModel):
 
 class PurgaHuerfanoItem(BaseModel):
     file_id: uuid.UUID
-    resultado: str  # purgado | no_encontrado | preexistente | referenciado | protegido_worm | error
+    resultado: str  # purgado | no_encontrado | preexistente | referenciado | protegido_sello | error
     detalle: str | None = None
 
 

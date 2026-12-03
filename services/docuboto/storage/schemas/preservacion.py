@@ -18,10 +18,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from storage.core.preservacion_tipos import MULTI_ARTEFACTO_TIPOS
-
 _TIPO = Literal[
-    "INGESTA", "FIJACION", "MIGRACION", "VALIDACION_PDFA", "WORM", "REPLICA", "RENOVACION"
+    "INGESTA", "FIJACION", "MIGRACION", "VALIDACION_PDFA", "REPLICA", "RENOVACION"
 ]
 
 _EXPEDIENTE_ID_WS_RE = re.compile(r"\s+")
@@ -61,16 +59,12 @@ def canonicalize_expediente_id(value: str) -> str:
     """Normaliza espacios en blanco de `expediente_id`.
 
     El gate de purga (`StorageService.purge_for_disposition` →
-    `PreservacionWormRepository.active_lock_for_expediente`) llavea por
-    IGUALDAD EXACTA de este string contra el valor grabado al proteger el
-    índice (`proteger_indice`). Protección y disposición son dos llamadas
-    HTTP independientes (la primera vía este schema; la disposición final la
-    ejecuta archive-service con `POST /lotes/{id}/ejecutar`, que llega a
-    `StorageService.purge_for_disposition`);
-    si el string difiere por espacios incidentales entre ambas, el gate no
-    encuentra el candado y la purga procedería sin bloquear (hallazgo de
-    auditoría Increment A). Esta función es la ÚNICA fuente de canonicalización
-    y debe aplicarse en ambos extremos del gate.
+    `SealRepository.blocking_for_expediente`) y el alcance de un hold llavean por
+    IGUALDAD EXACTA de este string contra el `expediente_id` grabado al pedir el
+    sello. Sellar y disponer son dos actos independientes: si el string difiriera
+    por espacios incidentales, el gate no encontraría el sello y la purga
+    procedería sin bloquear. Esta función es la ÚNICA fuente de canonicalización y
+    se aplica en ambos extremos.
     """
     canonical = _EXPEDIENTE_ID_WS_RE.sub(" ", value.strip())
     if not canonical:
@@ -142,8 +136,7 @@ class EventoInternalCreate(EventoCreate):
 
 
 class RetentionMixin(BaseModel):
-    """Contrato de retención WORM compartido por `ProtegerIndiceRequest`,
-    `RenovarRetencionRequest` y el sellado (RF-PRE-03): o `retain_until` directo, o `retencion_anios` +
+    """Contrato de retención del sellado (RF-PRE-03, ADR-050): o `retain_until` directo, o `retencion_anios` +
     `fecha_inicio` (nunca ambos). `storage-service` no conoce la TRD; el
     llamador (archive-service) aporta el plazo ya resuelto o los insumos.
 
@@ -300,269 +293,6 @@ class EventoResponse(BaseModel):
     ts: datetime
 
 
-# ── WORM (E10 Increment A, RF-PRE-03) ─────────────────────────────────
-
-
-class ProtegerIndiceRequest(RetentionMixin):
-    """Protege bajo WORM un artefacto YA FIRMADO subido a `files` — el índice
-    electrónico (`tipo='indice'`, Increment A) o, desde E10 Inc.2 wiring
-    (fast-follow declarado en el diseño de Inc.1), el acta de transferencia
-    (`tipo='acta_transferencia'`). Nombre de la clase conservado por
-    compatibilidad histórica (`/proteger-indice` sigue siendo un alias fijo a
-    `tipo='indice'`) aunque hoy sirve a ambos artefactos vía `/proteger-artefacto`.
-
-    El `object_key`/bucket/hash conocido se resuelven internamente a partir de
-    `file_id` (la fila de `files`, su blob en disco) — el llamador NO puede
-    declarar un hash arbitrario; storage-service recalcula el SHA-256 y lo
-    contrasta contra el registrado al momento de la subida original (fixity).
-
-    La retención (`retain_until` directo, o `retencion_anios` + `fecha_inicio`,
-    nunca ambos) es el contrato compartido de `RetentionMixin`.
-
-    Contrato `file_id` ↔ `expediente_id` (hallazgo de auditoría Increment A):
-    `files` NO tiene, en este incremento, un enlace a expediente/documento —
-    storage-service no puede verificar por sí mismo que `file_id` sea
-    efectivamente el artefacto firmado DEL `expediente_id` declarado. Ese
-    vínculo es responsabilidad exclusiva del llamador: **solo archive-service**
-    invoca estas rutas — lo hace cumplir el gateway (no enruta
-    `/proteger-*`) y `X-Internal-Token` en storage (AREA-08-16) — y
-    garantiza (a) `file_id` referencia el artefacto firmado correspondiente al
-    `tipo` declarado (E15/E06 para 'indice', H-H/E06 para 'acta_transferencia')
-    y (b) `expediente_id` es el identificador CANÓNICO que también usará al
-    llamar la disposición final (mismo string, ver `canonicalize_expediente_id`).
-    Como COMPLIANCE es irreversible, un error aquí no es corregible después.
-
-    Unicidad por `(expediente_id, tipo)` (índices únicos parciales, migraciones
-    009/010): tanto el índice como el acta son, en la práctica, SINGLETON por
-    expediente — el ciclo de vida `open -> closed -> transferred` (TERMINAL) y
-    `ux_transferencias_activa_por_expediente` (archive-service, migración 024)
-    garantizan que un expediente alcanza acta congelada A LO SUMO UNA VEZ.
-    """
-
-    file_id: uuid.UUID
-    expediente_id: str = Field(..., min_length=1, max_length=255)
-    # E10 Inc.2 wiring: generaliza el artefacto protegido -- 'indice' es el
-    # default para no romper ningún llamador existente (`/proteger-indice`
-    # NUNCA declara `tipo` en el body, lo fija el router antes de invocar el
-    # servicio).
-    tipo: Literal[
-        "indice",
-        "acta_transferencia",
-        "acta_eliminacion",
-        # Firmas PERSONALES del acta de transferencia, una por rol (AREA-07-10, mig. 018).
-        "acta_firma_elabora",
-        "acta_firma_entrega",
-        "acta_firma_recibe",
-        # Constancias de «firma inobtenible» (AREA-07-10, mig. 019): sello y firma personal.
-        "acta_firma_excepcion_elabora",
-        "acta_firma_excepcion_entrega",
-        "acta_firma_excepcion_recibe",
-        "acta_firma_excepcion_personal_elabora",
-        "acta_firma_excepcion_personal_entrega",
-        "acta_firma_excepcion_personal_recibe",
-        "acta_firma_revocacion_elabora",
-        "acta_firma_revocacion_entrega",
-        "acta_firma_revocacion_recibe",
-        "acta_firma_revocacion_personal_elabora",
-        "acta_firma_revocacion_personal_entrega",
-        "acta_firma_revocacion_personal_recibe",
-        "acta_firma_excepcion_sobre_elabora",
-        "acta_firma_excepcion_sobre_entrega",
-        "acta_firma_excepcion_sobre_recibe",
-        "acta_firma_revocacion_sobre_elabora",
-        "acta_firma_revocacion_sobre_entrega",
-        "acta_firma_revocacion_sobre_recibe",
-    ] = "indice"
-    # De QUÉ es `expediente_id` (migración 014). El acta de eliminación
-    # pertenece a un LOTE —cubre N expedientes que además van a dejar de
-    # existir—, y el CHECK de la base impone la pareja: un `acta_eliminacion`
-    # siempre de un lote, todo lo demás siempre de un expediente. Aquí se
-    # valida antes para dar un 422 legible en vez de una violación opaca.
-    objeto_tipo: Literal["expediente", "lote"] = "expediente"
-
-    @model_validator(mode="after")
-    def _diferida_solo_contenido(self) -> ProtegerIndiceRequest:
-        # Los instrumentos de control (actas, constancias) no son contenido: su base es el
-        # acto, no el calendario del fondo (ADR-043 §C7.2). Un valor aquí sería un acta sin
-        # protección irreversible.
-        if self.retencion_diferida is not None and self.tipo != "indice":
-            raise ValueError("retencion_diferida solo se admite para tipo='indice'")
-        return self
-
-    @model_validator(mode="after")
-    def _pareja_tipo_propietario(self) -> ProtegerIndiceRequest:
-        if (self.tipo == "acta_eliminacion") != (self.objeto_tipo == "lote"):
-            raise ValueError(
-                "El acta de eliminación pertenece a un lote, y todo lo demás a un "
-                "expediente: `tipo` y `objeto_tipo` no casan."
-            )
-        return self
-
-    @field_validator("expediente_id")
-    @classmethod
-    def _canonicalize_expediente_id(cls, value: str) -> str:
-        return canonicalize_expediente_id(value)
-
-
-class ProtegerIndiceResponse(BaseModel):
-    id: uuid.UUID
-    expediente_id: str
-    tipo: str
-    objeto_tipo: str = "expediente"
-    bucket: str
-    object_key: str
-    version_id: str | None
-    sha256: str
-    # C-5/C7: `None` cuando la retención es diferida (`retencion_origen='valoracion_pendiente'`).
-    retain_until: datetime | None
-    retention_mode: str | None
-    legal_hold: bool
-    retencion_origen: str = "calendario"
-    created_at: datetime
-    # `None` solo para filas insertadas ANTES de la migración 009 (Inc.1) —
-    # cualquier fila nueva SIEMPRE lo trae (`ProtegerIndiceRequest.file_id` es
-    # obligatorio).
-    file_id: uuid.UUID | None = None
-
-
-# ── Renovación de retención WORM para series CT (E10 debt) ────────────
-
-
-class RenovarRetencionRequest(RetentionMixin):
-    """Extiende (NUNCA acorta) la retención WORM ya registrada para un
-    artefacto -- índice o acta de transferencia -- de series de disposición
-    Conservación Total (CT), cuyo objeto no puede vencer nunca aunque el lock
-    COMPLIANCE original sí lo haga.
-
-    Identifica la fila POR ``(expediente_id, tipo)`` (el mismo par que la
-    unicidad parcial de las migraciones 009/010) -- NO por ``worm_object_id``,
-    para que el llamador (archive-service) no tenga que resolver ni cachear
-    ese UUID interno de storage-service; ya conoce ``expediente_id``/``tipo``
-    desde su propio espejo (``expediente_indice.worm_retain_until`` /
-    ``transferencia_acta_firma.worm_retain_until``).
-
-    Reusa el contrato de retención de `RetentionMixin` (``retain_until``
-    directo, o ``retencion_anios`` + ``fecha_inicio``) -- archive-service
-    SIEMPRE usa la segunda forma con ``fecha_inicio=hoy`` (ventana rodante:
-    ``now() + total_TRD``, NUNCA una fecha fija lejana/9999 -- ver
-    ``PreservationWormService.renovar_retencion``).
-
-    Semántica MONOTÓNICA: la fecha resuelta debe ser ESTRICTAMENTE mayor que
-    el ``retain_until`` ya persistido, o la llamada es un no-op idempotente
-    (200, SIN tocar MinIO). El ``legal_hold`` NO existe aquí --
-    la renovación es puramente de fecha; el freeze de
-    litigio se gestiona por el acto aparte `POST /legal-hold-internal`
-    (`active_lock_for_expediente` lo trata como bloqueo incondicional
-    aparte de `retain_until`).
-
-    `tipo='acta_firma_{elabora,entrega,recibe}'` (E10 debt, AREA-07-10): el XML de cada firma
-    PERSONAL del acta (migración 018, un tipo por rol, SINGLETON por (expediente, tipo)) se
-    renueva igual que el índice; sin cambio en el servicio ni en el repositorio -- la fila se
-    identifica por `(expediente_id, tipo)` y la extensión sigue siendo monotónica."""
-
-    expediente_id: str = Field(..., min_length=1, max_length=255)
-    tipo: Literal[
-        "indice",
-        "acta_transferencia",
-        "acta_firma_elabora",
-        "acta_firma_entrega",
-        "acta_firma_recibe",
-        "acta_firma_excepcion_elabora",
-        "acta_firma_excepcion_entrega",
-        "acta_firma_excepcion_recibe",
-        "acta_firma_excepcion_personal_elabora",
-        "acta_firma_excepcion_personal_entrega",
-        "acta_firma_excepcion_personal_recibe",
-        "acta_firma_revocacion_elabora",
-        "acta_firma_revocacion_entrega",
-        "acta_firma_revocacion_recibe",
-        "acta_firma_revocacion_personal_elabora",
-        "acta_firma_revocacion_personal_entrega",
-        "acta_firma_revocacion_personal_recibe",
-        "acta_firma_excepcion_sobre_elabora",
-        "acta_firma_excepcion_sobre_entrega",
-        "acta_firma_excepcion_sobre_recibe",
-        "acta_firma_revocacion_sobre_elabora",
-        "acta_firma_revocacion_sobre_entrega",
-        "acta_firma_revocacion_sobre_recibe",
-    ]
-    # FIRMA-2: los tipos multi-artefacto (constancias de firma inobtenible y sus revocaciones)
-    # acumulan N objetos por (expediente, tipo): la fila se identifica por `file_id` y es
-    # OBLIGATORIO. Sin él, `ORDER BY created_at DESC LIMIT 1` extendería solo la última.
-    # Para los demás tipos se ignora (siguen identificándose por (expediente, tipo)).
-    file_id: uuid.UUID | None = None
-
-    @model_validator(mode="after")
-    def _sin_retencion_diferida(self) -> RenovarRetencionRequest:
-        if self.retencion_diferida is not None:
-            raise ValueError("renovar-retencion no admite retencion_diferida: solo extiende fechas")
-        return self
-
-    @model_validator(mode="after")
-    def _file_id_obligatorio_si_multi_artefacto(self) -> RenovarRetencionRequest:
-        if self.tipo in MULTI_ARTEFACTO_TIPOS and self.file_id is None:
-            raise ValueError(
-                f"`file_id` es obligatorio para tipo={self.tipo}: hay N artefactos por "
-                "(expediente, tipo)."
-            )
-        return self
-
-    @field_validator("expediente_id")
-    @classmethod
-    def _canonicalize_expediente_id(cls, value: str) -> str:
-        return canonicalize_expediente_id(value)
-
-
-class RenovarRetencionResponse(BaseModel):
-    id: uuid.UUID
-    expediente_id: str
-    tipo: str
-    bucket: str
-    object_key: str
-    retain_until: datetime
-    retention_mode: str
-    # `True` solo si ESTA llamada extendió `retain_until` (la nueva fecha
-    # resuelta era estrictamente mayor que la persistida y MinIO confirmó la
-    # extensión). `False` = no-op idempotente: `retain_until` ya cubría (o
-    # superaba) la fecha resuelta, no se llamó a MinIO.
-    renovado: bool
-    renovaciones: int
-    renovado_at: datetime | None
-
-
-class RenovarArtefactoRequest(BaseModel):
-    """``POST /api/v1/preservacion/renovar-artefacto-internal`` (B10 §8, solo SISTEMA).
-
-    signature-service renovó el ``ArchiveTimeStamp`` de una firma XAdES-LTA: el XML renovado es
-    un objeto NUEVO (``file_id_nuevo``) que contiene todos los sellos anteriores. Storage no
-    decide nada de la firma: hereda la política WORM del objeto anterior (si la tiene) y deja el
-    evento PREMIS de renovación."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    file_id_anterior: uuid.UUID
-    file_id_nuevo: uuid.UUID
-    sha256_nuevo: str = Field(pattern=r"^[0-9a-f]{64}$")
-    firma_id: uuid.UUID
-    ordinal: int = Field(ge=1, le=10_000)
-
-    @model_validator(mode="after")
-    def _distintos(self) -> RenovarArtefactoRequest:
-        if self.file_id_anterior == self.file_id_nuevo:
-            raise ValueError("file_id_nuevo debe ser distinto de file_id_anterior")
-        return self
-
-
-class RenovarArtefactoResponse(BaseModel):
-    # `True` si el objeto nuevo quedó bajo WORM (el anterior lo estaba). `False` si el anterior
-    # no tenía fila WORM: la renovación se asienta igual (PREMIS), pero no hay retención que heredar.
-    protegido: bool
-    retain_until: datetime | None = None
-    evento_id: uuid.UUID
-    # `True` si la llamada ya estaba aplicada (reintento): no se tocó nada.
-    ya_registrada: bool = False
-
-
 class MigrarFormatoRequest(BaseModel):
     """`POST /api/v1/preservacion/migrar-formato` (E10, RF-PRE-04).
 
@@ -614,8 +344,8 @@ class HoldFijarRequest(BaseModel):
     Solo por la ruta interna (`X-Internal-Token`): lo orquesta archive-service, que es quien decide
     el permiso y comprueba el acto administrativo. `fundamento` y `acta_ref` son OBLIGATORIOS y
     viajan al asiento: un freeze que bloquea la disposición final (Ley 594/2000) sin acto que lo
-    respalde es un bloqueo arbitrario. Ya NO exige objetos WORM: se puede congelar lo que todavía no
-    tiene índice (los objetos que nazcan después heredan el hold)."""
+    respalde es un bloqueo arbitrario. No exige sellos: se puede congelar lo que todavía no
+    tiene índice (los sellos que nazcan después heredan el hold)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -634,6 +364,7 @@ class HoldFijarResponse(BaseModel):
     hold_id: uuid.UUID
     # `False` = ya existía un hold `valoracion_pendiente` activo del expediente (idempotente).
     creado: bool
+    # Sellos del expediente que recibieron el hold en este acto.
     objetos_afectados: int
 
 
@@ -663,7 +394,7 @@ class HoldLevantarRequest(BaseModel):
 
 class HoldLevantarResponse(BaseModel):
     hold_id: uuid.UUID
-    # Objetos cuyo legal hold se liberó en el almacén (0 mientras quede otro hold activo).
+    # Sellos cuyo legal hold se liberó (0 mientras quede otro hold activo o retención diferida).
     objetos_liberados_s3: int
     holds_restantes: int
 
@@ -683,10 +414,9 @@ class HoldItem(BaseModel):
 
 
 class FijarRetencionRequest(BaseModel):
-    """`POST /fijar-retencion-internal`: fija COMPLIANCE por PRIMERA vez en las filas
-    `valoracion_pendiente` del expediente (valoración CT). Nunca toca filas `calendario`.
-
-    Mismo contrato de fechas que `RenovarRetencionRequest` (años calendario desde `fecha_inicio`)."""
+    """Fija la PRIMERA retención de los sellos diferidos (`valoracion_pendiente`) del
+    expediente (valoración CT). Nunca toca un sello con fecha. Años calendario desde
+    `fecha_inicio`, igual que `RetentionMixin`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -706,12 +436,3 @@ class FijarRetencionRequest(BaseModel):
         except ValueError:
             end_date = start.replace(month=2, day=28, year=start.year + self.retencion_anios)
         return datetime.combine(end_date, time.min, tzinfo=UTC)
-
-
-class FijarRetencionResponse(BaseModel):
-    expediente_id: str
-    retain_until: datetime
-    # Filas que pasaron de `valoracion_pendiente` a `calendario` en ESTA llamada.
-    filas_fijadas: int
-    # Filas `valoracion_pendiente` que ya no necesitan nada (idempotencia: 0 si ya se fijó antes).
-    filas_pendientes_restantes: int = 0
