@@ -13,8 +13,8 @@
  *
  * Tres facetas INDEPENDIENTES (`Promise.allSettled`, nunca un error
  * global): plan vigente, historial de versiones del plan e índices
- * pendientes de sellado XAdES. Cuarta, solo USUA_PERM_ADMIN >= 3: sellos de
- * archivo (C-6).
+ * pendientes de sellado XAdES. Solo con USUA_PERM_ADMIN >= 3: sellos de
+ * archivo (C-6) y archivo sellado (ADR-050).
  *
  * Endpoints reales verificados en `services/storage-service/app/routers/
  * preservacion.py` y `services/archive-service/app/routers/indice.py`. Los eventos PREMIS de UN expediente concreto ya se muestran en la
@@ -142,6 +142,38 @@ export async function load({ cookies, parent, fetch }) {
     sellos = { resumen: settle(resumenR), lista: settle(listaR) };
   }
 
+  // Archivo sellado (ADR-050 PR 2b-3): mismo gate que los sellos de archivo
+  // (USUA_PERM_ADMIN >= 3 en `/seals`). Sin el nivel no se pide.
+  /** @type {any} */
+  let archivoSellado = null;
+  if (veSellos) {
+    /** @param {string} path */
+    const listaPaginada = async (path) => {
+      const res = await doFetch(path);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw {
+          code: codigoError(body) ?? "upstream_error",
+          detail: mensajeError(body, `HTTP ${res.status}`),
+          status: res.status,
+        };
+      }
+      const crudo = res.headers.get("X-Total-Count");
+      const total = crudo !== null && crudo !== "" ? Number(crudo) : null;
+      return { items: await res.json(), total: Number.isFinite(total) ? total : null };
+    };
+    const [resumenR, sellosR, peticionesR] = await Promise.allSettled([
+      fetchJson(doFetch, "/seals/summary"),
+      listaPaginada("/seals?status=pending&page=1&size=20"),
+      listaPaginada("/seals/requests?page=1&size=20"),
+    ]);
+    archivoSellado = {
+      resumen: settle(resumenR),
+      sellos: settle(sellosR),
+      peticiones: settle(peticionesR),
+    };
+  }
+
   return {
     plan: settle(planResult),
     versions: settle(versionsResult),
@@ -152,5 +184,6 @@ export async function load({ cookies, parent, fetch }) {
     selladoDiferido: pendientesFirma.data?.selladoDiferido ?? null,
     // `null` = la persona no tiene el nivel: la faceta no se ofrece.
     sellos,
+    archivoSellado,
   };
 }

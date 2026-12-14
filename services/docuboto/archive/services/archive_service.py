@@ -2964,7 +2964,6 @@ class ArchiveService:
                     parent_id=payload.parent_id,
                     archivo_gestion_years=payload.archivo_gestion_years,
                     archivo_central_years=payload.archivo_central_years,
-                    pdfa_profile=payload.pdfa_profile,
                 )
             except asyncpg.CheckViolationError as exc:
                 if "trd_jerarquia_dos_niveles" in str(exc):
@@ -2995,7 +2994,6 @@ class ArchiveService:
                     "parent_id": str(serie.parent_id) if serie.parent_id else None,
                     "archivo_gestion_years": serie.archivo_gestion_years,
                     "archivo_central_years": serie.archivo_central_years,
-                    "pdfa_profile": serie.pdfa_profile,
                     "dependencias_productoras": [c for c, _ in productoras],
                 },
                 canal=audit.CANAL_PETICION,
@@ -3156,8 +3154,8 @@ class ArchiveService:
 
     # Campos SUSTANTIVOS del contenido convalidado (ADR-025 D1): los mismos
     # que el trigger `trg_trd_series_append_only` rechaza fuera de `borrador`.
-    # `pdfa_profile` NO está aquí a propósito -- es la única excepción
-    # editable en sitio en cualquier estado.
+    # Junto con `dependencias_productoras` son todo lo que acepta el PATCH: no
+    # hay campo editable en sitio fuera de `borrador`.
     _TRD_SUBSTANTIVE_FIELDS = (
         "name",
         "description",
@@ -3175,9 +3173,8 @@ class ArchiveService:
         """`PATCH /trd/{serie_id}` (ADR-025, Increment 1): edición EN SITIO,
         solo legítima sobre `borrador` -- es el `UPDATE` retroactivo que
         causaba el hallazgo Crítico (ver ADR-025 §"Por qué es Crítico").
-        Cualquier otro estado responde `409 trd_version_inmutable`, salvo que
-        el ÚNICO campo sustantivo enviado sea `pdfa_profile` (D1, política de
-        preservación técnica, no contenido convalidado)."""
+        Cualquier otro estado responde `409 trd_version_inmutable` en cuanto
+        se envíe algún campo (todos son contenido de la versión, D1)."""
         existing = await self._repo.get_trd_serie_by_id(serie_id)
         if existing is None:
             raise HTTPException(
@@ -3239,7 +3236,6 @@ class ArchiveService:
                     archivo_gestion_years=payload.archivo_gestion_years,
                     archivo_central_years=payload.archivo_central_years,
                     disposition=payload.disposition,
-                    pdfa_profile=payload.pdfa_profile,
                 )
             except asyncpg.CheckViolationError as exc:
                 if "trd_series_retencion_minima_check" in str(exc):
@@ -3256,7 +3252,7 @@ class ArchiveService:
             # campo enviado con el mismo valor que ya tenía no es un cambio
             # auditable.
             changes: dict[str, dict[str, Any]] = {}
-            for field in (*self._TRD_SUBSTANTIVE_FIELDS, "pdfa_profile"):
+            for field in self._TRD_SUBSTANTIVE_FIELDS:
                 sent = getattr(payload, field)
                 if sent is None:
                     continue
@@ -3388,11 +3384,6 @@ class ArchiveService:
                     parent_id=nuevo_parent,
                     archivo_gestion_years=nueva_gestion,
                     archivo_central_years=nueva_central,
-                    pdfa_profile=(
-                        payload.pdfa_profile
-                        if payload.pdfa_profile is not None
-                        else vigente.pdfa_profile
-                    ),
                 )
             except asyncpg.UniqueViolationError as exc:
                 raise HTTPException(
@@ -4131,7 +4122,6 @@ class ArchiveService:
                     fecha_extrema_final=payload.fecha_extrema_final,
                     justificacion_valoracion=payload.justificacion_valoracion,
                     archivo_central_years=payload.archivo_central_years,
-                    pdfa_profile=payload.pdfa_profile,
                 )
             except asyncpg.UniqueViolationError as exc:
                 raise await self._tvd_code_conflict(payload.code) from exc
@@ -4153,7 +4143,6 @@ class ArchiveService:
                     "disposition": agrupacion.disposition,
                     "parent_id": str(agrupacion.parent_id) if agrupacion.parent_id else None,
                     "archivo_central_years": agrupacion.archivo_central_years,
-                    "pdfa_profile": agrupacion.pdfa_profile,
                     "fondo_nombre": agrupacion.fondo_nombre,
                     "fecha_extrema_inicial": agrupacion.fecha_extrema_inicial.isoformat()
                     if agrupacion.fecha_extrema_inicial
@@ -4246,14 +4235,13 @@ class ArchiveService:
                 description=payload.description,
                 archivo_central_years=payload.archivo_central_years,
                 disposition=payload.disposition,
-                pdfa_profile=payload.pdfa_profile,
                 fondo_nombre=payload.fondo_nombre,
                 fecha_extrema_inicial=payload.fecha_extrema_inicial,
                 fecha_extrema_final=payload.fecha_extrema_final,
                 justificacion_valoracion=payload.justificacion_valoracion,
             )
             changes: dict[str, dict[str, Any]] = {}
-            for field in (*substantive_fields, "pdfa_profile"):
+            for field in substantive_fields:
                 sent = getattr(payload, field)
                 if sent is None:
                     continue
@@ -4379,11 +4367,6 @@ class ArchiveService:
                     fecha_extrema_final=fecha_extrema_final,
                     justificacion_valoracion=justificacion_valoracion,
                     archivo_central_years=archivo_central_years,
-                    pdfa_profile=(
-                        payload.pdfa_profile
-                        if payload.pdfa_profile is not None
-                        else vigente.pdfa_profile
-                    ),
                 )
             except asyncpg.UniqueViolationError as exc:
                 raise HTTPException(
@@ -6921,7 +6904,6 @@ def _to_trd_response(
         archivo_central_years=s.archivo_central_years,
         version=s.version,
         valid_from=s.valid_from,
-        pdfa_profile=s.pdfa_profile,
         estado=s.estado,
         valid_to=s.valid_to,
         acto_administrativo=s.acto_administrativo,

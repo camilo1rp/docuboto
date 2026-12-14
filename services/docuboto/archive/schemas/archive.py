@@ -304,20 +304,6 @@ class ExpedienteDisposicionResult(BaseModel):
 # Disposición: códigos AGN (CT/E/S/M) + valores antiguos por compatibilidad.
 _DISPOSITION = Literal["CT", "E", "S", "M", "eliminate", "conserve", "digitize", "select"]
 
-# E10 debt "perfil PDF/A por serie": MISMA whitelist que `_VALID_FLAVOURS`
-# (`storage-service/archive/services/pdfa/subprocess_verapdf.py`) -- duplicada a
-# propósito (servicios independientes, archive-service no importa de
-# storage-service). Defensa Pydantic (422 legible) ANTES del CHECK de BD
-# (migración 035), que es la última línea fail-closed.
-_PDFA_PROFILES = frozenset({"1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u"})
-
-
-def _validate_pdfa_profile(value: str | None) -> str | None:
-    if value is not None and value not in _PDFA_PROFILES:
-        raise ValueError(f"pdfa_profile debe ser uno de {sorted(_PDFA_PROFILES)} o null")
-    return value
-
-
 # C-4/C6 (ADR-040): los esquemas de ESCRITURA del instrumento rechazan lo que no
 # conocen. Un cliente viejo que mande `retention_years`/`total_retention` recibe
 # 422 `extra_forbidden`, no un silencio que le haga creer que fijó una retención.
@@ -355,17 +341,9 @@ class TrdSerieCreate(BaseModel):
     parent_id: uuid.UUID | None = None
     archivo_gestion_years: int = Field(..., ge=0)
     archivo_central_years: int = Field(..., ge=0)
-    # E10 debt: perfil PDF/A de la serie (RF-FIR-15) -- NULL = sin política
-    # propia (perfil global de storage).
-    pdfa_profile: str | None = None
     # C-4/C8: dependencia(s) productora(s), por `dependencias.codigo` (ADR-032).
     # Solo en la SERIE (no en subseries); obligatoria para aprobar/convalidar.
     dependencias_productoras: list[int] | None = None
-
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
 
     @field_validator("dependencias_productoras")
     @classmethod
@@ -387,9 +365,7 @@ class TrdSerieUpdate(BaseModel):
     """`PATCH /api/v1/trd/{serie_id}` (ADR-025, Increment 1): solo aplicable EN
     SITIO cuando la versión está en `borrador` -- cualquier otro estado
     responde `409 trd_version_inmutable` (una modificación sustantiva exige
-    `POST /trd/{code}/versiones`). `pdfa_profile` es la ÚNICA excepción: sigue
-    aceptándose en cualquier estado (D1, política de preservación técnica, no
-    contenido convalidado). `is_active` YA NO se acepta -- la baja de una
+    `POST /trd/{code}/versiones`). `is_active` YA NO se acepta -- la baja de una
     versión es `derogar` (Increment 2), nunca un efecto colateral del PATCH.
 
     C-4/C6: el juego legado (`retention_years`/`total_retention`) ya no se acepta
@@ -403,13 +379,7 @@ class TrdSerieUpdate(BaseModel):
     archivo_gestion_years: int | None = Field(default=None, ge=0)
     archivo_central_years: int | None = Field(default=None, ge=0)
     disposition: str | None = None
-    pdfa_profile: str | None = None
     dependencias_productoras: list[int] | None = None
-
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
 
     @field_validator("dependencias_productoras")
     @classmethod
@@ -432,13 +402,7 @@ class TrdSerieVersionCreate(BaseModel):
     parent_id: uuid.UUID | None = None
     archivo_gestion_years: int | None = Field(default=None, ge=0)
     archivo_central_years: int | None = Field(default=None, ge=0)
-    pdfa_profile: str | None = None
     dependencias_productoras: list[int] | None = None
-
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
 
     @field_validator("dependencias_productoras")
     @classmethod
@@ -543,16 +507,10 @@ class TvdAgrupacionCreate(BaseModel):
     # valía 10 por omisión y el calendario salía en 0). `total_retention` ya no se
     # acepta: la respuesta lo deriva.
     archivo_central_years: int = Field(..., ge=0)
-    pdfa_profile: str | None = None
     fondo_nombre: str = Field(..., min_length=1)
     fecha_extrema_inicial: date
     fecha_extrema_final: date
     justificacion_valoracion: str = Field(..., min_length=1)
-
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
 
     @model_validator(mode="after")
     def _fechas_extremas_coherentes(self) -> TvdAgrupacionCreate:
@@ -566,8 +524,7 @@ class TvdAgrupacionCreate(BaseModel):
 
 class TvdAgrupacionUpdate(BaseModel):
     """`PATCH /api/v1/tvd/{id}` (ADR-026): solo aplicable EN SITIO cuando la
-    versión está en `borrador` (+ `pdfa_profile` en cualquier estado), mismo
-    gate que `TrdSerieUpdate`. `retention_years`/`archivo_gestion_years`
+    versión está en `borrador`, mismo gate que `TrdSerieUpdate`. `retention_years`/`archivo_gestion_years`
     quedan fuera a propósito: son 0/NULL por construcción para TVD."""
 
     model_config = _ESCRITURA_ESTRICTA
@@ -576,16 +533,10 @@ class TvdAgrupacionUpdate(BaseModel):
     description: str | None = None
     archivo_central_years: int | None = Field(default=None, ge=0)
     disposition: str | None = None
-    pdfa_profile: str | None = None
     fondo_nombre: str | None = Field(default=None, min_length=1)
     fecha_extrema_inicial: date | None = None
     fecha_extrema_final: date | None = None
     justificacion_valoracion: str | None = Field(default=None, min_length=1)
-
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
 
 
 class TvdAgrupacionVersionCreate(BaseModel):
@@ -601,16 +552,10 @@ class TvdAgrupacionVersionCreate(BaseModel):
     disposition: _DISPOSITION | None = None
     parent_id: uuid.UUID | None = None
     archivo_central_years: int | None = Field(default=None, ge=0)
-    pdfa_profile: str | None = None
     fondo_nombre: str | None = Field(default=None, min_length=1)
     fecha_extrema_inicial: date | None = None
     fecha_extrema_final: date | None = None
     justificacion_valoracion: str | None = Field(default=None, min_length=1)
-
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
 
 
 class ExpedienteRevisionPendienteResponse(BaseModel):
@@ -1061,7 +1006,6 @@ class TrdSerieResponse(BaseModel):
     archivo_central_years: int | None = None
     version: int = 1
     valid_from: date | None = None
-    pdfa_profile: str | None = None
     # ADR-025 (Increment 1): `version`/`valid_from` dejan de ser vestigiales
     # (RF-FIR-15) -- `estado` es la fuente de verdad del ciclo de vida del
     # instrumento; los campos del acto son NULL salvo en `convalidada`.

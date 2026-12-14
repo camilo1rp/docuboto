@@ -1292,7 +1292,7 @@ class IndexService:
         indice_id: uuid.UUID,
         *,
         actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
+        origen: Literal["close", "reconciliation", "manual"],
     ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
         """Pide el sello del cierre (ADR-050 §1): el índice YA FIRMADO y los anexos de
         los radicados vigentes, con la retención que fija la TRD. Lo dispara el cierre

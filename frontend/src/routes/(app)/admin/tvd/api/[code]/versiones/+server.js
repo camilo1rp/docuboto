@@ -17,7 +17,7 @@
  *   (allowlist, TvdSerieVersionCreate — todos opcionales, "clonar y
  *   sobre-escribir"): name, description, parent_id, fondo_nombre,
  *   fecha_extrema_inicial, fecha_extrema_final, justificacion_valoracion,
- *   archivo_central_years, disposition, pdfa_profile (NUNCA total_retention).
+ *   archivo_central_years, disposition (NUNCA total_retention).
  */
 
 import { json } from "@sveltejs/kit";
@@ -28,7 +28,6 @@ import { headersFor, makeVersionesGetHandler } from "$lib/server/trdCircuitoProx
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DISPOSITIONS = new Set(["CT", "E", "S", "M", "eliminate", "conserve", "digitize", "select"]);
-const PDFA_PROFILES = new Set(["1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u"]);
 
 export const GET = makeVersionesGetHandler("tvd");
 
@@ -62,7 +61,6 @@ export async function POST({ locals, params, request }) {
     justificacion_valoracion,
     archivo_central_years,
     disposition,
-    pdfa_profile,
   } = body ?? {};
 
   if (parent_id !== undefined && parent_id !== null && !UUID_RE.test(parent_id)) {
@@ -76,14 +74,6 @@ export async function POST({ locals, params, request }) {
       { error: "validation_error", detail: "Disposición final inválida." },
       { status: 400 },
     );
-  }
-  if (
-    pdfa_profile !== undefined &&
-    pdfa_profile !== null &&
-    pdfa_profile !== "" &&
-    !PDFA_PROFILES.has(pdfa_profile)
-  ) {
-    return json({ error: "validation_error", detail: "Perfil PDF/A inválido." }, { status: 400 });
   }
   if (
     (fecha_extrema_inicial !== undefined &&
@@ -146,8 +136,6 @@ export async function POST({ locals, params, request }) {
     payload.archivo_central_years = n;
   }
   if (disposition !== undefined && DISPOSITIONS.has(disposition)) payload.disposition = disposition;
-  if (pdfa_profile !== undefined)
-    payload.pdfa_profile = PDFA_PROFILES.has(pdfa_profile) ? pdfa_profile : null;
 
   try {
     const res = await fetch(`${API_V1}/tvd/${encodeURIComponent(code.trim())}/versiones`, {

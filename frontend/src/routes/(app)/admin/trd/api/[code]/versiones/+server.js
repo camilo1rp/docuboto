@@ -17,7 +17,7 @@
  * POST → clona la versión vigente como `borrador` `version+1`. Body
  *   (allowlist, TrdSerieVersionCreate — todos opcionales, "clonar y
  *   sobre-escribir", lo no enviado se clona): name, description, parent_id,
- *   disposition, archivo_gestion_years, archivo_central_years, pdfa_profile,
+ *   disposition, archivo_gestion_years, archivo_central_years,
  *   dependencias_productoras. NUNCA retention_years/total_retention (422).
  */
 
@@ -28,7 +28,6 @@ import { headersFor, makeVersionesGetHandler } from "$lib/server/trdCircuitoProx
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DISPOSITIONS = new Set(["CT", "E", "S", "M", "eliminate", "conserve", "digitize", "select"]);
-const PDFA_PROFILES = new Set(["1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u"]);
 
 export const GET = makeVersionesGetHandler("trd");
 
@@ -52,8 +51,7 @@ export async function POST({ locals, params, request }) {
     return json({ error: "invalid_body", detail: "Cuerpo de petición inválido." }, { status: 400 });
   }
 
-  const { name, description, parent_id, disposition, pdfa_profile, dependencias_productoras } =
-    body ?? {};
+  const { name, description, parent_id, disposition, dependencias_productoras } = body ?? {};
 
   if (parent_id !== undefined && parent_id !== null && !UUID_RE.test(parent_id)) {
     return json({ error: "validation_error", detail: "Serie padre inválida." }, { status: 400 });
@@ -63,14 +61,6 @@ export async function POST({ locals, params, request }) {
       { error: "validation_error", detail: "Disposición final inválida." },
       { status: 400 },
     );
-  }
-  if (
-    pdfa_profile !== undefined &&
-    pdfa_profile !== null &&
-    pdfa_profile !== "" &&
-    !PDFA_PROFILES.has(pdfa_profile)
-  ) {
-    return json({ error: "validation_error", detail: "Perfil PDF/A inválido." }, { status: 400 });
   }
 
   /** @type {Record<string, unknown>} */
@@ -91,8 +81,6 @@ export async function POST({ locals, params, request }) {
     if (p.error) return p.error;
     payload.dependencias_productoras = p.value;
   }
-  if (pdfa_profile !== undefined)
-    payload.pdfa_profile = PDFA_PROFILES.has(pdfa_profile) ? pdfa_profile : null;
 
   try {
     const res = await fetch(`${API_V1}/trd/${encodeURIComponent(code.trim())}/versiones`, {

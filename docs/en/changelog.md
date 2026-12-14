@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `feat(archive,storage,frontend)`: **ADR-050 (PR 2b-3) — the seals screen.**
+  `/api/v1/seals` (`USUA_PERM_ADMIN` level 3) lists seals with how many objects are already under retention, summary counts, and the queue of seal requests archive has not registered yet (across the five tracking tables). Two retries: a request (reset to the start of its backoff and re-run now, audit `archive.seal_request_retried`) and a pending seal (moved to the front of the `seal-pending` queue, `seal.retry_requested`). A restricted expediente shows without its identifiers. UI: an "Archivo sellado" tab in `/admin/preservacion`, and the expediente's Preservation tab lists its seals. Removed: `trd_series.pdfa_profile` and the TRD/TVD exception that let it change in any state. Schema edited in place (run `reset-entorno.sh`).
+
 - `feat(storage,docuboto,infra)`: **ADR-050 (PR 2a) — blob replica and fixity checks.**
   Every blob is replicated to the tenant's versioned `orpycamcp-{slug}-blobs` bucket (key and metadata = sha256) by the `blob-replica` loop (`BLOB_REPLICA_ENABLED`); `files.replicated_at` and `files.replica_version_id` track what is pending. Collecting a blob from disk also deletes its replica, every version, so an executed elimination does not leave the document in the cloud. The `fixity` loop (`FIXITY_CHECK_ENABLED`) runs per tenant on the preservation plan's `periodicidad_fixity_dias` (7 days without a plan): it rehashes every blob on disk, checks each replica's declared hash and size (re-queuing what is missing), and deletes cloud objects no row names. Each pass writes a `fixity_run` row and a `fixity.checked` audit entry. Dev enables both loops against the local RustFS; production enables fixity and keeps the replica off until PR 2b points the store at the tenant's cloud. Schema edited in place (run `reset-entorno.sh`).
 

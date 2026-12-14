@@ -3899,7 +3899,7 @@ class TransferenciaService:
         transferencia_id: uuid.UUID,
         *,
         actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
+        origen: Literal["close", "reconciliation", "manual"],
     ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
         """Pide el sello `transfer_received` del acta YA FIRMADA por el sello institucional:
         tras confirmarse su sellado XAdES (`_sellar_acta_post_commit`, `origen="close"`, que
@@ -3994,7 +3994,7 @@ class TransferenciaService:
         rol: str,
         *,
         actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
+        origen: Literal["close", "reconciliation", "manual"],
     ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
         """Pide el sello `transfer_signature` del XML de UNA firma personal del acta."""
         return await self.sellar_acto_transferencia(
@@ -4011,7 +4011,7 @@ class TransferenciaService:
         acto_id: uuid.UUID,
         *,
         actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
+        origen: Literal["close", "reconciliation", "manual"],
     ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
         """Pide el sello `transfer_exception` de UNA constancia de firma inobtenible (o de su
         revocación): su XML sellado, la firma personal de quien actúa y el sobre."""
@@ -4027,7 +4027,7 @@ class TransferenciaService:
         owner_id: str,
         *,
         actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
+        origen: Literal["close", "reconciliation", "manual"],
     ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
         """Pide el sello de un acto con fila en `transferencia_seal_request` (firma personal,
         constancia o revocación). Best-effort, NUNCA lanza; fuera de toda transacción.
