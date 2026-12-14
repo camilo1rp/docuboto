@@ -15,11 +15,11 @@
  * signatura topográfica: a quien mira la lista no le dice nada. El detalle y
  * el acta ya lo resolvían; el listado no.
  *
- * Vive en el servidor y no en el `load` de la página **a propósito**. La lista
- * se recarga por el cliente al crear una transferencia y al aplicar filtros,
- * y un mapa construido solo en el `load` deja sin etiqueta todo lo que no
- * viniera en la carga inicial — el defecto reaparecía en cuanto se filtraba.
- * Anotando en el proxy, la etiqueta viaja con la fila por los dos caminos.
+ * La usan los DOS caminos por los que llega la lista: el `load` (carga
+ * inicial, contra la app) y la página (recarga al crear y al filtrar, por el
+ * proxy BFF). Un mapa construido solo en el `load` dejaba sin etiqueta todo lo
+ * que no viniera en la carga inicial — el defecto reaparecía en cuanto se
+ * filtraba. Cada camino pasa su propio `obtenerExpediente`.
  *
  * NO-READ-UP: `obtenerExpediente` devuelve `null` para un expediente que quien
  * mira no puede leer, y entonces la fila se queda sin `expediente_codigo`. La

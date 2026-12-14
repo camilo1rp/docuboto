@@ -13,7 +13,7 @@
   CadenaFirmaModal.svelte — abrir una cadena de firmantes EN ORDEN sobre un
   objeto que no es un borrador (E06, ADR-016, RF-FIR-04).
 
-  Por qué existe: el proxy `/firmas/api/requests` estaba escrito y probado, y
+  Por qué existe: `POST /api/v1/signature/requests` estaba escrito y probado, y
   NINGUNA vista lo llamaba. `/borradores` tiene su propio circuito —visto bueno
   más firma sobre el texto que se está redactando—, pero los otros dos tipos que
   el backend admite, `expediente` y `radicado`, no tenían por dónde abrirse una
@@ -27,11 +27,9 @@
   editar. Aquí todos los turnos son de firma: lo que se firma ya está fijado
   —un expediente, un radicado— y no hay texto que revisar antes de producirlo.
 
-  El catálogo de personas se pide a `/borradores/api/firmantes`, que ya es
-  genérico por dentro (`GET /auth/users/pickable`, gateado con PERM_RADI) y solo
-  vive bajo esa ruta por dónde nació. Se REUTILIZA en vez de duplicarlo: dos
-  proxies contra el mismo endpoint se desincronizan, y en este proyecto eso ya
-  ha costado más de una vez.
+  El catálogo de personas es el mismo que el del circuito de `/borradores`:
+  `GET /api/v1/auth/users/pickable` (gateado con PERM_RADI), no el listado de
+  administración, con el tope real del backend (`size=500`).
 
   Props:
     open        boolean — visibilidad
@@ -97,7 +95,7 @@
 
   async function cargarPersonas() {
     try {
-      const res = await fetch("/borradores/api/firmantes");
+      const res = await fetch("/api/v1/auth/users/pickable?size=500");
       const data = await res.json().catch(() => []);
       if (!res.ok) throw new Error(mensajeError(data, "No se pudo cargar el listado."));
       personas = Array.isArray(data) ? data : (data?.items ?? []);
@@ -117,7 +115,7 @@
   async function cargarCadena() {
     try {
       const q = new URLSearchParams({ objeto_tipo: objetoTipo, objeto_id: objetoId });
-      const res = await fetch(`/firmas/api/requests?${q}`);
+      const res = await fetch(`/api/v1/signature/requests?${q}`);
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
       cadenaAbierta = data?.estado === "pendiente" ? data : null;
@@ -150,7 +148,7 @@
     creando = true;
     error = "";
     try {
-      const res = await fetch("/firmas/api/requests", {
+      const res = await fetch("/api/v1/signature/requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

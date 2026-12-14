@@ -17,12 +17,12 @@
  *      del formulario de creación de borrador.
  *   3. GET /api/v1/tipos-documentales?activo=true — catálogo para el modal de radicar.
  *
- * El cuerpo HTML (campo `cuerpo`) de cada borrador/plantilla se SANEA server-side
- * con `attachSafeCuerpo` antes de entregarse al cliente (D-05, T-12c).
- * El campo resultante `cuerpo_html` es el único que debe usarse con {@html} en la vista.
+ * El `cuerpo` de un borrador llega ya saneado: la app lo sanea al guardarlo
+ * (`document.core.rich_html`). El de cada plantilla se SANEA aquí con
+ * `attachSafeCuerpo` (D-05, T-12c); la vista usa su `cuerpo_html`.
  *
- * El access_token NO se expone en $page.data — las llamadas cliente usan
- * /borradores/api[/id/accion] que leen locals.accessToken en el servidor (D-05).
+ * El access_token NO se expone en $page.data — las llamadas cliente van a
+ * /api/v1/… por el proxy BFF único (ADR-056, D-05).
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
@@ -63,10 +63,7 @@ export async function load({ cookies, parent, url, fetch }) {
 
   if (borradoresRes.status === "fulfilled" && borradoresRes.value.ok) {
     const raw = await borradoresRes.value.json().catch(() => []);
-    if (Array.isArray(raw)) {
-      raw.forEach(attachSafeCuerpo);
-      borradores = raw;
-    }
+    if (Array.isArray(raw)) borradores = raw;
   } else if (borradoresRes.status === "fulfilled") {
     const body = await borradoresRes.value.json().catch(() => ({}));
     loadError = mensajeError(body, `Error ${borradoresRes.value.status}`);
@@ -120,6 +117,6 @@ export async function load({ cookies, parent, url, fetch }) {
     plantillas,
     loadError,
     initialEstado: estadoFilter,
-    // token y tenant NO se exponen: las llamadas cliente usan /borradores/api/* (D-05)
+    // token y tenant NO se exponen: las llamadas cliente van por el BFF (D-05)
   };
 }

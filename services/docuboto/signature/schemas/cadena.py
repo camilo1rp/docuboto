@@ -14,9 +14,16 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from docuboto.config import signature as settings
 from signature.core.constants import (
@@ -218,9 +225,14 @@ class VistoBuenoRequest(BaseModel):
 
 
 class RechazoRequest(BaseModel):
-    """Rejection with a mandatory reason (motivo)."""
+    """Rejection with a mandatory reason (motivo).
 
-    motivo: str = Field(..., min_length=1)
+    Rechazar detiene el trámite de otros, y el motivo es lo que queda para
+    explicarlo: uno hecho solo de espacios es un motivo vacío. Se recorta antes
+    de medir. Antes lo hacía únicamente el proxy de la pantalla de firmas.
+    """
+
+    motivo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class FirmarRequest(BaseModel):

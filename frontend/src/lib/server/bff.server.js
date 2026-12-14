@@ -97,6 +97,15 @@ export function resolverRuta(metodo, pathname) {
 }
 
 /**
+ * Rutas que necesitan más que el plazo por defecto de `fetchTimeout.js` (30 s
+ * hasta las cabeceras). Extraer campos espera al proveedor hasta
+ * `PLAZO_EXTRACT_S` = 90 s (`knowledge/clients/ppi.py`); con 30 s el proxy
+ * cortaba antes y el error real del proveedor no llegaba nunca.
+ * @type {ReadonlyMap<string, number>}
+ */
+const PLAZOS_LARGOS = new Map([["POST /api/v1/knowledge/ingesta/extract", 95_000]]);
+
+/**
  * @param {number} status
  * @param {string} error
  * @param {string} detail
@@ -123,6 +132,16 @@ export async function reenviar({ request, url, locals }) {
 
   // DELETE también lleva cuerpo a veces (revocar el TOTP con su código de step-up).
   const conCuerpo = request.method !== "GET" && request.body !== null;
+  // Con `signal` propio el envoltorio global no pone el suyo. Igual que él,
+  // el plazo cubre la espera de cabeceras, no la descarga del cuerpo.
+  const plazo = PLAZOS_LARGOS.get(`${fila.metodo} ${fila.ruta}`);
+  const control = plazo ? new AbortController() : null;
+  const temporizador = control
+    ? setTimeout(
+        () => control.abort(new DOMException(`Sin respuesta en ${plazo} ms`, "TimeoutError")),
+        plazo,
+      )
+    : undefined;
   let respuesta;
   try {
     respuesta = await fetch(`${API_BASE}${url.pathname}${url.search}`, {
@@ -132,6 +151,7 @@ export async function reenviar({ request, url, locals }) {
       // @ts-expect-error — `duplex` es obligatorio en Node para un cuerpo en flujo.
       duplex: conCuerpo ? "half" : undefined,
       redirect: "manual",
+      ...(control ? { signal: control.signal } : {}),
     });
   } catch (err) {
     const nombre = /** @type {any} */ (err)?.name ?? /** @type {any} */ (err)?.cause?.name;
@@ -139,6 +159,8 @@ export async function reenviar({ request, url, locals }) {
       return problema(504, "app_timeout", "El servidor tardó demasiado en responder.");
     }
     return problema(502, "app_unavailable", "No se pudo contactar al servidor. Intente de nuevo.");
+  } finally {
+    clearTimeout(temporizador);
   }
 
   const salida = new Headers();

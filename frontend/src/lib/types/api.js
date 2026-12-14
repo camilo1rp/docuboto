@@ -344,10 +344,11 @@
  */
 
 /**
- * Cuerpo para firma en lote.
+ * Cuerpo para firma en lote (`LoteRequest`): un ítem por solicitud, cada uno
+ * con su propio segundo factor si lo lleva.
  *
  * @typedef {object} SignatureBatchBody
- * @property {string[]} solicitud_ids  — UUIDs de las solicitudes a firmar
+ * @property {{solicitud_id: string, challenge_id?: string, otp?: string, totp_code?: string}[]} items
  */
 
 /**

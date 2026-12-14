@@ -31,6 +31,7 @@ from document.core.causales_reserva import POR_CLASIFICAR
 from document.core.combinacion import SEGUNDA_PASADA, combinar, desconocidos, marcadores
 from document.core.datos_minimos import exigir_o_422
 from document.core.dependencias import normalizar_dependencia
+from document.core.html_sanitizer import sanitize_html
 from document.repositories.borrador_repository import BorradorRepository
 from document.schemas.borrador import (
     BorradorCreate,
@@ -298,7 +299,9 @@ class BorradorService:
             resultado = combinar(pl["cuerpo"], contexto)
             faltantes = resultado.faltantes
             if cuerpo is None:
-                cuerpo = resultado.texto
+                # El cuerpo que pone el servidor se sanea igual que el que manda
+                # el cliente (`BorradorCreate`): lleva datos de terceros dentro.
+                cuerpo = sanitize_html(resultado.texto) or None
 
         # Destino por CÓDIGO (ADR-032). El nombre que se guarda lo pone el catálogo;
         # un nombre ambiguo (alias) es 422, no «el de menor código». Un nombre que no

@@ -118,6 +118,19 @@ class TransferenciaActaFirmaInfo(BaseModel):
     advertencias: list[str] = Field(default_factory=list)
 
 
+# Mínimo del fundamento de un acto de excepción de firma, contado SIN los blancos de los
+# extremos: `min_length` mide la cadena tal como llega, y «x» seguida de diecinueve espacios
+# lo pasaría con una constancia vacía de contenido.
+_FUNDAMENTO_MIN = 20
+
+
+def _fundamento_minimo(v: str) -> str:
+    v = v.strip()
+    if len(v) < _FUNDAMENTO_MIN:
+        raise ValueError(f"el fundamento debe tener al menos {_FUNDAMENTO_MIN} caracteres")
+    return v
+
+
 class FirmaInobtenibleRequest(BaseModel):
     """Body de `POST /transferencias/{id}/acta/firma-inobtenible` (AREA-07-10): acto
     administrativo que declara que UNA parte del acta no puede firmar. La parte (su
@@ -146,10 +159,7 @@ class FirmaInobtenibleRequest(BaseModel):
     @field_validator("fundamento")
     @classmethod
     def _no_solo_blancos(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("no puede estar vacío")
-        return v
+        return _fundamento_minimo(v)
 
 
 class RevocarFirmaInobtenibleRequest(BaseModel):
@@ -171,10 +181,7 @@ class RevocarFirmaInobtenibleRequest(BaseModel):
     @field_validator("fundamento")
     @classmethod
     def _no_solo_blancos(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("no puede estar vacío")
-        return v
+        return _fundamento_minimo(v)
 
 
 class TransferenciaActaFirmaExcepcion(BaseModel):

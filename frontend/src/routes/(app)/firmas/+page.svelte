@@ -14,7 +14,7 @@
 
   Criterios de hecho:
     - Listar solicitudes de firma pendientes del usuario autenticado (paginado).
-    - Selección múltiple + firma en lote vía /firmas/api/batch.
+    - Selección múltiple + firma en lote vía /api/v1/signature/batch.
     - Ver detalle de la cadena en un Drawer (turnos con estado, turno activo resaltado).
     - Firmar turno activo desde el Drawer.
     - Rechazar (con motivo obligatorio) desde Modal (drawer se cierra primero, no apilar).
@@ -26,8 +26,8 @@
     El backend re-valida; la UI solo filtra visibilidad.
 
   D-05 — access_token NUNCA en cliente:
-    Todas las llamadas van a /firmas/api[/id/accion] que leen locals.accessToken
-    en el servidor. El token nunca llega al JS del cliente.
+    Las llamadas van a /api/v1/… por el proxy BFF único (ADR-056), que pone el
+    token de la sesión en el servidor. El token nunca llega al JS del cliente.
 -->
 <script>
   import { onMount, tick } from "svelte";
@@ -116,8 +116,8 @@
   /**
    * Abre la previsualización del borrador en una pestaña nueva.
    *
-   * Reutiliza el proxy de `/borradores` en vez de abrir un camino propio: la
-   * previsualización no persiste nada y ya está gateada por clearance en el
+   * Reutiliza la previsualización de `/borradores` en vez de abrir un camino
+   * propio: no persiste nada y ya está gateada por clearance en el
    * servidor, así que el revisor no ve nada que no pudiera ver de todos modos.
    *
    * Límite declarado: el endpoint exige `PERM_RADI`. Un revisor que solo tenga
@@ -130,9 +130,10 @@
     viendoDocumento = true;
     verDocumentoError = "";
     try {
-      const res = await fetch(`/borradores/api/${selectedDetail.objeto_id}/previsualizar`, {
-        method: "POST",
-      });
+      const res = await fetch(
+        `/api/v1/borradores/${encodeURIComponent(selectedDetail.objeto_id)}/previsualizar`,
+        { method: "POST" },
+      );
       if (res.status === 403) {
         throw new Error(
           "No tienes permiso para ver este documento. Pide acceso de radicación " +
@@ -182,10 +183,14 @@
     modalConfirmBatch = false;
     batchLoading = true;
     try {
-      const res = await fetch("/firmas/api/batch", {
+      // Un ítem por solicitud (`LoteRequest`). Sin segundo factor por ítem: la
+      // que lo exija vuelve como «omitido» con su motivo, no aborta el lote.
+      const res = await fetch("/api/v1/signature/batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ solicitud_ids: Array.from(selectedIds) }),
+        body: JSON.stringify({
+          items: Array.from(selectedIds, (solicitud_id) => ({ solicitud_id })),
+        }),
       });
       const result = await res.json();
 
@@ -246,7 +251,9 @@
     selectedDetail = null;
     detailLoading = true;
     try {
-      const res = await fetch(`/firmas/api/${encodeURIComponent(item.solicitud_id)}`);
+      const res = await fetch(
+        `/api/v1/signature/requests/${encodeURIComponent(item.solicitud_id)}`,
+      );
       const detail = await res.json();
       if (res.ok) {
         selectedDetail = detail;
@@ -372,7 +379,7 @@
     rejectLoading = true;
     try {
       const res = await fetch(
-        `/firmas/api/${encodeURIComponent(selectedDetail.solicitud_id)}/reject`,
+        `/api/v1/signature/requests/${encodeURIComponent(selectedDetail.solicitud_id)}/reject`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -420,7 +427,7 @@
     voboLoading = true;
     try {
       const res = await fetch(
-        `/firmas/api/${encodeURIComponent(selectedDetail.solicitud_id)}/vobo`,
+        `/api/v1/signature/requests/${encodeURIComponent(selectedDetail.solicitud_id)}/vobo`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -484,10 +491,11 @@
         size: String(pageSize),
       });
 
-      const res = await fetch(`/firmas/api?${params}`);
+      const res = await fetch(`/api/v1/signature/pending?${params}`);
       const result = await res.json();
       if (!res.ok) throw result;
-      pendientes = result.pendientes ?? [];
+      // `PendientesResponse`: {items, total, page, size}.
+      pendientes = result.items ?? [];
       total = result.total ?? 0;
       // Limpiar selección al cambiar de página o refrescar
       selectedIds = new Set();

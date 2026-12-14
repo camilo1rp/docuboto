@@ -87,9 +87,9 @@ def _optional_user(request: Request) -> uuid.UUID | None:
     # cualquier autenticado de la entidad subía archivos al almacén, con el
     # coste y la superficie que eso abre.
     #
-    # `PERM_RADI` es el permiso, no uno inventado: el único consumidor es el
-    # flujo de radicación (`frontend/src/routes/(app)/radicar/api/storage`), que
-    # sube el anexo antes de radicar. Quien radica ya tiene este permiso, así que
+    # `PERM_RADI` es el permiso, no uno inventado: el consumidor es el flujo de
+    # radicación (`/radicar`, y el acuse de `/envios`), que sube el anexo antes
+    # de radicar. Quien radica ya tiene este permiso, así que
     # el gate **no deja fuera a nadie que hoy trabaje** — que es la comprobación
     # que hay que hacer antes de encender un control que estaba apagado.
     #

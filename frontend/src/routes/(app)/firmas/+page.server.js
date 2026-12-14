@@ -17,7 +17,7 @@
  *   - Permiso requerido en el backend: PERM_FIRMA.
  *
  * D-05: el access_token NO se expone en $page.data. Las llamadas client-side
- * usan /firmas/api[/id/accion] que leen locals.accessToken en el servidor.
+ * van a /api/v1/… por el proxy BFF único (ADR-056).
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
@@ -71,6 +71,6 @@ export async function load({ cookies, parent, url }) {
     total,
     loadError,
     initialFilters: { page },
-    // token y tenant NO se exponen: las llamadas cliente usan /firmas/api (D-05)
+    // token y tenant NO se exponen: las llamadas cliente van por el BFF (D-05)
   };
 }

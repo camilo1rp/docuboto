@@ -65,9 +65,9 @@
     aplicarExtracto,
     extractoSeReintenta,
   } from "$lib/utils/extractFields.js";
-  // Las llamadas al gateway (subida de archivos, creación de radicado, plantillas)
-  // se realizan a través de los endpoints locales /radicar/api/* que leen la
-  // cookie httpOnly en el servidor — el token nunca alcanza el JS del cliente (D-05).
+  // Las llamadas a la app (subida de archivos, creación de radicado, plantillas)
+  // van a /api/v1/* por el proxy BFF único, que lee la cookie httpOnly en el
+  // servidor — el token nunca alcanza el JS del cliente (D-05, ADR-056).
 
   /** @type {{ user: any, dependencias: any[], trdSeries: any[], tiposDocumentales: any[] }} */
   export let data;
@@ -314,7 +314,6 @@
   ];
 
   // Cuando cambia el tipo documental, cargamos la plantilla de metadatos.
-  // Usa el endpoint local /radicar/api/templates que lee la cookie httpOnly en el servidor.
   /**
    * El actor PRINCIPAL alimenta `sender_name`/`sender_entity`.
    *
@@ -374,7 +373,7 @@
     try {
       const params = new URLSearchParams();
       params.set("tipo_documental", tipo);
-      const res = await fetch(`/radicar/api/templates?${params}`);
+      const res = await fetch(`/api/v1/metadata/templates?${params}`);
       /** @type {any[]} */
       const templates = await res.json();
       if (!res.ok) throw templates;
@@ -414,7 +413,7 @@
     detenerPoll();
     if (!ref) return;
     try {
-      await fetch(`/radicar/api/ingesta/${encodeURIComponent(ref)}`, { method: "DELETE" });
+      await fetch(`/api/v1/knowledge/ingesta/${encodeURIComponent(ref)}`, { method: "DELETE" });
     } catch {
       // El stub puede quedar; el usuario ya salió de esta preparación.
     }
@@ -482,11 +481,11 @@
     try {
       const form = new FormData();
       form.append("file", entryFile);
-      const up = await fetch("/radicar/api/storage", { method: "POST", body: form });
+      const up = await fetch("/api/v1/storage/upload", { method: "POST", body: form });
       const stored = await up.json();
       if (!up.ok) throw stored;
       entryFileId = stored.id;
-      const ing = await fetch("/radicar/api/ingesta", {
+      const ing = await fetch("/api/v1/knowledge/ingesta", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ file_id: stored.id }),
@@ -510,7 +509,7 @@
   async function consultarEstado() {
     if (!fileRef) return;
     try {
-      const res = await fetch(`/radicar/api/ingesta/${encodeURIComponent(fileRef)}`);
+      const res = await fetch(`/api/v1/knowledge/ingesta/${encodeURIComponent(fileRef)}`);
       const body = await res.json();
       if (!res.ok) throw body;
       ingestState = body.ingest_state ?? ingestState;
@@ -559,11 +558,11 @@
       currentStep = STEP_TIPO;
     } catch (err) {
       const codigo = codigoError(err);
-      // El plazo agotado ya trae su mensaje del proxy (`extract_timeout`).
-      // `proveedor` es como el router traduce el plazo del proveedor cuando
-      // responde antes que el proxy; ambos significan lo mismo para quien espera.
+      // `app_timeout` es el plazo agotado según el proxy BFF; `proveedor`, como
+      // el router traduce el plazo del proveedor cuando responde antes. Ambos
+      // significan lo mismo para quien espera.
       ingestError =
-        codigo === "extract_timeout" || codigo === "proveedor"
+        codigo === "app_timeout" || codigo === "proveedor"
           ? "La extracción tardó demasiado. Vuelve a extraer o llena el formulario."
           : mensajeError(err, "No se pudieron extraer los datos");
       ponerAnexoIngerido();
@@ -585,7 +584,7 @@
     let ultimo = { error: "connection_error" };
     const limite = Date.now() + EXTRACT_PLAZO_TOTAL_MS;
     for (let intento = 1; intento <= EXTRACT_INTENTOS; intento++) {
-      const res = await fetch("/radicar/api/ingesta/extract", {
+      const res = await fetch("/api/v1/knowledge/ingesta/extract", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ external_ref: ref, fields }),
@@ -698,8 +697,7 @@
     anexos = anexos.filter((a) => a.id !== id);
   }
 
-  // Subida de todos los anexos pendientes al storage-service.
-  // Usa el endpoint local /radicar/api/storage que inyecta el token + userId desde el servidor.
+  // Subida de todos los anexos pendientes al almacén de la app.
   async function uploadPendingAnexos() {
     const pending = anexos.filter((a) => !a.uploaded && !a.uploading);
     if (!pending.length) return;
@@ -711,7 +709,7 @@
         try {
           const form = new FormData();
           form.append("file", item.file);
-          const res = await fetch("/radicar/api/storage", { method: "POST", body: form });
+          const res = await fetch("/api/v1/storage/upload", { method: "POST", body: form });
           const fileResponse = await res.json();
           if (!res.ok) throw fileResponse;
           anexos = anexos.map((a) =>
@@ -855,8 +853,8 @@
     };
 
     try {
-      // Usa el endpoint local /radicar/api/documents que inyecta el token desde el servidor.
-      const res = await fetch("/radicar/api/documents", {
+      // La app sanea el cuerpo rico de una Salida/Interno al crear (T-12b).
+      const res = await fetch("/api/v1/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -1313,7 +1311,6 @@
                    Patrón A) — el chip propone, nunca aplica solo (regla dura #2). -->
               {#if $puedeConsultarConocimiento}
                 <TrdSuggestChips
-                  endpoint="/radicar/api/rag/antecedentes"
                   query={subject}
                   on:apply={(e) => {
                     docClass = e.detail.docClass;

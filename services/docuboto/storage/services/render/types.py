@@ -54,9 +54,9 @@ class RenderResult:
 class DocumentRenderer(Protocol):
     """Renderizador best-effort: NUNCA lanza, siempre devuelve un `RenderResult`.
 
-    Recibe el cuerpo HTML **ya combinado y ya saneado** —la combinación es de
-    document-service y el saneo del proxy BFF— más el contexto de página
-    (membrete, pie, número). Este servicio pinta; no decide qué dice el
+    Recibe el cuerpo HTML **ya combinado y ya saneado** —las dos cosas las hace
+    document-service (`document.core.html_sanitizer`)— más el contexto de
+    página (membrete, pie, número). Este servicio pinta; no decide qué dice el
     documento.
     """
 
