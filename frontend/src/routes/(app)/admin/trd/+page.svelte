@@ -132,16 +132,6 @@
     { value: "digitize", label: "Digitalizar" },
     { value: "select", label: "Seleccionar" },
   ];
-  const PDFA_PROFILES = [
-    { value: "1a", label: "PDF/A-1a" },
-    { value: "1b", label: "PDF/A-1b" },
-    { value: "2a", label: "PDF/A-2a" },
-    { value: "2b", label: "PDF/A-2b" },
-    { value: "2u", label: "PDF/A-2u" },
-    { value: "3a", label: "PDF/A-3a" },
-    { value: "3b", label: "PDF/A-3b" },
-    { value: "3u", label: "PDF/A-3u" },
-  ];
 
   // ---------------------------------------------------------------------------
   // Pestañas
@@ -360,7 +350,6 @@
   let sArchivoCentral = "";
   /** @type {number[]} */
   let sProductoras = [];
-  let sPdfaProfile = "";
   let sCodeError = "";
   let sNameError = "";
   let sFasesError = "";
@@ -395,7 +384,6 @@
     sArchivoGestion = "";
     sArchivoCentral = "";
     sProductoras = [];
-    sPdfaProfile = "";
     sCodeError = "";
     sNameError = "";
     sFasesError = "";
@@ -431,7 +419,6 @@
           archivo_central_years: Number(sArchivoCentral),
           // Solo series raíz: una subserie hereda la productora de su serie.
           ...(sParentId ? {} : { dependencias_productoras: sProductoras }),
-          pdfa_profile: sPdfaProfile || null,
         }),
       });
       const resData = await res.json();
@@ -457,7 +444,6 @@
   let eProductoras = [];
   let eFasesError = "";
   let eDisposition = "";
-  let ePdfaProfile = "";
 
   function openSerieEdit(serie) {
     serieEditTarget = serie;
@@ -470,7 +456,6 @@
     eProductoras = (serie.dependencias_productoras ?? []).map((d) => Number(d.dependencia_codigo));
     eFasesError = "";
     eDisposition = serie.disposition ?? "E";
-    ePdfaProfile = serie.pdfa_profile ?? "";
     serieEditOpen = true;
   }
 
@@ -490,7 +475,6 @@
           archivo_central_years: Number(eArchivoCentral),
           ...(serieEditTarget.parent_id ? {} : { dependencias_productoras: eProductoras }),
           disposition: eDisposition,
-          pdfa_profile: ePdfaProfile || null,
         }),
       });
       const resData = await res.json();
@@ -927,15 +911,6 @@
           {:else}
             <p class="trd-form__hint">Una subserie hereda la dependencia productora de su serie.</p>
           {/if}
-          <FormField
-            id="serie-pdfa"
-            label="Perfil PDF/A (opcional)"
-            type="select"
-            bind:value={sPdfaProfile}
-            options={PDFA_PROFILES}
-            placeholder="— usar el default global —"
-            hint="Perfil PDF/A de referencia para esta serie (E10)."
-          />
         </form>
       </svelte:fragment>
       <svelte:fragment slot="create-footer">
@@ -991,14 +966,6 @@
             type="select"
             bind:value={eDisposition}
             options={DISPOSICIONES}
-          />
-          <FormField
-            id="serie-edit-pdfa"
-            label="Perfil PDF/A"
-            type="select"
-            bind:value={ePdfaProfile}
-            options={PDFA_PROFILES}
-            placeholder="— usar el default global —"
           />
         </form>
       </svelte:fragment>

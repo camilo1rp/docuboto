@@ -22,9 +22,9 @@
     - GET /expedientes/indices/pendientes-firma (archive-service) —
       visibilidad operacional de índices sin sellar XAdES, con reintento
       manual POST /expedientes/{id}/indice/firmar.
-
-  Los sellos del almacén (ADR-050) los pide el sistema al cerrar o al
-  recibir; esta pantalla todavía no los muestra.
+    - GET /seals, /seals/summary, /seals/requests y sus reintentos
+      (ADR-050, USUA_PERM_ADMIN nivel 3) — el archivo sellado en la nube:
+      peticiones que no se registraron y sellos aún pendientes.
 
   RBAC: lectura con USUA_PERM_EXPEDIENTE (mismo gate que el backend);
   reintento de sellado con USUA_PERM_EXPEDIENTE + PERM_FIRMA (backend exige
@@ -38,6 +38,7 @@
   import { notifySuccess, notifyError } from "$lib/stores/notifications.js";
 
   import SellosArchivo from "$lib/components/features/preservacion/SellosArchivo.svelte";
+  import ArchivoSellado from "$lib/components/features/preservacion/ArchivoSellado.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -83,7 +84,10 @@
     { id: "firma", label: "Índices pendientes de firma", icon: "fa-file-signature" },
   ];
   const TAB_SELLOS = { id: "sellos", label: "Sellos de archivo", icon: "fa-stamp" };
-  $: TABS = veSellos ? [...TABS_BASE, TAB_SELLOS] : TABS_BASE;
+  // Archivo sellado (ADR-050): mismo nivel que los sellos de archivo.
+  $: veSellado = ($permissionLevels["USUA_PERM_ADMIN"] ?? 0) >= 3 && data.archivoSellado != null;
+  const TAB_SELLADO = { id: "sellado", label: "Archivo sellado", icon: "fa-vault" };
+  $: TABS = [...TABS_BASE, ...(veSellado ? [TAB_SELLADO] : []), ...(veSellos ? [TAB_SELLOS] : [])];
   let activeTab = "plan";
 
   function handleTabKeydown(e, tabId) {
@@ -537,6 +541,22 @@
         {/if}
       </Card>
     </div>
+
+    {#if veSellado}
+      <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
+      <div
+        id="prsv-panel-sellado"
+        role="tabpanel"
+        aria-labelledby="prsv-tab-sellado"
+        hidden={activeTab !== "sellado"}
+        tabindex="0"
+        class="prsv-panel"
+      >
+        <Card>
+          <ArchivoSellado inicial={data.archivoSellado} />
+        </Card>
+      </div>
+    {/if}
 
     {#if veSellos}
       <!-- svelte-ignore a11y-no-noninteractive-tabindex -->

@@ -192,7 +192,6 @@ def make_trd_serie_record(
     archivo_central_years: int | None = 5,
     version: int = 1,
     valid_from=None,
-    pdfa_profile: str | None = None,
     # ADR-025 (Increment 1): default 'migrada' -- la MAYORÍA de los tests
     # existentes asumen una serie ya "usable" (gobierna un cierre) sin ejercer
     # el circuito de convalidación; espejo del backfill de la migración 037.
@@ -227,7 +226,6 @@ def make_trd_serie_record(
         "archivo_central_years": archivo_central_years,
         "version": version,
         "valid_from": valid_from or NOW.date(),
-        "pdfa_profile": pdfa_profile,
         "estado": estado,
         "valid_to": valid_to,
         "acto_administrativo": acto_administrativo,
@@ -263,7 +261,6 @@ def make_tvd_agrupacion_record(
     archivo_central_years: int | None = 10,
     version: int = 1,
     valid_from=None,
-    pdfa_profile: str | None = None,
     estado: str = "borrador",
     valid_to=None,
     acto_administrativo: str | None = None,
@@ -300,7 +297,6 @@ def make_tvd_agrupacion_record(
         archivo_central_years=archivo_central_years,
         version=version,
         valid_from=valid_from,
-        pdfa_profile=pdfa_profile,
         estado=estado,
         valid_to=valid_to,
         acto_administrativo=acto_administrativo,

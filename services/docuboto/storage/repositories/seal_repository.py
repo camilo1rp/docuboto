@@ -217,6 +217,63 @@ class SealRepository:
             expediente_id,
         )
 
+    # ── consulta de administración (ADR-050 PR 2b-3) ────────────────────────
+
+    #: Columnas de la lista: la cabecera del sello y cuántos de sus objetos ya
+    #: están bajo retención. Sin metadatos ni nombres de archivo: la lista es
+    #: de estado, no de contenido.
+    _LIST_COLS = (
+        "s.id, s.event, s.owner_type, s.owner_id, s.expediente_id, s.status, "
+        "s.retain_until, s.deferred_reason, s.legal_hold, s.attempts, s.next_attempt_at, "
+        "s.last_error, s.created_at, s.sealed_at, s.renewed_at, "
+        "(SELECT count(*) FROM seal_object o WHERE o.seal_id = s.id) AS objects_total, "
+        "(SELECT count(*) FROM seal_object o WHERE o.seal_id = s.id "
+        "AND o.sealed_at IS NOT NULL) AS objects_sealed"
+    )
+
+    async def list_admin(
+        self, *, status: str | None, limit: int, offset: int
+    ) -> tuple[list[asyncpg.Record], int]:
+        """Sellos de la entidad, los pendientes más antiguos primero y luego los más
+        recientes sellados. ``status`` ``None`` = todos. Devuelve ``(filas, total)``
+        con el total del MISMO filtro."""
+        filtro = "($1::text IS NULL OR s.status = $1)"
+        filas = await self._conn.fetch(
+            f"SELECT {self._LIST_COLS} FROM seal s WHERE {filtro} "
+            "ORDER BY (s.status = 'pending') DESC, "
+            "CASE WHEN s.status = 'pending' THEN s.created_at END ASC, "
+            "s.sealed_at DESC NULLS LAST, s.id "
+            "LIMIT $2 OFFSET $3",
+            status,
+            limit,
+            offset,
+        )
+        total = await self._conn.fetchval(f"SELECT count(*) FROM seal s WHERE {filtro}", status)
+        return list(filas), int(total or 0)
+
+    async def summary(self) -> asyncpg.Record:
+        """Recuento por estado: lo que la pantalla de sellos pinta arriba."""
+        return await self._conn.fetchrow(
+            "SELECT count(*) FILTER (WHERE status = 'pending') AS pending, "
+            "count(*) FILTER (WHERE status = 'pending' AND attempts > 0) AS pending_failing, "
+            "count(*) FILTER (WHERE status = 'sealed') AS sealed, "
+            "count(*) FILTER (WHERE legal_hold) AS legal_hold, "
+            "min(created_at) FILTER (WHERE status = 'pending') AS oldest_pending_at "
+            "FROM seal"
+        )
+
+    async def schedule_now(self, seal_id: uuid.UUID) -> asyncpg.Record | None:
+        """Adelanta el siguiente intento de un sello pendiente a ahora: el bucle
+        ``seal-pending`` lo toma en su próxima pasada. No toca ``attempts`` (el
+        backoff sigue contando) ni procesa aquí: el bucle es el único que sella,
+        así dos manos nunca firman dos manifiestos del mismo sello. ``None`` si no
+        existe o ya está sellado."""
+        return await self._conn.fetchrow(
+            "UPDATE seal SET next_attempt_at = now() WHERE id = $1 AND status = 'pending' "
+            "RETURNING id, event, owner_type, owner_id, attempts, last_error",
+            seal_id,
+        )
+
     async def sealed_objects(self) -> list[asyncpg.Record]:
         """Cada blob sellado una vez (para la verificación de fixity)."""
         return await self._conn.fetch(

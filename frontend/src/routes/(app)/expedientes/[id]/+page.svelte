@@ -51,6 +51,7 @@
   import DisposicionExpedienteDrawer from "$lib/components/features/disposicion/DisposicionExpedienteDrawer.svelte";
   import PublicacionExpedienteDrawer from "$lib/components/features/publicacion/PublicacionExpedienteDrawer.svelte";
   import RetencionesLegalesPanel from "$lib/components/features/expedientes/RetencionesLegalesPanel.svelte";
+  import SellosExpediente from "$lib/components/features/preservacion/SellosExpediente.svelte";
   import AdvertenciasVerificacion from "$lib/components/features/firmas/AdvertenciasVerificacion.svelte";
 
   import { permissions, permissionLevels } from "$lib/stores/auth.js";
@@ -553,12 +554,12 @@
   // ---------------------------------------------------------------------------
   // Crítico 1 (revisión UX): la faceta lleva su PROPIO {status, errorMsg}; la
   // plantilla elige "no se pudo cargar" vs. "está vacío" según su promesa, nunca
-  // derivado de un `catch` compartido. El sello del cierre (ADR-050) tendrá su
-  // propio panel.
+  // derivado de un `catch` compartido. Los sellos (ADR-050) llevan el suyo.
   let preservacionState = {
     status: "idle", // idle|loading|loaded — solo gatilla loadPreservacion() una vez
     desactivada: false,
     eventos: { status: "idle", items: [], errorMsg: null },
+    sellos: { status: "idle", items: [], errorMsg: null },
   };
 
   async function loadPreservacion() {
@@ -567,12 +568,18 @@
       status: "loading",
       desactivada: false,
       eventos: { status: "loading", items: [], errorMsg: null },
+      sellos: { status: "loading", items: [], errorMsg: null },
     };
     // AREA-12-04: el estado de INSTANCIA. Solo `enabled === false` lo apaga: si
     // la consulta falla o no responde con ese campo, no se inventa «desactivada».
-    const [estadoRes, eventosRes] = await Promise.allSettled([
+    const [estadoRes, eventosRes, sellosRes] = await Promise.allSettled([
       fetch("/expedientes/api/preservacion-estado").then((r) => (r.ok ? r.json() : null)),
       fetch(`/expedientes/${expediente.id}/api/preservacion-eventos`).then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw d;
+        return d;
+      }),
+      fetch(`/expedientes/${expediente.id}/api/seals`).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw d;
         return d;
@@ -595,6 +602,18 @@
                 eventosRes.reason,
                 "No se pudieron cargar los eventos de preservación.",
               ),
+            },
+      sellos:
+        sellosRes.status === "fulfilled"
+          ? {
+              status: sellosRes.value?.length ? "loaded" : "empty",
+              items: Array.isArray(sellosRes.value) ? sellosRes.value : [],
+              errorMsg: null,
+            }
+          : {
+              status: "error",
+              items: [],
+              errorMsg: mensajeError(sellosRes.reason, "No se pudieron cargar los sellos."),
             },
     };
   }
@@ -1863,6 +1882,18 @@
               />
             </Card>
           {/if}
+
+          <Card>
+            <h2 slot="header" class="op-card-title">
+              Sellos
+              <span class="exp-count-badge">
+                {preservacionState.sellos.status === "error"
+                  ? "—"
+                  : preservacionState.sellos.items.length}
+              </span>
+            </h2>
+            <SellosExpediente estado={preservacionState.sellos} />
+          </Card>
 
           <Card>
             <h2 slot="header" class="op-card-title">

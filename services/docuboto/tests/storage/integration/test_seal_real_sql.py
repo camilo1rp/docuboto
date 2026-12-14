@@ -587,3 +587,48 @@ async def test_sealed_files_distingue_sellado_pendiente_y_sin_sello(api_conn) ->
         pendiente,
     }
     assert await storage_api.sealed_files(tenant_slug=c.slug, file_ids=[]) == set()
+
+
+# ── La pantalla de sellos (ADR-050 PR 2b-3) ──────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_la_lista_de_administracion_pone_los_pendientes_primero_y_cuenta_igual(ctx) -> None:
+    repo = SealRepository(ctx.conn)
+    sellado = await _pedir(ctx, [SealArtifact(await _archivo(ctx.conn, ctx.slug, b"a"), "document")])
+    assert await SealService(ctx.conn, ctx.slug).process(sellado.seal_id) == "sealed"
+    pendiente = await _pedir(
+        ctx,
+        [SealArtifact(await _archivo(ctx.conn, ctx.slug, b"b"), "document")],
+        owner_id=str(uuid.uuid4()),
+    )
+    await repo.record_failure(pendiente.seal_id, "S3Error: sin credenciales")
+
+    filas, total = await repo.list_admin(status=None, limit=10, offset=0)
+    assert total == 2
+    assert [f["id"] for f in filas] == [pendiente.seal_id, sellado.seal_id]
+    assert (filas[0]["objects_total"], filas[0]["objects_sealed"]) == (1, 0)
+    assert filas[1]["objects_total"] == filas[1]["objects_sealed"] == 2  # + el manifiesto
+
+    solo, total_pend = await repo.list_admin(status="pending", limit=10, offset=0)
+    assert ([f["id"] for f in solo], total_pend) == ([pendiente.seal_id], 1)
+
+    resumen = await repo.summary()
+    assert (resumen["pending"], resumen["pending_failing"], resumen["sealed"]) == (1, 1, 1)
+    assert resumen["oldest_pending_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_reintentar_adelanta_el_turno_de_un_pendiente_y_no_toca_un_sellado(ctx) -> None:
+    repo = SealRepository(ctx.conn)
+    out = await _pedir(ctx, [SealArtifact(await _archivo(ctx.conn, ctx.slug, b"c"), "document")])
+    await repo.record_failure(out.seal_id, "boom")  # el backoff lo aparta
+    assert await repo.claim_due(10) == []
+
+    fila = await repo.schedule_now(out.seal_id)
+    assert fila is not None and fila["attempts"] == 1, "el backoff sigue contando"
+    assert await repo.claim_due(10) == [out.seal_id]
+
+    assert await SealService(ctx.conn, ctx.slug).process(out.seal_id) == "sealed"
+    assert await repo.schedule_now(out.seal_id) is None
+    assert await repo.schedule_now(uuid.uuid4()) is None

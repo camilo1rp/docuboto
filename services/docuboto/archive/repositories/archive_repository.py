@@ -733,7 +733,6 @@ class ArchiveRepository:
         archivo_gestion_years: int,
         archivo_central_years: int,
         parent_id: uuid.UUID | None = None,
-        pdfa_profile: str | None = None,
     ) -> TrdSerie:
         await self._set_search_path()
         # C-4/C6: las dos fases son la ÚNICA fuente de la retención (el CHECK
@@ -743,9 +742,9 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 code, name, description,
                 disposition, parent_id, archivo_gestion_years, archivo_central_years,
-                pdfa_profile, valid_from
+                valid_from
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date)
             RETURNING *
             """,
             code,
@@ -755,7 +754,6 @@ class ArchiveRepository:
             parent_id,
             archivo_gestion_years,
             archivo_central_years,
-            pdfa_profile,
             local_today(),
         )
         return _row_to_trd_serie(row)
@@ -933,7 +931,6 @@ class ArchiveRepository:
         fecha_extrema_final: date,
         justificacion_valoracion: str,
         archivo_central_years: int,
-        pdfa_profile: str | None,
     ) -> TrdSerie:
         """`POST /api/v1/tvd` (ADR-026, Increment 1). `tipo_instrumento='TVD'`
         fijo -- nunca tomado del payload (fijado por el router/servicio, no
@@ -947,10 +944,10 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 tipo_instrumento, code, name, description,
                 disposition, parent_id, archivo_central_years,
-                pdfa_profile, fondo_nombre, fecha_extrema_inicial,
+                fondo_nombre, fecha_extrema_inicial,
                 fecha_extrema_final, justificacion_valoracion, valid_from
             )
-            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::date)
+            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date)
             RETURNING *
             """,
             code,
@@ -959,7 +956,6 @@ class ArchiveRepository:
             disposition,
             parent_id,
             archivo_central_years,
-            pdfa_profile,
             fondo_nombre,
             fecha_extrema_inicial,
             fecha_extrema_final,
@@ -984,7 +980,6 @@ class ArchiveRepository:
         fecha_extrema_final: date,
         justificacion_valoracion: str,
         archivo_central_years: int,
-        pdfa_profile: str | None,
     ) -> TrdSerie:
         """Gemela de `create_trd_serie_version` (D1: fila NUEVA, nunca
         `UPDATE` de la vigente). `archivo_gestion_years` NULL, mismo motivo
@@ -995,10 +990,10 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 tipo_instrumento, code, name, description,
                 disposition, parent_id, archivo_central_years,
-                pdfa_profile, version, supersede_a, created_by, fondo_nombre,
+                version, supersede_a, created_by, fondo_nombre,
                 fecha_extrema_inicial, fecha_extrema_final, justificacion_valoracion, valid_from
             )
-            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::date)
+            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::date)
             RETURNING *
             """,
             code,
@@ -1007,7 +1002,6 @@ class ArchiveRepository:
             disposition,
             parent_id,
             archivo_central_years,
-            pdfa_profile,
             version,
             supersede_a,
             created_by,
@@ -1027,7 +1021,6 @@ class ArchiveRepository:
         description: str | None,
         archivo_central_years: int | None,
         disposition: str | None,
-        pdfa_profile: str | None,
         fondo_nombre: str | None,
         fecha_extrema_inicial: date | None,
         fecha_extrema_final: date | None,
@@ -1035,9 +1028,8 @@ class ArchiveRepository:
     ) -> TrdSerie | None:
         """`PATCH /api/v1/tvd/{id}` (ADR-026): gemela de `update_trd_serie`,
         campos propios de TVD además de los compartidos. Igual que la TRD,
-        solo llamable por el servicio sobre `borrador` (o `pdfa_profile` en
-        cualquier estado) -- el trigger append-only es el cinturón de
-        seguridad de motor."""
+        solo llamable por el servicio sobre `borrador` -- el trigger
+        append-only es el cinturón de seguridad de motor."""
         await self._set_search_path()
 
         assignments: list[str] = []
@@ -1058,8 +1050,6 @@ class ArchiveRepository:
             _add("archivo_central_years", archivo_central_years)
         if disposition is not None:
             _add("disposition", disposition)
-        if pdfa_profile is not None:
-            _add("pdfa_profile", pdfa_profile)
         if fondo_nombre is not None:
             _add("fondo_nombre", fondo_nombre)
         if fecha_extrema_inicial is not None:
@@ -1154,7 +1144,6 @@ class ArchiveRepository:
         parent_id: uuid.UUID | None,
         archivo_gestion_years: int,
         archivo_central_years: int,
-        pdfa_profile: str | None,
     ) -> TrdSerie:
         """Inserta la versión N+1 como fila NUEVA (ADR-025 D1): nunca un
         `UPDATE` de la fila vigente. `estado` no se especifica -- cae al
@@ -1165,9 +1154,9 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 code, name, description,
                 disposition, parent_id, archivo_gestion_years, archivo_central_years,
-                pdfa_profile, version, supersede_a, created_by, valid_from
+                version, supersede_a, created_by, valid_from
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::date)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date)
             RETURNING *
             """,
             code,
@@ -1177,7 +1166,6 @@ class ArchiveRepository:
             parent_id,
             archivo_gestion_years,
             archivo_central_years,
-            pdfa_profile,
             version,
             supersede_a,
             created_by,
@@ -1192,12 +1180,11 @@ class ArchiveRepository:
         name: str | None,
         description: str | None,
         disposition: str | None,
-        pdfa_profile: str | None = None,
         archivo_gestion_years: int | None = None,
         archivo_central_years: int | None = None,
     ) -> TrdSerie | None:
         """Edición EN SITIO. Solo llamable por el servicio sobre una fila en
-        `borrador` (o, para `pdfa_profile`, en cualquier estado -- ADR-025 D1).
+        `borrador` (ADR-025 D1).
         El trigger `trg_trd_series_append_only` es el cinturón de seguridad
         de motor; este método no repite esa validación, confía en el gate del
         servicio (`ArchiveService.update_trd_serie`) para devolver un 409
@@ -1229,10 +1216,6 @@ class ArchiveRepository:
         if disposition is not None:
             assignments.append(f"disposition = ${idx}")
             params.append(disposition)
-            idx += 1
-        if pdfa_profile is not None:
-            assignments.append(f"pdfa_profile = ${idx}")
-            params.append(pdfa_profile)
             idx += 1
 
         if not assignments:
@@ -3408,7 +3391,6 @@ def _row_to_trd_serie(row: asyncpg.Record) -> TrdSerie:
         archivo_central_years=row["archivo_central_years"],
         version=row["version"],
         valid_from=row["valid_from"],
-        pdfa_profile=row["pdfa_profile"],
         estado=row["estado"],
         valid_to=row["valid_to"],
         acto_administrativo=row["acto_administrativo"],

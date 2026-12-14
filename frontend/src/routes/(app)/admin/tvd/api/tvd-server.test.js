@@ -13,7 +13,7 @@
  * Cubre: guard 401, allowlist anti mass-assignment de POST (nunca id/
  * created_at/estado/tipo_instrumento), validación de fechas extremas/
  * fondo_nombre/justificacion_valoracion obligatorios, disposition/
- * pdfa_profile/parent_id, encodeURIComponent del [id] en PATCH, append-only
+ * parent_id, encodeURIComponent del [id] en PATCH, append-only
  * de PATCH (allowlist parcial) y propagación de status de error del gateway.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -210,7 +210,6 @@ describe("POST /admin/tvd/api", () => {
           archivo_central_years: 20,
           total_retention: 30, // legado: debe descartarse (el backend respondería 422)
           disposition: "CT",
-          pdfa_profile: "2a",
           // Campos ajenos / prohibidos por ADR-026 que un cliente malicioso
           // podría intentar colar:
           id: "otro-id",
@@ -236,7 +235,6 @@ describe("POST /admin/tvd/api", () => {
       justificacion_valoracion: "Valoración secundaria: sin valor administrativo vigente.",
       archivo_central_years: 20,
       disposition: "CT",
-      pdfa_profile: "2a",
     });
     expect(capturedBody.total_retention).toBeUndefined();
     expect(capturedBody.archivo_gestion_years).toBeUndefined();
@@ -278,7 +276,7 @@ describe("PATCH /admin/tvd/api/[id]", () => {
     globalThis.fetch = vi.fn(async (input, init) => {
       capturedUrl = String(input);
       capturedBody = JSON.parse(init.body);
-      return new Response(JSON.stringify({ id: AGRUPACION_ID, pdfa_profile: "2a" }), {
+      return new Response(JSON.stringify({ id: AGRUPACION_ID, disposition: "CT" }), {
         status: 200,
       });
     });
@@ -286,12 +284,12 @@ describe("PATCH /admin/tvd/api/[id]", () => {
     const res = await updateAgrupacion({
       locals: SESSION_LOCALS,
       params: { id: AGRUPACION_ID },
-      request: { json: async () => ({ pdfa_profile: "2a", code: "IGNORAR" }) },
+      request: { json: async () => ({ disposition: "CT", code: "IGNORAR" }) },
     });
 
     expect(res.status).toBe(200);
     expect(capturedUrl).toContain(`/tvd/${AGRUPACION_ID}`);
-    expect(capturedBody).toEqual({ pdfa_profile: "2a" });
+    expect(capturedBody).toEqual({ disposition: "CT" });
     expect(capturedBody.code).toBeUndefined();
   });
 
