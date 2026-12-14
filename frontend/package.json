@@ -15,7 +15,8 @@
     "test:e2e:auth": "playwright test --config=playwright.authenticated.config.js",
     "check": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json",
     "lint": "prettier --check . && eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "rutas:bff": "cd ../services/docuboto && python -m docuboto.rutas_bff"
   },
   "dependencies": {
     "@fontsource/public-sans": "^5.3.0",

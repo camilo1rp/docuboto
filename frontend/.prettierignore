@@ -5,3 +5,5 @@ build-root-owned-orphan/
 .svelte-kit*/
 node_modules/
 package-lock.json
+# Generado por `npm run rutas:bff` (ADR-056); CI compara byte a byte con el generador.
+src/lib/server/rutasBff.generated.js

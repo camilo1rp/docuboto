@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `feat(frontend,docuboto)`: **ADR-056 (PR 1) — one BFF proxy with a generated allowlist.**
+  `/api/[...ruta]` forwards to the app only what the allowlist holds: 401 without a session before touching anything, request and response bodies streamed, its own 502/504 in Spanish. The list is generated from the app's OpenAPI (`npm run rutas:bff`), with `publica` taken from the app's own rule; token-issuing routes and third-party callbacks stay out, and CI fails if the table is stale. Guards pin the exact set of public routes, require a session on every private one, and check that every `/api/v1/…` call in the frontend is in the table. The sealed-archive screens are the pilot and their six proxies are gone; the other areas move in the following PRs. No schema change.
+
 - `feat(archive,storage,frontend)`: **ADR-050 (PR 2b-3) — the seals screen.**
   `/api/v1/seals` (`USUA_PERM_ADMIN` level 3) lists seals with how many objects are already under retention, summary counts, and the queue of seal requests archive has not registered yet (across the five tracking tables). Two retries: a request (reset to the start of its backoff and re-run now, audit `archive.seal_request_retried`) and a pending seal (moved to the front of the `seal-pending` queue, `seal.retry_requested`). A restricted expediente shows without its identifiers. UI: an "Archivo sellado" tab in `/admin/preservacion`, and the expediente's Preservation tab lists its seals. Removed: `trd_series.pdfa_profile` and the TRD/TVD exception that let it change in any state. Schema edited in place (run `reset-entorno.sh`).
 
