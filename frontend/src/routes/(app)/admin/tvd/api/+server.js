@@ -25,7 +25,7 @@
  * Body permitido (allowlist, anti mass-assignment, ADR-026 §"Superficie de
  * API"): code, name, description, parent_id, fondo_nombre,
  * fecha_extrema_inicial, fecha_extrema_final, justificacion_valoracion,
- * archivo_central_years (OBLIGATORIO, 0 es válido), disposition, pdfa_profile.
+ * archivo_central_years (OBLIGATORIO, 0 es válido), disposition.
  * NUNCA total_retention (422, C-4: la TVD exige su fase central y el total es derivado).
  * NUNCA archivo_gestion_years, estado ni tipo_instrumento (los fija el
  * router del backend, nunca el cliente).
@@ -39,7 +39,6 @@ import { headersFor } from "$lib/server/trdCircuitoProxy.server.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DISPOSITIONS = new Set(["CT", "E", "S", "M", "eliminate", "conserve", "digitize", "select"]);
-const PDFA_PROFILES = new Set(["1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u"]);
 
 /** @type {import('./$types').RequestHandler} */
 export async function GET({ locals, url }) {
@@ -96,7 +95,6 @@ export async function POST({ locals, request }) {
     justificacion_valoracion,
     archivo_central_years,
     disposition,
-    pdfa_profile,
   } = body ?? {};
 
   if (typeof code !== "string" || !code.trim()) {
@@ -159,14 +157,6 @@ export async function POST({ locals, request }) {
       { status: 400 },
     );
   }
-  if (
-    pdfa_profile !== undefined &&
-    pdfa_profile !== null &&
-    pdfa_profile !== "" &&
-    !PDFA_PROFILES.has(pdfa_profile)
-  ) {
-    return json({ error: "validation_error", detail: "Perfil PDF/A inválido." }, { status: 400 });
-  }
   if (aEnteroNoNegativo(archivo_central_years) === null) {
     return json(
       {
@@ -188,7 +178,6 @@ export async function POST({ locals, request }) {
     justificacion_valoracion: justificacion_valoracion.trim(),
     archivo_central_years: aEnteroNoNegativo(archivo_central_years),
     disposition: DISPOSITIONS.has(disposition) ? disposition : "E",
-    pdfa_profile: PDFA_PROFILES.has(pdfa_profile) ? pdfa_profile : null,
   };
 
   try {

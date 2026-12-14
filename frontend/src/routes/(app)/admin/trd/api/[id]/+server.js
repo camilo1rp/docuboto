@@ -23,7 +23,6 @@ import { leerFases, leerProductoras } from "$lib/server/trdFases.server.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DISPOSITIONS = new Set(["CT", "E", "S", "M", "eliminate", "conserve", "digitize", "select"]);
-const PDFA_PROFILES = new Set(["1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u"]);
 
 /** @type {import('./$types').RequestHandler} */
 export async function PATCH({ locals, params, request }) {
@@ -45,21 +44,12 @@ export async function PATCH({ locals, params, request }) {
     return json({ error: "invalid_body", detail: "Cuerpo de petición inválido." }, { status: 400 });
   }
 
-  const { name, description, disposition, is_active, pdfa_profile, dependencias_productoras } =
-    body ?? {};
+  const { name, description, disposition, is_active, dependencias_productoras } = body ?? {};
   if (disposition !== undefined && disposition !== null && !DISPOSITIONS.has(disposition)) {
     return json(
       { error: "validation_error", detail: "Disposición final inválida." },
       { status: 400 },
     );
-  }
-  if (
-    pdfa_profile !== undefined &&
-    pdfa_profile !== null &&
-    pdfa_profile !== "" &&
-    !PDFA_PROFILES.has(pdfa_profile)
-  ) {
-    return json({ error: "validation_error", detail: "Perfil PDF/A inválido." }, { status: 400 });
   }
 
   /** @type {Record<string, unknown>} */
@@ -78,8 +68,6 @@ export async function PATCH({ locals, params, request }) {
   }
   if (disposition !== undefined && DISPOSITIONS.has(disposition)) payload.disposition = disposition;
   if (typeof is_active === "boolean") payload.is_active = is_active;
-  if (pdfa_profile !== undefined)
-    payload.pdfa_profile = PDFA_PROFILES.has(pdfa_profile) ? pdfa_profile : null;
 
   const tenant = locals.user?.tenant_slug ?? "";
   const userId = locals.user?.sub ?? "";

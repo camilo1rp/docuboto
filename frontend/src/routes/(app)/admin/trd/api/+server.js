@@ -16,7 +16,7 @@
  *
  * Body permitido (allowlist, anti mass-assignment): code, name, description,
  * disposition, parent_id, archivo_gestion_years, archivo_central_years
- * (ambas obligatorias, sin valor por omisión; 0 es válido), pdfa_profile y
+ * (ambas obligatorias, sin valor por omisión; 0 es válido) y
  * dependencias_productoras (int[] de `dependencias.codigo`). NUNCA
  * retention_years ni total_retention: son derivados de solo lectura y el
  * backend los rechaza con 422 (C-4, ADR-040).
@@ -28,7 +28,6 @@ import { leerFases, leerProductoras } from "$lib/server/trdFases.server.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DISPOSITIONS = new Set(["CT", "E", "S", "M", "eliminate", "conserve", "digitize", "select"]);
-const PDFA_PROFILES = new Set(["1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u"]);
 
 function headersFor(locals, withContentType = false) {
   const tenant = locals.user?.tenant_slug ?? "";
@@ -88,15 +87,7 @@ export async function POST({ locals, request }) {
     return json({ error: "invalid_body", detail: "Cuerpo de petición inválido." }, { status: 400 });
   }
 
-  const {
-    code,
-    name,
-    description,
-    disposition,
-    parent_id,
-    pdfa_profile,
-    dependencias_productoras,
-  } = body ?? {};
+  const { code, name, description, disposition, parent_id, dependencias_productoras } = body ?? {};
 
   if (typeof code !== "string" || !code.trim()) {
     return json(
@@ -119,14 +110,6 @@ export async function POST({ locals, request }) {
       { status: 400 },
     );
   }
-  if (
-    pdfa_profile !== undefined &&
-    pdfa_profile !== null &&
-    pdfa_profile !== "" &&
-    !PDFA_PROFILES.has(pdfa_profile)
-  ) {
-    return json({ error: "validation_error", detail: "Perfil PDF/A inválido." }, { status: 400 });
-  }
 
   const fases = leerFases(body ?? {}, true);
   if (fases.error) return fases.error;
@@ -145,7 +128,6 @@ export async function POST({ locals, request }) {
     disposition: DISPOSITIONS.has(disposition) ? disposition : "E",
     parent_id: parent_id && UUID_RE.test(parent_id) ? parent_id : null,
     ...fases.payload,
-    pdfa_profile: PDFA_PROFILES.has(pdfa_profile) ? pdfa_profile : null,
     ...(productoras !== undefined ? { dependencias_productoras: productoras } : {}),
   };
 

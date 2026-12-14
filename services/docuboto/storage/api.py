@@ -892,6 +892,65 @@ async def renew_seal(
     return hasta if cambiado else None
 
 
+async def list_seals(
+    *, tenant_slug: str, status: str | None, limit: int, offset: int
+) -> tuple[list[dict[str, Any]], int]:
+    """La pantalla de sellos (ADR-050 PR 2b-3): cabeceras de los sellos de la
+    entidad, sin objetos ni metadatos, y el total del mismo filtro. Quien llama
+    decide quién puede verlos y qué campos se recortan."""
+    from orpycamcp_common.database import acquire_tenant
+
+    from storage.repositories.seal_repository import SealRepository
+
+    async with acquire_tenant(tenant_slug) as conn:
+        filas, total = await SealRepository(conn).list_admin(status=status, limit=limit, offset=offset)
+    return [dict(f) for f in filas], total
+
+
+async def seal_summary(*, tenant_slug: str) -> dict[str, Any]:
+    """Cuántos sellos hay pendientes, cuántos de ellos ya fallaron algún intento,
+    cuántos sellados y con hold, y desde cuándo espera el pendiente más antiguo."""
+    from orpycamcp_common.database import acquire_tenant
+
+    from storage.repositories.seal_repository import SealRepository
+
+    async with acquire_tenant(tenant_slug) as conn:
+        return dict(await SealRepository(conn).summary())
+
+
+async def retry_seal(*, tenant_slug: str, seal_id: uuid.UUID, actor_id: str) -> bool:
+    """Adelanta a ahora el siguiente intento de un sello pendiente (el bucle
+    ``seal-pending`` lo toma en su próxima pasada) y deja el asiento
+    ``seal.retry_requested``. ``False`` si el sello no existe o ya está sellado."""
+    from orpycamcp_common import audit
+    from orpycamcp_common.database import acquire_tenant
+
+    from storage.repositories.seal_repository import SealRepository
+
+    async with acquire_tenant(tenant_slug) as conn, conn.transaction():
+        fila = await SealRepository(conn).schedule_now(seal_id)
+        if fila is None:
+            return False
+        await audit.append(
+            conn,
+            tenant_slug=tenant_slug,
+            service="storage-service",
+            action="seal.retry_requested",
+            object_type="seal",
+            object_ref=str(seal_id),
+            actor=actor_id,
+            canal=audit.CANAL_PETICION,
+            payload={
+                "event": fila["event"],
+                "owner_type": fila["owner_type"],
+                "owner_id": fila["owner_id"],
+                "attempts": fila["attempts"],
+                "last_error": fila["last_error"],
+            },
+        )
+    return True
+
+
 # ── Retención legal (ADR-043) ────────────────────────────────────────────────
 
 
