@@ -35,7 +35,6 @@ import { GET as bandejaGet } from "./(app)/bandeja/api/+server.js";
 import { GET as templatesGet } from "./(app)/radicar/api/templates/+server.js";
 import { GET as firmasGet } from "./(app)/firmas/api/+server.js";
 import { GET as borradoresGet, POST as borradoresPost } from "./(app)/borradores/api/+server.js";
-import { GET as busquedaGet } from "./(app)/busqueda/api/+server.js";
 import { GET as descargaGet } from "./(app)/expedientes/[id]/api/download/[documentId]/[fileId]/+server.js";
 import { GET as metadataTemplatesGet } from "./(app)/expedientes/api/metadata-templates/+server.js";
 
@@ -48,15 +47,7 @@ import { POST as expedienteTransferPost } from "./(app)/expedientes/[id]/api/tra
 import { POST as radicarDocumentsPost } from "./(app)/radicar/api/documents/+server.js";
 import { POST as borradorRadicarPost } from "./(app)/borradores/api/[id]/radicar/+server.js";
 import { POST as transferenciaEnviarPost } from "./(app)/transferencias/api/[id]/enviar/+server.js";
-import { GET as anulacionEstadoGet } from "./(app)/anulaciones/api/[id]/+server.js";
-import { POST as anulacionAprobarPost } from "./(app)/anulaciones/api/[id]/aprobar/+server.js";
-import { POST as anulacionRechazarPost } from "./(app)/anulaciones/api/[id]/rechazar/+server.js";
-import { GET as anulacionBuscarGet } from "./(app)/anulaciones/api/buscar/+server.js";
 
-import { GET as desclasificacionColaGet } from "./(app)/desclasificaciones/api/cola/+server.js";
-import { POST as desclasificacionAprobarPost } from "./(app)/desclasificaciones/api/[id]/aprobar/+server.js";
-import { POST as desclasificacionRechazarPost } from "./(app)/desclasificaciones/api/[id]/rechazar/+server.js";
-import { POST as desclasificacionRetirarPost } from "./(app)/desclasificaciones/api/[id]/retirar/+server.js";
 import { POST as desclasificacionSolicitarPost } from "./(app)/bandeja/api/[id]/desclasificacion/+server.js";
 
 const url = (path = "/") => new URL(`http://localhost${path}`);
@@ -106,14 +97,6 @@ describe("Proxies BFF — 401 sin locals.accessToken (D-05)", () => {
     expect((await res.json()).error).toBe("unauthenticated");
   });
 
-  it("busqueda/api GET → 401 unauthenticated (antes de validar el query `q`)", async () => {
-    // Sin `q` el handler devolvería 400 si llegara a la validación; el 401
-    // debe ganar siempre porque el guard es lo primero que se evalúa.
-    const res = await busquedaGet({ locals: NO_SESSION_LOCALS, url: url("/busqueda/api") });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
   it("expedientes/[id]/api/download/[documentId]/[fileId] GET → 401 unauthenticated (antes del allowlist UUID)", async () => {
     const res = await descargaGet({
       locals: NO_SESSION_LOCALS,
@@ -141,24 +124,6 @@ describe("Proxies BFF — 401 sin locals.accessToken (D-05)", () => {
     const res = await metadataTemplatesGet({
       locals: NO_SESSION_LOCALS,
       url: url("/expedientes/api/metadata-templates"),
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("anulaciones/api/[id] GET → 401 unauthenticated (antes de validar el UUID)", async () => {
-    const res = await anulacionEstadoGet({
-      locals: NO_SESSION_LOCALS,
-      params: { id: "no-es-un-uuid" },
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("anulaciones/api/buscar GET → 401 unauthenticated (antes de validar `q`)", async () => {
-    const res = await anulacionBuscarGet({
-      locals: NO_SESSION_LOCALS,
-      url: url("/anulaciones/api/buscar"),
     });
     expect(res.status).toBe(401);
     expect((await res.json()).error).toBe("unauthenticated");
@@ -260,48 +225,19 @@ describe("Proxies BFF de ESCRITURA — 401 sin locals.accessToken (D-05)", () =>
     expect(res.status).toBe(401);
     expect((await res.json()).error).toBe("unauthenticated");
   });
-
-  it("anulaciones/api/[id]/aprobar POST → 401 (guard corre antes de leer el body)", async () => {
-    const res = await anulacionAprobarPost({
-      locals: NO_SESSION_LOCALS,
-      params: { id: "rad-1" },
-      request: requestThatMustNotBeRead(),
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("anulaciones/api/[id]/rechazar POST → 401 (guard corre antes de leer el body)", async () => {
-    const res = await anulacionRechazarPost({
-      locals: NO_SESSION_LOCALS,
-      params: { id: "rad-1" },
-      request: requestThatMustNotBeRead(),
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
 });
 
-describe("Proxies BFF de desclasificación (C-2, ADR-039) — 401 sin sesión", () => {
-  const sinBody = {
-    json: () => {
-      throw new Error("request.json() no debió invocarse sin sesión");
-    },
-  };
-  const params = { id: "11111111-1111-1111-1111-111111111111" };
-
-  it("cola GET → 401", async () => {
-    const res = await desclasificacionColaGet({ locals: NO_SESSION_LOCALS, url: url("/x") });
-    expect(res.status).toBe(401);
-  });
-
-  it.each([
-    ["aprobar", desclasificacionAprobarPost],
-    ["rechazar", desclasificacionRechazarPost],
-    ["retirar", desclasificacionRetirarPost],
-    ["solicitar", desclasificacionSolicitarPost],
-  ])("%s POST → 401 antes de leer el body", async (_n, handler) => {
-    const res = await handler({ locals: NO_SESSION_LOCALS, params, request: sinBody });
+describe("Proxy BFF de desclasificación de la bandeja (C-2, ADR-039) — 401 sin sesión", () => {
+  it("bandeja/api/[id]/desclasificacion POST → 401 antes de leer el body", async () => {
+    const res = await desclasificacionSolicitarPost({
+      locals: NO_SESSION_LOCALS,
+      params: { id: "11111111-1111-1111-1111-111111111111" },
+      request: {
+        json: () => {
+          throw new Error("request.json() no debió invocarse sin sesión");
+        },
+      },
+    });
     expect(res.status).toBe(401);
     expect((await res.json()).error).toBe("unauthenticated");
   });

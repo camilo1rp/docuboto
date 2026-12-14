@@ -33,10 +33,11 @@ function hit(id, overrides = {}) {
   };
 }
 
-function mockSearchResponse(results, total) {
+/** `GET /api/v1/search` responde `SearchResponse`: los aciertos van en `hits`. */
+function mockSearchResponse(hits, total) {
   return {
     ok: true,
-    json: async () => ({ results, total }),
+    json: async () => ({ query: "contrato", total, hits, page: 1, size: 20 }),
   };
 }
 
@@ -160,6 +161,7 @@ describe("VincularRadicadosDrawer — paginación real contra el total del backe
     await waitFor(() => screen.getByText("2024-E-z"));
 
     const secondCallUrl = String(global.fetch.mock.calls[1][0]);
+    expect(secondCallUrl.startsWith("/api/v1/search?")).toBe(true);
     expect(secondCallUrl).toContain("page=2");
   });
 });

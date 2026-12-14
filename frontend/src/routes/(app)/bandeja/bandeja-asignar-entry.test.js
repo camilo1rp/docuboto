@@ -92,7 +92,7 @@ function mockDrawerFetch({ currentStatus, doc = { ...DOC, registered_by: "int-1"
     const u = url.toString();
     if (u === `/bandeja/api/${DOC.id}`) return jsonResponse(doc);
     if (u === `/bandeja/api/${DOC.id}/history`) return jsonResponse({ steps });
-    if (u.startsWith(`/anulaciones/api/${DOC.id}`)) return jsonResponse({}, 404);
+    if (u.startsWith(`/api/v1/documents/${DOC.id}/anulacion`)) return jsonResponse({}, 404);
     if (u === `/bandeja/api/${DOC.id}/current`) {
       return currentStatus === 200
         ? jsonResponse({ id: "step-1", radicado_id: DOC.id, to_dept: "Jurídica" }, 200)

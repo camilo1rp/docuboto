@@ -82,7 +82,7 @@ function mockDrawerFetch(detalle) {
   globalThis.fetch = vi.fn(async (url) => {
     const u = url.toString();
     if (u === `/bandeja/api/${ID}`) return jsonResponse(detalle);
-    if (u.startsWith(`/anulaciones/api/${ID}`)) return jsonResponse({}, 404);
+    if (u.startsWith(`/api/v1/documents/${ID}/anulacion`)) return jsonResponse({}, 404);
     if (u === `/bandeja/api/${ID}/current`) return jsonResponse({ error: "no_active_step" }, 404);
     // El modal solo pide su catálogo cuando se abre; aquí no se abre.
     return jsonResponse({}, 404);
