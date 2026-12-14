@@ -28,7 +28,7 @@ afterEach(() => {
 describe("SignAssistant — camino rápido (sin segundo factor, objeto PUBLICA)", () => {
   it("firma en un solo paso y emite 'signed' con la solicitud actualizada", async () => {
     globalThis.fetch = vi.fn(async (input) => {
-      expect(String(input)).toContain(`/firmas/api/${SOLICITUD_ID}/sign`);
+      expect(String(input)).toContain(`/api/v1/signature/requests/${SOLICITUD_ID}/sign`);
       return new Response(JSON.stringify({ solicitud_id: SOLICITUD_ID, estado: "firmado" }), {
         status: 200,
       });

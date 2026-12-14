@@ -86,7 +86,7 @@
     cert = null;
     resetVerify();
     try {
-      const res = await fetch(`/firmas/api/certificado/${encodeURIComponent(id)}`);
+      const res = await fetch(`/api/v1/signature/firmas/${encodeURIComponent(id)}`);
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         cert = data;
@@ -137,7 +137,7 @@
     }
     verifying = true;
     try {
-      const res = await fetch(`/firmas/api/verify`, {
+      const res = await fetch("/api/v1/signature/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ firma_id: cert?.firma_id, payload_xml: verifyPayloadXml }),

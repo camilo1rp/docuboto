@@ -17,7 +17,18 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from document.core.html_sanitizer import sanitize_html
 from document.schemas.document import rechazar_claves_reservadas
+
+
+def _cuerpo_saneado(v: str | None) -> str | None:
+    """El cuerpo rico se sanea en la PUERTA del dato, para cualquier llamante.
+
+    Antes solo lo saneaba el proxy de la pantalla de borradores; quien llamaba a
+    la API por otro camino guardaba el HTML tal cual. Un cuerpo que se queda en
+    nada es «sin cuerpo» (`None`), como lo dejaba aquel proxy.
+    """
+    return (sanitize_html(v) or None) if v else None
 
 
 class PlantillaCreate(BaseModel):
@@ -64,6 +75,13 @@ class CombinarResponse(BaseModel):
     cuerpo: str
     faltantes: list[str] = Field(default_factory=list)
 
+    @field_validator("cuerpo")
+    @classmethod
+    def _sanear(cls, v: str) -> str:
+        # Va al editor del navegador: la plantilla más los datos combinados, que
+        # vienen de terceros (el remitente de un radicado) y no son de fiar.
+        return sanitize_html(v)
+
 
 class BorradorCreate(BaseModel):
     doc_type: Literal["S", "I"] = "S"
@@ -76,6 +94,8 @@ class BorradorCreate(BaseModel):
     #: del contexto de combinación (E23, RF-PRO-02); sin él, `*RAD_E*` y
     #: `*NOM_R*` no tienen de dónde salir.
     radicado_padre_id: uuid.UUID | None = None
+
+    _sanear_cuerpo = field_validator("cuerpo")(_cuerpo_saneado)
 
 
 class BorradorRadicar(BaseModel):
@@ -107,6 +127,8 @@ class BorradorUpdate(BaseModel):
     dest_dept: str | None = Field(default=None, max_length=100)
     dest_dept_code: int | None = Field(default=None, ge=1, le=999999)
     cuerpo: str | None = None
+
+    _sanear_cuerpo = field_validator("cuerpo")(_cuerpo_saneado)
 
 
 class BorradorResponse(BaseModel):

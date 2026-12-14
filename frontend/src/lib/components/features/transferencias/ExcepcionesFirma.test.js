@@ -75,7 +75,7 @@ function exc(rol, extra = {}) {
 
 let fetchMock;
 function respuestas(map) {
-  map = { "/api/anexos/": { body: [{ file_id: ANEXO, filename: "defuncion.pdf" }] }, ...map };
+  map = { "/anexos": { body: [{ file_id: ANEXO, filename: "defuncion.pdf" }] }, ...map };
   fetchMock = vi.fn(async (url, init) => {
     for (const [fragmento, resp] of Object.entries(map)) {
       if (String(url).includes(fragmento)) {
@@ -91,7 +91,7 @@ function respuestas(map) {
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   clearSession();
-  respuestas({ "/api/anexos/": { body: [{ file_id: ANEXO, filename: "defuncion.pdf" }] } });
+  respuestas({ "/anexos": { body: [{ file_id: ANEXO, filename: "defuncion.pdf" }] } });
 });
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -217,7 +217,7 @@ describe("ExcepcionesFirma — declarar", () => {
   it("envía exactamente los campos del contrato, con radicado y anexo ELEGIDOS", async () => {
     sesion();
     respuestas({
-      "/api/anexos/": { body: [{ file_id: ANEXO, filename: "defuncion.pdf" }] },
+      "/anexos": { body: [{ file_id: ANEXO, filename: "defuncion.pdf" }] },
       "/firma-inobtenible": { status: 201, body: { id: "x" } },
     });
     const cambio = vi.fn();
@@ -229,7 +229,7 @@ describe("ExcepcionesFirma — declarar", () => {
     const llamada = fetchMock.mock.calls.find(([u]) =>
       String(u).endsWith("/acta/firma-inobtenible"),
     );
-    expect(llamada[0]).toBe("/transferencias/api/t-1/acta/firma-inobtenible");
+    expect(llamada[0]).toBe("/api/v1/transferencias/t-1/acta/firma-inobtenible");
     expect(JSON.parse(llamada[1].body)).toEqual({
       rol: "recibe",
       motivo: "fallecimiento",
@@ -263,7 +263,7 @@ describe("ExcepcionesFirma — declarar", () => {
   it("el TOTP escrito viaja en la petición", async () => {
     sesion();
     respuestas({
-      "/api/anexos/": { body: [{ file_id: ANEXO, filename: "defuncion.pdf" }] },
+      "/anexos": { body: [{ file_id: ANEXO, filename: "defuncion.pdf" }] },
       "/acta/firma-inobtenible": { status: 201, body: {} },
     });
     montar();
@@ -403,7 +403,7 @@ describe("ExcepcionesFirma — lista y revocación", () => {
     await fireEvent.click(boton());
     await waitFor(() => expect(cambio).toHaveBeenCalled());
     const llamada = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/revocar"));
-    expect(llamada[0]).toBe("/transferencias/api/t-1/acta/firma-inobtenible/revocar");
+    expect(llamada[0]).toBe("/api/v1/transferencias/t-1/acta/firma-inobtenible/revocar");
     expect(JSON.parse(llamada[1].body)).toEqual({
       rol: "recibe",
       causa: "error_de_declaracion",
@@ -514,7 +514,7 @@ describe("ExcepcionesFirma — FIRMA-2: cadena, soporte y verificación", () => 
     await fireEvent.click(screen.getByRole("button", { name: /verificar fundamento/i }));
     await waitFor(() => expect(screen.getByTestId("verif-resultado")).toBeTruthy());
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "/transferencias/api/t-1/acta/firma-inobtenible/x-entrega/fundamento/verificacion",
+      "/api/v1/transferencias/t-1/acta/firma-inobtenible/x-entrega/fundamento/verificacion",
     );
     expect(screen.getByText(/NO coincide/)).toBeTruthy();
     expect(screen.getByText(/Asiento de auditoría: no comprobada/)).toBeTruthy();

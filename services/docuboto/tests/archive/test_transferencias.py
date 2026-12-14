@@ -679,6 +679,22 @@ async def test_rechazar_motivo_en_blanco_422(client_with_conn) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("objeto", [None, "", "  ", "  ab  "])
+async def test_crear_sin_objeto_422(client_with_conn, objeto) -> None:
+    """`objeto` encabeza el acta de entrega (Anexo FUID): obligatorio, mínimo 3 caracteres
+    sin contar los blancos de los extremos. Lo exige el esquema, no el cliente."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+    cuerpo = {"tipo": "primaria", "expediente_id": str(uuid.uuid4())}
+    if objeto is not None:
+        cuerpo["objeto"] = objeto
+
+    resp = await client.post("/api/v1/transferencias", json=cuerpo, headers=TENANT_HEADERS)
+    assert resp.status_code == 422
+    assert mock_conn.fetchrow.call_count == 0
+
+
+@pytest.mark.asyncio
 async def test_rechazar_no_pisa_observacion_y_expone_motivo_rechazo(client_with_conn) -> None:
     """H-K/H-J: el motivo del rechazo va a `motivo_rechazo` (columna propia,
     NO `observacion`) y la respuesta expone `rechazada_at`. Se comprueba en

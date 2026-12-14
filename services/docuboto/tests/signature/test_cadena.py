@@ -463,6 +463,24 @@ def test_solicitud_create_rejects_empty_firmantes() -> None:
         SolicitudCreate(objeto_tipo="radicado", objeto_id="x", firmantes=[])
 
 
+@pytest.mark.parametrize("motivo", ["", "   ", "\n\t "])
+def test_rechazo_sin_motivo_real_es_invalido(motivo: str) -> None:
+    # Rechazar detiene el trámite de otros: un motivo de solo espacios no
+    # explica nada. Antes lo frenaba únicamente el proxy de la pantalla.
+    from pydantic import ValidationError
+
+    from signature.schemas.cadena import RechazoRequest
+
+    with pytest.raises(ValidationError):
+        RechazoRequest(motivo=motivo)
+
+
+def test_rechazo_recorta_el_motivo() -> None:
+    from signature.schemas.cadena import RechazoRequest
+
+    assert RechazoRequest(motivo="  falta el anexo  ").motivo == "falta el anexo"
+
+
 # ===========================================================================
 # EXTENDED COVERAGE — testing-engineer (E06, RF-FIR-04/11/12/14)
 # ===========================================================================

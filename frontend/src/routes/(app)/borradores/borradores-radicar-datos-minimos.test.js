@@ -22,7 +22,6 @@ import { plantillaMetadatos } from "$lib/testing/plantillaMetadatos.js";
 
 const { default: Pagina } = await import("./+page.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");
-const { POST: RADICAR } = await import("./api/[id]/radicar/+server.js");
 
 const TIPOS = [
   { code: "OFI", nombre: "Oficio" },
@@ -50,7 +49,6 @@ function borrador(extra = {}) {
     plantilla_id: "p-1",
     dest_dept_code: 20,
     cuerpo: "<p>x</p>",
-    cuerpo_html: "<p>x</p>",
     created_at: "2026-10-01T10:00:00Z",
     ...extra,
   };
@@ -94,12 +92,12 @@ function simular({
 } = {}) {
   const f = vi.fn(async (url) => {
     const u = String(url);
-    if (u.includes("/metadata-template")) {
+    if (u.startsWith("/api/v1/metadata/templates?")) {
       const tipo = new URL(u, "http://x").searchParams.get("tipo_documental");
       return res(200, metaPorTipo[tipo] ? [plantillaMetadatos(metaPorTipo[tipo])] : []);
     }
-    if (u.endsWith("/radicar")) return radicar;
-    if (u.includes("/firmantes")) return res(200, []);
+    if (u === "/api/v1/borradores/b-1/radicar") return radicar;
+    if (u.startsWith("/api/v1/auth/users/pickable")) return res(200, []);
     return res(404, {});
   });
   globalThis.fetch = f;
@@ -305,73 +303,5 @@ describe("borradores — radicar con datos mínimos", () => {
     expect(campoNuevo.getAttribute("aria-invalid")).not.toBe("true");
     expect(screen.queryByText("El valor no es válido.")).toBeNull();
     expect(screen.queryByText("Revise el metadato señalado.")).toBeNull();
-  });
-});
-
-describe("borradores — proxy de radicar", () => {
-  const original = globalThis.fetch;
-  afterEach(() => {
-    globalThis.fetch = original;
-  });
-  const sesionProxy = { accessToken: "tok", user: { tenant_slug: "demo", sub: "u1" } };
-
-  function llamar(body) {
-    const f = vi.fn(async () => ({ status: 201, json: async () => ({ id: "r1" }) }));
-    globalThis.fetch = f;
-    const request = new Request("http://x/borradores/api/b-1/radicar", {
-      method: "POST",
-      body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
-    });
-    return RADICAR({ locals: sesionProxy, params: { id: "b-1" }, request }).then((r) => ({ r, f }));
-  }
-
-  it("reenvía solo las cuatro claves admitidas", async () => {
-    const { f } = await llamar({
-      tipo_documental: "OFI",
-      origin_dept_code: 10,
-      dest_dept_code: 20,
-      metadata: { a: 1 },
-      nivel_seguridad: 3,
-      documento: "otro",
-    });
-    expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({
-      tipo_documental: "OFI",
-      origin_dept_code: 10,
-      dest_dept_code: 20,
-      metadata: { a: 1 },
-    });
-  });
-
-  it("rechaza con 400 una clave reservada en metadata y un cuerpo desmesurado", async () => {
-    for (const k of ["from_borrador", "canal", "consentimiento"]) {
-      const { r, f } = await llamar({ metadata: { [k]: "x" } });
-      expect(r.status).toBe(400);
-      expect(f).not.toHaveBeenCalled();
-    }
-    const { r, f } = await llamar(JSON.stringify({ metadata: { a: "x".repeat(70 * 1024) } }));
-    expect(r.status).toBe(413);
-    expect(f).not.toHaveBeenCalled();
-  });
-
-  it("sin cuerpo no manda cuerpo (retrocompatible)", async () => {
-    const { f } = await llamar(undefined);
-    expect(f.mock.calls[0][1].body).toBeUndefined();
-  });
-
-  it("rechaza con 400 un código fuera de rango, un tipo no cadena y metadatos no objeto", async () => {
-    for (const malo of [
-      { origin_dept_code: 0 },
-      { dest_dept_code: 1000000 },
-      { origin_dept_code: "10" },
-      { tipo_documental: 5 },
-      { tipo_documental: "x".repeat(101) },
-      { metadata: [1] },
-    ]) {
-      const { r, f } = await llamar(malo);
-      expect(r.status).toBe(400);
-      expect(f).not.toHaveBeenCalled();
-    }
-    const { r } = await llamar("{no es json");
-    expect(r.status).toBe(400);
   });
 });

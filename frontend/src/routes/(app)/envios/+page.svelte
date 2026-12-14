@@ -243,14 +243,14 @@
   let fAcuseArchivos = null;
 
   /**
-   * Sube el acuse al almacén (mismo proxy que los anexos de radicación) y devuelve su
+   * Sube el acuse al almacén (como los anexos de radicación) y devuelve su
    * identificador y huella. Lanza con un mensaje legible si falla.
    * @param {File} archivo
    */
   async function subirAcuse(archivo) {
     const form = new FormData();
     form.append("file", archivo);
-    const res = await fetch("/radicar/api/storage", { method: "POST", body: form });
+    const res = await fetch("/api/v1/storage/upload", { method: "POST", body: form });
     const datos = await res.json().catch(() => null);
     if (!res.ok || !datos?.id || !datos?.sha256) {
       throw new Error(mensajeError(datos, "No se pudo subir el acuse de recibo."));

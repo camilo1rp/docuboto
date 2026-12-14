@@ -24,8 +24,9 @@
     El backend re-valida en cada llamada; la UI solo filtra la visibilidad.
 
   D-05 — access_token NUNCA en cliente:
-    Todas las llamadas van a /borradores/api[/id/accion] que leen locals.accessToken
-    en el servidor. El token nunca llega al JS del cliente.
+    Las llamadas van a /api/v1/… por el proxy BFF único (ADR-056), que pone el
+    token de la sesión en el servidor. El token nunca llega al JS del cliente.
+    El cuerpo HTML lo sanea la app al guardarlo y al combinarlo.
 -->
 <script>
   import { onMount, tick } from "svelte";
@@ -43,6 +44,7 @@
   import RichEditor from "$lib/components/editor/RichEditor.svelte";
   import SchemaField from "$lib/components/ui/SchemaField.svelte";
   import { mensajeError, codigoError, campoError } from "$lib/utils/apiError.js";
+  import { circuitRequestBody } from "./circuitRequest.js";
   import {
     resolveSchemaControl,
     coerceSchemaValue,
@@ -160,17 +162,17 @@
     combinacionFaltantes = [];
     combinacionError = "";
     try {
-      const res = await fetch(`/borradores/api/plantillas/${fPlantillaId}/combinar`, {
+      const res = await fetch(`/api/v1/plantillas/${fPlantillaId}/combinar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ radicado_padre_id: fRadicadoPadreId || null }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(mensajeError(data, "No se pudo combinar la plantilla."));
-      fCuerpo = data.cuerpo_html ?? data.cuerpo ?? "";
+      fCuerpo = data.cuerpo ?? "";
       combinacionFaltantes = Array.isArray(data.faltantes) ? data.faltantes : [];
     } catch (err) {
-      fCuerpo = found?.cuerpo_html ?? found?.cuerpo ?? "";
+      fCuerpo = found?.cuerpo_html ?? "";
       combinacionError =
         "No se pudieron combinar los campos: el texto se cargó SIN resolver. " +
         "Revise los marcadores antes de radicar.";
@@ -201,7 +203,7 @@
     try {
       const params = new URLSearchParams();
       if (estado) params.set("estado", estado);
-      const res = await fetch(`/borradores/api?${params}`);
+      const res = await fetch(`/api/v1/borradores?${params}`);
       if (res.ok) {
         borradores = await res.json();
       } else {
@@ -242,8 +244,8 @@
     fSubject = borrador.subject ?? "";
     fDestDept = codigoDeBorrador(borrador);
     fDestDeptInicial = fDestDept;
-    // BAJO #6: sembrar el editor desde el cuerpo YA saneado (cuerpo_html).
-    fCuerpo = borrador.cuerpo_html ?? borrador.cuerpo ?? "";
+    // BAJO #6: el cuerpo llega YA saneado: la app lo sanea al guardarlo.
+    fCuerpo = borrador.cuerpo ?? "";
     fPlantillaId = borrador.plantilla_id ?? "";
     fSubjectError = "";
     faltantesGuardados = Array.isArray(borrador.faltantes) ? borrador.faltantes : [];
@@ -269,7 +271,7 @@
     try {
       let res;
       if (drawerMode === "create") {
-        res = await fetch("/borradores/api", {
+        res = await fetch("/api/v1/borradores", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -282,7 +284,7 @@
           }),
         });
       } else {
-        res = await fetch(`/borradores/api/${editingBorrador.id}`, {
+        res = await fetch(`/api/v1/borradores/${editingBorrador.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -324,7 +326,7 @@
     if (!editingBorrador) return;
     actionLoading = true;
     try {
-      const res = await fetch(`/borradores/api/${editingBorrador.id}/aprobar`, {
+      const res = await fetch(`/api/v1/borradores/${editingBorrador.id}/aprobar`, {
         method: "POST",
       });
       const data = await res.json();
@@ -354,7 +356,7 @@
     if (!editingBorrador) return;
     actionLoading = true;
     try {
-      const res = await fetch(`/borradores/api/${editingBorrador.id}/devolver`, {
+      const res = await fetch(`/api/v1/borradores/${editingBorrador.id}/devolver`, {
         method: "POST",
       });
       const data = await res.json();
@@ -364,7 +366,7 @@
       }
       borradores = borradores.map((b) => (b.id === data.id ? data : b));
       editingBorrador = data;
-      fCuerpo = data.cuerpo_html ?? data.cuerpo ?? fCuerpo;
+      fCuerpo = data.cuerpo ?? fCuerpo;
       notifySuccess("Borrador reabierto para edición.");
     } catch {
       notifyError("No se pudo conectar al servidor.");
@@ -376,7 +378,7 @@
   // ---------------------------------------------------------------------------
   // Circuito de aprobación y firma (E23 Inc.4, RF-PRO-10)
   //
-  // El proxy `/borradores/api/[id]/circuito` existía y NINGUNA pantalla lo
+  // La creación de circuitos existía en el backend y NINGUNA pantalla la
   // llamaba: el backend sabía componer cadenas de visto bueno y firma, y desde
   // el navegador no había forma de crear ninguna. `/firmas` era una bandeja que
   // firmaba lo que otro creaba, y no había otro.
@@ -398,7 +400,11 @@
 
   async function cargarFirmantes() {
     try {
-      const res = await fetch("/borradores/api/firmantes");
+      // `/auth/users/pickable` (PERM_RADI), no el listado de administración:
+      // componer un circuito es trabajo de quien redacta. `size=500` es el tope
+      // real del backend; con menos, quien no entrara en la ventana no existiría
+      // para quien busca.
+      const res = await fetch("/api/v1/auth/users/pickable?size=500");
       const data = await res.json().catch(() => []);
       if (!res.ok) throw new Error(mensajeError(data, "No se pudo cargar el listado."));
       firmantesDisponibles = Array.isArray(data) ? data : (data?.items ?? []);
@@ -423,7 +429,8 @@
     // componer: sin él la lista enseñaría UUID.
     if (firmantesDisponibles.length === 0) await cargarFirmantes();
     try {
-      const res = await fetch(`/borradores/api/${borradorId}/circuito`);
+      const q = new URLSearchParams({ objeto_tipo: "borrador", objeto_id: borradorId });
+      const res = await fetch(`/api/v1/signature/requests?${q}`);
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
       // `GET /signature/requests` devuelve UN `SolicitudResponse`, no una lista
@@ -478,10 +485,12 @@
     circuitoLoading = true;
     circuitoError = "";
     try {
-      const res = await fetch(`/borradores/api/${editingBorrador.id}/circuito`, {
+      const res = await fetch("/api/v1/signature/requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ titulo: editingBorrador.subject, turnos }),
+        body: JSON.stringify(
+          circuitRequestBody(editingBorrador.id, editingBorrador.subject, turnos),
+        ),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(mensajeError(data, "No se pudo abrir el circuito."));
@@ -617,7 +626,7 @@
     radCargandoPlantilla = true;
     try {
       const res = await fetch(
-        `/borradores/api/metadata-template?${new URLSearchParams({ tipo_documental: radTipo })}`,
+        `/api/v1/metadata/templates?${new URLSearchParams({ tipo_documental: radTipo })}`,
       );
       const lista = await res.json().catch(() => null);
       if (token !== radTokenCarga) return; // respuesta de un tipo ya abandonado
@@ -728,7 +737,7 @@
       if (esSalida && radOrigen) cuerpo.origin_dept_code = Number(radOrigen);
       const meta = metadatosAEnviar();
       if (Object.keys(meta).length > 0) cuerpo.metadata = meta;
-      const res = await fetch(`/borradores/api/${editingBorrador.id}/radicar`, {
+      const res = await fetch(`/api/v1/borradores/${editingBorrador.id}/radicar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(cuerpo),
@@ -851,7 +860,7 @@
     previsualizacionError = "";
     previsualizacionFaltantes = [];
     try {
-      const res = await fetch(`/borradores/api/${editingBorrador.id}/previsualizar`, {
+      const res = await fetch(`/api/v1/borradores/${editingBorrador.id}/previsualizar`, {
         method: "POST",
       });
       if (!res.ok) {

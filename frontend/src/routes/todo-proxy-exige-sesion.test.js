@@ -73,9 +73,11 @@ for (const [ruta, mod] of Object.entries(modulos)) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("todo +server.js de (app) exige sesión (D-05)", () => {
+  // El censo baja con cada lote que pasa al proxy único (ADR-056); el umbral
+  // solo detecta un glob roto. Con cero proxies, esta prueba se retira.
   it("el censo no está vacío (anti-vacuidad)", () => {
-    expect(Object.keys(modulos).length).toBeGreaterThan(200);
-    expect(casos.length).toBeGreaterThan(200);
+    expect(Object.keys(modulos).length).toBeGreaterThan(50);
+    expect(casos.length).toBeGreaterThan(50);
   });
 
   it.each(casos.map(([r, v, h]) => [`${v} ${r}`, r, v, h]))(

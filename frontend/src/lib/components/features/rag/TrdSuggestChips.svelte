@@ -13,19 +13,18 @@
   TrdSuggestChips.svelte — Chips de tipo documental sugerido junto al selector de
   clasificación de radicación (E21 Inc.2 Patrón A, F6 frontend).
 
-  Consulta `endpoint` (proxy SSR /radicar/api/rag/antecedentes) con `query` (el
-  asunto) y muestra chips con el `doc_class` más frecuente entre los precedentes
-  similares. NO existe en el backend un endpoint que sugiera `trd_serie_id`
-  directamente sobre un radicado nuevo (ver docstring del proxy) — este componente
-  sugiere el TIPO DOCUMENTAL (el selector de clasificación real del paso 1), no una
-  serie TRD inventada.
+  Busca precedentes de `query` (el asunto) y muestra chips con el `doc_class` más
+  frecuente entre ellos (`docClassSuggestions.js`). NO existe en el backend un
+  endpoint que sugiera `trd_serie_id` directamente sobre un radicado nuevo (los
+  radicados no cargan serie: esa clasificación vive en el expediente) — este
+  componente sugiere el TIPO DOCUMENTAL (el selector de clasificación real del
+  paso 1), no una serie TRD inventada.
 
   Regla dura #2 (no negociable): el chip PROPONE, la persona DECIDE. Este
   componente nunca asigna `docClass` por sí solo — solo lo hace al pulsar el chip,
   un acto explícito del usuario, mediante el evento `apply`.
 
   Props:
-    endpoint  string  — proxy SSR (ej. "/radicar/api/rag/antecedentes")
     query     string  — texto que alimenta la búsqueda de precedentes (el asunto)
     minQueryLength number (default 3)
 
@@ -35,7 +34,8 @@
 <script>
   import { createEventDispatcher } from "svelte";
 
-  export let endpoint;
+  import { fetchDocClassSuggestions } from "./docClassSuggestions.js";
+
   export let query = "";
   export let minQueryLength = 3;
 
@@ -60,21 +60,9 @@
   async function fetchSuggestions(q) {
     loading = true;
     try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: q }),
-      });
-      if (!res.ok) {
-        // Decorativo/opcional: un fallo aquí NUNCA debe alertar al usuario que
-        // está radicando; simplemente no se muestran chips.
-        suggestions = [];
-        return;
-      }
-      const data = await res.json().catch(() => ({}));
-      suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
-    } catch {
-      suggestions = [];
+      // Decorativo/opcional: un fallo aquí NUNCA debe alertar al usuario que
+      // está radicando; simplemente no se muestran chips.
+      suggestions = await fetchDocClassSuggestions(fetch, q);
     } finally {
       loading = false;
     }

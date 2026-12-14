@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(frontend,archive,document,signature)`: **ADR-056 (PR 3) — transferencias, firmas, archivo físico, borradores y radicación pasan al proxy BFF único.**
+  *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban.
+  *Qué cambia*:
+  - **Las cinco áreas** llaman a `/api/v1/…`; 59 `+server.js` menos.
+  - **La app sanea el HTML del editor** (`document/core/html_sanitizer.py`): `observations` de Salida/Interno al radicar y el `cuerpo` de los borradores. Antes solo lo hacían dos proxies.
+  - **Reglas a la app**: el `fundamento` de una firma inobtenible no cuenta los espacios de los lados; el `motivo` de rechazo de una firma no puede ser solo espacios.
+  - **Corregido**: la firma en lote (mandaba `solicitud_ids`, la app pide `items`) y `radicado_padre_id` al crear un borrador.
+  - **Extraer campos** espera 95 s en el proxy único (el proveedor tiene 90 s).
+  *Impacto*: un HTML con etiquetas o enlaces fuera de la allowlist se guarda reducido. Sin cambio de esquema.
+
 - `refactor(frontend,auth,document)`: **ADR-056 (PR 2) — siete áreas pasan al proxy BFF único.**
   *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban.
   *Qué cambia*:

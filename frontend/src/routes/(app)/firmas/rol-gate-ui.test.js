@@ -82,9 +82,9 @@ describe("el revisor puede ver lo que se le pide aprobar", () => {
     expect(PAGINA).toMatch(/\{#if selectedDetail\.objeto_tipo === "borrador"\}/);
   });
 
-  it("reutiliza el proxy existente en vez de abrir un camino propio", () => {
+  it("reutiliza la previsualización de borradores en vez de abrir un camino propio", () => {
     expect(PAGINA).toMatch(
-      /fetch\(`\/borradores\/api\/\$\{selectedDetail\.objeto_id\}\/previsualizar`/,
+      /fetch\(\s*`\/api\/v1\/borradores\/\$\{encodeURIComponent\(selectedDetail\.objeto_id\)\}\/previsualizar`/,
     );
   });
 

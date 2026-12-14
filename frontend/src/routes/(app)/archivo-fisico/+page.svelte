@@ -51,6 +51,7 @@
     prestatarioEtiqueta,
   } from "$lib/utils/prestamo.js";
   import { opcionesSerieTrd } from "$lib/utils/trd.js";
+  import { EXPEDIENTE_NO_ENCONTRADO, resolveExpedienteId } from "$lib/utils/expedientePorCodigo.js";
 
   /** @type {import('./$types').PageData} */
   export let data;
@@ -167,7 +168,7 @@
 
   async function recargarCatalogoUbicaciones() {
     try {
-      const res = await fetch("/archivo-fisico/api/ubicaciones?activo=true");
+      const res = await fetch("/api/v1/ubicaciones?activo=true");
       const d = await res.json();
       if (res.ok) catalogoUbicaciones = Array.isArray(d) ? d : (d.items ?? []);
     } catch {
@@ -189,7 +190,7 @@
   async function loadChildren(parentId) {
     ubicacionChildrenLoading[parentId] = true;
     try {
-      const res = await fetch(`/archivo-fisico/api/ubicaciones?parent_id=${parentId}`);
+      const res = await fetch(`/api/v1/ubicaciones?parent_id=${encodeURIComponent(parentId)}`);
       const data = await res.json();
       if (!res.ok) throw data;
       ubicacionChildren[parentId] = Array.isArray(data) ? data : (data.items ?? []);
@@ -236,25 +237,22 @@
     if (!correccionUbicacion) return;
     correccionLoading = true;
     try {
-      const res = await fetch(
-        `/archivo-fisico/api/ubicaciones/${encodeURIComponent(correccionUbicacion.id)}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            nombre: correccionForm.nombre.trim() || undefined,
-            tipo_archivo: correccionForm.tipo_archivo || undefined,
-            capacidad_ml:
-              correccionForm.capacidad_ml === "" ? undefined : correccionForm.capacidad_ml,
-          }),
-        },
-      );
+      const res = await fetch(`/api/v1/ubicaciones/${encodeURIComponent(correccionUbicacion.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombre: correccionForm.nombre.trim() || undefined,
+          tipo_archivo: correccionForm.tipo_archivo || undefined,
+          capacidad_ml:
+            correccionForm.capacidad_ml === "" ? undefined : correccionForm.capacidad_ml,
+        }),
+      });
       const result = await res.json();
       if (!res.ok) throw result;
       notifySuccess(`Ubicación ${result.codigo ?? ""} corregida.`);
       showCorreccionModal = false;
       correccionUbicacion = null;
-      const reloadRes = await fetch("/archivo-fisico/api/ubicaciones?activo=true&solo_raiz=true");
+      const reloadRes = await fetch("/api/v1/ubicaciones?activo=true&solo_raiz=true");
       const reloadData = await reloadRes.json();
       ubicaciones = Array.isArray(reloadData) ? reloadData : (reloadData.items ?? []);
       // Los hijos ya cargados también quedan obsoletos tras corregir uno.
@@ -280,7 +278,7 @@
     }
     ubicacionFormLoading = true;
     try {
-      const res = await fetch("/archivo-fisico/api/ubicaciones", {
+      const res = await fetch("/api/v1/ubicaciones", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -298,7 +296,7 @@
       ubicacionForm = { nivel: "", codigo: "", nombre: "", parent_id: "", tipo_archivo: "" };
       // Recargar raíz
       ubicacionesLoading = true;
-      const reloadRes = await fetch("/archivo-fisico/api/ubicaciones?activo=true&solo_raiz=true");
+      const reloadRes = await fetch("/api/v1/ubicaciones?activo=true&solo_raiz=true");
       const reloadData = await reloadRes.json();
       ubicaciones = Array.isArray(reloadData) ? reloadData : (reloadData.items ?? []);
       // Los hijos cargados dejan de ser válidos: la nueva ubicación puede
@@ -332,9 +330,7 @@
       if (unidadFiltroUbicacionId.trim())
         params.set("ubicacion_id", unidadFiltroUbicacionId.trim());
       if (unidadFiltroTipo) params.set("tipo", unidadFiltroTipo);
-      const res = await fetch(
-        `/archivo-fisico/api/unidades${params.toString() ? `?${params}` : ""}`,
-      );
+      const res = await fetch(`/api/v1/unidades${params.toString() ? `?${params}` : ""}`);
       const data = await res.json();
       if (!res.ok) throw data;
       unidades = Array.isArray(data) ? data : (data.items ?? []);
@@ -358,7 +354,7 @@
     }
     nuevaUnidadLoading = true;
     try {
-      const res = await fetch("/archivo-fisico/api/unidades", {
+      const res = await fetch("/api/v1/unidades", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -405,17 +401,25 @@
     }
     vincularLoading = true;
     try {
-      const res = await fetch(`/archivo-fisico/api/unidades/${vincularUnidadId}/expedientes`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          expediente_id: vincularForm.expediente_id.trim(),
-          folio_inicio: vincularForm.folio_inicio ? Number(vincularForm.folio_inicio) : undefined,
-          folio_fin: vincularForm.folio_fin ? Number(vincularForm.folio_fin) : undefined,
-        }),
-      });
-      const result = await res.json();
-      if (!res.ok) throw result;
+      const expedienteId = await resolveExpedienteId(fetch, vincularForm.expediente_id);
+      if (!expedienteId) {
+        notifyError(EXPEDIENTE_NO_ENCONTRADO);
+        return;
+      }
+      const res = await fetch(
+        `/api/v1/unidades/${encodeURIComponent(vincularUnidadId ?? "")}/expedientes`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            expediente_id: expedienteId,
+            folio_inicio: vincularForm.folio_inicio ? Number(vincularForm.folio_inicio) : undefined,
+            folio_fin: vincularForm.folio_fin ? Number(vincularForm.folio_fin) : undefined,
+          }),
+        },
+      );
+      // 204 sin cuerpo si vincula; el cuerpo solo se lee para el error.
+      if (!res.ok) throw await res.json().catch(() => ({}));
       notifySuccess("Expediente vinculado a la unidad correctamente.");
       showVincularModal = false;
       // Refrescar lista de unidades si hay filtros activos
@@ -448,9 +452,13 @@
     localizarError = null;
     localizarBuscado = true;
     try {
-      const res = await fetch(
-        `/archivo-fisico/api/expedientes/${encodeURIComponent(localizarExpedienteId.trim())}/unidades`,
-      );
+      const expedienteId = await resolveExpedienteId(fetch, localizarExpedienteId);
+      if (!expedienteId) {
+        localizarError = EXPEDIENTE_NO_ENCONTRADO;
+        localizarResultados = [];
+        return;
+      }
+      const res = await fetch(`/api/v1/expedientes/${encodeURIComponent(expedienteId)}/unidades`);
       const data = await res.json();
       if (!res.ok) throw data;
       localizarResultados = Array.isArray(data) ? data : (data.items ?? []);
@@ -510,7 +518,7 @@
     prestamosLoading = true;
     try {
       const res = await fetch(
-        `/archivo-fisico/api/prestamos?estado=${prestamosEstado}` +
+        `/api/v1/prestamos?estado=${prestamosEstado}` +
           `&page=${pagina}&size=${PRESTAMOS_POR_PAGINA}`,
       );
       const data = await res.json();
@@ -575,9 +583,10 @@
     elegiblesLoading = true;
     try {
       const q = new URLSearchParams({ size: "20" });
-      if (elegiblesQ.trim()) q.set("q", elegiblesQ.trim());
+      // La app admite hasta 80 caracteres en `q`.
+      if (elegiblesQ.trim()) q.set("q", elegiblesQ.trim().slice(0, 80));
       const res = await fetch(
-        `/archivo-fisico/api/unidades/${encodeURIComponent(prestamoForm.unidad_id)}/prestatarios-elegibles?${q}`,
+        `/api/v1/unidades/${encodeURIComponent(prestamoForm.unidad_id)}/prestatarios-elegibles?${q}`,
       );
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw d;
@@ -618,7 +627,7 @@
     showPrestamoModal = true;
     catalogoUnidadesLoading = true;
     try {
-      const res = await fetch("/archivo-fisico/api/unidades");
+      const res = await fetch("/api/v1/unidades");
       const d = await res.json();
       if (res.ok) catalogoUnidades = Array.isArray(d) ? d : (d.items ?? []);
     } catch {
@@ -658,7 +667,7 @@
     prestamoLoading = true;
     try {
       const res = await fetch(
-        `/archivo-fisico/api/unidades/${encodeURIComponent(prestamoForm.unidad_id.trim())}/prestamos`,
+        `/api/v1/unidades/${encodeURIComponent(prestamoForm.unidad_id.trim())}/prestamos`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -696,9 +705,12 @@
   async function handleDevolver() {
     devolverLoading = true;
     try {
-      const res = await fetch(`/archivo-fisico/api/prestamos/${devolverPrestamoId}/devolver`, {
-        method: "POST",
-      });
+      const res = await fetch(
+        `/api/v1/prestamos/${encodeURIComponent(devolverPrestamoId)}/devolver`,
+        {
+          method: "POST",
+        },
+      );
       const result = await res.json();
       if (!res.ok) throw result;
       notifySuccess("Devolución registrada correctamente.");
@@ -724,9 +736,7 @@
     showMovimientosModal = true;
     movimientosLoading = true;
     try {
-      const res = await fetch(
-        `/archivo-fisico/api/unidades/${encodeURIComponent(unidadId)}/movimientos`,
-      );
+      const res = await fetch(`/api/v1/unidades/${encodeURIComponent(unidadId)}/movimientos`);
       const data = await res.json();
       if (!res.ok) throw data;
       movimientos = Array.isArray(data) ? data : (data.items ?? []);
@@ -758,7 +768,7 @@
       const params = new URLSearchParams();
       if (fuidFiltroUbicacionId.trim()) params.set("ubicacion_id", fuidFiltroUbicacionId.trim());
       if (fuidFiltroTrdSerieId.trim()) params.set("trd_serie_id", fuidFiltroTrdSerieId.trim());
-      const res = await fetch(`/archivo-fisico/api/fuid${params.toString() ? `?${params}` : ""}`);
+      const res = await fetch(`/api/v1/fuid${params.toString() ? `?${params}` : ""}`);
       const data = await res.json();
       if (!res.ok) throw data;
       fuidRows = Array.isArray(data) ? data : (data.items ?? data.rows ?? []);
@@ -776,9 +786,7 @@
       const params = new URLSearchParams();
       if (fuidFiltroUbicacionId.trim()) params.set("ubicacion_id", fuidFiltroUbicacionId.trim());
       if (fuidFiltroTrdSerieId.trim()) params.set("trd_serie_id", fuidFiltroTrdSerieId.trim());
-      const res = await fetch(
-        `/archivo-fisico/api/fuid.xml${params.toString() ? `?${params}` : ""}`,
-      );
+      const res = await fetch(`/api/v1/fuid.xml${params.toString() ? `?${params}` : ""}`);
       if (!res.ok) {
         // NUNCA crear blob de error — parsear JSON y mostrar notificación
         const err = await res.json().catch(() => ({}));

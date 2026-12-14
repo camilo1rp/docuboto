@@ -76,6 +76,18 @@ async function abrirModal() {
   await waitFor(() => expect(document.getElementById("tr-expte-id")).toBeTruthy());
 }
 
+/** @param {string} codigo */
+async function rellenarYCrear(codigo) {
+  await abrirModal();
+  await fireEvent.input(document.getElementById("tr-expte-id"), { target: { value: codigo } });
+  await fireEvent.input(document.getElementById("tr-objeto"), {
+    target: { value: "Serie de contratos 2025" },
+  });
+  const tipo = /** @type {HTMLSelectElement} */ (document.getElementById("tr-tipo"));
+  await fireEvent.change(tipo, { target: { value: "primaria" } });
+  await fireEvent.click(screen.getByRole("button", { name: /^crear transferencia$/i }));
+}
+
 describe("/transferencias — el formulario no pide UUID", () => {
   it("el expediente se pide por su código, no por su identificador interno", async () => {
     await abrirModal();
@@ -215,8 +227,8 @@ describe("/transferencias — el LISTADO tampoco muestra UUID", () => {
     // mostrar «—» borraría la fila de la vista. El identificador al menos
     // permite referirse a ella.
     const sinResolver = listado({ ubicaciones: [] });
-    // El proxy no pudo resolver el expediente (catálogo caído, o sin permiso
-    // de lectura): la fila llega SIN `expediente_codigo`.
+    // No se pudo resolver el expediente (catálogo caído, o sin permiso de
+    // lectura): la fila llega SIN `expediente_codigo`.
     delete sinResolver.transferencias.data[0].expediente_codigo;
     render(TransferenciasPage, { props: { data: sinResolver } });
 
@@ -251,10 +263,53 @@ describe("/transferencias — el objeto y los filtros de la URL", () => {
       expect(vistos.some((m) => /objeto de la transferencia/i.test(m))).toBe(true),
     );
     const envios = /** @type {any} */ (globalThis.fetch).mock.calls.filter(
-      ([url, init]) => String(url).includes("/transferencias/api") && init?.method === "POST",
+      ([url, init]) => String(url) === "/api/v1/transferencias" && init?.method === "POST",
     );
     expect(envios).toHaveLength(0);
     off();
+  });
+
+  it("el código del expediente se resuelve por el BFF y la app recibe su UUID", async () => {
+    const EXP = "7ce8f33d-0dd9-4ecc-9785-423f731032a8";
+    const fetchMock = vi.fn(async (url, init) => {
+      const u = String(url);
+      if (u.startsWith("/api/v1/expedientes/search")) {
+        return new Response(JSON.stringify({ hits: [{ id: EXP, code: "EXP-2026-0020" }] }));
+      }
+      if (u === "/api/v1/transferencias" && init?.method === "POST") {
+        return new Response(JSON.stringify({ id: "t-1" }), { status: 201 });
+      }
+      return new Response(JSON.stringify([]));
+    });
+    globalThis.fetch = fetchMock;
+    await rellenarYCrear("EXP-2026-0020");
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, i]) => u === "/api/v1/transferencias" && i?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+    const [, init] = fetchMock.mock.calls.find(
+      ([u, i]) => u === "/api/v1/transferencias" && i?.method === "POST",
+    );
+    expect(JSON.parse(init.body)).toMatchObject({
+      tipo: "primaria",
+      expediente_id: EXP,
+      objeto: "Serie de contratos 2025",
+    });
+  });
+
+  it("un código que no resuelve se señala en el campo y no se crea nada", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ hits: [] })));
+    globalThis.fetch = fetchMock;
+    await rellenarYCrear("EXP-9999-0001");
+
+    await waitFor(() =>
+      expect(screen.getAllByText(/no se encontró ese expediente/i).length).toBeGreaterThan(0),
+    );
+    expect(fetchMock.mock.calls.some(([, i]) => i?.method === "POST")).toBe(false);
   });
 
   it("los desplegables muestran el filtro que el servidor ya aplicó", async () => {

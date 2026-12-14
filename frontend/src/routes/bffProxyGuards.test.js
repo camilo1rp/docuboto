@@ -20,33 +20,25 @@
  * delatarían una regresión del guard).
  *
  * Se cubre una muestra representativa (no exhaustiva) de proxies de LECTURA
- * (bandeja, plantillas de radicación, firmas, borradores GET, búsqueda,
- * descarga de anexos) y, explícitamente, los proxies de ESCRITURA más
- * sensibles (anular, reclasificar nivel de seguridad, firmar/rechazar firma,
- * transferir expediente/transferencia, radicar) — donde conviven el guard de
- * sesión, el allowlist anti mass-assignment y acciones que exigen
- * confirmación explícita en la UI (D-05). Para los que leen body, se repite
- * el patrón de `borradores/api POST`: un `request.json()` que lanza si se
- * invoca, probando que el guard corre ANTES de tocar el body.
+ * (bandeja, plantillas de metadatos, descarga de anexos) y, explícitamente,
+ * los proxies de ESCRITURA más sensibles que quedan (anular, reclasificar
+ * nivel de seguridad, transferir expediente, solicitar desclasificación) —
+ * donde conviven el guard de sesión, el allowlist anti mass-assignment y
+ * acciones que exigen confirmación explícita en la UI (D-05). Para los que
+ * leen body, un `request.json()` que lanza si se invoca prueba que el guard
+ * corre ANTES de tocar el body. Las áreas que ya pasan por el proxy único
+ * (ADR-056) las cubre `lib/server/bff.test.js`.
  */
 import { describe, it, expect } from "vitest";
 
 import { GET as bandejaGet } from "./(app)/bandeja/api/+server.js";
-import { GET as templatesGet } from "./(app)/radicar/api/templates/+server.js";
-import { GET as firmasGet } from "./(app)/firmas/api/+server.js";
-import { GET as borradoresGet, POST as borradoresPost } from "./(app)/borradores/api/+server.js";
 import { GET as descargaGet } from "./(app)/expedientes/[id]/api/download/[documentId]/[fileId]/+server.js";
 import { GET as metadataTemplatesGet } from "./(app)/expedientes/api/metadata-templates/+server.js";
 
-// Proxies de escritura — anular, reclasificar, firmar/rechazar, transferir, radicar.
+// Proxies de escritura — anular, reclasificar, transferir.
 import { POST as anulacionPost } from "./(app)/bandeja/api/[id]/anulacion/+server.js";
 import { POST as securityLevelPost } from "./(app)/bandeja/api/[id]/security-level/+server.js";
-import { POST as firmarSignPost } from "./(app)/firmas/api/[id]/sign/+server.js";
-import { POST as firmarRejectPost } from "./(app)/firmas/api/[id]/reject/+server.js";
 import { POST as expedienteTransferPost } from "./(app)/expedientes/[id]/api/transfer/+server.js";
-import { POST as radicarDocumentsPost } from "./(app)/radicar/api/documents/+server.js";
-import { POST as borradorRadicarPost } from "./(app)/borradores/api/[id]/radicar/+server.js";
-import { POST as transferenciaEnviarPost } from "./(app)/transferencias/api/[id]/enviar/+server.js";
 
 import { POST as desclasificacionSolicitarPost } from "./(app)/bandeja/api/[id]/desclasificacion/+server.js";
 
@@ -61,40 +53,6 @@ describe("Proxies BFF — 401 sin locals.accessToken (D-05)", () => {
     expect(res.status).toBe(401);
     const body = await res.json();
     expect(body.error).toBe("unauthenticated");
-  });
-
-  it("radicar/api/templates GET → 401 unauthenticated", async () => {
-    const res = await templatesGet({
-      locals: NO_SESSION_LOCALS,
-      url: url("/radicar/api/templates"),
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("firmas/api GET → 401 unauthenticated", async () => {
-    const res = await firmasGet({ locals: NO_SESSION_LOCALS, url: url("/firmas/api") });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("borradores/api GET → 401 unauthenticated", async () => {
-    const res = await borradoresGet({ locals: NO_SESSION_LOCALS, url: url("/borradores/api") });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("borradores/api POST → 401 unauthenticated (el guard corre ANTES de leer el body)", async () => {
-    // request.json() nunca debería invocarse: si el guard fallara y siguiera
-    // de largo, este `request` fake reventaría al intentar parsear el body.
-    const request = {
-      json: () => {
-        throw new Error("request.json() no debió invocarse sin sesión");
-      },
-    };
-    const res = await borradoresPost({ locals: NO_SESSION_LOCALS, request });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
   });
 
   it("expedientes/[id]/api/download/[documentId]/[fileId] GET → 401 unauthenticated (antes del allowlist UUID)", async () => {
@@ -133,7 +91,7 @@ describe("Proxies BFF — 401 sin locals.accessToken (D-05)", () => {
 /**
  * `request` que revienta si se invoca `.json()` — usado en los proxies de
  * escritura que leen body, para probar que el guard 401 corre ANTES de tocar
- * el body del cliente (mismo patrón que `borradores/api POST` arriba).
+ * el body del cliente.
  */
 function requestThatMustNotBeRead() {
   return {
@@ -145,8 +103,7 @@ function requestThatMustNotBeRead() {
 
 describe("Proxies BFF de ESCRITURA — 401 sin locals.accessToken (D-05)", () => {
   // Estos son los proxies de mayor impacto: anular un radicado, reclasificar
-  // su nivel de seguridad (RF-SEG-08), firmar/rechazar una solicitud de firma,
-  // transferir un expediente/transferencia y radicar — todas acciones que en
+  // su nivel de seguridad (RF-SEG-08) y transferir un expediente — acciones que en
   // la UI exigen confirmación explícita antes de disparar el POST/PATCH. Que
   // cualquiera de estos handlers siguiera de largo sin sesión (o leyera el
   // body antes del guard) es el escenario de mayor riesgo.
@@ -171,56 +128,10 @@ describe("Proxies BFF de ESCRITURA — 401 sin locals.accessToken (D-05)", () =>
     expect((await res.json()).error).toBe("unauthenticated");
   });
 
-  it("firmas/api/[id]/sign POST → 401 unauthenticated", async () => {
-    const res = await firmarSignPost({
-      locals: NO_SESSION_LOCALS,
-      params: { id: "sol-1" },
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("firmas/api/[id]/reject POST → 401 (guard corre antes de leer el body)", async () => {
-    const res = await firmarRejectPost({
-      locals: NO_SESSION_LOCALS,
-      params: { id: "sol-1" },
-      request: requestThatMustNotBeRead(),
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
   it("expedientes/[id]/api/transfer POST → 401 unauthenticated", async () => {
     const res = await expedienteTransferPost({
       locals: NO_SESSION_LOCALS,
       params: { id: "exp-1" },
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("radicar/api/documents POST → 401 (guard corre antes de leer/sanear el body)", async () => {
-    const res = await radicarDocumentsPost({
-      locals: NO_SESSION_LOCALS,
-      request: requestThatMustNotBeRead(),
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("borradores/api/[id]/radicar POST → 401 unauthenticated", async () => {
-    const res = await borradorRadicarPost({
-      locals: NO_SESSION_LOCALS,
-      params: { id: "bor-1" },
-    });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toBe("unauthenticated");
-  });
-
-  it("transferencias/api/[id]/enviar POST → 401 unauthenticated", async () => {
-    const res = await transferenciaEnviarPost({
-      locals: NO_SESSION_LOCALS,
-      params: { id: "trf-1" },
     });
     expect(res.status).toBe(401);
     expect((await res.json()).error).toBe("unauthenticated");

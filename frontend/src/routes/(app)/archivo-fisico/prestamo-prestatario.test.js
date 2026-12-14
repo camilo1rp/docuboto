@@ -19,12 +19,10 @@
  *  - copiar campos desconocidos del cuerpo (mass-assignment).
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { construirPayloadPrestamo, prestatarioEtiqueta } from "$lib/utils/prestamo.js";
-import { POST } from "./api/unidades/[id]/prestamos/+server.js";
 
 const UID = "7ce8f33d-0dd9-4ecc-9785-423f731032a8";
-const LOCALS = { accessToken: "t", user: { tenant_slug: "demo", sub: "kc-sub" } };
 const FECHA = "2099-01-31";
 
 describe("construirPayloadPrestamo", () => {
@@ -85,55 +83,5 @@ describe("prestatarioEtiqueta", () => {
     expect(
       prestatarioEtiqueta({ prestatario_nombre: "Ana Ruiz", prestatario_tipo: "externo" }),
     ).toBe("Ana Ruiz (externo)");
-  });
-});
-
-describe("POST /archivo-fisico/api/unidades/[id]/prestamos", () => {
-  beforeEach(() => {
-    global.fetch = vi.fn().mockResolvedValue({
-      status: 201,
-      json: async () => ({ id: "p1" }),
-    });
-  });
-
-  const llamar = (body) =>
-    POST({
-      locals: LOCALS,
-      params: { id: "u1" },
-      request: { json: async () => body },
-    });
-
-  it("reenvía la unión y nunca prestado_por / prestado_a", async () => {
-    await llamar({
-      prestatario: { tipo: "interno", user_id: UID },
-      fecha_devolucion_esperada: FECHA,
-      prestado_por: "intruso",
-      prestado_a: "intruso",
-    });
-    const enviado = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(enviado).toEqual({
-      prestatario: { tipo: "interno", user_id: UID },
-      fecha_devolucion_esperada: FECHA,
-    });
-    expect(enviado).not.toHaveProperty("prestado_por");
-    expect(enviado).not.toHaveProperty("prestado_a");
-  });
-
-  it("externo sin documento: 422 sin tocar el backend", async () => {
-    const res = await llamar({
-      prestatario: { tipo: "externo", nombre: "Ana Ruiz" },
-      fecha_devolucion_esperada: FECHA,
-    });
-    expect(res.status).toBe(422);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it("sin sesión: 401", async () => {
-    const res = await POST({
-      locals: {},
-      params: { id: "u1" },
-      request: { json: async () => ({}) },
-    });
-    expect(res.status).toBe(401);
   });
 });

@@ -207,6 +207,23 @@ describe("reenviar", () => {
     expect(await new Response(init.body).text()).toBe('{"step_up_totp_code":"123456"}');
   });
 
+  it("extraer campos lleva su propio plazo largo; el resto usa el del envoltorio global", async () => {
+    const inits = [];
+    globalThis.fetch = vi.fn(async (_u, i) => {
+      inits.push(i);
+      return new Response("{}", { status: 200 });
+    });
+    await reenviar(
+      /** @type {any} */ (
+        evento("POST", "/api/v1/knowledge/ingesta/extract", { locals: SESION, body: "{}" })
+      ),
+    );
+    await reenviar(/** @type {any} */ (evento("GET", "/api/v1/seals/summary", { locals: SESION })));
+    expect(inits[0].signal).toBeInstanceOf(AbortSignal);
+    expect(inits[0].signal.aborted).toBe(false);
+    expect(inits[1].signal).toBeUndefined();
+  });
+
   it("el error de la app pasa con su código y su sobre", async () => {
     globalThis.fetch = vi.fn(
       async () =>

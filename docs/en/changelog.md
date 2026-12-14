@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `refactor(frontend,archive,document,signature)`: **ADR-056 (PR 3) — transferencias, firmas, archivo físico, borradores and radicación move to the single BFF proxy.**
+  The five areas now call `/api/v1/…`; 59 per-endpoint proxies are gone. The app now sanitizes the editor's HTML (`document/core/html_sanitizer.py`) for Salida/Interno `observations` and for draft `cuerpo`; before, only two proxies did. A signature-unobtainable `fundamento` no longer counts surrounding spaces, and a signature rejection `motivo` can't be blank. Fixed: batch signing (the page sent `solicitud_ids`, the app wants `items`) and `radicado_padre_id` on draft create. Field extraction gets a 95 s proxy timeout (the provider has 90 s). No schema change.
+
 - `refactor(frontend,auth,document)`: **ADR-056 (PR 2) — seven areas move to the single BFF proxy.**
   Perfil, correo, envíos, anulaciones, desclasificaciones, reportes and búsqueda now call `/api/v1/…`; 33 per-endpoint proxies are gone. Rules that only a proxy enforced moved into the app: approving or rejecting an anulación requires `observacion` (`422` without it), a desclasificación rejection reason's 10-character minimum ignores surrounding spaces, and `GET /auth/me/totp` and `/auth/me/signing-key` send `Cache-Control: no-store`. The single proxy now keeps a `DELETE` body. No schema change.
 

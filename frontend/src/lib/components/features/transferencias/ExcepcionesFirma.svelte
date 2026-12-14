@@ -136,16 +136,14 @@
   async function cargarAnexos(radicadoId) {
     dAnexo = "";
     anexosOpciones = [];
-    if (!radicadoId || !transferencia?.expediente_id) {
+    if (!radicadoId) {
       anexosEstado = "idle";
       return;
     }
     const solicitud = ++anexosSolicitud;
     anexosEstado = "cargando";
     try {
-      const res = await fetch(
-        `/expedientes/${encodeURIComponent(transferencia.expediente_id)}/api/anexos/${encodeURIComponent(radicadoId)}`,
-      );
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(radicadoId)}/anexos`);
       if (solicitud !== anexosSolicitud) return;
       if (!res.ok) {
         anexosEstado = "error";
@@ -184,7 +182,7 @@
     dError = "";
     try {
       const res = await fetch(
-        `/transferencias/api/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible`,
+        `/api/v1/transferencias/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -233,7 +231,7 @@
     verif = { ...verif, [id]: { cargando: true, error: "", resultado: null } };
     try {
       const res = await fetch(
-        `/transferencias/api/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible/${encodeURIComponent(id)}/fundamento/verificacion`,
+        `/api/v1/transferencias/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible/${encodeURIComponent(id)}/fundamento/verificacion`,
       );
       const result = await res.json().catch(() => ({}));
       verif = {
@@ -272,7 +270,7 @@
     fund = { ...fund, [k]: { cargando: true, error: "", texto: null } };
     try {
       const res = await fetch(
-        `/transferencias/api/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible/${encodeURIComponent(id)}/fundamento?acto=${acto}`,
+        `/api/v1/transferencias/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible/${encodeURIComponent(id)}/fundamento?acto=${acto}`,
       );
       const result = await res.json().catch(() => ({}));
       fund = {
@@ -305,7 +303,7 @@
     sobres = { ...sobres, [k]: { cargando: true, error: "" } };
     try {
       const res = await fetch(
-        `/transferencias/api/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible/${encodeURIComponent(id)}/sobre?acto=${acto}`,
+        `/api/v1/transferencias/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible/${encodeURIComponent(id)}/sobre?acto=${acto}`,
       );
       const result = await res.json().catch(() => ({}));
       if (!res.ok || typeof result.xml_firmado !== "string") {
@@ -364,7 +362,7 @@
     rError = "";
     try {
       const res = await fetch(
-        `/transferencias/api/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible/revocar`,
+        `/api/v1/transferencias/${encodeURIComponent(transferencia.id)}/acta/firma-inobtenible/revocar`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

@@ -1029,6 +1029,7 @@ async def test_no_read_up_404_neutro_si_el_declarante_no_puede_leer_el_expedient
     [
         {"fundamento": "corto"},
         {"fundamento": " " * 30},
+        {"fundamento": "x" + " " * 25},  # el mínimo se cuenta sin los blancos de los extremos
         {"referencia_radicado_id": "texto libre"},
         {"referencia_anexo_id": "no-es-uuid"},
         {"referencia_anexo_id": None},  # el anexo es obligatorio (la constancia lleva su SHA-256)
@@ -1056,6 +1057,20 @@ def _revocar_payload(**kw) -> RevocarFirmaInobtenibleRequest:
     base = {"rol": "recibe", "causa": "error_de_declaracion", "fundamento": FUNDAMENTO_REVOCACION}
     base.update(kw)
     return RevocarFirmaInobtenibleRequest(**base)
+
+
+@pytest.mark.parametrize("fundamento", ["corto", " " * 30, "x" + " " * 25])
+def test_el_fundamento_de_la_revocacion_cuenta_sin_blancos(fundamento: str) -> None:
+    with pytest.raises(ValueError):
+        _revocar_payload(fundamento=fundamento)
+
+
+def test_el_fundamento_se_guarda_sin_blancos_de_los_extremos() -> None:
+    assert _payload(fundamento=f"  {FUNDAMENTO}  ").fundamento == FUNDAMENTO
+    assert (
+        _revocar_payload(fundamento=f"  {FUNDAMENTO_REVOCACION}  ").fundamento
+        == FUNDAMENTO_REVOCACION
+    )
 
 
 def _fila_revocacion(previa: dict, **kw) -> dict:

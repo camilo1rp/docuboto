@@ -27,6 +27,7 @@ from document.core.causales_reserva import (
     validar_clasificacion,
 )
 from document.core.datos_minimos import faltantes, mensaje_faltantes
+from document.core.html_sanitizer import sanitize_html
 from document.schemas.tercero import ActorVincular
 
 
@@ -124,6 +125,15 @@ class DocumentCreate(BaseModel):
     @classmethod
     def _metadata_sin_claves_reservadas(cls, v: dict[str, Any]) -> dict[str, Any]:
         return rechazar_claves_reservadas(v) or {}
+
+    @model_validator(mode="after")
+    def _sanitize_rich_body(self) -> "DocumentCreate":
+        """En Salida/Interno `observations` es el cuerpo del editor (HTML): se sanea
+        aquí, para toda alta, y no solo en la pantalla de radicación (T-12b). En
+        Entrada es texto plano y se deja tal cual."""
+        if self.doc_type in ("S", "I") and self.observations is not None:
+            self.observations = sanitize_html(self.observations) or None
+        return self
 
     @model_validator(mode="after")
     def _require_datos_minimos(self) -> "DocumentCreate":

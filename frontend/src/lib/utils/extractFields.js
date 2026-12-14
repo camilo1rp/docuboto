@@ -41,20 +41,21 @@ export const EXTRACT_PLAZO_TOTAL_MS = 110_000;
  *
  * - `409`: el índice del proveedor va por detrás del texto; esperar y repetir
  *   es exactamente la respuesta correcta.
- * - `503`/`504` de infraestructura (`upstream_unavailable`, `connection_error`):
- *   un parpadeo; el reintento es barato porque el fallo fue rápido.
+ * - `503` de la app o `502`/`504` de infraestructura (`app_unavailable`): un
+ *   parpadeo; el reintento es barato porque el fallo fue rápido.
  *
- * NO se reintenta un plazo agotado (`extract_timeout`, o `proveedor`, que es
- * como el router traduce el plazo del proveedor): repetirlo no lo acelera, lo
- * triplica, y es justo el caso que el presupuesto total existe para acotar.
+ * NO se reintenta un plazo agotado (`app_timeout`, el 504 del proxy BFF, o
+ * `proveedor`, que es como el router traduce el plazo del proveedor): repetirlo
+ * no lo acelera, lo triplica, y es justo el caso que el presupuesto total
+ * existe para acotar.
  *
  * @param {number} status
  * @param {string|null} [error] código `error` del cuerpo
  */
 export function extractoSeReintenta(status, error) {
   if (status === 409) return true;
-  if (error === "extract_timeout" || error === "proveedor") return false;
-  return status === 503 || status === 504;
+  if (error === "app_timeout" || error === "proveedor") return false;
+  return status === 502 || status === 503 || status === 504;
 }
 
 /**
