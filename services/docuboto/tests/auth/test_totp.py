@@ -544,6 +544,9 @@ async def test_status_no_configurado(client: AsyncClient) -> None:
             # en /auth/me).
             "recovery_codes_restantes": 0,
         }
+        # El proxy único del frontend (ADR-056) reenvía las cabeceras tal cual:
+        # el `no-store` del estado del segundo factor lo pone la app.
+        assert resp.headers["cache-control"] == "no-store"
     finally:
         _clear()
 

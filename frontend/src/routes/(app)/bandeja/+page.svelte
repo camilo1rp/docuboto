@@ -533,7 +533,7 @@
     // notifica como error — solo se omite la sección.
     anulacionStatusLoading = true;
     try {
-      const res = await fetch(`/anulaciones/api/${encodeURIComponent(doc.id)}`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(doc.id)}/anulacion`);
       if (res.ok) {
         anulacionStatus = await res.json();
       } else {
@@ -655,7 +655,7 @@
     descRetirando = true;
     try {
       const res = await fetch(
-        `/desclasificaciones/api/${encodeURIComponent(descPendiente.id)}/retirar`,
+        `/api/v1/desclasificaciones/${encodeURIComponent(descPendiente.id)}/retirar`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
       );
       const result = await res.json().catch(() => ({}));

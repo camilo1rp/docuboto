@@ -34,11 +34,11 @@
  *   - Las búsquedas interactivas usan goto() para actualizar la URL, lo que
  *     vuelve a ejecutar este load con los nuevos params (sin recarga completa del
  *     navegador — SvelteKit navigation).
- *   - La paginación de Exacta usa /busqueda/api (proxy local); semántica/
- *     antecedentes no paginan (top_k acotado), pero sí usan sus propios proxies
- *     (/busqueda/api/semantica, /busqueda/api/antecedentes, /busqueda/api/
- *     by-tracking/[trackingNumber]) para re-ejecutar la búsqueda desde el
- *     cliente sin una navegación SSR completa (misma razón que la paginación).
+ *   - La paginación de Exacta pide /api/v1/search al proxy BFF (ADR-056);
+ *     semántica/antecedentes no paginan (top_k acotado), pero también llaman
+ *     desde el cliente a /api/v1/knowledge/search, /api/v1/knowledge/antecedentes
+ *     y /api/v1/documents/by-tracking/{n} para re-ejecutar la búsqueda sin una
+ *     navegación SSR completa (misma razón que la paginación).
  *
  * El access_token NO se expone en $page.data — nunca alcanza el JS del cliente.
  */
@@ -263,7 +263,7 @@ export async function load({ cookies, parent, url }) {
     antecedentesError: antecedentes.error,
     antecedentesInitial: { aq, atr, atopk },
 
-    // token y user NO se exponen: las llamadas interactivas usan los proxies de
-    // /busqueda/api (D-05)
+    // token y user NO se exponen: las llamadas interactivas pasan por el proxy
+    // BFF (D-05, ADR-056)
   };
 }

@@ -111,7 +111,7 @@ function mockDrawer(actores) {
     if (u === `/bandeja/api/${RADICADO_ID}/current`) {
       return jsonResponse({ error: "no_active_step" }, 404);
     }
-    if (u.startsWith(`/anulaciones/api/${RADICADO_ID}`)) return jsonResponse({}, 404);
+    if (u.startsWith(`/api/v1/documents/${RADICADO_ID}/anulacion`)) return jsonResponse({}, 404);
     return jsonResponse({ items: [], total: 0 });
   });
   return llamadas;

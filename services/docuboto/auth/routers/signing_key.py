@@ -114,9 +114,14 @@ async def enroll_signing_key(
     summary="Current caller's signing-key status — NEVER returns the private key",
 )
 async def get_signing_key_status(
+    response: Response,
     caller: Caller = Depends(get_caller),
     conn: asyncpg.Connection = Depends(get_tenant_conn),
 ) -> SigningKeyStatusResponse:
+    # Mismo `no-store` que `GET /me/totp`: el estado de la credencial de firma
+    # de la persona no se guarda en ninguna caché (el proxy del frontend,
+    # ADR-056, reenvía las cabeceras tal cual).
+    response.headers["Cache-Control"] = "no-store"
     return await SigningKeyService(conn).get_status(caller.user_id)
 
 

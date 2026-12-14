@@ -76,7 +76,7 @@ function mockFetch(paso, extra = {}) {
     const u = url.toString();
     calls.push({ u, init });
     if (u === `/bandeja/api/${DOC.id}` && !init) return jr(extra.__doc ?? DOC);
-    if (u.startsWith("/anulaciones/api/")) return jr({}, 404);
+    if (/^\/api\/v1\/documents\/[^/]+\/anulacion$/.test(u)) return jr({}, 404);
     if (u === `/bandeja/api/${DOC.id}/current`)
       return paso
         ? jr({ id: "s1", radicado_id: DOC.id, ...paso })

@@ -9,20 +9,19 @@
 // @vitest-environment node
 
 /**
- * Proxies y `load` de la bandeja de correo (E19 Increment 2).
+ * `load` de la bandeja de correo y guardianes de la pantalla (E19 Increment 2).
  *
- * Lo que se blinda: que la acción salga de una lista cerrada, que abrir la
- * pantalla no dispare una sincronización —traer del buzón es un acto que el
- * operador decide—, y que los 409 de la reserva lleguen al cliente tal cual en
- * vez de disfrazarse de avería.
+ * Lo que se blinda: que abrir la pantalla no dispare una sincronización —traer
+ * del buzón es un acto que el operador decide—, y que cada acción sobre un
+ * correo llame a su ruta de la app. Desde ADR-056 las acciones pasan por el
+ * proxy único (`/api/v1/…`), que reenvía tal cual: los 409 de la reserva llegan
+ * a la pantalla sin disfrazarse de avería y la lista cerrada de acciones es la
+ * lista blanca generada desde el OpenAPI.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { POST as accion } from "./api/[mensajeId]/+server.js";
-import { GET as estado } from "./api/estado/+server.js";
+import { describe, it, expect, vi } from "vitest";
 import { load } from "./+page.server.js";
 
 const locals = {
-  accessToken: "tok",
   user: {
     tenant_slug: "demo",
     // Los DOS identificadores, distintos a propósito: el `sub` es de Keycloak y
@@ -34,105 +33,30 @@ const locals = {
   },
 };
 const CUENTA = "22222222-2222-2222-2222-222222222222";
-const MENSAJE = "33333333-3333-3333-3333-333333333333";
-const params = { cuentaId: CUENTA, mensajeId: MENSAJE };
-const peticion = (c = {}) => ({ json: async () => c });
-const conAccion = (a) => ({ searchParams: new URLSearchParams(`accion=${a}`) });
 
-let original;
-beforeEach(() => {
-  original = globalThis.fetch;
-});
-afterEach(() => {
-  globalThis.fetch = original;
-});
-
-describe("proxy de acciones sobre un correo", () => {
-  it("solo admite las acciones de la lista cerrada", async () => {
-    globalThis.fetch = vi.fn();
-    for (const mala of ["borrar", "constructor", "toString", ""]) {
-      const res = await accion({ locals, params, url: conAccion(mala), request: peticion() });
-      expect(res.status, `aceptó «${mala}»`).toBe(400);
+describe("acciones sobre un correo", () => {
+  it("cada acción llama a su ruta de la app, escrita entera", async () => {
+    const { readFileSync } = await import("node:fs");
+    const fuente = readFileSync("src/routes/(app)/correo/[cuentaId]/+page.svelte", "utf-8");
+    const base = "`/api/v1/email/cuentas/${data.cuentaId}/bandeja/";
+    // El correo sobre el que actúa cada una: el de la fila, el abierto o el que
+    // se está descartando.
+    const acciones = [
+      ["reservar", "correo"],
+      ["liberar", "correo"],
+      ["radicar", "abierto"],
+      ["descartar", "descartando"],
+    ];
+    for (const [accion, correo] of acciones) {
+      expect(fuente, `falta la ruta de «${accion}»`).toContain(
+        base + "${" + correo + ".id}/" + accion + "`",
+      );
     }
-    // `constructor` y `toString` son la razón de usar `Object.hasOwn`: un acceso
-    // directo devolvería un miembro heredado de Object.prototype y pasaría el
-    // guard.
-    expect(globalThis.fetch).not.toHaveBeenCalled();
-  });
-
-  it("compone la ruta de la acción y propaga la sesión", async () => {
-    globalThis.fetch = vi.fn(async (url, opts) => {
-      expect(String(url)).toContain(`/email/cuentas/${CUENTA}/bandeja/${MENSAJE}/reservar`);
-      expect(opts.headers["X-User-Id"]).toBe(locals.user.sub);
-      return new Response(JSON.stringify({ id: MENSAJE }), { status: 200 });
-    });
-    const res = await accion({ locals, params, url: conAccion("reservar"), request: peticion() });
-    expect(res.status).toBe(200);
-  });
-
-  it("liberar está en la lista, y su 204 no lleva cuerpo", async () => {
-    // Un 204 con cuerpo no es una respuesta válida, y `json({}, {status: 204})`
-    // produce exactamente eso. Se comprueba que el cuerpo va vacío de verdad.
-    globalThis.fetch = vi.fn(async (url, opts) => {
-      expect(String(url)).toContain(`/bandeja/${MENSAJE}/liberar`);
-      expect(opts.method).toBe("POST");
-      return new Response(null, { status: 204 });
-    });
-    const res = await accion({ locals, params, url: conAccion("liberar"), request: peticion() });
-    expect(res.status).toBe(204);
-    expect(await res.text()).toBe("");
-  });
-
-  it("un 409 de la reserva llega al cliente tal cual", async () => {
-    // No es una avería: significa que la reserva está haciendo su trabajo, y la
-    // pantalla necesita distinguirlo para avisar en vez de alarmar.
-    globalThis.fetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ detail: { error: "correo_ocupado", detail: "Otro lo trabaja" } }),
-          { status: 409 },
-        ),
-    );
-    const res = await accion({ locals, params, url: conAccion("reservar"), request: peticion() });
-    expect(res.status).toBe(409);
-    expect((await res.json()).detail.error).toBe("correo_ocupado");
-  });
-
-  it("sin sesión no se llama al gateway", async () => {
-    globalThis.fetch = vi.fn();
-    const res = await accion({
-      locals: {},
-      params,
-      url: conAccion("radicar"),
-      request: peticion(),
-    });
-    expect(res.status).toBe(401);
-    expect(globalThis.fetch).not.toHaveBeenCalled();
-  });
-
-  it("un identificador que no es UUID se rechaza antes de construir la URL", async () => {
-    globalThis.fetch = vi.fn();
-    const res = await accion({
-      locals,
-      params: { cuentaId: CUENTA, mensajeId: "../../admin" },
-      url: conAccion("radicar"),
-      request: peticion(),
-    });
-    expect(res.status).toBe(400);
-    expect(globalThis.fetch).not.toHaveBeenCalled();
-  });
-});
-
-describe("sondeo de estado", () => {
-  it("consulta el resumen, no la lista entera", async () => {
-    const llamadas = [];
-    globalThis.fetch = vi.fn(async (url) => {
-      llamadas.push(String(url));
-      return new Response(JSON.stringify({ pendientes: 2, ocupados: 1 }), { status: 200 });
-    });
-    const res = await estado({ locals, params: { cuentaId: CUENTA } });
-    expect(res.status).toBe(200);
-    expect(llamadas[0]).toContain("/bandeja/estado");
+    expect(fuente).toContain(`${base}estado\``);
+    expect(fuente).toContain(`${base}sincronizar\``);
+    // Los proxies por endpoint se retiraron (ADR-056): nada vuelve a llamarlos.
+    expect(fuente).not.toContain("/api/estado");
+    expect(fuente).not.toContain("?accion=");
   });
 });
 

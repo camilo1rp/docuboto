@@ -60,7 +60,7 @@ async function abrir(detalle) {
     if (u.startsWith("/bandeja/api/metadata-template"))
       return json([plantillaMetadatos(PLANTILLA)]);
     if (u === `/bandeja/api/${ID}/current`) return json({ error: "no_active_step" }, 404);
-    if (u.startsWith("/anulaciones/api/")) return json({}, 404);
+    if (/^\/api\/v1\/documents\/[^/]+\/anulacion$/.test(u)) return json({}, 404);
     if (u.endsWith("/actores") || u.endsWith("/respuestas")) return json([]);
     return json({ items: [], total: 0 });
   });

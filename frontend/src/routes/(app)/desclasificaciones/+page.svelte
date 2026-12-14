@@ -23,7 +23,8 @@
   aprobador tiene el enlace al radicado ANTES de decidir: aprobar leyendo solo la
   versión del solicitante es la peor forma de decidir barato.
 
-  D-05: el access_token nunca llega al cliente; todo va por /desclasificaciones/api/*.
+  D-05: el access_token nunca llega al cliente; todo va a /api/v1/* por el proxy BFF
+  (ADR-056), que pone el token en el servidor.
 -->
 <script>
   import { onMount, tick } from "svelte";
@@ -72,11 +73,12 @@
     colaCargando = true;
     colaFallo = "";
     try {
-      const res = await fetch("/desclasificaciones/api/cola");
+      const res = await fetch("/api/v1/desclasificaciones?page=1&size=20");
       const cuerpo = await res.json().catch(() => null);
-      if (res.ok && cuerpo) {
-        cola = cuerpo.items ?? [];
-        colaTotal = cuerpo.total ?? cola.length;
+      if (res.ok && Array.isArray(cuerpo)) {
+        cola = cuerpo;
+        // `X-Total-Count` lo recorta el backend por clearance igual que las filas.
+        colaTotal = Number(res.headers.get("X-Total-Count") ?? cola.length);
       } else {
         colaFallo = mensajeError(cuerpo, "No se pudo actualizar la cola.");
       }
@@ -121,10 +123,10 @@
     if (!fila || aprobando || !confirmada) return;
     aprobando = true;
     try {
-      const res = await fetch(`/desclasificaciones/api/${encodeURIComponent(fila.id)}/aprobar`, {
+      // Sin cuerpo: el backend no admite nada más que la decisión. La confirmación
+      // escalonada de arriba (`confirmada`) es la que impide aprobar de un clic.
+      const res = await fetch(`/api/v1/desclasificaciones/${encodeURIComponent(fila.id)}/aprobar`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmado: true }),
       });
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw result;
@@ -177,11 +179,14 @@
     }
     rechazando = true;
     try {
-      const res = await fetch(`/desclasificaciones/api/${encodeURIComponent(fila.id)}/rechazar`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ resolucion_motivo: motivo }),
-      });
+      const res = await fetch(
+        `/api/v1/desclasificaciones/${encodeURIComponent(fila.id)}/rechazar`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resolucion_motivo: motivo }),
+        },
+      );
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw result;
       notifySuccess(
@@ -207,7 +212,7 @@
     if (retirandoId) return;
     retirandoId = p.id;
     try {
-      const res = await fetch(`/desclasificaciones/api/${encodeURIComponent(p.id)}/retirar`, {
+      const res = await fetch(`/api/v1/desclasificaciones/${encodeURIComponent(p.id)}/retirar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",

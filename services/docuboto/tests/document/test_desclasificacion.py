@@ -470,6 +470,24 @@ def test_el_pedido_a_nivel_2_exige_causal_art19_fundamento_y_plazo() -> None:
         D(nivel_seguridad=1, motivo="corto")
 
 
+def test_el_motivo_del_rechazo_cuenta_texto_no_espacios() -> None:
+    """Los 10 caracteres del rechazo son de texto: el relleno no motiva nada.
+
+    El proxy del frontend recortaba antes de medir; con el BFF único (ADR-056)
+    cualquier cliente llega al backend, así que la medida se hace aquí.
+    """
+    from pydantic import ValidationError
+
+    from document.schemas.desclasificacion import DesclasificacionRechazo as R
+
+    assert R(resolucion_motivo="  Sigue vigente la causa  ").resolucion_motivo == (
+        "Sigue vigente la causa"
+    )
+    for malo in ("          ", "   corto      "):
+        with pytest.raises(ValidationError, match="al menos 10 caracteres"):
+            R(resolucion_motivo=malo)
+
+
 def test_el_json_de_auditoria_de_aprobar_no_pierde_a_quien_pidio() -> None:
     from document.services.desclasificacion_service import DesclasificacionService as S
 

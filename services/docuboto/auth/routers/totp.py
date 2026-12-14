@@ -170,9 +170,15 @@ async def activate_totp(
     summary="Current caller's TOTP status — NEVER returns the secret",
 )
 async def get_totp_status(
+    response: Response,
     caller: Caller = Depends(get_caller),
     conn: asyncpg.Connection = Depends(get_tenant_conn),
 ) -> TotpStatusResponse:
+    # El estado del segundo factor de la persona (si está activo, si está
+    # bloqueado, cuántos códigos le quedan) no se guarda en ninguna caché: el
+    # proxy único del frontend (ADR-056) reenvía las cabeceras tal cual, así que
+    # la regla vive aquí y no en cada proxy.
+    response.headers["Cache-Control"] = "no-store"
     return await TotpService(conn).status(caller.user_id)
 
 

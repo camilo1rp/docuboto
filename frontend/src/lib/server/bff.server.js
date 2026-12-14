@@ -121,7 +121,8 @@ export async function reenviar({ request, url, locals }) {
   }
   if (!fila.publica) cabeceras.authorization = `Bearer ${locals.accessToken}`;
 
-  const conCuerpo = request.method !== "GET" && request.method !== "DELETE";
+  // DELETE también lleva cuerpo a veces (revocar el TOTP con su código de step-up).
+  const conCuerpo = request.method !== "GET" && request.body !== null;
   let respuesta;
   try {
     respuesta = await fetch(`${API_BASE}${url.pathname}${url.search}`, {

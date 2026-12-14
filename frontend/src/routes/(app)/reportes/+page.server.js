@@ -14,8 +14,8 @@
  *   - Parámetros opcionales: date_from, date_to (ISO date)
  *   - Devuelve: { by_type, by_status, by_month, by_dept } con conteos.
  *
- * La descarga CSV usa el endpoint local /reportes/api/csv (proxy SSR),
- * no esta carga SSR — el botón apunta a ese endpoint con los mismos params.
+ * La descarga CSV pide /api/v1/reports/radicados.csv al proxy BFF (ADR-056),
+ * no a esta carga SSR — el botón usa los mismos params.
  *
  * Pestaña "Índice de clasificados" (E08, Ley 1712 art. 20, Fase 4 cierre
  * desfase API↔UI): esta carga SOLO expone `canSeeIndice` (espejo del gate
@@ -23,7 +23,7 @@
  * ofrece la pestaña si el backend la rechazaría. El contenido del índice se
  * pide de forma perezosa desde el cliente al activar la pestaña (mismo
  * patrón que las facetas bajo demanda del workspace de expediente), vía
- * /reportes/api/indice-reservado — no se precarga aquí para no penalizar la
+ * /api/v1/reports/indice-reservado — no se precarga aquí para no penalizar la
  * carga inicial de quien nunca abre esa pestaña.
  *
  * El access_token NO se expone en $page.data — nunca alcanza el JS del cliente.
@@ -97,6 +97,6 @@ export async function load({ cookies, parent, url }) {
     // Espejo del gate real del backend (PERM_RECLASIFICAR) — controla si la
     // pestaña "Índice de clasificados" se ofrece; el backend re-valida igual.
     canSeeIndice: (user?.permissions ?? []).includes("PERM_RECLASIFICAR"),
-    // token NO se expone: el botón CSV llama a /reportes/api/csv (D-05)
+    // token NO se expone: el botón CSV pasa por el proxy BFF (D-05, ADR-056)
   };
 }

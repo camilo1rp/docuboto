@@ -18,6 +18,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(frontend,auth,document)`: **ADR-056 (PR 2) — siete áreas pasan al proxy BFF único.**
+  *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban.
+  *Qué cambia*:
+  - **Perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda** llaman a `/api/v1/…`; 33 `+server.js` menos.
+  - **Reglas a la app**: aprobar o rechazar una anulación exige `observacion`; el motivo de rechazo de una desclasificación no cuenta los espacios de los lados; `GET /auth/me/totp` y `/auth/me/signing-key` con `no-store`.
+  - **El proxy único conserva el cuerpo de un `DELETE`.**
+  *Impacto*: `observacion` pasa a obligatoria en `POST /documents/{id}/anulacion/{aprobar,rechazar}` (`422` sin ella). Sin cambio de esquema.
+
 - `feat(frontend,docuboto)`: **ADR-056 (PR 1) — un proxy BFF con lista blanca generada.**
   *Por qué*: 274 `+server.js` repetían el mismo reenvío y cada uno podía divergir en cómo trataba la sesión y los errores; añadir un endpoint obligaba a crear un archivo.
   *Qué cambia*:

@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `refactor(frontend,auth,document)`: **ADR-056 (PR 2) — seven areas move to the single BFF proxy.**
+  Perfil, correo, envíos, anulaciones, desclasificaciones, reportes and búsqueda now call `/api/v1/…`; 33 per-endpoint proxies are gone. Rules that only a proxy enforced moved into the app: approving or rejecting an anulación requires `observacion` (`422` without it), a desclasificación rejection reason's 10-character minimum ignores surrounding spaces, and `GET /auth/me/totp` and `/auth/me/signing-key` send `Cache-Control: no-store`. The single proxy now keeps a `DELETE` body. No schema change.
+
 - `feat(frontend,docuboto)`: **ADR-056 (PR 1) — one BFF proxy with a generated allowlist.**
   `/api/[...ruta]` forwards to the app only what the allowlist holds: 401 without a session before touching anything, request and response bodies streamed, its own 502/504 in Spanish. The list is generated from the app's OpenAPI (`npm run rutas:bff`), with `publica` taken from the app's own rule; token-issuing routes and third-party callbacks stay out, and CI fails if the table is stale. Guards pin the exact set of public routes, require a session on every private one, and check that every `/api/v1/…` call in the frontend is in the table. The sealed-archive screens are the pilot and their six proxies are gone; the other areas move in the following PRs. No schema change.
 

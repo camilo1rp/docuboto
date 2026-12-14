@@ -91,7 +91,8 @@ function mockBoardAndDrawerFetch() {
     const u = url.toString();
     if (u.startsWith("/bandeja/api/inbox")) return jsonResponse({ items: [STEP], total: 1 });
     if (u === `/bandeja/api/${STEP.radicado_id}`) return jsonResponse(DOC_DETAIL);
-    if (u.startsWith(`/anulaciones/api/${STEP.radicado_id}`)) return jsonResponse({}, 404);
+    if (u.startsWith(`/api/v1/documents/${STEP.radicado_id}/anulacion`))
+      return jsonResponse({}, 404);
     if (u === `/bandeja/api/${STEP.radicado_id}/current`) {
       return jsonResponse({ error: "no_active_step" }, 404);
     }
