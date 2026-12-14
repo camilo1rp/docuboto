@@ -11,7 +11,7 @@
  * trd-server.test.js — Proxies /admin/trd/api[, /[id]] (D-05, E04).
  *
  * Cubre: guard 401, allowlist anti mass-assignment de POST (nunca id/created_at),
- * validación de disposition/pdfa_profile/parent_id, encodeURIComponent del [id]
+ * validación de disposition/parent_id, encodeURIComponent del [id]
  * en PATCH, y propagación de status de error del gateway.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -127,7 +127,6 @@ describe("POST /admin/trd/api", () => {
           dependencias_productoras: [3, "4", 3],
           disposition: "CT",
           parent_id: null,
-          pdfa_profile: "2a",
           // Campos ajenos que un cliente malicioso podría intentar colar:
           id: "otro-id",
           is_active: false,
@@ -146,7 +145,6 @@ describe("POST /admin/trd/api", () => {
       parent_id: null,
       archivo_gestion_years: 2,
       archivo_central_years: 0,
-      pdfa_profile: "2a",
       dependencias_productoras: [3, 4],
     });
     expect(capturedBody.retention_years).toBeUndefined();

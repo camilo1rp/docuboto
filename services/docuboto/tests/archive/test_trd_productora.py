@@ -253,8 +253,8 @@ async def test_patch_reemplaza_la_lista_en_borrador(client_with_conn) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("estado", ["aprobada", "convalidada", "migrada", "derogada"])
 async def test_patch_de_la_productora_fuera_de_borrador_es_409(client_with_conn, estado: str) -> None:
-    """Es contenido convalidado por el Consejo, no política técnica como `pdfa_profile`:
-    no hay vía en sitio. La vía es versión nueva -> aprobar -> convalidar."""
+    """Es contenido convalidado por el Consejo: no hay vía en sitio. La vía es
+    versión nueva -> aprobar -> convalidar."""
     client, mock_conn = client_with_conn
     mock_conn.fetchval.return_value = True
     serie_id = uuid.uuid4()

@@ -370,47 +370,6 @@ async def test_patch_trd_serie_borrador_substantive_change_edits_in_place(
 
 
 @pytest.mark.asyncio
-async def test_patch_trd_serie_pdfa_profile_only_bypasses_gate_on_convalidada(
-    client_with_conn,
-) -> None:
-    """Excepción explícita D1: `pdfa_profile` es editable en sitio en
-    CUALQUIER estado -- incluida `convalidada`, donde cualquier otro campo
-    sería rechazado. No es contenido convalidado de la TRD."""
-    client, mock_conn = client_with_conn
-    mock_conn.fetchval.return_value = True
-    serie_id = uuid.uuid4()
-    existing = make_trd_serie_record(
-        serie_id=serie_id,
-        code="100",
-        estado="convalidada",
-        acto_administrativo="Resolución 001",
-        fecha_convalidacion="2026-01-01",
-        instancia_convalidante="Consejo Departamental",
-        pdfa_profile=None,
-    )
-    updated = make_trd_serie_record(
-        serie_id=serie_id,
-        code="100",
-        estado="convalidada",
-        acto_administrativo="Resolución 001",
-        fecha_convalidacion="2026-01-01",
-        instancia_convalidante="Consejo Departamental",
-        pdfa_profile="2u",
-    )
-    mock_conn.fetchrow.side_effect = [existing, updated]
-
-    resp = await client.patch(
-        f"/api/v1/trd/{serie_id}",
-        json={"pdfa_profile": "2u"},
-        headers=TENANT_HEADERS,
-    )
-
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["pdfa_profile"] == "2u"
-    assert resp.json()["estado"] == "convalidada"
-
-
-@pytest.mark.asyncio
 async def test_create_trd_serie_version_clones_vigente_as_new_borrador(
     client_with_conn,
 ) -> None:
