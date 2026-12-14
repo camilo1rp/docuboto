@@ -293,6 +293,21 @@ describe("PATCH /admin/tvd/api/[id]", () => {
     expect(capturedBody.code).toBeUndefined();
   });
 
+  it("is_active NUNCA viaja: TvdAgrupacionUpdate lo rechaza (422, extra_forbidden)", async () => {
+    let capturedBody;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      capturedBody = JSON.parse(init.body);
+      return new Response(JSON.stringify({ id: AGRUPACION_ID }), { status: 200 });
+    });
+    const res = await updateAgrupacion({
+      locals: SESSION_LOCALS,
+      params: { id: AGRUPACION_ID },
+      request: { json: async () => ({ name: "Fondo", is_active: false }) },
+    });
+    expect(res.status).toBe(200);
+    expect(capturedBody).toEqual({ name: "Fondo" });
+  });
+
   it("fecha_extrema_final anterior a fecha_extrema_inicial: 400, sin llamar al gateway", async () => {
     globalThis.fetch = vi.fn(() => {
       throw new Error("no debió invocarse");

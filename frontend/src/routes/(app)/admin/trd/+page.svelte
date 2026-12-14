@@ -444,7 +444,6 @@
   let eProductoras = [];
   let eFasesError = "";
   let eDisposition = "";
-  let eIsActive = true;
 
   function openSerieEdit(serie) {
     serieEditTarget = serie;
@@ -457,7 +456,6 @@
     eProductoras = (serie.dependencias_productoras ?? []).map((d) => Number(d.dependencia_codigo));
     eFasesError = "";
     eDisposition = serie.disposition ?? "E";
-    eIsActive = serie.is_active !== false;
     serieEditOpen = true;
   }
 
@@ -477,7 +475,6 @@
           archivo_central_years: Number(eArchivoCentral),
           ...(serieEditTarget.parent_id ? {} : { dependencias_productoras: eProductoras }),
           disposition: eDisposition,
-          is_active: eIsActive,
         }),
       });
       const resData = await res.json();
@@ -970,10 +967,6 @@
             bind:value={eDisposition}
             options={DISPOSICIONES}
           />
-          <label class="trd-form__check">
-            <input type="checkbox" bind:checked={eIsActive} />
-            Serie activa
-          </label>
         </form>
       </svelte:fragment>
       <svelte:fragment slot="edit-footer">

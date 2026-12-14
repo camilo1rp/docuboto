@@ -173,6 +173,25 @@ describe("/admin/trd — fases y productoras (C-4)", () => {
       40,
     ]);
   });
+
+  it("Editar serie: sin casilla «Serie activa» y sin `is_active` en el PATCH (422 extra_forbidden)", async () => {
+    // TrdSerieUpdate es `extra="forbid"` y ya no acepta `is_active` (ADR-025):
+    // la baja de una versión es `derogar`. El formulario lo enviaba SIEMPRE, así
+    // que toda edición de una serie en borrador terminaba en 422.
+    sesion(3);
+    render(TrdPage, { props: { data: data() } });
+    await fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.queryByRole("checkbox", { name: /Serie activa/ })).toBeNull();
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(SERIE), { status: 200 }));
+    await fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe("/admin/trd/api/s-1");
+    expect(init.method).toBe("PATCH");
+    const cuerpo = JSON.parse(init.body);
+    expect(cuerpo.name).toBe("Actas"); // control positivo: el PATCH sí lleva el formulario
+    expect("is_active" in cuerpo).toBe(false);
+  });
 });
 
 describe("/admin/trd — pestaña Cuadro (C-4)", () => {

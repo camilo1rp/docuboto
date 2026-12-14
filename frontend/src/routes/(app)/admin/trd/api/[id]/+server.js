@@ -15,6 +15,8 @@
  *   TrdSerieUpdate. USUA_PERM_TRD (min_crud=3) en el backend. Las fases y las
  *   dependencias productoras solo se editan en borrador (el backend lo
  *   decide); NUNCA retention_years/total_retention (422, C-4).
+ *   Tampoco `is_active`: TrdSerieUpdate es `extra="forbid"` y lo rechaza (422);
+ *   la baja de una versión es `derogar` (ADR-025, Increment 2), no un PATCH.
  */
 
 import { json } from "@sveltejs/kit";
@@ -44,7 +46,7 @@ export async function PATCH({ locals, params, request }) {
     return json({ error: "invalid_body", detail: "Cuerpo de petición inválido." }, { status: 400 });
   }
 
-  const { name, description, disposition, is_active, dependencias_productoras } = body ?? {};
+  const { name, description, disposition, dependencias_productoras } = body ?? {};
   if (disposition !== undefined && disposition !== null && !DISPOSITIONS.has(disposition)) {
     return json(
       { error: "validation_error", detail: "Disposición final inválida." },
@@ -67,7 +69,6 @@ export async function PATCH({ locals, params, request }) {
     payload.dependencias_productoras = p.value;
   }
   if (disposition !== undefined && DISPOSITIONS.has(disposition)) payload.disposition = disposition;
-  if (typeof is_active === "boolean") payload.is_active = is_active;
 
   const tenant = locals.user?.tenant_slug ?? "";
   const userId = locals.user?.sub ?? "";
