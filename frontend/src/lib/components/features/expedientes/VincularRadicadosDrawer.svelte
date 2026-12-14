@@ -18,9 +18,10 @@
   capacidad no se puede ejercer desde la interfaz.
 
   Los radicados candidatos salen del buscador ya existente
-  `GET /busqueda/api` (mismo proxy que usan /busqueda y la cola de
-  anulaciones) — no se inventa un segundo camino de búsqueda. La respuesta
-  real es `SearchHit` (document-service, `app/schemas/search.py`):
+  `GET /api/v1/search` (el mismo que usan /busqueda y la cola de anulaciones,
+  por el proxy BFF, ADR-056) — no se inventa un segundo camino de búsqueda.
+  Responde `{ query, total, hits, page, size }`; cada `hits[]` es un
+  `SearchHit` (document-service, `app/schemas/search.py`):
   { id, tracking_number, doc_type, subject, sender_name, sender_entity,
     dest_dept, ubicacion_dept_code, ubicacion_dept, status, registered_at, rank }. `id` es el `radicado_id` que
   exige `RadicadoLink`.
@@ -49,8 +50,8 @@
   prop de una vía, la intersección entre `selectedMap` y la página actual —
   nunca se usa `bind:selected` aquí para no pelear por la fuente de verdad.
 
-  Paginación real (corrección UX Alto A1): el backend (`/busqueda/api`, que
-  reenvía `X-Total-Count`/`total` de `GET /search`) sabe cuántos resultados
+  Paginación real (corrección UX Alto A1): el backend (`GET /api/v1/search`,
+  con `total` y `X-Total-Count`) sabe cuántos resultados
   hay en total; este drawer respeta ese número en vez de fingir que la
   primera página es todo lo que existe.
 -->
@@ -140,14 +141,14 @@
     searching = true;
     try {
       const params = new URLSearchParams({ q, page: String(targetPage), size: String(PAGE_SIZE) });
-      const res = await fetch(`/busqueda/api?${params.toString()}`);
+      const res = await fetch(`/api/v1/search?${params.toString()}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw data;
       // El estado llega como lo nombra la API (`in_progress`) y esta tabla lo
       // pintaba tal cual, mientras la bandeja —la misma información, dos clics
       // más allá— dice «En trámite». `etiquetaEstadoRadicado` ya existía con su
       // test; lo que faltaba era leerla aquí.
-      results = (data.results ?? [])
+      results = (data.hits ?? [])
         .filter((r) => !linkedIds.has(r.id))
         .map((r) => ({ ...r, status: etiquetaEstadoRadicado(r.status) }));
       total = Number(data.total ?? results.length);

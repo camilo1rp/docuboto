@@ -337,7 +337,7 @@
   async function tieneTotpActivo() {
     if (totpDisponible !== null) return totpDisponible;
     try {
-      const res = await fetch("/perfil/api/totp");
+      const res = await fetch("/api/v1/auth/me/totp");
       const cuerpo = res.ok ? await res.json().catch(() => null) : null;
       totpDisponible = cuerpo?.estado === "activo";
     } catch {

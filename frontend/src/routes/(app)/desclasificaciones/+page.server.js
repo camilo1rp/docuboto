@@ -14,7 +14,7 @@
  * `GET /api/v1/desclasificaciones` (gate `PERM_RECLASIFICAR` crud>=4), orden FIFO,
  * con el recorte de clearance aplicado por igual a las filas y a `X-Total-Count`.
  * La fila marca `propia` las solicitudes del propio llamante: quien solicitó no
- * puede decidirlas. El refresco tras decidir va por `/desclasificaciones/api/cola`.
+ * puede decidirlas. El refresco tras decidir lo pide la página por el proxy BFF.
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";

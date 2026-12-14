@@ -48,8 +48,9 @@
       institucional). Por eso el re-enroll exige escribir
       `REENROLL_CONFIRM_PHRASE` a mano, no solo un clic.
 
-  D-05: la ejecución va a `/perfil/api/*` (nunca al gateway desde el
-  cliente); `+page.server.js` ya trae los estados iniciales por SSR.
+  D-05/ADR-056: las acciones llaman `/api/v1/auth/me/*` en el host del
+  frontend, por el proxy único que añade el token de la sesión; la app valida
+  el cuerpo y decide. `+page.server.js` ya trae los estados iniciales por SSR.
 -->
 <script>
   import { onMount, tick } from "svelte";
@@ -117,7 +118,7 @@
       // recuperación. Quien perdió el teléfono no debería tener que explicarle
       // a la interfaz qué tipo de código está pegando.
       const esTotp = /^\d{6}$/.test(codigo);
-      const res = await fetch("/perfil/api/totp/recovery-codes", {
+      const res = await fetch("/api/v1/auth/me/totp/recovery-codes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
@@ -183,7 +184,7 @@
     }
     totpEnrolling = true;
     try {
-      const res = await fetch("/perfil/api/totp/enroll", {
+      const res = await fetch("/api/v1/auth/me/totp/enroll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(totpActive ? { step_up_totp_code: totpStepUpForReenroll } : {}),
@@ -219,7 +220,7 @@
     }
     totpActivating = true;
     try {
-      const res = await fetch("/perfil/api/totp/activate", {
+      const res = await fetch("/api/v1/auth/me/totp/activate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: totpActivateCode }),
@@ -257,7 +258,7 @@
     }
     totpRevoking = true;
     try {
-      const res = await fetch("/perfil/api/totp", {
+      const res = await fetch("/api/v1/auth/me/totp", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(totpActive ? { step_up_totp_code: totpRevokeCode } : {}),
@@ -336,7 +337,7 @@
     }
     signingEnrolling = true;
     try {
-      const res = await fetch("/perfil/api/signing-key/enroll", {
+      const res = await fetch("/api/v1/auth/me/signing-key/enroll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(signingActive ? { step_up_totp_code: signingReenrollStepUp } : {}),
@@ -373,7 +374,7 @@
     }
     signingRevoking = true;
     try {
-      const res = await fetch("/perfil/api/signing-key", {
+      const res = await fetch("/api/v1/auth/me/signing-key", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

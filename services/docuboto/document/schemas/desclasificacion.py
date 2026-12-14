@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from document.core.causales_reserva import (
     PLAZO_MAX_MESES,
@@ -66,6 +66,16 @@ class DesclasificacionRequest(BaseModel):
 
 class DesclasificacionRechazo(BaseModel):
     resolucion_motivo: str = Field(..., min_length=10, max_length=500)
+
+    @field_validator("resolucion_motivo")
+    @classmethod
+    def _motivo_con_texto(cls, valor: str) -> str:
+        # Los 10 caracteres son de TEXTO: relleno de espacios no motiva un rechazo.
+        # Lo recortaba el proxy del frontend; con el BFF único (ADR-056) se exige aquí.
+        valor = valor.strip()
+        if len(valor) < 10:
+            raise ValueError("El motivo del rechazo debe tener al menos 10 caracteres.")
+        return valor
 
 
 class DesclasificacionRetiro(BaseModel):
