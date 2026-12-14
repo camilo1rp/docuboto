@@ -159,13 +159,13 @@ describe("/admin/preservacion — pestaña Archivo sellado", () => {
     const llamadas = [];
     globalThis.fetch = vi.fn(async (url, init) => {
       llamadas.push([String(url), init]);
-      if (String(url).endsWith("/peticiones/reintentar")) {
+      if (String(url).endsWith("/requests/retry")) {
         return new Response(
           JSON.stringify({ event: "expediente_closed", request_id: "i-1", result: "pedido" }),
           { status: 200 },
         );
       }
-      if (String(url).includes("/resumen")) return new Response("{}", { status: 200 });
+      if (String(url).includes("/summary")) return new Response("{}", { status: 200 });
       return new Response("[]", { status: 200, headers: { "X-Total-Count": "0" } });
     });
     render(PreservacionPage, { props: { data: data(sellado()) } });
@@ -173,7 +173,7 @@ describe("/admin/preservacion — pestaña Archivo sellado", () => {
     await fireEvent.click(screen.getAllByRole("button", { name: "Reintentar" })[0]);
     await waitFor(() => expect(llamadas.length).toBeGreaterThan(1));
     const [url, init] = llamadas[0];
-    expect(url).toBe("/admin/preservacion/api/sellado/peticiones/reintentar");
+    expect(url).toBe("/api/v1/seals/requests/retry");
     expect(JSON.parse(init.body)).toEqual({ event: "expediente_closed", request_id: "i-1" });
     await waitFor(() => expect(screen.getByText("Sin peticiones pendientes")).toBeInTheDocument());
   });
@@ -181,7 +181,7 @@ describe("/admin/preservacion — pestaña Archivo sellado", () => {
   it("reintentar un sello pendiente llama a su ruta", async () => {
     sesion(3);
     globalThis.fetch = vi.fn(async (url) =>
-      String(url).includes("/reintentar")
+      String(url).includes("/retry")
         ? new Response(JSON.stringify({ id: SELLO.id, scheduled: true }), { status: 200 })
         : new Response(JSON.stringify([SELLO]), { status: 200, headers: { "X-Total-Count": "1" } }),
     );
@@ -189,9 +189,7 @@ describe("/admin/preservacion — pestaña Archivo sellado", () => {
     await abrir();
     await fireEvent.click(screen.getByRole("button", { name: "Reintentar ahora" }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
-    expect(String(globalThis.fetch.mock.calls[0][0])).toBe(
-      `/admin/preservacion/api/sellado/${SELLO.id}/reintentar`,
-    );
+    expect(String(globalThis.fetch.mock.calls[0][0])).toBe(`/api/v1/seals/${SELLO.id}/retry`);
     expect(globalThis.fetch.mock.calls[0][1].method).toBe("POST");
   });
 
@@ -205,7 +203,7 @@ describe("/admin/preservacion — pestaña Archivo sellado", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Sellados" }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     const url = String(globalThis.fetch.mock.calls[0][0]);
-    expect(url).toContain("/admin/preservacion/api/sellado?");
+    expect(url).toContain("/api/v1/seals?");
     expect(url).toContain("status=sealed");
     expect(url).toContain("page=1");
   });
