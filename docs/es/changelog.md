@@ -18,6 +18,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `feat(frontend,docuboto)`: **ADR-056 (PR 1) — un proxy BFF con lista blanca generada.**
+  *Por qué*: 274 `+server.js` repetían el mismo reenvío y cada uno podía divergir en cómo trataba la sesión y los errores; añadir un endpoint obligaba a crear un archivo.
+  *Qué cambia*:
+  - **`/api/[...ruta]`** reenvía a la app solo lo que está en la lista blanca: 401 sin sesión antes de tocar nada, cuerpo y respuesta en flujo, 502/504 propios en español.
+  - **La lista se genera** desde el OpenAPI (`npm run rutas:bff`); `publica` sale de la regla de la app. Fuera: las rutas que entregan tokens y las de terceros. CI falla si la tabla no está al día.
+  - **Guardianes**: las públicas son exactamente las esperadas; toda privada exige sesión; toda llamada `/api/v1/…` del frontend está en la tabla.
+  - **Piloto**: el archivo sellado y los sellos del expediente usan el proxy; se borran sus seis proxies.
+  *Impacto*: sin cambio de esquema. Las demás áreas pasan en los PR siguientes.
+
 - `feat(archive,storage,frontend)`: **ADR-050 (PR 2b-3) — la pantalla de sellos.**
   *Por qué*: una petición de sello agotada no tenía reintento manual (el del AIP se fue con él) y nada mostraba qué sellos seguían sin terminar.
   *Qué cambia*:

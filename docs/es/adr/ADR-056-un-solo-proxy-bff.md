@@ -1,6 +1,6 @@
 # ADR-056: Un proxy BFF, no doscientos setenta y seis
 
-**Estado**: Aceptado
+**Estado**: **En implementación**. PR 1 (2026-12-14): el proxy único, la lista blanca generada desde el OpenAPI y sus guardianes; las pantallas del archivo sellado son las primeras en usarlo. Las demás áreas pasan en los PR siguientes. Ver «Implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-011](ADR-011-frontend-sveltekit-monorepo.md) (SvelteKit SSR; **se conserva**), [ADR-020](ADR-020-sistema-diseno-orpyca-asistente.md) (sistema de diseño), [ADR-047](ADR-047-un-proceso-y-cuatro-contenedores.md), [ADR-048](ADR-048-identidad-emitida-por-docuboto.md), [ADR-051](ADR-051-ppi-reducido-vive-en-la-app.md), [ADR-055](ADR-055-publicacion-publica-de-instrumentos.md)
@@ -79,3 +79,13 @@ Se **ocultan**, no se dejan apuntando a un 404. «Buscar» y «antecedentes» po
 - **La lista blanca es una lista de seguridad y hay que tratarla así.** Una ruta marcada `publica: true` por error expone datos sin sesión; el guardián tiene que probar que las públicas son exactamente las esperadas, no solo que las privadas exigen sesión.
 - **El guardián de la lista blanca sustituye a un guardián existente.** Hay que conservar la afirmación («toda ruta no pública exige sesión») y no solo cambiar la implementación.
 - **Las pantallas grandes siguen grandes.** Este ADR no toca 50.506 líneas de Svelte; si el dolor fuese la UI y no la plomería, el rediseño sería otro.
+
+## Implementación
+
+### PR 1 — el proxy, la tabla y los guardianes
+
+- **`frontend/src/routes/api/[...ruta]/+server.js`** delega en `lib/server/bff.server.js`. El navegador llama `/api/v1/…` en el host del frontend (el API vive en otro host en `edge`, así que no hay choque de rutas). Método, query, cuerpo en flujo y respuesta pasan tal cual; de la petición solo viajan `accept`, `accept-language`, `content-type`, `range` y las condicionales, más el token si la ruta no es pública. De la respuesta se quitan las cabeceras de salto, `set-cookie` y `content-encoding`/`content-length` (fetch ya descomprimió). 502 si la app no contesta, 504 si no responde a tiempo (el tope es el de `fetchTimeout.js`, el único). La identidad no la manda el BFF: la app la saca del JWT (ADR-047).
+- **Lista blanca generada** (`lib/server/rutasBff.generated.js`) por `npm run rutas:bff` (`python -m docuboto.rutas_bff`) desde el OpenAPI: 390 operaciones `/api/v1/*`, con `publica` según la misma regla que aplica la app (`usuario._es_publica`). Quedan fuera las que entregan o revocan tokens (`/auth/login`, `/refresh`, `/logout`: el token iría al JavaScript del navegador) y las que llama un tercero (devolución postal, OAI-PMH, CMIS). `tests/docuboto/test_rutas_bff.py` falla en CI si la tabla no está al día.
+- **Guardianes del frontend.** `bff.test.js`: las públicas son exactamente las 12 esperadas; toda ruta no pública sin sesión es 401 sin leer el cuerpo ni llamar a la app (las ~380, una a una); segmentos codificados (`%2f`, `%2e`, `%5c`), vacíos o de punto no se resuelven. `bff-llamadas.test.js`: todo literal `/api/v1/…` del código del frontend lo acepta alguna ruta de la tabla. `todo-proxy-exige-sesion.test.js` sigue mientras queden proxies por endpoint.
+- **Piloto.** «Archivo sellado» (`/admin/preservacion`) y la lista de sellos del expediente llaman a `/api/v1/seals…` y `/api/v1/expedientes/{id}/seals`; se borran sus seis proxies y `sellosProxy.server.js`.
+- **Pendiente para los PR siguientes.** Pasar el resto de áreas por lotes (bandeja, expedientes, transferencias, firmas, admin…), retirando sus proxies y su lógica (los 50 que combinan varias llamadas necesitan que la página o la app hagan esa composición). Con las páginas públicas, `edge` tiene que aplicar en el host del frontend la zona `radicacion` a `/api/v1/public/{tenant}/(pqrs|ventanilla)`, como hoy hace con `/radicacion`. Al quedar cero proxies, `todo-proxy-exige-sesion.test.js` y `bffProxyGuards.test.js` se retiran.
