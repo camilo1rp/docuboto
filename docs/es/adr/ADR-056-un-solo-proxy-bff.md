@@ -1,6 +1,6 @@
 # ADR-056: Un proxy BFF, no doscientos setenta y seis
 
-**Estado**: **En implementación**. PR 1 (2026-12-14): el proxy único, la lista blanca generada desde el OpenAPI y sus guardianes; las pantallas del archivo sellado son las primeras en usarlo. PR 2 (2026-12-14): perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda (33 proxies menos). Las demás áreas pasan en los PR siguientes. Ver «Implementación» al final.
+**Estado**: **En implementación**. PR 1 (2026-12-14): el proxy único, la lista blanca generada desde el OpenAPI y sus guardianes; las pantallas del archivo sellado son las primeras en usarlo. PR 2 (2026-12-14): perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda (33 proxies menos). PR 3 (2026-12-14): transferencias, firmas, archivo físico, borradores y radicación (59 menos). Las demás áreas pasan en los PR siguientes. Ver «Implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-011](ADR-011-frontend-sveltekit-monorepo.md) (SvelteKit SSR; **se conserva**), [ADR-020](ADR-020-sistema-diseno-orpyca-asistente.md) (sistema de diseño), [ADR-047](ADR-047-un-proceso-y-cuatro-contenedores.md), [ADR-048](ADR-048-identidad-emitida-por-docuboto.md), [ADR-051](ADR-051-ppi-reducido-vive-en-la-app.md), [ADR-055](ADR-055-publicacion-publica-de-instrumentos.md)
@@ -98,3 +98,15 @@ Se **ocultan**, no se dejan apuntando a un 404. «Buscar» y «antecedentes» po
 - **Composición en la página.** Crear un envío resuelve el número de radicado con `GET /documents/by-tracking/{número}` (coincidencia exacta) y crea con `POST /documents/{id}/envios`.
 - **El proxy único conserva el cuerpo de un `DELETE`** (revocar el TOTP lleva el código de step-up).
 - Las rutas `/knowledge/search` y `/knowledge/antecedentes` siguen vivas (ADR-051 retiró solo `/rag`, `/availability` y `/transmission`): las pestañas Semántica y Antecedentes de `/busqueda` se quedan.
+
+### PR 3 — transferencias, firmas, archivo físico, borradores y radicación
+
+- **Pasan al proxy único** las cinco áreas: 59 `+server.js` fuera (quedan 176). También `SignAssistant`, `CadenaFirmaModal`, `CertificadoDrawer`, `ExcepcionesFirma`, `ActorPicker`, `TrdSuggestChips` y `divipola.js`, que llamaban a esos proxies desde fuera de su área.
+- **Reglas que solo vivían en un proxy, a la app:**
+  - **Saneamiento del HTML del editor.** Solo lo hacían los proxies de radicación y de borradores: la API, el MCP y `/documents/{id}/respuesta` guardaban el HTML tal cual. Ahora `document/core/html_sanitizer.py` (allowlist sobre el tokenizador de la biblioteca estándar; reconstruye la salida en vez de dejar pasar la entrada) sanea `observations` de Salida e Interno en `DocumentCreate`, y `cuerpo` de `BorradorCreate`, `BorradorUpdate` y `CombinarResponse`.
+  - El `fundamento` de una firma inobtenible y de su revocación cuenta sus 20 caracteres sin los espacios de los lados (antes `"x"` y 19 espacios pasaba).
+  - El `motivo` de rechazo de una firma no puede ser solo espacios.
+- **Composición en la página:** resolver el código de un expediente a su UUID (`lib/utils/expedientePorCodigo.js`, común a transferencias y archivo físico; coincidencia exacta), etiquetar el listado de transferencias con el código de cada expediente (sin repetir, a lo sumo 60), las sugerencias de clase documental por antecedentes (`docClassSuggestions.js`) y el cuerpo de la solicitud del circuito de firmas de un borrador (`circuitRequest.js`).
+- **Defectos que el cambio destapó y quedan corregidos:** la firma en lote mandaba `{solicitud_ids}` y la app pide `{items:[{solicitud_id}]}` (no funcionaba); la lista blanca del proxy de borradores tiraba `radicado_padre_id`.
+- **Plazo propio para extraer campos.** El proxy único espera 95 s las cabeceras de `POST /knowledge/ingesta/extract` (el proveedor tiene 90 s, `PLAZO_EXTRACT_S`); el resto sigue con los 30 s de `fetchTimeout.js`.
+- **Pendiente.** Las plantillas (`PlantillaCreate`, `plantillas/importar`) aún las sanea solo el proxy de `admin/plantillas`: pasan a la app con el lote de admin. `sanitizeHtml.js` del frontend reescapa el `&` de un `href` en cada guardado (`&amp;` → `&amp;amp;`); el saneador de la app no lo hace.
