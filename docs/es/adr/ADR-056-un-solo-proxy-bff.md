@@ -1,6 +1,6 @@
 # ADR-056: Un proxy BFF, no doscientos setenta y seis
 
-**Estado**: **En implementación**. PR 1 (2026-12-14): el proxy único, la lista blanca generada desde el OpenAPI y sus guardianes; las pantallas del archivo sellado son las primeras en usarlo. Las demás áreas pasan en los PR siguientes. Ver «Implementación» al final.
+**Estado**: **En implementación**. PR 1 (2026-12-14): el proxy único, la lista blanca generada desde el OpenAPI y sus guardianes; las pantallas del archivo sellado son las primeras en usarlo. PR 2 (2026-12-14): perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda (33 proxies menos). Las demás áreas pasan en los PR siguientes. Ver «Implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-011](ADR-011-frontend-sveltekit-monorepo.md) (SvelteKit SSR; **se conserva**), [ADR-020](ADR-020-sistema-diseno-orpyca-asistente.md) (sistema de diseño), [ADR-047](ADR-047-un-proceso-y-cuatro-contenedores.md), [ADR-048](ADR-048-identidad-emitida-por-docuboto.md), [ADR-051](ADR-051-ppi-reducido-vive-en-la-app.md), [ADR-055](ADR-055-publicacion-publica-de-instrumentos.md)
@@ -89,3 +89,12 @@ Se **ocultan**, no se dejan apuntando a un 404. «Buscar» y «antecedentes» po
 - **Guardianes del frontend.** `bff.test.js`: las públicas son exactamente las 12 esperadas; toda ruta no pública sin sesión es 401 sin leer el cuerpo ni llamar a la app (las ~380, una a una); segmentos codificados (`%2f`, `%2e`, `%5c`), vacíos o de punto no se resuelven. `bff-llamadas.test.js`: todo literal `/api/v1/…` del código del frontend lo acepta alguna ruta de la tabla. `todo-proxy-exige-sesion.test.js` sigue mientras queden proxies por endpoint.
 - **Piloto.** «Archivo sellado» (`/admin/preservacion`) y la lista de sellos del expediente llaman a `/api/v1/seals…` y `/api/v1/expedientes/{id}/seals`; se borran sus seis proxies y `sellosProxy.server.js`.
 - **Pendiente para los PR siguientes.** Pasar el resto de áreas por lotes (bandeja, expedientes, transferencias, firmas, admin…), retirando sus proxies y su lógica (los 50 que combinan varias llamadas necesitan que la página o la app hagan esa composición). Con las páginas públicas, `edge` tiene que aplicar en el host del frontend la zona `radicacion` a `/api/v1/public/{tenant}/(pqrs|ventanilla)`, como hoy hace con `/radicacion`. Al quedar cero proxies, `todo-proxy-exige-sesion.test.js` y `bffProxyGuards.test.js` se retiran.
+
+### PR 2 — siete áreas pequeñas
+
+- **Pasan al proxy único** perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda: 33 `+server.js` fuera (quedan 235). Las páginas llaman a `/api/v1/…` con la ruta del backend escrita entera y leen la respuesta tal como la da la app (`hits` y no `results`, la lista y `X-Total-Count` y no `{shipments, total}`…).
+- **Las reglas que solo vivían en un proxy pasan a la app.** Aprobar o rechazar una anulación exige `observacion` (no vacía, ≤ 2000): es un acto con efectos jurídicos y el backend la tenía opcional. El motivo de rechazo de una desclasificación cuenta sus 10 caracteres sin los espacios de los lados. `GET /auth/me/totp` y `GET /auth/me/signing-key` responden `Cache-Control: no-store`.
+- **Lo que solo era comodidad del proxy se queda en la página o desaparece**: validaciones de forma que el formulario ya hacía, recortes de `page`/`size` que el backend ya acota, listas de campos que los esquemas `extra="forbid"` ya rechazan, UUID que el backend tipa.
+- **Composición en la página.** Crear un envío resuelve el número de radicado con `GET /documents/by-tracking/{número}` (coincidencia exacta) y crea con `POST /documents/{id}/envios`.
+- **El proxy único conserva el cuerpo de un `DELETE`** (revocar el TOTP lleva el código de step-up).
+- Las rutas `/knowledge/search` y `/knowledge/antecedentes` siguen vivas (ADR-051 retiró solo `/rag`, `/availability` y `/transmission`): las pestañas Semántica y Antecedentes de `/busqueda` se quedan.
