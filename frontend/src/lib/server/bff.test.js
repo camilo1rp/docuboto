@@ -188,6 +188,25 @@ describe("reenviar", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 
+  it("un DELETE con cuerpo lo conserva (revocar el TOTP con step-up)", async () => {
+    let init;
+    globalThis.fetch = vi.fn(async (_u, i) => {
+      init = i;
+      return new Response(null, { status: 204 });
+    });
+    const res = await reenviar(
+      /** @type {any} */ (
+        evento("DELETE", "/api/v1/auth/me/totp", {
+          locals: SESION,
+          body: '{"step_up_totp_code":"123456"}',
+          headers: { "content-type": "application/json" },
+        })
+      ),
+    );
+    expect(res.status).toBe(204);
+    expect(await new Response(init.body).text()).toBe('{"step_up_totp_code":"123456"}');
+  });
+
   it("el error de la app pasa con su código y su sobre", async () => {
     globalThis.fetch = vi.fn(
       async () =>
