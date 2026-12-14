@@ -60,10 +60,10 @@ function baseData(overrides = {}) {
   };
 }
 
-/** Instala un fetch mock que responde /radicar/api/templates con `templates`. */
+/** Instala un fetch mock que responde /api/v1/metadata/templates con `templates`. */
 function mockTemplatesFetch(templates) {
   return vi.fn(async (url) => {
-    if (String(url).startsWith("/radicar/api/templates")) {
+    if (String(url).startsWith("/api/v1/metadata/templates")) {
       return { ok: true, json: async () => templates.map((t) => plantillaMetadatos(t)) };
     }
     return { ok: true, json: async () => [] };
@@ -232,10 +232,10 @@ describe("/radicar — campo dinámico de metadatos vía SchemaField (E03/T-12)"
     let capturedBody = null;
     globalThis.fetch = vi.fn(async (url, opts) => {
       const href = String(url);
-      if (href.startsWith("/radicar/api/templates")) {
+      if (href.startsWith("/api/v1/metadata/templates")) {
         return { ok: true, json: async () => [plantillaMetadatos(TEMPLATE)] };
       }
-      if (href === "/radicar/api/documents") {
+      if (href === "/api/v1/documents") {
         capturedBody = JSON.parse(opts.body);
         return { ok: true, json: async () => ({ tracking_number: "2026-ICETEX-E-000001" }) };
       }
@@ -302,7 +302,7 @@ describe("/radicar — un remitente del directorio sin envío decidido se puede 
     let capturedBody = null;
     globalThis.fetch = vi.fn(async (url, opts) => {
       const href = String(url);
-      if (href.startsWith("/radicar/api/terceros?q=")) {
+      if (href.startsWith("/api/v1/terceros?q=")) {
         return {
           ok: true,
           json: async () => [
@@ -315,7 +315,7 @@ describe("/radicar — un remitente del directorio sin envío decidido se puede 
           ],
         };
       }
-      if (href === "/radicar/api/documents") {
+      if (href === "/api/v1/documents") {
         capturedBody = JSON.parse(opts.body);
         return { ok: true, json: async () => ({ tracking_number: "2026-ICETEX-E-000002" }) };
       }
@@ -507,16 +507,16 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
   it("al indexar extrae, marca IA y deja el archivo en anexos", async () => {
     globalThis.fetch = vi.fn(async (url, opts) => {
       const href = String(url);
-      if (href === "/radicar/api/storage") {
+      if (href === "/api/v1/storage/upload") {
         return { ok: true, json: async () => ({ id: FILE_ID }) };
       }
-      if (href === "/radicar/api/ingesta" && opts?.method === "POST") {
+      if (href === "/api/v1/knowledge/ingesta" && opts?.method === "POST") {
         return {
           ok: true,
           json: async () => ({ staging_ref: "staging-1", file_ref: "staging-1.file" }),
         };
       }
-      if (href === "/radicar/api/ingesta/staging-1.file") {
+      if (href === "/api/v1/knowledge/ingesta/staging-1.file") {
         return {
           ok: true,
           json: async () => ({
@@ -526,7 +526,7 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
           }),
         };
       }
-      if (href === "/radicar/api/ingesta/extract") {
+      if (href === "/api/v1/knowledge/ingesta/extract") {
         const body = JSON.parse(opts.body);
         const keys = body.fields.map((f) => f.key);
         const values = keys.includes("direction")
@@ -539,7 +539,7 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
           : {};
         return { ok: true, json: async () => ({ external_ref: body.external_ref, values }) };
       }
-      if (href.startsWith("/radicar/api/templates")) {
+      if (href.startsWith("/api/v1/metadata/templates")) {
         return { ok: true, json: async () => [] };
       }
       return { ok: true, json: async () => ({}) };
@@ -578,16 +578,16 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
     let extractCalls = 0;
     globalThis.fetch = vi.fn(async (url, opts) => {
       const href = String(url);
-      if (href === "/radicar/api/storage") {
+      if (href === "/api/v1/storage/upload") {
         return { ok: true, json: async () => ({ id: FILE_ID }) };
       }
-      if (href === "/radicar/api/ingesta" && opts?.method === "POST") {
+      if (href === "/api/v1/knowledge/ingesta" && opts?.method === "POST") {
         return {
           ok: true,
           json: async () => ({ staging_ref: "staging-1", file_ref: "staging-1.file" }),
         };
       }
-      if (href === "/radicar/api/ingesta/staging-1.file") {
+      if (href === "/api/v1/knowledge/ingesta/staging-1.file") {
         return {
           ok: true,
           json: async () => ({
@@ -597,7 +597,7 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
           }),
         };
       }
-      if (href === "/radicar/api/ingesta/extract") {
+      if (href === "/api/v1/knowledge/ingesta/extract") {
         extractCalls += 1;
         if (extractCalls === 1) {
           // Un parpadeo de infraestructura: falla rápido y el reintento lo salva.
@@ -618,7 +618,7 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
           : {};
         return { ok: true, json: async () => ({ external_ref: body.external_ref, values }) };
       }
-      if (href.startsWith("/radicar/api/templates")) {
+      if (href.startsWith("/api/v1/metadata/templates")) {
         return { ok: true, json: async () => [] };
       }
       return { ok: true, json: async () => ({}) };
@@ -644,16 +644,16 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
     let extractCalls = 0;
     globalThis.fetch = vi.fn(async (url, opts) => {
       const href = String(url);
-      if (href === "/radicar/api/storage") {
+      if (href === "/api/v1/storage/upload") {
         return { ok: true, json: async () => ({ id: FILE_ID }) };
       }
-      if (href === "/radicar/api/ingesta" && opts?.method === "POST") {
+      if (href === "/api/v1/knowledge/ingesta" && opts?.method === "POST") {
         return {
           ok: true,
           json: async () => ({ staging_ref: "staging-1", file_ref: "staging-1.file" }),
         };
       }
-      if (href === "/radicar/api/ingesta/staging-1.file") {
+      if (href === "/api/v1/knowledge/ingesta/staging-1.file") {
         return {
           ok: true,
           json: async () => ({
@@ -663,14 +663,15 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
           }),
         };
       }
-      if (href === "/radicar/api/ingesta/extract") {
+      if (href === "/api/v1/knowledge/ingesta/extract") {
         extractCalls += 1;
         return {
           ok: false,
           status: 504,
           json: async () => ({
-            error: "extract_timeout",
-            detail: "La extracción tardó demasiado. Vuelve a extraer o llena el formulario.",
+            // El plazo agotado lo corta el proxy BFF, con su propio sobre.
+            error: "app_timeout",
+            detail: "El servidor tardó demasiado en responder.",
             status: 504,
           }),
         };

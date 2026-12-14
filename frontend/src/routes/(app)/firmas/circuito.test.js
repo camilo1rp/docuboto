@@ -11,179 +11,28 @@
 /**
  * Circuito de visto bueno y firma en la interfaz (E23 Inc.4, T-23).
  *
- * Cubre las dos mitades: que `/firmas` distinga aprobar de firmar, y que
- * `/borradores` pueda CREAR el circuito — hasta ahora ninguna pantalla creaba
- * cadenas de firma, así que el endpoint existía y solo lo invocaban los tests.
+ * Que `/firmas` distinga aprobar de firmar. La otra mitad —que `/borradores`
+ * pueda CREAR el circuito— la cubren `borradores/circuito-ui.test.js` y
+ * `borradores/circuitRequest.test.js`.
  */
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { POST as voboPOST } from "./api/[id]/vobo/+server.js";
-import {
-  POST as circuitoPOST,
-  GET as circuitoGET,
-} from "../borradores/api/[id]/circuito/+server.js";
-
-const SESSION = {
-  accessToken: "tok-abc",
-  user: { tenant_slug: "icetex", sub: "33333333-3333-3333-3333-333333333333" },
-};
 
 const FIRMAS = readFileSync("src/routes/(app)/firmas/+page.svelte", "utf-8");
 
-function req(body) {
-  return { json: async () => body };
-}
-
-function forbidFetch() {
-  return vi.fn(() => {
-    throw new Error("fetch no debió invocarse");
-  });
-}
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-describe("firmas/api/[id]/vobo", () => {
-  it("sin sesión: 401 sin llamar al gateway", async () => {
-    const original = globalThis.fetch;
-    globalThis.fetch = forbidFetch();
-    try {
-      const res = await voboPOST({ locals: {}, params: { id: "s1" }, request: req({}) });
-      expect(res.status).toBe(401);
-    } finally {
-      globalThis.fetch = original;
-    }
+describe("el visto bueno desde la pantalla", () => {
+  it("va al endpoint propio del visto bueno, no al de firmar", () => {
+    // Aprobar NO es firmar: son dos rutas, y el revisor no compromete a la
+    // entidad.
+    expect(FIRMAS).toMatch(
+      /fetch\(\s*`\/api\/v1\/signature\/requests\/\$\{encodeURIComponent\(selectedDetail\.solicitud_id\)\}\/vobo`/,
+    );
   });
 
-  it("un cuerpo ausente no es un error: el comentario es opcional", async () => {
-    // Aprobar no exige explicación; detener el trámite de otro sí. Si esto
-    // devolviera 400, dar el visto bueno obligaría a escribir algo.
-    const original = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ estado: "pendiente" }),
-    }));
-    try {
-      const res = await voboPOST({
-        locals: SESSION,
-        params: { id: "s1" },
-        request: {
-          json: async () => {
-            throw new Error("sin cuerpo");
-          },
-        },
-      });
-      expect(res.status).toBe(200);
-    } finally {
-      globalThis.fetch = original;
-    }
-  });
-
-  it("NO manda ningún segundo factor al gateway", async () => {
-    // Es la decisión D-6, y que este proxy no tenga dónde ponerlo es la forma
-    // de que no se cuele por descuido.
-    const original = globalThis.fetch;
-    let enviado = null;
-    globalThis.fetch = vi.fn(async (_url, opts) => {
-      enviado = JSON.parse(opts.body);
-      return { ok: true, status: 200, json: async () => ({}) };
-    });
-    try {
-      await voboPOST({
-        locals: SESSION,
-        params: { id: "s1" },
-        request: req({ comentario: "de acuerdo", totp_code: "123456", otp: "999999" }),
-      });
-      expect(Object.keys(enviado)).toEqual(["comentario"]);
-    } finally {
-      globalThis.fetch = original;
-    }
-  });
-});
-
-describe("borradores/api/[id]/circuito", () => {
-  it("un circuito sin turno de firma se rechaza", async () => {
-    // Sin turno de firma no hay documento definitivo y el borrador se queda
-    // sin poder salir.
-    const original = globalThis.fetch;
-    globalThis.fetch = forbidFetch();
-    try {
-      const res = await circuitoPOST({
-        locals: SESSION,
-        params: { id: "b1" },
-        request: req({ turnos: [{ firmante_id: "u1", rol: "visto_bueno" }] }),
-      });
-      expect(res.status).toBe(400);
-      expect((await res.json()).detail).toContain("turno de firma");
-    } finally {
-      globalThis.fetch = original;
-    }
-  });
-
-  it("un rol inventado se rechaza", async () => {
-    const original = globalThis.fetch;
-    globalThis.fetch = forbidFetch();
-    try {
-      const res = await circuitoPOST({
-        locals: SESSION,
-        params: { id: "b1" },
-        request: req({ turnos: [{ firmante_id: "u1", rol: "revisor" }] }),
-      });
-      expect(res.status).toBe(400);
-    } finally {
-      globalThis.fetch = original;
-    }
-  });
-
-  it("manda firmantes y roles PARALELOS, y ninguna huella", async () => {
-    // La huella la resuelve el servidor: una que elige el cliente no vincula a
-    // nadie. Que este proxy no tenga dónde ponerla es la garantía.
-    const original = globalThis.fetch;
-    let enviado = null;
-    globalThis.fetch = vi.fn(async (_url, opts) => {
-      enviado = JSON.parse(opts.body);
-      return { ok: true, status: 201, json: async () => ({}) };
-    });
-    try {
-      await circuitoPOST({
-        locals: SESSION,
-        params: { id: "b1" },
-        request: req({
-          titulo: "Oficio",
-          turnos: [
-            { firmante_id: "u1", rol: "visto_bueno" },
-            { firmante_id: "u2", rol: "visto_bueno" },
-            { firmante_id: "u3", rol: "firma" },
-          ],
-        }),
-      });
-      expect(enviado.objeto_tipo).toBe("borrador");
-      expect(enviado.objeto_id).toBe("b1");
-      expect(enviado.firmantes).toEqual(["u1", "u2", "u3"]);
-      expect(enviado.roles).toEqual(["visto_bueno", "visto_bueno", "firma"]);
-      expect(enviado.payload_sha256).toBeUndefined();
-    } finally {
-      globalThis.fetch = original;
-    }
-  });
-
-  it("GET consulta la cadena abierta del borrador", async () => {
-    const original = globalThis.fetch;
-    let url = "";
-    globalThis.fetch = vi.fn(async (u) => {
-      url = String(u);
-      return { ok: true, status: 200, json: async () => ({ items: [] }) };
-    });
-    try {
-      const res = await circuitoGET({ locals: SESSION, params: { id: "b1" } });
-      expect(res.status).toBe(200);
-      expect(url).toContain("objeto_tipo=borrador");
-      expect(url).toContain("objeto_id=b1");
-    } finally {
-      globalThis.fetch = original;
-    }
+  it("solo manda el comentario, nunca un segundo factor", () => {
+    // Es la decisión D-6: el visto bueno no lleva 2FA. `VistoBuenoRequest` no
+    // tiene dónde ponerlo, y la pantalla tampoco lo envía.
+    expect(FIRMAS).toContain("JSON.stringify({ comentario: fComentarioVobo.trim() || null })");
   });
 });
 

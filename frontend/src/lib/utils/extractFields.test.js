@@ -168,14 +168,14 @@ describe("extractoSeReintenta", () => {
     expect(extractoSeReintenta(409, null)).toBe(true);
   });
 
-  it("reintenta 503 y 504 de infraestructura", () => {
+  it("reintenta 502, 503 y 504 de infraestructura", () => {
     expect(extractoSeReintenta(503, "upstream_unavailable")).toBe(true);
-    expect(extractoSeReintenta(503, "connection_error")).toBe(true);
+    expect(extractoSeReintenta(502, "app_unavailable")).toBe(true);
     expect(extractoSeReintenta(504, null)).toBe(true);
   });
 
   it("no reintenta un plazo agotado: repetirlo lo triplica", () => {
-    expect(extractoSeReintenta(504, "extract_timeout")).toBe(false);
+    expect(extractoSeReintenta(504, "app_timeout")).toBe(false);
     expect(extractoSeReintenta(503, "proveedor")).toBe(false);
   });
 
