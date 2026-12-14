@@ -458,7 +458,6 @@
   let eFasesError = "";
   let eDisposition = "";
   let ePdfaProfile = "";
-  let eIsActive = true;
 
   function openSerieEdit(serie) {
     serieEditTarget = serie;
@@ -472,7 +471,6 @@
     eFasesError = "";
     eDisposition = serie.disposition ?? "E";
     ePdfaProfile = serie.pdfa_profile ?? "";
-    eIsActive = serie.is_active !== false;
     serieEditOpen = true;
   }
 
@@ -493,7 +491,6 @@
           ...(serieEditTarget.parent_id ? {} : { dependencias_productoras: eProductoras }),
           disposition: eDisposition,
           pdfa_profile: ePdfaProfile || null,
-          is_active: eIsActive,
         }),
       });
       const resData = await res.json();
@@ -1003,10 +1000,6 @@
             options={PDFA_PROFILES}
             placeholder="— usar el default global —"
           />
-          <label class="trd-form__check">
-            <input type="checkbox" bind:checked={eIsActive} />
-            Serie activa
-          </label>
         </form>
       </svelte:fragment>
       <svelte:fragment slot="edit-footer">

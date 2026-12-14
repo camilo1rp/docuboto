@@ -298,6 +298,21 @@ describe("PATCH /admin/trd/api/[id]", () => {
     expect(capturedBody).toEqual({ archivo_gestion_years: 4, dependencias_productoras: [7] });
   });
 
+  it("is_active NUNCA viaja: TrdSerieUpdate lo rechaza (422); la baja es `derogar`", async () => {
+    let capturedBody;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      capturedBody = JSON.parse(init.body);
+      return new Response(JSON.stringify({ id: SERIE_ID }), { status: 200 });
+    });
+    const res = await updateSerie({
+      locals: SESSION_LOCALS,
+      params: { id: SERIE_ID },
+      request: { json: async () => ({ name: "Actas", is_active: false }) },
+    });
+    expect(res.status).toBe(200);
+    expect(capturedBody).toEqual({ name: "Actas" });
+  });
+
   it("fase inválida o suma 0 en el mismo PATCH: 400 sin llamar al gateway", async () => {
     globalThis.fetch = vi.fn(() => {
       throw new Error("no debió invocarse");
