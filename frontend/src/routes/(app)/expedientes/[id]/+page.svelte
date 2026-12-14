@@ -579,7 +579,7 @@
         if (!r.ok) throw d;
         return d;
       }),
-      fetch(`/expedientes/${expediente.id}/api/seals`).then(async (r) => {
+      fetch(`/api/v1/expedientes/${expediente.id}/seals`).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw d;
         return d;

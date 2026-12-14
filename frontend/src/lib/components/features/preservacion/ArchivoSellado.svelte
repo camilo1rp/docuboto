@@ -50,7 +50,6 @@
   export let inicial = null;
 
   const TAM = 20;
-  const BASE = "/admin/preservacion/api/sellado";
   const FILTROS_SELLO = [
     { id: "pending", label: "Pendientes" },
     { id: "sealed", label: "Sellados" },
@@ -115,7 +114,7 @@
 
   async function recargarResumen() {
     try {
-      const res = await fetch(`${BASE}/resumen`);
+      const res = await fetch("/api/v1/seals/summary");
       if (res.ok) {
         resumen = await res.json().catch(() => resumen);
         resumenError = null;
@@ -132,7 +131,7 @@
     peticiones = { ...peticiones, cargando: true };
     const qs = new URLSearchParams({ page: String(peticiones.pagina), size: String(TAM) });
     if (soloAgotadas) qs.set("exhausted", "true");
-    const r = await traer(`${BASE}/peticiones?${qs}`);
+    const r = await traer(`/api/v1/seals/requests?${qs}`);
     if (mia !== peticiones.turno) return;
     peticiones = { ...peticiones, ...r, cargando: false };
   }
@@ -145,7 +144,7 @@
       size: String(TAM),
       status: filtroSello,
     });
-    const r = await traer(`${BASE}?${qs}`);
+    const r = await traer(`/api/v1/seals?${qs}`);
     if (mia !== sellos.turno) return;
     sellos = { ...sellos, ...r, cargando: false };
   }
@@ -168,7 +167,7 @@
     const clave = `p:${p.event}:${p.request_id}`;
     reintentando = { ...reintentando, [clave]: true };
     try {
-      const res = await fetch(`${BASE}/peticiones/reintentar`, {
+      const res = await fetch("/api/v1/seals/requests/retry", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ event: p.event, request_id: p.request_id }),
@@ -194,7 +193,7 @@
     const clave = `s:${s.id}`;
     reintentando = { ...reintentando, [clave]: true };
     try {
-      const res = await fetch(`${BASE}/${s.id}/reintentar`, { method: "POST" });
+      const res = await fetch(`/api/v1/seals/${s.id}/retry`, { method: "POST" });
       const cuerpo = await res.json().catch(() => ({}));
       if (!res.ok) {
         notifyError(mensajeError(cuerpo, "No se pudo reintentar el sello."));

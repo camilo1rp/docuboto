@@ -7,16 +7,16 @@
 // conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-/**
- * /admin/preservacion/api/sellado/peticiones — Peticiones de sello que archive
- * aún no registró: `GET /api/v1/seals/requests[?exhausted=true]`.
- */
+/** El único proxy BFF (ADR-056): la lógica y la lista blanca están en `bff.server.js`. */
 
-import { paginacion, proxySellos } from "$lib/server/sellosProxy.server.js";
+import { reenviar } from "$lib/server/bff.server.js";
 
-/** @type {import('./$types').RequestHandler} */
-export async function GET({ locals, url }) {
-  const qs = paginacion(url);
-  if (url.searchParams.get("exhausted") === "true") qs.set("exhausted", "true");
-  return proxySellos(locals, `/seals/requests?${qs}`);
-}
+export const GET = reenviar;
+export const POST = reenviar;
+export const PUT = reenviar;
+export const PATCH = reenviar;
+export const DELETE = reenviar;
+
+// La app distingue `/x` de `/x/` (`redirect_slashes=False`) y la tabla también:
+// sin esto, SvelteKit redirigiría la variante con barra antes de llegar aquí.
+export const trailingSlash = "ignore";
