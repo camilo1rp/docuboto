@@ -14,9 +14,8 @@ código es la prueba de que el control existe.
 
 * A2 — enlaces de la cadena: sustituyeA / revocacionSha256 / constanciaSha256 / huella guardada /
   artefacto firmado. Mutación: `_cotejar_enlaces` que devuelve siempre «sin motivos».
-* A3 — ancla común de retención y alineación de los eslabones anteriores. Mutación: no llamar a
-  `_alinear_cadena`, o anclar en la fecha del propio acto.
-* A4 — la salida de `agotado` exige administración nivel 3. Mutación: `min_crud=2`.
+* A3 — ancla común de retención y alineación de los sellos anteriores de la cadena. Mutación: no
+  llamar a `_alinear_cadena`, o anclar en la fecha del propio acto.
 * A5 — `incapacidad` no viaja en claro en el XML ni en el asiento. Mutación: `motivo` crudo.
 * S5 — leer el fundamento en claro deja asiento de lectura. Mutación: quitar la llamada.
 """
@@ -30,7 +29,6 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from httpx import AsyncClient
 
 from archive.core.actor import Actor
 from archive.schemas.transferencia import RevocarFirmaInobtenibleRequest
@@ -42,8 +40,7 @@ from archive.services.constancia_firma_excepcion import (
     sha256_c14n,
 )
 from archive.services.transferencia_service import TransferenciaService
-from storage.api import WormProtectionOutcome, WormRenewalOutcome
-from tests.archive.conftest import TENANT_HEADERS, USER_ID, make_expediente_record
+from tests.archive.conftest import USER_ID, make_expediente_record
 from tests.archive.test_acta_firma_inobtenible import (
     ADMIN,
     ANEXO,
@@ -64,8 +61,7 @@ from tests.archive.test_acta_firma_inobtenible import (
     _texto_asientos,
     _verificar,
 )
-from tests.archive.test_constancia_worm import _clave, _fila, _svc
-from tests.archive.test_constancia_worm import _conn as _conn_worm
+from tests.archive.test_constancia_seal import _audit, _fila, _sello, _svc
 from tests.archive.test_transferencias import _acta_row, _transfer_row
 
 _PARTE = Identidad(id=PARTE, nombre="parte.user", cargo=None, fuente="usuario")
@@ -91,7 +87,7 @@ def _cadena(
     sustituye_en_xml: uuid.UUID | None = None,
     rev_sha_en_xml: str | None = None,
     constancia_sha_en_revocacion: str | None = None,
-    revocacion_sin_worm: bool = False,
+    revocacion_sin_sello: bool = False,
 ):
     """Dos eslabones coherentes (el 1.º revocado, el 2.º vigente) con sus XML REALES; los
     parámetros rompen UN enlace dejando consistentes las demás huellas."""
@@ -130,7 +126,7 @@ def _cadena(
         revocacion_causa="error_de_declaracion", revocacion_fundamento_sal=hr.sal,
         revocacion_fundamento_compromiso=hr.compromiso, revocacion_firma_id=uuid.uuid4(),
         revocacion_firmado_file_id=uuid.UUID("16646fdd-0204-587a-a9b5-eb4a4a29923c"), revocante_fuente="usuario",
-        revocacion_worm_protegido=not revocacion_sin_worm,
+        revocacion_seal_requested_at=None if revocacion_sin_sello else ahora,
     )
     f2 = _excepcion_row(
         tid, id=c2, ordinal=2, sustituye_a=c1, constancia_sha256=sha2, fundamento_sal=h2.sal,
@@ -160,13 +156,14 @@ async def _verificar_cadena(**kw):
 
 
 @pytest.mark.asyncio
-async def test_una_cadena_coherente_cuadra_y_reporta_el_worm_de_cada_eslabon() -> None:
+async def test_una_cadena_coherente_cuadra_y_reporta_el_sello_de_cada_eslabon() -> None:
     res = await _verificar_cadena()
     assert res.cadena_motivos == [] and res.valida is True
     assert [e.enlace_valido for e in res.excepciones] == [True, True]
     assert [e.enlace_motivo for e in res.excepciones] == [None, None]
-    # el estado WORM de cada eslabón viaja con él (revocación del 1.º protegida)
-    assert res.excepciones[0].revocacion_worm_protegido is True
+    # el estado del sello de cada eslabón viaja con él (revocación del 1.º con su sello pedido)
+    assert res.excepciones[0].revocacion_seal_requested_at is not None
+    assert res.excepciones[1].revocacion_seal_requested_at is None
 
 
 @pytest.mark.asyncio
@@ -176,7 +173,7 @@ async def test_una_cadena_coherente_cuadra_y_reporta_el_worm_de_cada_eslabon() -
         ({"sustituye_en_xml": uuid.uuid4()}, "sustituyeA_no_coincide"),
         ({"rev_sha_en_xml": "9" * 64}, "revocacionSha256_no_coincide"),
         ({"constancia_sha_en_revocacion": "8" * 64}, "constanciaSha256_no_coincide"),
-        ({"revocacion_sin_worm": True}, "revocacion_sustituida_sin_worm"),
+        ({"revocacion_sin_sello": True}, "revocacion_sustituida_sin_sello"),
     ],
 )
 async def test_un_enlace_roto_invalida_el_acta_con_su_motivo(rotura: dict, motivo: str) -> None:
@@ -223,81 +220,40 @@ async def test_una_constancia_anterior_a_la_v3_no_es_comprobable_y_no_rompe_la_c
 @pytest.mark.asyncio
 async def test_la_retencion_se_ancla_al_ultimo_acto_de_la_cadena_no_a_la_fecha_propia() -> None:
     """Mutación A3: anclar en `actuada_en` deja al eslabón 1 vencer antes que su revocación."""
-    conn = _conn_worm()
-    fila = _fila("sello", actuada_en=datetime(2026, 10, 1, tzinfo=UTC))
-    conn.fetchrow.return_value = fila
-    ultimo = datetime(2027, 3, 1, tzinfo=UTC)
-    conn.fetchval.return_value = ultimo  # GREATEST(MAX(declarada_en), MAX(revocada_en))
-    conn.execute.return_value = "UPDATE 1"
-    svc = _svc(conn)
-    ok = WormProtectionOutcome(
-        ok=True, worm_object_id=uuid.uuid4(), retain_until=datetime(2053, 1, 1, tzinfo=UTC)
-    )
-    with patch("storage.api.protect_artifact_as_system", new=AsyncMock(return_value=ok)):
-        await svc.proteger_worm_firma_excepcion(fila["id"], "sello", actor_id=None, origen="reconciliation")
-    assert svc._resolve_worm_retention_acta.await_args.kwargs["firmado_at"] == ultimo
-
-
-@pytest.mark.asyncio
-async def test_al_proteger_un_eslabon_nuevo_se_renuevan_los_anteriores_a_la_misma_ancla() -> None:
-    """Mutación A3: sin `_alinear_cadena` el eslabón anterior queda con su retención original."""
-    conn = _conn_worm()
-    fila = _fila("sello", actuada_en=datetime(2027, 3, 1, tzinfo=UTC))
-    conn.fetchrow.return_value = fila
-    conn.execute.return_value = "UPDATE 1"
-    previo_id, previo_clave = uuid.uuid4(), _clave()
-    nueva = datetime(2053, 1, 1, tzinfo=UTC)
-    conn.fetch.return_value = [
-        # el eslabón anterior, con retención más corta: se alinea
-        {"acto": "revocacion", "acto_id": previo_id, "artefacto": "sello", "rol": "recibe",
-         "firmado_file_id": previo_clave, "worm_retain_until": datetime(2052, 1, 1, tzinfo=UTC),
-         "worm_renovacion_intentos": 0},
-        # otro que ya llega igual de lejos: no se toca
-        {"acto": "excepcion", "acto_id": uuid.uuid4(), "artefacto": "sello", "rol": "recibe",
-         "firmado_file_id": _clave(), "worm_retain_until": nueva, "worm_renovacion_intentos": 0},
-    ]
-    svc = _svc(conn, retencion=(25, date(2027, 3, 1)))
-    ok = WormProtectionOutcome(ok=True, worm_object_id=uuid.uuid4(), retain_until=nueva)
+    fila = _fila("excepcion", actuada_en=datetime(2026, 10, 1, tzinfo=UTC))
+    ultimo = datetime(2027, 3, 1, tzinfo=UTC)  # GREATEST(MAX(declarada_en), MAX(revocada_en))
+    svc = _svc(fila=fila, ancla=ultimo)
     with (
-        patch("storage.api.protect_artifact", new=AsyncMock(return_value=ok)),
-        patch(
-            "storage.api.renew_retention",
-            new=AsyncMock(return_value=WormRenewalOutcome(ok=True, retain_until=nueva, renovado=True)),
-        ) as renovar,
+        patch("storage.api.seal", new=_sello()),
+        patch("archive.services.transferencia_service.audit.append", new=_audit()),
     ):
-        res = await svc.proteger_worm_firma_excepcion(fila["id"], "sello", actor_id="u-1", origen="close")
-    assert res == "protegido"
-    renovar.assert_awaited_once()  # solo el anterior que se quedaba corto
-    kw = renovar.await_args.kwargs
-    assert kw["tipo"] == "acta_firma_revocacion_recibe"
-    assert kw["file_id"] == str(previo_clave)
-    assert kw["fecha_inicio"] == date(2027, 3, 1) and kw["retencion_anios"] == 25
-    # la extensión real deja su asiento, a nombre de quien provocó el acto
-    asientos = [c for c in conn.execute.call_args_list if c.args and "INSERT INTO public.audit_log" in str(c.args[0])]
-    renovadas = [a for a in asientos if a.args[5].endswith("_retencion_renovada")]
-    assert len(renovadas) == 1
-    assert renovadas[0].args[3] == "u-1" and "alineacion_cadena" in renovadas[0].args[8]
-
-
-# --- A4: salida de `agotado` solo para administración nivel 3 -----------------------------------
-
-_URL = "/api/v1/transferencias/{}/acta/firma-inobtenible/{}"
+        await svc.sellar_acto("excepcion", fila["excepcion_id"], actor_id=None, origen="reconciliation")
+    assert svc._resolve_seal_retention_acta.await_args.kwargs["firmado_at"] == ultimo
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("sufijo", ["/worm/reintentar", "/revocacion/worm/reintentar"])
-async def test_reintentar_el_worm_exige_administracion_nivel_3(
-    client_with_conn: tuple[AsyncClient, AsyncMock], sufijo: str
-) -> None:
-    """Mutación A4: `min_crud=2` (o sin el gate) -> el reintento lo haría cualquier administrador."""
-    client, mock_conn = client_with_conn
-    mock_conn.fetchval.return_value = False
-    resp = await client.post(
-        _URL.format(uuid.uuid4(), uuid.uuid4()) + sufijo, headers=TENANT_HEADERS
+async def test_al_sellar_un_eslabon_nuevo_se_extienden_los_anteriores_a_la_misma_ancla() -> None:
+    """Mutación A3: sin `_alinear_cadena` el sello del eslabón anterior queda con su retención
+    original y vencería antes que el que lo sustituye."""
+    fila = _fila("excepcion", actuada_en=datetime(2027, 3, 1, tzinfo=UTC))
+    previo = uuid.uuid4()
+    svc = _svc(
+        fila=fila,
+        retencion=(25, date(2027, 3, 1)),
+        cadena=[{"owner_id": f"revocacion:{uuid.uuid4()}", "seal_id": previo}],
     )
-    assert resp.status_code == 403
-    consulta = next(c for c in mock_conn.fetchval.call_args_list if "auth_permissions" in c.args[0])
-    assert consulta.args[2:] == ("USUA_PERM_ADMIN", 3)
+    with (
+        patch("storage.api.seal", new=_sello()),
+        patch("storage.api.renew_seal", new=AsyncMock()) as renovar,
+        patch("archive.services.transferencia_service.audit.append", new=_audit()),
+    ):
+        res = await svc.sellar_acto("excepcion", fila["excepcion_id"], actor_id="u-1", origen="close")
+    assert res == "pedido"
+    # storage solo extiende (nunca acorta) y deja su propio asiento de la renovación
+    renovar.assert_awaited_once()
+    kw = renovar.await_args.kwargs
+    assert kw["seal_id"] == previo and kw["tenant_slug"] == "demo"
+    assert kw["fecha_inicio"] == date(2027, 3, 1) and kw["retencion_anios"] == 25
 
 
 # --- A5: el motivo `incapacidad` no viaja en claro --------------------------------------------

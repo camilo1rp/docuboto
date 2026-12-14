@@ -88,9 +88,9 @@ services:
     # imagen en caché local, la pila entera dejaba de arrancar: un pin protege de
     # que te cambien la versión, no de que te la quiten.
     #
-    # Por qué RustFS y no otro: lo decide una batería de conformidad WORM contra
-    # el almacén REAL (`services/docuboto/tests/storage/integration/
-    # test_worm_object_lock_real_s3.py`), no un folleto. Resultado medido:
+    # Por qué RustFS y no otro: lo decidió una batería de conformidad de Object
+    # Lock contra el almacén REAL (hoy `services/docuboto/tests/storage/
+    # integration/test_seal_object_lock_real_s3.py`), no un folleto. Resultado medido:
     # RustFS 1.0.0 **7/7**, MinIO **7/7** (línea base), Garage **0/7** (control
     # negativo: sin Object Lock, y por diseño no puede tenerlo). Las siete
     # pruebas incluyen borrar la versión retenida **con credencial raíz**, que es

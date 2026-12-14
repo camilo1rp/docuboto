@@ -45,6 +45,13 @@ CREATE TABLE eliminacion_lotes (
     anulado_at timestamp with time zone,
     anulado_por uuid,
     anulado_motivo text,
+    tombstones_file_id uuid,
+    tombstones_seal_requested_at timestamp with time zone,
+    tombstones_seal_id uuid,
+    tombstones_seal_request_intentos integer DEFAULT 0 NOT NULL,
+    tombstones_seal_request_proximo_at timestamp with time zone,
+    tombstones_seal_request_ultimo_error text,
+    tombstones_seal_request_agotado boolean DEFAULT false NOT NULL,
     CONSTRAINT eliminacion_lotes_anulado_forma_check CHECK (((estado <> 'anulado'::text) OR ((anulado_at IS NOT NULL) AND (anulado_por IS NOT NULL) AND (anulado_motivo IS NOT NULL) AND (length(btrim(anulado_motivo)) >= 10)))),
     CONSTRAINT eliminacion_lotes_avalado_forma_check CHECK (((estado <> ALL (ARRAY['avalado'::text, 'ejecutado'::text])) OR ((acta_comite IS NOT NULL) AND (fecha_aval IS NOT NULL) AND (acto_administrativo IS NOT NULL) AND (avalado_por IS NOT NULL)))),
     CONSTRAINT eliminacion_lotes_estado_check CHECK ((estado = ANY (ARRAY['borrador'::text, 'publicado'::text, 'avalado'::text, 'ejecutado'::text, 'anulado'::text]))),
@@ -53,7 +60,11 @@ CREATE TABLE eliminacion_lotes (
     CONSTRAINT eliminacion_lotes_pkey PRIMARY KEY (id)
 );
 
+COMMENT ON COLUMN eliminacion_lotes.tombstones_file_id IS 'files.id del XML de lápidas del lote ejecutado (urn:orpycamcp:eliminacion-lapidas:v1), generado de expediente_lapida al ejecutar. Lo que el sello elimination_executed conserva (ADR-050).';
+COMMENT ON COLUMN eliminacion_lotes.tombstones_seal_requested_at IS 'Instante en que storage registró el sello elimination_executed de las lápidas; NULL = aún no pedido. run_once_elimination_seal_request lo reintenta con backoff.';
+
 CREATE INDEX ix_eliminacion_lotes_estado ON eliminacion_lotes USING btree (estado, creado_at DESC);
+CREATE INDEX ix_eliminacion_lotes_tombstones_seal_pendiente ON eliminacion_lotes USING btree (tombstones_seal_request_proximo_at) WHERE ((estado = 'ejecutado'::text) AND (tombstones_seal_requested_at IS NULL) AND (tombstones_seal_request_agotado = false));
 
 -- ── eliminacion_lote_items ────────────────────────────────────────────────────
 
@@ -70,7 +81,7 @@ CREATE TABLE eliminacion_lote_items (
     fecha_extrema_final date,
     nivel_seguridad smallint NOT NULL,
     radicados_incluidos integer,
-    worm_retain_until timestamp with time zone,
+    seal_retain_until timestamp with time zone,
     CONSTRAINT eliminacion_lote_items_pkey PRIMARY KEY (id),
     CONSTRAINT eliminacion_lote_items_unicos UNIQUE (lote_id, expediente_id),
     CONSTRAINT eliminacion_lote_items_lote_id_fkey FOREIGN KEY (lote_id) REFERENCES eliminacion_lotes(id) ON DELETE CASCADE
@@ -134,13 +145,12 @@ CREATE TABLE eliminacion_acta_firma (
     reconcile_agotado boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     firmado_at timestamp with time zone,
-    worm_protegido_at timestamp with time zone,
-    worm_object_id uuid,
-    worm_retain_until timestamp with time zone,
-    worm_last_error text,
-    worm_reconcile_intentos integer DEFAULT 0 NOT NULL,
-    worm_reconcile_proximo_at timestamp with time zone,
-    worm_reconcile_agotado boolean DEFAULT false NOT NULL,
+    seal_requested_at timestamp with time zone,
+    seal_id uuid,
+    seal_request_intentos integer DEFAULT 0 NOT NULL,
+    seal_request_proximo_at timestamp with time zone,
+    seal_request_ultimo_error text,
+    seal_request_agotado boolean DEFAULT false NOT NULL,
     CONSTRAINT eliminacion_acta_firma_estado_check CHECK ((estado = ANY (ARRAY['pendiente_firma'::text, 'firmado'::text]))),
     CONSTRAINT eliminacion_acta_firma_forma_check CHECK (((estado <> 'firmado'::text) OR ((firma_id IS NOT NULL) AND (firmado_file_id IS NOT NULL) AND (firmado_at IS NOT NULL)))),
     CONSTRAINT eliminacion_acta_firma_pkey PRIMARY KEY (lote_id),
@@ -149,10 +159,10 @@ CREATE TABLE eliminacion_acta_firma (
 
 COMMENT ON TABLE eliminacion_acta_firma IS 'Estado MUTABLE del sellado XAdES del acta de eliminación -- 1:1 con eliminacion_acta (append-only), NUNCA la misma tabla.';
 
-COMMENT ON COLUMN eliminacion_acta_firma.worm_retain_until IS 'Fin de la retención Object-Lock del acta. Conservación PERMANENTE se materializa como el máximo expresable (100 años) porque Object-Lock exige una fecha, no un infinito; es renovable por la misma vía que las series CT.';
+COMMENT ON COLUMN eliminacion_acta_firma.seal_requested_at IS 'Instante en que storage registró el sello elimination_act_signed del acta firmada (ADR-050). La ejecución del lote exige ese sello ya sealed (409 acta_sin_sello). Conservación PERMANENTE: 100 años, el máximo que el almacén admite.';
 
 CREATE INDEX ix_eliminacion_acta_firma_pendiente ON eliminacion_acta_firma USING btree (reconcile_proximo_at) WHERE ((estado = 'pendiente_firma'::text) AND (reconcile_agotado = false));
-CREATE INDEX ix_eliminacion_acta_firma_worm_pendiente ON eliminacion_acta_firma USING btree (worm_reconcile_proximo_at) WHERE ((estado = 'firmado'::text) AND (worm_protegido_at IS NULL) AND (worm_reconcile_agotado = false));
+CREATE INDEX ix_eliminacion_acta_firma_seal_pendiente ON eliminacion_acta_firma USING btree (seal_request_proximo_at) WHERE ((estado = 'firmado'::text) AND (seal_requested_at IS NULL) AND (seal_request_agotado = false));
 
 -- ── Foreign keys from tables created earlier ──────────────────────────────────
 

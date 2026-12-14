@@ -11,8 +11,8 @@
 
 Solo lo alcanza document desde dentro del proceso (no hay ruta HTTP). Lo que se prueba:
 
-* **El candado WORM aborta la purga ENTERA del expediente**, no solo la del
-  archivo protegido: eliminar el resto dejaría un expediente medio destruido.
+* **El sello del expediente aborta la purga ENTERA**, no solo la del
+  archivo sellado: eliminar el resto dejaría un expediente medio destruido.
 * **`no_encontrados` no es un error**: un archivo ya purgado es el estado que se
   buscaba, y un reintento tras un fallo a medias tiene que converger.
 """
@@ -24,7 +24,7 @@ import pytest
 
 from storage import api as storage_api
 from storage.repositories.file_repository import CitaConstancia
-from storage.services.storage_service import AnexoCitadoPorConstanciaError, WormLockActiveError
+from storage.services.storage_service import AnexoCitadoPorConstanciaError, SealLockActiveError
 from tests.storage.conftest import TENANT_SLUG
 
 EXP = str(uuid.uuid4())
@@ -70,7 +70,7 @@ async def test_purga_y_distingue_lo_purgado_de_lo_que_ya_no_estaba(client) -> No
 
 
 @pytest.mark.asyncio
-async def test_el_candado_WORM_aborta_la_purga_ENTERA(client) -> None:
+async def test_el_sello_aborta_la_purga_ENTERA(client) -> None:
     """No se purga «lo que se pueda»: un expediente medio destruido, con un
     índice que ya no describe nada, es peor que no haber empezado."""
     a, b = uuid.uuid4(), uuid.uuid4()
@@ -78,19 +78,19 @@ async def test_el_candado_WORM_aborta_la_purga_ENTERA(client) -> None:
 
     async def _purgar(self, file_id, *args, **kwargs):
         llamadas["n"] += 1
-        raise WormLockActiveError("retain_until=2030-01-01")
+        raise SealLockActiveError("retain_until=2030-01-01")
 
     with patch("storage.services.storage_service.StorageService.purge_for_disposition", _purgar):
         with pytest.raises(storage_api.StoragePurgeError) as exc:
             await _purge([a, b])
 
-    assert isinstance(exc.value.__cause__, WormLockActiveError)
+    assert isinstance(exc.value.__cause__, SealLockActiveError)
     # Se detuvo en el primero: no siguió intentando con el resto.
     assert llamadas["n"] == 1
 
 
 @pytest.mark.asyncio
-async def test_el_expediente_viaja_porque_es_la_llave_del_gate_WORM(client) -> None:
+async def test_el_expediente_viaja_porque_es_la_llave_del_gate_de_sello(client) -> None:
     """No es un dato decorativo: el gate se evalúa por expediente, no por
     archivo."""
     a = uuid.uuid4()

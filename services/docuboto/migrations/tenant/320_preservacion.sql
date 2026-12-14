@@ -1,7 +1,7 @@
 -- OrpycaMCP — Sistema de Gestión Documental Electrónico de Archivo (SGDEA).
 -- Desarrollo original de Orpyca; adaptado a partir de Orfeo bajo licencia GPL.
 --
--- Preservation: plans, migrations, events, legal holds and WORM objects.
+-- Preservation: plans, migrations, events and legal holds.
 
 -- ── preservacion_plan ─────────────────────────────────────────────────────────
 
@@ -89,62 +89,10 @@ CREATE TABLE preservacion_legal_hold (
     CONSTRAINT preservacion_legal_hold_pkey PRIMARY KEY (id)
 );
 
-COMMENT ON TABLE preservacion_legal_hold IS 'Retenciones legales por MOTIVO (C-5/C7). El S3 Object Lock del objeto está en hold mientras exista >= 1 fila activa del expediente.';
+COMMENT ON TABLE preservacion_legal_hold IS 'Retenciones legales por MOTIVO (C-5/C7). Los sellos del expediente (seal.expediente_id) están en legal hold mientras exista >= 1 fila activa.';
 
 CREATE INDEX ix_plh_expediente_activo ON preservacion_legal_hold USING btree (expediente_id) WHERE (levantado_at IS NULL);
 CREATE UNIQUE INDEX ux_plh_valoracion_activa ON preservacion_legal_hold USING btree (expediente_id) WHERE ((motivo_tipo = 'valoracion_pendiente'::text) AND (levantado_at IS NULL));
-
--- ── preservacion_worm_objeto ──────────────────────────────────────────────────
-
-CREATE TABLE preservacion_worm_objeto (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    expediente_id text NOT NULL,
-    tipo text NOT NULL,
-    bucket text NOT NULL,
-    object_key text NOT NULL,
-    version_id text,
-    sha256 character(64) NOT NULL,
-    retain_until timestamp with time zone,
-    retention_mode text,
-    legal_hold boolean DEFAULT false NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    file_id uuid,
-    renovado_at timestamp with time zone,
-    renovaciones integer DEFAULT 0 NOT NULL,
-    objeto_tipo text DEFAULT 'expediente'::text NOT NULL,
-    renueva_a uuid,
-    retencion_origen text DEFAULT 'calendario'::text NOT NULL,
-    CONSTRAINT ck_pwo_diferida_exige_hold CHECK (((retencion_origen <> 'valoracion_pendiente'::text) OR legal_hold)),
-    CONSTRAINT ck_pwo_retencion_coherente CHECK ((((retencion_origen = 'calendario'::text) = ((retain_until IS NOT NULL) AND (retention_mode IS NOT NULL))) AND ((retain_until IS NULL) = (retention_mode IS NULL)))),
-    CONSTRAINT ck_pwo_retencion_origen CHECK ((retencion_origen = ANY (ARRAY['calendario'::text, 'valoracion_pendiente'::text, 'valorada_sin_retencion'::text]))),
-    CONSTRAINT preservacion_worm_objeto_objeto_tipo_check CHECK ((objeto_tipo = ANY (ARRAY['expediente'::text, 'lote'::text]))),
-    CONSTRAINT preservacion_worm_objeto_pareja_check CHECK ((((tipo = 'acta_eliminacion'::text) AND (objeto_tipo = 'lote'::text)) OR ((tipo <> 'acta_eliminacion'::text) AND (objeto_tipo = 'expediente'::text)))),
-    CONSTRAINT preservacion_worm_objeto_tipo_check CHECK ((tipo = ANY (ARRAY['indice'::text, 'acta_transferencia'::text, 'acta_eliminacion'::text, 'acta_firma_elabora'::text, 'acta_firma_entrega'::text, 'acta_firma_recibe'::text, 'acta_firma_excepcion_elabora'::text, 'acta_firma_excepcion_entrega'::text, 'acta_firma_excepcion_recibe'::text, 'acta_firma_excepcion_personal_elabora'::text, 'acta_firma_excepcion_personal_entrega'::text, 'acta_firma_excepcion_personal_recibe'::text, 'acta_firma_revocacion_elabora'::text, 'acta_firma_revocacion_entrega'::text, 'acta_firma_revocacion_recibe'::text, 'acta_firma_revocacion_personal_elabora'::text, 'acta_firma_revocacion_personal_entrega'::text, 'acta_firma_revocacion_personal_recibe'::text, 'acta_firma_excepcion_sobre_elabora'::text, 'acta_firma_excepcion_sobre_entrega'::text, 'acta_firma_excepcion_sobre_recibe'::text, 'acta_firma_revocacion_sobre_elabora'::text, 'acta_firma_revocacion_sobre_entrega'::text, 'acta_firma_revocacion_sobre_recibe'::text, 'firma_lta_renovada'::text]))),
-    CONSTRAINT preservacion_worm_objeto_pkey PRIMARY KEY (id),
-    CONSTRAINT preservacion_worm_objeto_renueva_a_fkey FOREIGN KEY (renueva_a) REFERENCES preservacion_worm_objeto(id)
-);
-
-COMMENT ON COLUMN preservacion_worm_objeto.expediente_id IS 'ID del PROPIETARIO del artefacto (expediente o lote, según objeto_tipo). Conserva su nombre histórico de la migración 006; ver la cabecera de la 014.';
-
-COMMENT ON COLUMN preservacion_worm_objeto.file_id IS 'file_id de `files` cuyo contenido quedó protegido bajo WORM (Inc.1, cableado) — antes solo se registraba la resolución física bucket/object_key, sin la clave de negocio.';
-
-COMMENT ON COLUMN preservacion_worm_objeto.renovado_at IS 'Instante de la última extensión CONFIRMADA de retain_until (E10 debt, renovación CT). NULL si el objeto nunca fue renovado.';
-
-COMMENT ON COLUMN preservacion_worm_objeto.renovaciones IS 'Número de extensiones CONFIRMADAS de retain_until (no cuenta llamadas no-op, ver PreservationWormService.renovar_retencion).';
-
-COMMENT ON COLUMN preservacion_worm_objeto.objeto_tipo IS 'De qué es `expediente_id`: expediente (todo el contenido y el acta de transferencia) | lote (acta de eliminación, E04/RF-TRD-07).';
-
-COMMENT ON COLUMN preservacion_worm_objeto.retencion_origen IS 'calendario | valoracion_pendiente (retain_until NULL + legal hold) | valorada_sin_retencion. C-5/C7, ADR-043.';
-
-CREATE INDEX ix_preservacion_worm_expediente ON preservacion_worm_objeto USING btree (expediente_id);
-CREATE UNIQUE INDEX ux_preservacion_worm_objeto_acta_firma_elabora ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'acta_firma_elabora'::text);
-CREATE UNIQUE INDEX ux_preservacion_worm_objeto_acta_firma_entrega ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'acta_firma_entrega'::text);
-CREATE UNIQUE INDEX ux_preservacion_worm_objeto_acta_firma_recibe ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'acta_firma_recibe'::text);
-CREATE UNIQUE INDEX ux_preservacion_worm_objeto_expediente_acta ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'acta_transferencia'::text);
-CREATE UNIQUE INDEX ux_preservacion_worm_objeto_expediente_indice ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'indice'::text);
-CREATE UNIQUE INDEX ux_preservacion_worm_objeto_lote_acta_eliminacion ON preservacion_worm_objeto USING btree (expediente_id) WHERE (tipo = 'acta_eliminacion'::text);
-CREATE UNIQUE INDEX ux_pwo_firma_lta_renovada_file ON preservacion_worm_objeto USING btree (tipo, file_id) WHERE (tipo = 'firma_lta_renovada'::text);
-CREATE UNIQUE INDEX ux_pwo_multi_artefacto_file ON preservacion_worm_objeto USING btree (expediente_id, tipo, file_id) WHERE ((file_id IS NOT NULL) AND (tipo = ANY (ARRAY['acta_firma_excepcion_elabora'::text, 'acta_firma_excepcion_entrega'::text, 'acta_firma_excepcion_recibe'::text, 'acta_firma_excepcion_personal_elabora'::text, 'acta_firma_excepcion_personal_entrega'::text, 'acta_firma_excepcion_personal_recibe'::text, 'acta_firma_revocacion_elabora'::text, 'acta_firma_revocacion_entrega'::text, 'acta_firma_revocacion_recibe'::text, 'acta_firma_revocacion_personal_elabora'::text, 'acta_firma_revocacion_personal_entrega'::text, 'acta_firma_revocacion_personal_recibe'::text, 'acta_firma_excepcion_sobre_elabora'::text, 'acta_firma_excepcion_sobre_entrega'::text, 'acta_firma_excepcion_sobre_recibe'::text, 'acta_firma_revocacion_sobre_elabora'::text, 'acta_firma_revocacion_sobre_entrega'::text, 'acta_firma_revocacion_sobre_recibe'::text])));
 
 -- ── Functions ─────────────────────────────────────────────────────────────────
 

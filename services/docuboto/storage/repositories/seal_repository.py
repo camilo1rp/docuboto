@@ -47,6 +47,7 @@ class SealRepository:
         event: str,
         owner_type: str,
         owner_id: str,
+        expediente_id: str | None,
         retain_until: datetime | None,
         deferred_reason: str | None,
         retention_mode: str,
@@ -59,9 +60,9 @@ class SealRepository:
         devuelve el suyo y ``False``."""
         async with self._conn.transaction():
             seal_id = await self._conn.fetchval(
-                "INSERT INTO seal (event, owner_type, owner_id, retain_until, deferred_reason, "
-                "retention_mode, legal_hold, metadata, requested_by) "
-                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9) "
+                "INSERT INTO seal (event, owner_type, owner_id, expediente_id, retain_until, "
+                "deferred_reason, retention_mode, legal_hold, metadata, requested_by) "
+                "VALUES ($1, $2, $3, $10, $4, $5, $6, $7, $8::jsonb, $9) "
                 "ON CONFLICT (event, owner_type, owner_id) DO NOTHING RETURNING id",
                 event,
                 owner_type,
@@ -72,6 +73,7 @@ class SealRepository:
                 legal_hold,
                 json.dumps(metadata),
                 requested_by,
+                expediente_id,
             )
             if seal_id is None:
                 existente = await self._conn.fetchval(
@@ -112,6 +114,20 @@ class SealRepository:
             "SELECT * FROM seal WHERE owner_type = $1 AND owner_id = $2 ORDER BY created_at",
             owner_type,
             owner_id,
+        )
+
+    async def for_expediente(self, expediente_id: str) -> list[asyncpg.Record]:
+        """Todos los sellos que pertenecen al expediente: su contenido, el acta de su
+        transferencia, sus firmas (lo que un hold suyo tiene que alcanzar)."""
+        return await self._conn.fetch(
+            "SELECT * FROM seal WHERE expediente_id = $1 ORDER BY created_at", expediente_id
+        )
+
+    async def containing_file(self, file_id) -> list[asyncpg.Record]:
+        """Los sellos que contienen ese archivo (para heredar su retención)."""
+        return await self._conn.fetch(
+            "SELECT s.* FROM seal s JOIN seal_object o ON o.seal_id = s.id WHERE o.file_id = $1",
+            file_id,
         )
 
     async def mark_object_sealed(

@@ -12,7 +12,7 @@
 Una parte del acta (elabora/entrega/recibe) que no puede firmar (fallecimiento, retiro,
 incapacidad) se declara con un acto administrativo explícito: constancia inmutable, FIRMADA
 (sello institucional XAdES-T + firma personal del declarante según la política de la entidad) y
-protegida WORM, con asiento atómico; el acta queda `firmada_con_excepcion` (o
+con su sello de archivo pedido (ADR-050), con asiento atómico; el acta queda `firmada_con_excepcion` (o
 `sellada_con_excepcion` si ninguna parte firmó), NUNCA `firmada_completa`. Pure-unit; la forma
 real del SQL (CHECK, triggers, atomicidad) está en `tests/integration/test_firma_inobtenible_sql.py`.
 """
@@ -176,19 +176,18 @@ def _excepcion_row(tid: uuid.UUID, **kw) -> dict:
         "revocacion_fundamento_sal": None,
         "revocacion_fundamento_compromiso": None,
         "revocacion_fundamento_compromiso_algoritmo": None,
-        "worm_retain_until": None,
-        "revocacion_worm_retain_until": None,
-        "worm_protegido": None,
-        "worm_personal_protegido": None,
-        "revocacion_worm_protegido": None,
-        "revocacion_worm_personal_protegido": None,
+        "seal_requested_at": None,
+        "seal_request_agotado": None,
+        "revocacion_seal_requested_at": None,
+        "revocacion_seal_request_agotado": None,
     }
     base.update(kw)
     return base
 
 
 def _revocada(tid: uuid.UUID, *, protegida: bool = True, personal: bool = False, **kw) -> dict:
-    """Eslabón YA revocado: con la revocación sellada (y protegida WORM, salvo `protegida=False`)."""
+    """Eslabón YA revocado: con la revocación firmada (y su sello de archivo pedido, salvo
+    `protegida=False`)."""
     base = _excepcion_row(
         tid,
         revocacion_id=uuid.uuid4(),
@@ -206,14 +205,14 @@ def _revocada(tid: uuid.UUID, *, protegida: bool = True, personal: bool = False,
         revocacion_fundamento_sal=SAL_REV,
         revocacion_fundamento_compromiso=COMPROMISO_REV,
         revocacion_fundamento_compromiso_algoritmo="SHA-256-salted",
-        revocacion_worm_protegido=protegida,
+        revocacion_seal_requested_at=datetime.now(tz=UTC) if protegida else None,
+        revocacion_seal_request_agotado=False if protegida else None,
     )
     if personal:
         base.update(
             revocacion_firma_personal_id=uuid.uuid4(),
             revocacion_firmado_personal_file_id=uuid.UUID("32d9208c-aeeb-5768-87cd-f8fc46039024"),
             revocacion_xades_level_personal="XAdES-T",
-            revocacion_worm_personal_protegido=protegida,
         )
     base.update(kw)
     return base
@@ -243,9 +242,11 @@ def _externos(
     doc_caido: bool = False,
     permiso_firma: bool = True,
     huella_anexo: str | None = SHA_ANEXO,
+    sellado: str = "pedido",
 ):
     """Los colaboradores HTTP de `declarar_firma_inobtenible`: document-service (soporte),
-    signature-service (sello y firma personal) y el Object-Lock post-commit."""
+    signature-service (sello y firma personal) y la petición post-commit del sello de archivo
+    (`sellar_acto`, que devuelve el desenlace de la petición)."""
     sello = sello or _sello_ok()
     firma_ok = permiso_firma
     visibles = (
@@ -282,15 +283,11 @@ def _externos(
             new=AsyncMock(return_value=personal or SignPersonalOutcome(signed=_signed_personal())),
         ) as sign_pers,
         patch(
-            "archive.services.transferencia_service.TransferenciaService.proteger_worm_firma_excepcion",
-            new=AsyncMock(return_value="protegido"),
-        ) as worm,
-        patch(
-            "archive.services.transferencia_service.TransferenciaService.proteger_worm_revocacion",
-            new=AsyncMock(return_value="protegido"),
-        ),
+            "archive.services.transferencia_service.TransferenciaService.sellar_acto",
+            new=AsyncMock(return_value=sellado),
+        ) as sellar,
     ):
-        yield sign_xml, sign_pers, worm
+        yield sign_xml, sign_pers, sellar
 
 
 def _secuencia(conn: AsyncMock, tid, exp_id, *, final: list, nivel: int = 1, **transfer_kw) -> None:
@@ -317,6 +314,16 @@ def _texto_asientos(conn: AsyncMock) -> str:
     return json.dumps([str(a) for c in _asientos(conn) for a in c.args], default=str)
 
 
+def _peticiones_de_sello(conn: AsyncMock) -> list[tuple]:
+    """Las filas de `transferencia_seal_request` insertadas: (event, owner_type, owner_id,
+    transferencia_id, firma_personal_id, excepcion_id, revocacion_id)."""
+    return [
+        tuple(c.args[1:])
+        for c in conn.execute.call_args_list
+        if c.args and "INSERT INTO transferencia_seal_request" in str(c.args[0])
+    ]
+
+
 def _insert_excepcion(conn: AsyncMock):
     return next(
         c
@@ -335,14 +342,15 @@ async def test_declarar_deja_constancia_firmada_y_asiento_en_la_misma_tx() -> No
     fila = _excepcion_row(tid)
     _secuencia(conn, tid, exp_id, final=[None, None, fila])
 
-    with _externos() as (sign_xml, sign_pers, worm):
+    with _externos() as (sign_xml, sign_pers, sellar):
         resp = await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
             tid, Actor(id=ADMIN), _payload()
         )
 
     assert resp.rol == "recibe" and resp.parte_id == PARTE and resp.declarada_por == ADMIN
     assert resp.firmada is True and resp.fundamento == FUNDAMENTO  # el declarante ve su texto
-    assert resp.worm_protegido is True and resp.worm_personal_protegido is None  # estado REAL
+    # estado REAL de la petición del sello al terminar (un solo sello cubre todos los objetos)
+    assert resp.seal_requested_at is not None and resp.seal_request_agotado is False
     insert = _insert_excepcion(conn)
     # la parte sale del acta congelada (decidida_por), nunca del cliente
     assert PARTE in insert.args and ADMIN in insert.args
@@ -370,14 +378,39 @@ async def test_declarar_deja_constancia_firmada_y_asiento_en_la_misma_tx() -> No
     assert sal.hex() not in texto and "fundamento_sal" not in texto
     # S4: el asiento deja el id y la huella del soporte, no el número del radicado
     assert NUMERO_RAD not in texto and SHA_ANEXO in texto
-    # bookkeeping WORM del sello en la MISMA tx (la fila existe aunque muera el post-commit)
-    worm_inserts = [
-        c for c in conn.execute.call_args_list
-        if c.args and "INSERT INTO transferencia_acta_firma_excepcion_worm" in str(c.args[0])
-    ]
-    assert [c.args[2] for c in worm_inserts] == ["sello", "sobre"]  # 064: el sobre también
-    assert [c.args[1] for c in worm.await_args_list] == ["sello", "sobre"]
+    # la petición del sello en la MISMA tx (la fila existe aunque muera el post-commit): UNA
+    # por acto, dueña `acto`/{excepcion_id}; el sobre y el XML van como objetos del mismo sello
+    (peticion,) = _peticiones_de_sello(conn)
+    assert peticion == (
+        "transfer_exception", "acto", str(fila["id"]), tid, None, fila["id"], None,
+    )
+    sellar.assert_awaited_once()
+    assert sellar.await_args.args == ("excepcion", fila["id"])
+    assert sellar.await_args.kwargs["origen"] == "close"
     sign_pers.assert_not_awaited()  # política 'off' y sin TOTP: solo el sello
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("desenlace", "pedido", "agotado"),
+    [("pedido", True, False), ("pendiente", False, False), ("agotado", False, True)],
+)
+async def test_la_respuesta_dice_el_estado_real_de_la_peticion_del_sello(
+    desenlace: str, pedido: bool, agotado: bool
+) -> None:
+    """La petición del sello es post-commit y best-effort: si no sale (pendiente con backoff, o
+    agotada) la constancia existe igual y la respuesta NO la presenta como sellada."""
+    conn = _conn()
+    tid, exp_id = uuid.uuid4(), uuid.uuid4()
+    fila = _excepcion_row(tid)
+    _secuencia(conn, tid, exp_id, final=[None, None, fila])
+    with _externos(sellado=desenlace):
+        resp = await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
+            tid, Actor(id=ADMIN), _payload()
+        )
+    assert (resp.seal_requested_at is not None) is pedido
+    assert resp.seal_request_agotado is agotado
+    assert len(_peticiones_de_sello(conn)) == 1  # la fila de la petición existe igual
 
 
 @pytest.mark.asyncio
@@ -387,7 +420,7 @@ async def test_sellar_a_nombre_del_declarante_exige_perm_firma_y_se_dice_antes_d
     conn = _conn()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None])
-    with _externos(permiso_firma=False) as (sign_xml, sign_pers, worm):
+    with _externos(permiso_firma=False) as (sign_xml, sign_pers, sellar):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload(totp_code="123456")
@@ -405,7 +438,7 @@ async def test_el_xml_firmado_ata_el_acta_la_parte_y_la_huella_pero_no_lleva_el_
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None, _excepcion_row(tid)])
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
             tid, Actor(id=ADMIN), _payload()
         )
@@ -444,7 +477,7 @@ async def test_con_totp_y_credencial_el_declarante_tambien_firma_y_se_protegen_l
     )
     _secuencia(conn, tid, exp_id, final=[None, None, fila])
 
-    with _externos(personal=SignPersonalOutcome(signed=pers)) as (sign_xml, sign_pers, worm):
+    with _externos(personal=SignPersonalOutcome(signed=pers)) as (sign_xml, sign_pers, sellar):
         resp = await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
             tid, Actor(id=ADMIN), _payload(totp_code="123456")
         )
@@ -454,13 +487,10 @@ async def test_con_totp_y_credencial_el_declarante_tambien_firma_y_se_protegen_l
     assert kw["payload_xml"] == sign_xml.await_args_list[0].kwargs["payload_xml"]  # los mismos bytes
     assert kw["totp_code"] == "123456" and "authorization" not in kw
     assert kw["firmante_id"] == str(ADMIN)
-    artefactos = [c.args[1] for c in worm.await_args_list]
-    assert artefactos == ["sello", "personal", "sobre"]
-    worm_inserts = [
-        c.args[2] for c in conn.execute.call_args_list
-        if c.args and "INSERT INTO transferencia_acta_firma_excepcion_worm" in str(c.args[0])
-    ]
-    assert worm_inserts == ["sello", "sobre", "personal"]
+    # la firma personal NO abre otro sello: viaja como objeto del sello del acto
+    assert [c.args for c in sellar.await_args_list] == [("excepcion", fila["id"])]
+    (peticion,) = _peticiones_de_sello(conn)
+    assert peticion[:3] == ("transfer_exception", "acto", str(fila["id"]))
 
 
 @pytest.mark.asyncio
@@ -484,7 +514,7 @@ async def test_la_firma_personal_es_obligatoria_segun_la_politica_de_la_entidad(
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, nivel=nivel, final=[None, None, _excepcion_row(tid)])
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         if requerida:
             with pytest.raises(HTTPException) as exc:
                 await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
@@ -554,7 +584,7 @@ async def test_sin_sello_no_hay_constancia(seal_absent: bool) -> None:
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None])
     caido = SignOutcome(signed=None, seal_absent=seal_absent, transient=not seal_absent)
-    with _externos(sello=caido) as (_s, sign_pers, worm):
+    with _externos(sello=caido) as (_s, sign_pers, sellar):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload(totp_code="123456")
@@ -564,7 +594,7 @@ async def test_sin_sello_no_hay_constancia(seal_absent: bool) -> None:
         "sello_institucional_no_disponible" if seal_absent else "sellado_constancia_no_obtenido"
     )
     sign_pers.assert_not_awaited()  # no se quema el TOTP en un acto que no va a existir
-    worm.assert_not_awaited()
+    sellar.assert_not_awaited()
     assert _asientos(conn) == []
     assert not any("INSERT INTO transferencia_acta_firma_excepcion " in c.args[0]
                    for c in conn.fetchrow.call_args_list)
@@ -601,7 +631,7 @@ async def test_con_certificado_activo_el_declarante_siempre_firma_personalmente(
     conn = _conn(usuarios=usuarios)
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None])
-    with _externos() as (sign_xml, sign_pers, _w):
+    with _externos() as (sign_xml, sign_pers, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload()
@@ -618,7 +648,7 @@ async def test_con_certificado_activo_el_declarante_siempre_firma_personalmente(
                           firmado_personal_file_id=pers.firmado_file_id,
                           xades_level_personal="XAdES-T", firma_personal_requerida=True)
     _secuencia(conn, tid, exp_id, final=[None, None, fila])
-    with _externos(personal=SignPersonalOutcome(signed=pers)) as (sign_xml, sign_pers, _w):
+    with _externos(personal=SignPersonalOutcome(signed=pers)) as (sign_xml, sign_pers, _sl):
         await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
             tid, Actor(id=ADMIN), _payload(totp_code="123456")
         )
@@ -634,7 +664,7 @@ async def test_la_parte_fuera_del_catalogo_se_declara_no_resuelta_sin_inventar_u
     conn = _conn(usuarios=[_usuario(ADMIN, "admin.user")])
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None, _excepcion_row(tid)])
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
             tid, Actor(id=ADMIN), _payload()
         )
@@ -671,7 +701,7 @@ async def test_sin_la_huella_del_anexo_la_constancia_no_se_declara_a_medias() ->
     conn = _conn()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None])
-    with _externos(huella_anexo=None) as (sign_xml, _p, _w):
+    with _externos(huella_anexo=None) as (sign_xml, _p, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload()
@@ -701,7 +731,7 @@ async def test_quien_declara_no_puede_ser_ninguna_de_las_partes_de_la_transferen
     kw[columna] = str(declarante)
     _secuencia(conn, tid, exp_id, final=[], **kw)
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=declarante), _payload(rol=rol)
@@ -753,7 +783,7 @@ async def test_la_referencia_debe_existir_y_ser_visible_para_el_declarante(caso:
     else:
         ctx = _externos(anexos={str(RAD): [{"file_id": str(uuid.uuid4()), "filename": "x"}]})
         payload = _payload(referencia_anexo_id=ANEXO)
-    with ctx as (sign_xml, _p, _w):
+    with ctx as (sign_xml, _p, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), payload
@@ -798,7 +828,7 @@ async def test_si_document_service_no_responde_no_se_asienta_una_referencia_sin_
     conn = _conn()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None])
-    with _externos(doc_caido=True) as (sign_xml, _p, _w):
+    with _externos(doc_caido=True) as (sign_xml, _p, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload()
@@ -817,7 +847,7 @@ async def test_una_parte_que_ya_firmo_no_admite_excepcion() -> None:
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, _personal_row(transferencia_id=tid)])
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload()
@@ -836,7 +866,7 @@ async def test_sobre_una_excepcion_vigente_no_se_declara_otra() -> None:
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[_excepcion_row(tid)])
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload()
@@ -851,24 +881,25 @@ async def test_sobre_una_excepcion_vigente_no_se_declara_otra() -> None:
 @pytest.mark.parametrize(
     "previa",
     [
-        # revocación sin sello (legada) / con sello pero sin Object-Lock / personal sin proteger
-        pytest.param(lambda tid: _revocada(tid, protegida=False), id="sello_sin_proteger"),
+        # revocación sin firma (legada) / firmada pero sin sello pedido / con firma personal
+        # pero sin sello pedido
+        pytest.param(lambda tid: _revocada(tid, protegida=False), id="sello_no_pedido"),
         pytest.param(
-            lambda tid: _revocada(tid, revocacion_firma_id=None, revocacion_worm_protegido=None),
-            id="revocacion_legada_sin_sello",
+            lambda tid: _revocada(tid, revocacion_firma_id=None),
+            id="revocacion_legada_sin_firma",
         ),
         pytest.param(
-            lambda tid: _revocada(tid, personal=True, revocacion_worm_personal_protegido=False),
-            id="personal_sin_proteger",
+            lambda tid: _revocada(tid, personal=True, protegida=False),
+            id="personal_sin_sello_pedido",
         ),
     ],
 )
-async def test_no_se_redeclara_si_la_revocacion_no_esta_sellada_y_protegida(previa) -> None:
+async def test_no_se_redeclara_si_la_revocacion_no_esta_firmada_con_sello_pedido(previa) -> None:
     conn = _conn()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[previa(tid), None])
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload()
@@ -888,7 +919,7 @@ async def test_tras_revocar_y_proteger_se_redeclara_con_ordinal_siguiente_y_liga
     nueva = _excepcion_row(tid, ordinal=3, sustituye_a=previa["id"])
     _secuencia(conn, tid, exp_id, final=[previa, None, nueva])
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
             tid, Actor(id=ADMIN), _payload()
         )
@@ -911,7 +942,7 @@ async def test_si_la_parte_firmo_en_la_ventana_revocada_la_cadena_esta_cerrada()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[_revocada(tid), _personal_row(transferencia_id=tid)])
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload()
@@ -926,7 +957,7 @@ async def test_si_la_parte_firmo_en_la_ventana_revocada_la_cadena_esta_cerrada()
 @pytest.mark.parametrize(
     ("constraint", "error"),
     [
-        ("ck_firma_excepcion_revocacion_sin_proteger", "revocacion_sin_proteger"),
+        ("ck_firma_excepcion_revocacion_sin_sello", "revocacion_sin_proteger"),
         ("ck_firma_excepcion_parte_ya_firmo", "parte_ya_firmo"),
         ("ck_firma_excepcion_cadena_invalida", "cadena_de_constancias_invalida"),
     ],
@@ -950,7 +981,7 @@ async def test_la_perdedora_de_la_carrera_no_asienta_un_acto_que_no_produjo() ->
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None, None])  # ON CONFLICT DO NOTHING -> None
 
-    with _externos() as (_s, _p, worm):
+    with _externos() as (_s, _p, sellar):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _payload()
@@ -958,7 +989,7 @@ async def test_la_perdedora_de_la_carrera_no_asienta_un_acto_que_no_produjo() ->
 
     assert exc.value.status_code == 409 and exc.value.detail["error"] == "excepcion_vigente"
     assert _asientos(conn) == []
-    worm.assert_not_awaited()
+    sellar.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1053,19 +1084,32 @@ async def test_revocar_es_una_fila_firmada_con_asiento_atomico_y_nunca_un_update
     revocacion = _fila_revocacion(previa)
     _secuencia(conn, tid, exp_id, final=[previa, revocacion])
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, sellar):
         resp = await TransferenciaService(conn, TENANT).revocar_firma_inobtenible(
             tid, Actor(id=ADMIN), _revocar_payload()
         )
 
     assert resp.revocada is True and resp.revocada_por == ADMIN
     assert resp.revocada_en == revocacion["revocada_en"] and resp.revocacion_firmada is True
-    assert resp.revocacion_worm_protegido is True  # estado REAL tras el Object-Lock post-commit
+    # estado REAL de la petición del sello post-commit
+    assert resp.revocacion_seal_requested_at is not None
+    assert resp.revocacion_seal_request_agotado is False
     sqls = [c.args[0] for c in conn.fetchrow.call_args_list] + [
         c.args[0] for c in conn.execute.call_args_list if c.args and isinstance(c.args[0], str)
     ]
     assert any("INSERT INTO transferencia_acta_firma_excepcion_revocacion" in q for q in sqls)
-    assert any("INSERT INTO transferencia_acta_firma_excepcion_revocacion_worm" in q for q in sqls)
+    # la petición del sello nace en la MISMA tx que la fila de revocación, con el id que el
+    # servidor le asignó a la revocación, y el post-commit pide exactamente ese sello
+    (peticion,) = _peticiones_de_sello(conn)
+    rev_id = peticion[6]
+    assert peticion == (
+        "transfer_exception", "acto", f"revocacion:{rev_id}", tid, None, None, rev_id,
+    )
+    assert any(
+        rev_id in c.args for c in conn.fetchrow.call_args_list
+        if "INSERT INTO transferencia_acta_firma_excepcion_revocacion " in c.args[0]
+    )
+    assert sellar.await_args.args == ("revocacion", rev_id)
     assert not any(q.lstrip().upper().startswith("UPDATE TRANSFERENCIA_ACTA_FIRMA_EXCEPCION") for q in sqls)
     conn.transaction.assert_called()
     # el XML ata la baja a la huella de la constancia que revoca y lleva la causa y el
@@ -1099,7 +1143,7 @@ async def test_sin_sello_no_hay_revocacion_ni_fila_ni_asiento() -> None:
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[_excepcion_row(tid)])
     caido = SignOutcome(signed=None, transient=True)
-    with _externos(sello=caido) as (_s, sign_pers, _w):
+    with _externos(sello=caido) as (_s, sign_pers, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).revocar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _revocar_payload(totp_code="123456")
@@ -1117,7 +1161,7 @@ async def test_revocar_exige_perm_firma_porque_el_sello_se_estampa_a_su_nombre()
     conn = _conn()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[_excepcion_row(tid)])
-    with _externos(permiso_firma=False) as (sign_xml, _p, _w):
+    with _externos(permiso_firma=False) as (sign_xml, _p, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).revocar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _revocar_payload()
@@ -1134,7 +1178,7 @@ async def test_quien_revoca_con_certificado_activo_firma_personalmente() -> None
     conn = _conn(usuarios=usuarios)
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[_excepcion_row(tid)])
-    with _externos() as (sign_xml, sign_pers, _w):
+    with _externos() as (sign_xml, sign_pers, _sl):
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).revocar_firma_inobtenible(
                 tid, Actor(id=ADMIN), _revocar_payload()
@@ -1151,18 +1195,17 @@ async def test_quien_revoca_con_certificado_activo_firma_personalmente() -> None
                            xades_level_personal="XAdES-T", revocante_nombre="Ana Admin",
                            revocante_fuente="certificado")
     _secuencia(conn, tid, exp_id, final=[previa, rev])
-    with _externos(personal=SignPersonalOutcome(signed=pers)) as (sign_xml, sign_pers, _w):
+    with _externos(personal=SignPersonalOutcome(signed=pers)) as (sign_xml, sign_pers, sellar):
         resp = await TransferenciaService(conn, TENANT).revocar_firma_inobtenible(
             tid, Actor(id=ADMIN), _revocar_payload(totp_code="123456")
         )
     assert sign_pers.await_args.kwargs["payload_xml"] == sign_xml.await_args_list[0].kwargs["payload_xml"]
     assert "authorization" not in sign_pers.await_args.kwargs
     assert resp.revocacion_firma_personal is True and resp.revocante_nombre == "Ana Admin"
-    worm_inserts = [
-        c.args[2] for c in conn.execute.call_args_list
-        if c.args and "INSERT INTO transferencia_acta_firma_excepcion_revocacion_worm" in str(c.args[0])
-    ]
-    assert worm_inserts == ["sello", "sobre", "personal"]
+    # la firma personal viaja en el MISMO sello de la revocación: una sola petición
+    (peticion,) = _peticiones_de_sello(conn)
+    assert peticion[:3] == ("transfer_exception", "acto", f"revocacion:{peticion[6]}")
+    assert [c.args for c in sellar.await_args_list] == [("revocacion", peticion[6])]
 
 
 @pytest.mark.asyncio
@@ -1709,7 +1752,7 @@ async def test_el_router_devuelve_201_con_la_constancia_y_reenvia_el_bearer(
     mock_conn.fetchval.return_value = None  # política: sin parámetro -> entorno 'off'
     with (
         patch("orpycamcp_common.clearance.check_permission", new=AsyncMock(return_value=True)),
-        _externos(personal=SignPersonalOutcome(signed=_signed_personal())) as (_s, sign_pers, _w),
+        _externos(personal=SignPersonalOutcome(signed=_signed_personal())) as (_s, sign_pers, _sl),
     ):
         resp = await client.post(
             _URL.format(tid),

@@ -65,18 +65,16 @@ PLAZO_POR_DEFECTO_S = 10.0
 # Cabeceras que añaden proxies (nginx, gateway). Prometheus no las envía.
 CABECERAS_DE_PROXY = ("x-forwarded-for", "forwarded", "x-real-ip")
 
-SENALES = frozenset({"dlq", "worm", "audit_chain", "intelligence"})
-ARTEFACTOS_WORM = frozenset(
+SENALES = frozenset({"dlq", "seal", "audit_chain", "intelligence"})
+ARTEFACTOS_SELLO = frozenset(
     {
         "expediente_indice",
         "acta_transferencia",
-        "acta_firma_personal",
+        "acto_transferencia",
         "acta_eliminacion",
-        "excepcion_firma",
-        "revocacion_excepcion",
+        "lapidas_eliminacion",
     }
 )
-FASES_WORM = frozenset({"reconcile", "renewal"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,10 +115,9 @@ FAMILIAS: dict[str, Familia] = dict(
             "Epoch del evento pendiente mas antiguo de la dead-letter (ausente si no hay pendientes).",
         ),
         _f(
-            "orpycamcp_worm_exhausted_artifacts",
-            "Artefactos WORM cuyo reintento se agoto, por artefacto y fase, sumados sobre tenants.",
-            artifact=ARTEFACTOS_WORM,
-            phase=FASES_WORM,
+            "orpycamcp_seal_request_exhausted",
+            "Peticiones de sello cuyo reintento se agoto, por artefacto, sumadas sobre tenants.",
+            artifact=ARTEFACTOS_SELLO,
         ),
         _f(
             "orpycamcp_audit_chain_breaks",
@@ -355,7 +352,7 @@ async def responder(request: Request, pool: asyncpg.Pool, senales: Sequence[Sena
 
 
 async def esquemas_a_medir(conn: asyncpg.Connection) -> list[str]:
-    """Esquemas de TODOS los tenants (también suspendidos: su DLQ y su WORM existen).
+    """Esquemas de TODOS los tenants (también suspendidos: su DLQ y sus sellos existen).
 
     Solo se omite una entidad con aprovisionamiento pendiente (aún sin esquema).
     Una entidad activa sin esquema NO se omite: la consulta fallará y la señal

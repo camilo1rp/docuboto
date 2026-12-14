@@ -18,13 +18,13 @@
 #   INTEG_ONLY="auth archive" ./scripts/ci-local.sh integration
 #   UNIT_ONLY="storage" ./scripts/ci-local.sh unit
 #
-# Trabajos: lint shared smoke npm-audit unit frontend verapdf docs integration worm
+# Trabajos: lint shared smoke npm-audit unit frontend verapdf docs integration seal
 #
 # Requisitos: uv, Docker, y Node 22 para npm-audit y frontend (el npm 11 de
 # Node 24 rechaza el package-lock.json; CI usa Node 22). `lint` corre dentro de
 # python:3.11-slim porque scripts/lint.sh necesita bash 4 y macOS trae 3.2.
 # `integration` levanta un PostgreSQL desechable (scripts/test-app.sh
-# recrea la base antes de cada dominio), y `worm` un RustFS; se borran al terminar
+# recrea la base antes de cada dominio), y `seal` un RustFS; se borran al terminar
 # con sus volúmenes (`rm -fv`: sin `-v`, cada corrida dejaba ~1,4 GB de Postgres).
 #
 # Resultado: un PASS/FAIL por trabajo en $OUT/results.txt y el log completo en
@@ -64,7 +64,7 @@ job_shared() {
 app_venv() { venv app ./shared -r services/docuboto/requirements.lock; }
 job_smoke() {
     local B; B=$(app_venv)
-    cd services/docuboto && "$B/pytest" -q --tb=short -p no:cacheprovider tests/docuboto tests/storage/test_purge_worm_gate.py
+    cd services/docuboto && "$B/pytest" -q --tb=short -p no:cacheprovider tests/docuboto tests/storage/test_purge_seal_gate.py
 }
 job_npm_audit() { cd frontend && npm ci --ignore-scripts && npm audit --omit=dev --audit-level=high; }
 job_unit() {
@@ -97,7 +97,7 @@ job_integration() {  # un PostgreSQL desechable; test-app.sh recrea la base por 
     docker rm -fv "$name" >/dev/null 2>&1
     return $rc
 }
-job_worm() {
+job_seal() {
     local B name=cilocal-rustfs rc=0
     B=$(app_venv)
     docker rm -fv "$name" >/dev/null 2>&1
@@ -105,15 +105,15 @@ job_worm() {
         -e RUSTFS_VOLUMES=/data -p 127.0.0.1:19400:9000 \
         rustfs/rustfs:1.0.0@sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff >/dev/null
     for _ in $(seq 1 30); do curl -sf http://localhost:19400/health >/dev/null && break; sleep 2; done
-    (cd services/docuboto && RUN_INTEGRATION=1 RUN_S3_WORM=1 MINIO_ENDPOINT=localhost:19400 \
+    (cd services/docuboto && RUN_INTEGRATION=1 RUN_S3_SEAL=1 MINIO_ENDPOINT=localhost:19400 \
         MINIO_ACCESS_KEY=orpycamcp MINIO_SECRET_KEY=orpycamcp_dev \
-        "$B/pytest" -q tests/storage/integration/test_worm_object_lock_real_s3.py tests/storage/integration/test_cloud_real_s3.py --tb=short -p no:cacheprovider) || rc=$?
+        "$B/pytest" -q tests/storage/integration/test_seal_object_lock_real_s3.py tests/storage/integration/test_cloud_real_s3.py --tb=short -p no:cacheprovider) || rc=$?
     docker rm -fv "$name" >/dev/null 2>&1
     return $rc
 }
 
 [ $# -gt 0 ] || { sed -n '15,19p' "$0"; exit 2; }
-[ "$1" = all ] && set -- lint shared smoke npm-audit unit frontend verapdf docs integration worm
+[ "$1" = all ] && set -- lint shared smoke npm-audit unit frontend verapdf docs integration seal
 for j in "$@"; do
     case "$j" in
         lint) run lint job_lint ;;
@@ -125,7 +125,7 @@ for j in "$@"; do
         verapdf) run storage-verapdf-subprocess job_verapdf ;;
         docs) run docs-build job_docs ;;
         integration) run test-integration job_integration ;;
-        worm) run storage-worm-real job_worm ;;
+        seal) run storage-seal-real job_seal ;;
         *) echo "trabajo desconocido: $j" >&2; exit 2 ;;
     esac
 done

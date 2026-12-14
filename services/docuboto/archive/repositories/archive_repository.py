@@ -1882,12 +1882,11 @@ class ArchiveRepository:
         lote de eliminación (E04, RF-TRD-07). No decide: reúne.
 
         Trae, por expediente: su inventario, la última decisión sobre el
-        vencimiento del archivo central, y el candado del acta de transferencia
-        bajo WORM. El de los sellos del expediente (ADR-050) es de storage: lo
-        suma `ArchiveService` con `storage_api.seal_retention_by_owner`, y el
-        efectivo es el **MÁXIMO**. Manda el más largo: mientras UNO siga vigente no
-        se puede borrar nada, y quedarse con el primero que se encuentre daría
-        un lote que revienta al ejecutarse.
+        vencimiento del archivo central. La retención del sello del contenido
+        (ADR-050) es de storage: la añade `ArchiveService` con
+        `storage_api.seal_retention_by_owner` (la más larga de los sellos del
+        expediente). El sello del acta de transferencia no cuenta: es un
+        instrumento de control y sobrevive al contenido como prueba.
 
         Acotado por clearance (RF-SEG-08): un expediente fuera de alcance
         simplemente no aparece, igual que no aparece en la cola. Quien no puede
@@ -1926,7 +1925,6 @@ class ArchiveRepository:
                        d.decision,
                        (SELECT COUNT(*) FROM expediente_radicados er
                          WHERE er.expediente_id = e.id) AS radicados_incluidos,
-                       ta.worm_retain_until AS worm_retain_until,
                        (SELECT l.codigo
                           FROM eliminacion_lote_items li
                           JOIN eliminacion_lotes l ON l.id = li.lote_id
@@ -1944,10 +1942,6 @@ class ArchiveRepository:
                        ORDER BY dd.decidido_at DESC
                        LIMIT 1
                   ) d ON TRUE
-                  LEFT JOIN LATERAL (
-                      SELECT MAX(x.worm_retain_until) AS worm_retain_until
-                        FROM transferencia_acta_firma x WHERE x.expediente_id = e.id
-                  ) ta ON TRUE
                  WHERE e.id = ANY($1::uuid[])
                    AND e.nivel_seguridad <= $2
                 """,
@@ -1983,7 +1977,7 @@ class ArchiveRepository:
                 lote_id, expediente_id, expediente_code, expediente_nombre,
                 trd_serie_code, disposition_code, fecha_vencimiento,
                 fecha_extrema_inicial, fecha_extrema_final, nivel_seguridad,
-                radicados_incluidos, worm_retain_until
+                radicados_incluidos, seal_retain_until
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             """,
@@ -1998,7 +1992,7 @@ class ArchiveRepository:
             item["fecha_extrema_final"],
             item["nivel_seguridad"],
             item["radicados_incluidos"],
-            item["worm_retain_until"],
+            item["seal_retain_until"],
         )
 
     # -- C-5 / C14 (ADR-043): soporte documental de las constancias de firma inobtenible ---------
@@ -2495,34 +2489,24 @@ class ArchiveRepository:
             )
         )
 
-    async def mark_acta_eliminacion_worm(
-        self,
-        lote_id: uuid.UUID,
-        *,
-        worm_object_id: uuid.UUID,
-        worm_retain_until: datetime | None,
-    ) -> int:
-        """Marca el acta como protegida bajo Object-Lock.
-
-        El `AND worm_protegido_at IS NULL` cierra la carrera entre el disparo
-        síncrono y la reconciliación: quien llega segundo afecta **cero filas**
-        y no escribe un asiento fantasma sobre una protección que no produjo."""
+    async def mark_acta_eliminacion_seal_requested(self, lote_id: uuid.UUID, seal_id: uuid.UUID) -> int:
+        """Anota el sello `elimination_act_signed` pedido. El `AND seal_requested_at IS NULL`
+        cierra la carrera entre el disparo síncrono y la reconciliación: quien llega segundo
+        afecta **cero filas** y no escribe un asiento fantasma."""
         await self._set_search_path()
         resultado: str = await self._conn.execute(
             """
             UPDATE eliminacion_acta_firma
-               SET worm_protegido_at = now(), worm_object_id = $2,
-                   worm_retain_until = $3, worm_last_error = NULL,
-                   worm_reconcile_proximo_at = NULL
-             WHERE lote_id = $1 AND worm_protegido_at IS NULL
+               SET seal_requested_at = now(), seal_id = $2,
+                   seal_request_ultimo_error = NULL, seal_request_proximo_at = NULL
+             WHERE lote_id = $1 AND seal_requested_at IS NULL
             """,
             lote_id,
-            worm_object_id,
-            worm_retain_until,
+            seal_id,
         )
         return int(resultado.rsplit(" ", 1)[-1])
 
-    async def mark_acta_eliminacion_worm_fallido(
+    async def bump_acta_eliminacion_seal_request(
         self,
         lote_id: uuid.UUID,
         *,
@@ -2530,25 +2514,17 @@ class ArchiveRepository:
         proximo_at: datetime | None,
         agotado: bool,
     ) -> None:
-        """Anota el fallo del cableado sin tocar la firma: el acta ya está
-        firmada y su sellado es un hecho consumado — lo que falló es la
-        protección, y decirlo es lo que permite reintentarla.
-
-        **Programa el reintento** (AREA-06-02): `worm_reconcile_proximo_at` y
-        `worm_reconcile_agotado` los decide el servicio (backoff exponencial,
-        mismo umbral que el índice y el acta de transferencia). Antes este
-        método solo contaba el intento: la fila quedaba con
-        `worm_reconcile_proximo_at` NULL y ningún consumidor, así que un único
-        fallo del almacén dejaba el acta sin candado para siempre."""
+        """Anota el fallo de la petición sin tocar la firma (el acta ya está firmada) y
+        programa el reintento con el backoff que decide el servicio."""
         await self._set_search_path()
         await self._conn.execute(
             """
             UPDATE eliminacion_acta_firma
-               SET worm_last_error = $2,
-                   worm_reconcile_intentos = worm_reconcile_intentos + 1,
-                   worm_reconcile_proximo_at = $3,
-                   worm_reconcile_agotado = $4
-             WHERE lote_id = $1 AND worm_protegido_at IS NULL
+               SET seal_request_ultimo_error = $2,
+                   seal_request_intentos = seal_request_intentos + 1,
+                   seal_request_proximo_at = $3,
+                   seal_request_agotado = $4
+             WHERE lote_id = $1 AND seal_requested_at IS NULL
             """,
             lote_id,
             motivo,
@@ -2556,26 +2532,86 @@ class ArchiveRepository:
             agotado,
         )
 
-    async def list_worm_pending_actas_eliminacion(
-        self, limit: int
-    ) -> list[asyncpg.Record]:
-        """Actas de eliminación 'firmado' elegibles para la reconciliación del
-        WORM (AREA-06-02): sin proteger todavía, no agotadas y con el backoff
-        cumplido. Gemela de `TransferenciaRepository.list_worm_pending_actas`;
-        el índice parcial `ix_eliminacion_acta_firma_worm_pendiente`
-        (migración 050) existía desde la fase 4 sin ningún consumidor."""
+    async def list_acta_eliminacion_seal_pending(self, limit: int) -> list[asyncpg.Record]:
+        """Actas de eliminación 'firmado' sin sello pedido, no agotadas y con el backoff
+        cumplido."""
         await self._set_search_path()
         return list(
             await self._conn.fetch(
                 """
-                SELECT lote_id, firmado_file_id, worm_reconcile_intentos
-                  FROM eliminacion_acta_firma
-                 WHERE estado = 'firmado'
-                   AND worm_protegido_at IS NULL
-                   AND worm_reconcile_agotado = FALSE
-                   AND (worm_reconcile_proximo_at IS NULL
-                        OR worm_reconcile_proximo_at <= now())
-                 ORDER BY worm_reconcile_proximo_at ASC NULLS FIRST
+                SELECT lote_id FROM eliminacion_acta_firma
+                 WHERE estado = 'firmado' AND seal_requested_at IS NULL
+                   AND seal_request_agotado = FALSE
+                   AND (seal_request_proximo_at IS NULL OR seal_request_proximo_at <= now())
+                 ORDER BY seal_request_proximo_at ASC NULLS FIRST
+                 LIMIT $1
+                """,
+                limit,
+            )
+        )
+
+    async def set_tombstones_file(self, lote_id: uuid.UUID, file_id: uuid.UUID) -> None:
+        """Guarda el XML de lápidas del lote ejecutado (una sola vez)."""
+        await self._set_search_path()
+        await self._conn.execute(
+            "UPDATE eliminacion_lotes SET tombstones_file_id = $2 "
+            "WHERE id = $1 AND tombstones_file_id IS NULL",
+            lote_id,
+            file_id,
+        )
+
+    async def mark_tombstones_seal_requested(self, lote_id: uuid.UUID, seal_id: uuid.UUID) -> int:
+        await self._set_search_path()
+        resultado: str = await self._conn.execute(
+            """
+            UPDATE eliminacion_lotes
+               SET tombstones_seal_requested_at = now(), tombstones_seal_id = $2,
+                   tombstones_seal_request_ultimo_error = NULL,
+                   tombstones_seal_request_proximo_at = NULL
+             WHERE id = $1 AND tombstones_seal_requested_at IS NULL
+            """,
+            lote_id,
+            seal_id,
+        )
+        return int(resultado.rsplit(" ", 1)[-1])
+
+    async def bump_tombstones_seal_request(
+        self,
+        lote_id: uuid.UUID,
+        *,
+        motivo: str,
+        proximo_at: datetime | None,
+        agotado: bool,
+    ) -> None:
+        await self._set_search_path()
+        await self._conn.execute(
+            """
+            UPDATE eliminacion_lotes
+               SET tombstones_seal_request_ultimo_error = $2,
+                   tombstones_seal_request_intentos = tombstones_seal_request_intentos + 1,
+                   tombstones_seal_request_proximo_at = $3,
+                   tombstones_seal_request_agotado = $4
+             WHERE id = $1 AND tombstones_seal_requested_at IS NULL
+            """,
+            lote_id,
+            motivo,
+            proximo_at,
+            agotado,
+        )
+
+    async def list_tombstones_seal_pending(self, limit: int) -> list[asyncpg.Record]:
+        """Lotes ejecutados cuyo sello de lápidas aún no se pidió, no agotados y con el
+        backoff cumplido."""
+        await self._set_search_path()
+        return list(
+            await self._conn.fetch(
+                """
+                SELECT id AS lote_id FROM eliminacion_lotes
+                 WHERE estado = 'ejecutado' AND tombstones_seal_requested_at IS NULL
+                   AND tombstones_seal_request_agotado = FALSE
+                   AND (tombstones_seal_request_proximo_at IS NULL
+                        OR tombstones_seal_request_proximo_at <= now())
+                 ORDER BY tombstones_seal_request_proximo_at ASC NULLS FIRST
                  LIMIT $1
                 """,
                 limit,
@@ -2658,9 +2694,8 @@ class ArchiveRepository:
             """
             SELECT a.*, f.estado AS firma_estado, f.firma_id, f.firmado_file_id,
                    f.xades_level, f.acreditado, f.last_error, f.firmado_at,
-                   f.worm_protegido_at, f.worm_object_id, f.worm_retain_until,
-                   f.worm_last_error, f.worm_reconcile_intentos,
-                   f.worm_reconcile_agotado
+                   f.seal_requested_at, f.seal_id, f.seal_request_intentos,
+                   f.seal_request_ultimo_error, f.seal_request_agotado
               FROM eliminacion_acta a
               LEFT JOIN eliminacion_acta_firma f ON f.lote_id = a.lote_id
              WHERE a.lote_id = $1

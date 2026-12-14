@@ -54,7 +54,7 @@ def validar_forma_fondo_acumulado(
             # final del acervo por décadas (`retain_until` = base + total TRD).
             raise ValueError(
                 "fecha_extrema_final no puede ser futura: un fondo acumulado documenta "
-                "lo que ya existe (es la base de una retención WORM irreversible)."
+                "lo que ya existe (es la base de una retención irreversible del sellado)."
             )
         if fecha_extrema_inicial is not None and fecha_extrema_inicial > fecha_extrema_final:
             raise ValueError("fecha_extrema_inicial no puede ser posterior a fecha_extrema_final.")
@@ -658,7 +658,8 @@ class LoteEliminacionItem(BaseModel):
     fecha_extrema_final: date | None
     nivel_seguridad: int
     radicados_incluidos: int | None
-    worm_retain_until: datetime | None
+    # Retención del sello del contenido al proponer (ADR-050); NULL = sin sello con fecha.
+    seal_retain_until: datetime | None
 
 
 class LoteEliminacionRechazo(BaseModel):
@@ -848,12 +849,12 @@ class ActaEliminacionResponse(BaseModel):
     # acta «pendiente de firma» sin decir por qué deja a quien mira sin saber
     # si esperar o llamar a alguien.
     last_error: str | None
-    # Candado WORM/Object-Lock del acta (E10 + RF-TRD-07, 2026-08-29). Se
-    # expone porque durante una fase entera estuvo declarado como pendiente:
-    # quien mira tiene derecho a ver si el acta que sobrevive a lo eliminado
-    # está de verdad protegida contra borrado, o solo firmada.
-    worm_protegido_at: datetime | None = None
-    worm_retain_until: datetime | None = None
+    # El sello `elimination_act_signed` del acta (ADR-050), tal como lo ve storage:
+    # quien mira tiene derecho a ver si el acta que sobrevive a lo eliminado está
+    # de verdad protegida contra borrado (`sealed`), o solo firmada. `None` = el
+    # sello aún no se pidió.
+    seal_status: Literal["pending", "sealed"] | None = None
+    seal_retain_until: datetime | None = None
 
 
 class EjecucionFallo(BaseModel):
@@ -1281,51 +1282,6 @@ class IndicePendienteFirma(BaseModel):
     reconcile_intentos: int
     reconcile_agotado: bool
     reconcile_ultimo_error: str | None = None
-
-
-class IndicePendienteRenovacion(BaseModel):
-    """Fila de `GET /expedientes/indices/pendientes-renovacion` (E10 debt --
-    renovación de retención WORM para series CT, AGN 001/2024 Art. 4.3.2.6)
-    -- visibilidad operacional gemela de `IndicePendienteFirma`, para que
-    ningún acta CT bajo WORM quede silenciada en `audit_log` mientras su
-    renovación está AGOTADA o EN RIESGO de vencer sin renovar. El índice ya no
-    figura aquí: se sella con el cierre (ADR-050) y su sello lo renueva
-    `run_once_seal_renovacion`.
-
-    `tipo` distingue el artefacto (`acta_transferencia` y `acta_firma_<rol>`, el
-    XML de cada firma personal del acta, AREA-07-10)."""
-
-    expediente_id: uuid.UUID
-    expediente_code: str
-    tipo: Literal[
-        "acta_transferencia",
-        "acta_firma_elabora",
-        "acta_firma_entrega",
-        "acta_firma_recibe",
-        # Constancia de «firma inobtenible» (AREA-07-10): sello y firma personal del declarante.
-        "acta_firma_excepcion_elabora",
-        "acta_firma_excepcion_entrega",
-        "acta_firma_excepcion_recibe",
-        "acta_firma_excepcion_personal_elabora",
-        "acta_firma_excepcion_personal_entrega",
-        "acta_firma_excepcion_personal_recibe",
-        "acta_firma_revocacion_elabora",
-        "acta_firma_revocacion_entrega",
-        "acta_firma_revocacion_recibe",
-        "acta_firma_revocacion_personal_elabora",
-        "acta_firma_revocacion_personal_entrega",
-        "acta_firma_revocacion_personal_recibe",
-        "acta_firma_excepcion_sobre_elabora",
-        "acta_firma_excepcion_sobre_entrega",
-        "acta_firma_excepcion_sobre_recibe",
-        "acta_firma_revocacion_sobre_elabora",
-        "acta_firma_revocacion_sobre_entrega",
-        "acta_firma_revocacion_sobre_recibe",
-    ]
-    worm_retain_until: datetime | None
-    worm_renovacion_intentos: int
-    worm_renovacion_agotado: bool
-    worm_renovacion_ultimo_error: str | None = None
 
 
 class RetentionSchedule(BaseModel):

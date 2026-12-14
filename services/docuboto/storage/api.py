@@ -49,9 +49,6 @@ from storage.schemas.preservacion import (
     FijarRetencionRequest,
     HoldFijarRequest,
     HoldLevantarRequest,
-    ProtegerIndiceRequest,
-    RenovarArtefactoRequest,
-    RenovarRetencionRequest,
     RetentionMixin,
     canonicalize_expediente_id,
 )
@@ -66,16 +63,11 @@ from storage.services.legal_hold_service import (
     HoldNoEncontradoError,
     HoldYaLevantadoError,
     LegalHoldService,
+    PreservationDisabledError,
 )
 from storage.services.pdfa_ingest_service import PdfaNonConformantError
-from storage.services.preservation_worm_service import (
-    FileNotFoundForPreservationError,
-    InvalidRetentionError,
-    PreservationDisabledError,
-    PreservationWormService,
-    WormObjectNotFoundError,
-)
 from storage.services.render.factory import get_document_renderer
+from storage.services.retention_policy import InvalidRetentionError
 from storage.services.storage_service import (
     PurgaHuerfano,
     StorageService,
@@ -100,8 +92,6 @@ __all__ = [
     "StoragePurgeError",
     "StoredFile",
     "UploadedFile",
-    "WormProtectionOutcome",
-    "WormRenewalOutcome",
 ]
 
 _CHUNK_SIZE = 65536
@@ -132,7 +122,8 @@ class StoragePurgeError(StorageError):
 
     Nunca se degrada a un aviso: quien orquesta la eliminación aborta el expediente
     entero y no escribe su lápida (una lápida sobre bytes vivos es peor que no
-    eliminar). Un candado WORM o una constancia que cita el anexo llegan aquí."""
+    eliminar). Un sello que aún protege el expediente o una constancia que cita el
+    anexo llegan aquí."""
 
 
 class StorageExportError(StorageError):
@@ -547,7 +538,7 @@ async def purge_for_disposition(
     """Borra físicamente objetos y filas por disposición final (RF-TRD-07 fase 5).
 
     Devuelve los realmente purgados; los no encontrados se dan por ausentes (un
-    reintento tiene que converger). Por archivo y no en bloque, pero un candado WORM
+    reintento tiene que converger). Por archivo y no en bloque, pero un sello vigente
     o una constancia que cita un anexo abortan la purga ENTERA: soltar el resto
     dejaría un expediente medio destruido. Lanza `StoragePurgeError`."""
     if not file_ids:
@@ -571,7 +562,7 @@ async def purge_for_disposition(
                     purgados.append(file_id)
     except StoragePurgeError:
         raise
-    except Exception as exc:  # candado WORM, constancia, fallo del almacén
+    except Exception as exc:  # sello vigente, constancia, fallo del almacén
         raise StoragePurgeError(f"purga no completada: {exc}") from exc
     return purgados
 
@@ -597,7 +588,7 @@ async def purge_orphans(
     """Borrado SEGURO de binarios que nada referencia (AREA-09-14).
 
     Un archivo a la vez: el fallo de uno no frena a los demás. Solo `error` se
-    reintenta; `referenciado`, `protegido_worm` y `preexistente` son decisiones
+    reintenta; `referenciado`, `protegido_sello` y `preexistente` son decisiones
     correctas y `no_encontrado` es el estado buscado. Lanza `StorageError` si la
     petición entera no se pudo atender: nunca se da por purgado lo no confirmado."""
     try:
@@ -658,76 +649,6 @@ async def render_document(
     )
 
 
-# ── Protección WORM (E10) ────────────────────────────────────────────────────
-
-
-def _retention_fields(
-    retencion_anios: int | None,
-    fecha_inicio: date | None,
-    retencion_diferida: str | None,
-) -> dict[str, Any]:
-    """Las DOS fuentes exclusivas de la retención (ADR-043): calendario
-    (`retencion_anios`+`fecha_inicio`) o `retencion_diferida`. Mezclarlas o no dar
-    ninguna es un error de programación del llamante y se lanza `ValueError`, en vez
-    de confundirse con un fallo transitorio."""
-    if retencion_diferida is not None:
-        if retencion_anios is not None or fecha_inicio is not None:
-            raise ValueError("retencion_diferida es excluyente con retencion_anios/fecha_inicio")
-        return {"retencion_diferida": retencion_diferida}
-    if retencion_anios is None or fecha_inicio is None:
-        raise ValueError("falta retencion_anios+fecha_inicio o retencion_diferida")
-    return {"retencion_anios": retencion_anios, "fecha_inicio": fecha_inicio}
-
-
-@dataclass(slots=True)
-class WormProtectionOutcome:
-    """Resultado de un intento de protección WORM: exactamente uno de `ok`
-    (con `worm_object_id`, incluida la respuesta idempotente), `disabled`
-    (preservación apagada) o `transient` (cualquier otro fallo, reintentable)."""
-
-    ok: bool
-    worm_object_id: uuid.UUID | None = None
-    retain_until: datetime | None = None
-    disabled: bool = False
-    transient: bool = False
-
-    @property
-    def protected_object_id(self) -> uuid.UUID:
-        """El objeto WORM confirmado. Falla en voz alta si `ok=True` no lo trae, en
-        vez de dejar el espejo de protección marcado con `NULL`."""
-        if self.worm_object_id is None:
-            raise ValueError("WormProtectionOutcome(ok=True) sin worm_object_id")
-        return self.worm_object_id
-
-
-async def _protect(
-    tenant_slug: str,
-    body: dict[str, Any],
-    *,
-    actor: str | None,
-    force_index: bool,
-    contexto: str,
-) -> WormProtectionOutcome:
-    try:
-        payload = ProtegerIndiceRequest(**body)
-        if force_index:
-            # Alias fijo del índice: el tipo no lo decide el llamante.
-            payload = payload.model_copy(update={"tipo": "indice"})
-        async with _tenant_conn() as conn:
-            response, _created = await PreservationWormService(
-                conn, tenant_slug
-            ).proteger_indice(payload, actor=actor)
-    except PreservationDisabledError:
-        logger.warning("Protección WORM deshabilitada (PRESERVATION_ENABLED=false, %s)", contexto)
-        return WormProtectionOutcome(ok=False, disabled=True)
-    except Exception:
-        logger.warning("Protección WORM no completada (%s, transient)", contexto, exc_info=True)
-        return WormProtectionOutcome(ok=False, transient=True)
-    return WormProtectionOutcome(
-        ok=True, worm_object_id=response.id, retain_until=response.retain_until
-    )
-
-
 # ── Sellado (ADR-050 §1 y §4) ────────────────────────────────────────────────
 
 
@@ -764,6 +685,7 @@ async def seal(
     retencion_diferida: str | None = None,
     metadata: dict[str, Any] | None = None,
     requested_by: str | None = None,
+    expediente_id: str | None = None,
 ) -> SealRequestOutcome:
     """Registra el sello de un hecho consumado, ``pending``. No toca la nube: el
     bucle ``seal-pending`` lo sella en segundos, y si la nube no responde el hecho
@@ -792,10 +714,90 @@ async def seal(
                 deferred_reason=retencion_diferida,
                 metadata=metadata or {},
                 requested_by=requested_by,
+                expediente_id=expediente_id,
             )
     except (ValidationError, SealRequestError, InvalidRetentionError) as exc:
         raise SealInvalidError(str(exc)) from exc
     return SealRequestOutcome(out.seal_id, out.status, out.created)
+
+
+async def seal_renewal(
+    *,
+    tenant_slug: str,
+    previous_file_id: uuid.UUID,
+    new_file_id: uuid.UUID,
+    firma_id: uuid.UUID,
+    ordinal: int,
+    metadata: dict[str, Any] | None = None,
+) -> SealRequestOutcome:
+    """Sella el XML renovado por LTA (``signature_renewed``; dueño = la firma y el
+    eslabón, ``"{firma_id}:{ordinal}"``: una firma se renueva muchas veces).
+
+    Hereda la retención MÁS LARGA de los sellos que contienen el XML que renueva, y
+    su expediente; si todos son diferidos, queda diferido. Una retención heredada que
+    ya está por debajo del piso de seguridad se sube al piso: alargar nunca es
+    inseguro. ``SealInvalidError`` si el XML anterior no está sellado: quien llama
+    pregunta antes con :func:`sealed_files` si hay algo que heredar.
+    """
+    from datetime import UTC, timedelta
+
+    from orpycamcp_common.database import acquire_tenant
+
+    from storage.repositories.seal_repository import SealArtifact, SealRepository
+    from storage.services.seal_service import SealRequestError, SealService
+
+    async with acquire_tenant(tenant_slug) as conn:
+        previos = await SealRepository(conn).containing_file(previous_file_id)
+        if not previos:
+            raise SealInvalidError(f"el XML que se renueva ({previous_file_id}) no está sellado")
+        fechas = [s["retain_until"] for s in previos if s["retain_until"] is not None]
+        expediente_id = next((s["expediente_id"] for s in previos if s["expediente_id"]), None)
+        retain_until = diferida = None
+        if fechas:
+            piso = datetime.now(tz=UTC) + timedelta(days=settings.preservation_min_retention_days + 1)
+            retain_until = max(max(fechas), piso)
+        else:
+            diferida = next(s["deferred_reason"] for s in previos)
+        try:
+            out = await SealService(conn, tenant_slug).request(
+                event="signature_renewed",
+                owner_type="firma",
+                owner_id=f"{firma_id}:{ordinal}",
+                artifacts=[SealArtifact(new_file_id, "signature")],
+                retain_until=retain_until,
+                deferred_reason=diferida,
+                metadata={
+                    "firma_id": str(firma_id),
+                    "ordinal": str(ordinal),
+                    "renews_file_id": str(previous_file_id),
+                    **(metadata or {}),
+                },
+                requested_by=str(SYSTEM_RECONCILER_ID),
+                expediente_id=expediente_id,
+            )
+        except (SealRequestError, InvalidRetentionError) as exc:
+            raise SealInvalidError(str(exc)) from exc
+    return SealRequestOutcome(out.seal_id, out.status, out.created)
+
+
+async def sealed_files(
+    *, tenant_slug: str, file_ids: list[uuid.UUID], include_pending: bool = False
+) -> set[uuid.UUID]:
+    """Los ``file_ids`` que son objeto de un sello ``sealed`` (bajo Object Lock). Con
+    ``include_pending``, también los de un sello aún pendiente: ya pedido, el bucle
+    ``seal-pending`` lo completará."""
+    if not file_ids:
+        return set()
+    from orpycamcp_common.database import acquire_tenant
+
+    async with acquire_tenant(tenant_slug) as conn:
+        filas = await conn.fetch(
+            "SELECT DISTINCT o.file_id FROM seal_object o JOIN seal s ON s.id = o.seal_id "
+            "WHERE o.file_id = ANY($1::uuid[]) AND ($2 OR s.status = 'sealed')",
+            list(file_ids),
+            include_pending,
+        )
+    return {f["file_id"] for f in filas}
 
 
 async def get_seals(*, tenant_slug: str, owner_type: str, owner_id: str) -> list[dict[str, Any]]:
@@ -816,19 +818,35 @@ async def get_seals(*, tenant_slug: str, owner_type: str, owner_id: str) -> list
     return sellos
 
 
-async def list_seals_expiring(
-    *, tenant_slug: str, owner_type: str, within_days: int, limit: int
-) -> list[dict[str, Any]]:
-    """Sellos ya sellados cuya retención vence dentro de ``within_days``. El dueño
-    decide cuáles renovar (archive conoce la serie TRD; storage no)."""
+async def get_expediente_seals(*, tenant_slug: str, expediente_id: str) -> list[dict[str, Any]]:
+    """Todos los sellos que pertenecen al expediente, con sus objetos: el del cierre,
+    el acta de su transferencia, sus firmas y constancias, sus renovaciones LTA."""
+    from orpycamcp_common.database import acquire_tenant
+
+    from storage.repositories.seal_repository import SealRepository
+
+    async with acquire_tenant(tenant_slug) as conn:
+        repo = SealRepository(conn)
+        sellos = []
+        for s in await repo.for_expediente(canonicalize_expediente_id(expediente_id)):
+            d = dict(s)
+            d["objects"] = [dict(o) for o in await repo.objects(s["id"])]
+            sellos.append(d)
+    return sellos
+
+
+async def list_seals_expiring(*, tenant_slug: str, within_days: int, limit: int) -> list[dict[str, Any]]:
+    """Sellos ya sellados de un expediente (su contenido, el acta y las firmas de su
+    transferencia, sus renovaciones LTA) cuya retención vence dentro de
+    ``within_days``. Archive decide cuáles renovar: conoce la serie TRD del
+    expediente; storage no. Lo que es de un lote de eliminación no aparece."""
     from orpycamcp_common.database import acquire_tenant
 
     async with acquire_tenant(tenant_slug) as conn:
         filas = await conn.fetch(
-            "SELECT id, owner_id, retain_until FROM seal WHERE owner_type = $1 "
-            "AND status = 'sealed' AND retain_until IS NOT NULL "
-            "AND retain_until < now() + ($2 * interval '1 day') ORDER BY retain_until LIMIT $3",
-            owner_type,
+            "SELECT id, event, owner_type, owner_id, expediente_id, retain_until FROM seal "
+            "WHERE expediente_id IS NOT NULL AND status = 'sealed' AND retain_until IS NOT NULL "
+            "AND retain_until < now() + ($1 * interval '1 day') ORDER BY retain_until LIMIT $2",
             within_days,
             limit,
         )
@@ -874,183 +892,6 @@ async def renew_seal(
     return hasta if cambiado else None
 
 
-async def protect_index(
-    *,
-    tenant_slug: str,
-    actor_id: str,
-    file_id: str,
-    expediente_id: str,
-    retencion_anios: int | None = None,
-    fecha_inicio: date | None = None,
-    retencion_diferida: str | None = None,
-) -> WormProtectionOutcome:
-    """Protege el índice firmado, atribuido a la persona que cerró el expediente."""
-    body = {
-        "file_id": file_id,
-        "expediente_id": expediente_id,
-        **_retention_fields(retencion_anios, fecha_inicio, retencion_diferida),
-    }
-    return await _protect(tenant_slug, body, actor=str(actor_id), force_index=True, contexto="close")
-
-
-async def protect_index_as_system(
-    *,
-    tenant_slug: str,
-    file_id: str,
-    expediente_id: str,
-    retencion_anios: int | None = None,
-    fecha_inicio: date | None = None,
-    retencion_diferida: str | None = None,
-) -> WormProtectionOutcome:
-    """Igual que `protect_index`, como acto de sistema (reconciliación)."""
-    body = {
-        "file_id": file_id,
-        "expediente_id": expediente_id,
-        **_retention_fields(retencion_anios, fecha_inicio, retencion_diferida),
-    }
-    return await _protect(
-        tenant_slug,
-        body, actor=str(SYSTEM_RECONCILER_ID), force_index=True, contexto="reconciliation"
-    )
-
-
-async def protect_artifact(
-    *,
-    tenant_slug: str,
-    actor_id: str,
-    file_id: str,
-    expediente_id: str,
-    tipo: str,
-    retencion_anios: int,
-    fecha_inicio: date,
-    # De QUÉ es `expediente_id`: el acta de eliminación pertenece a un LOTE.
-    objeto_tipo: str = "expediente",
-) -> WormProtectionOutcome:
-    """Protege un artefacto firmado de `tipo` dado, atribuido a una persona."""
-    body = {
-        "file_id": file_id,
-        "expediente_id": expediente_id,
-        "tipo": tipo,
-        "retencion_anios": retencion_anios,
-        "fecha_inicio": fecha_inicio,
-        "objeto_tipo": objeto_tipo,
-    }
-    return await _protect(tenant_slug, body, actor=str(actor_id), force_index=False, contexto=f"close:{tipo}")
-
-
-async def protect_artifact_as_system(
-    *,
-    tenant_slug: str,
-    file_id: str,
-    expediente_id: str,
-    tipo: str,
-    retencion_anios: int,
-    fecha_inicio: date,
-    objeto_tipo: str = "expediente",
-) -> WormProtectionOutcome:
-    """Igual que `protect_artifact`, como acto de sistema (reconciliación)."""
-    body = {
-        "file_id": file_id,
-        "expediente_id": expediente_id,
-        "tipo": tipo,
-        "retencion_anios": retencion_anios,
-        "fecha_inicio": fecha_inicio,
-        "objeto_tipo": objeto_tipo,
-    }
-    return await _protect(
-        tenant_slug,
-        body,
-        actor=str(SYSTEM_RECONCILER_ID),
-        force_index=False,
-        contexto=f"reconciliation:{tipo}",
-    )
-
-
-@dataclass(slots=True)
-class WormRenewalOutcome:
-    """Resultado de una renovación de retención WORM: `ok` (`renovado` distingue
-    extensión real de no-op; `retain_until` es el vigente), `not_found` (nada
-    protegido que renovar), `disabled` o `transient`."""
-
-    ok: bool
-    retain_until: datetime | None = None
-    renovado: bool = False
-    not_found: bool = False
-    disabled: bool = False
-    transient: bool = False
-
-
-async def renew_retention(
-    *,
-    tenant_slug: str,
-    expediente_id: str,
-    tipo: str,
-    retencion_anios: int,
-    fecha_inicio: date,
-    file_id: str | None = None,
-) -> WormRenewalOutcome:
-    """Extiende (nunca acorta) la retención de un artefacto ya protegido de una serie
-    de Conservación Total. Acto de sistema: solo archive, dueño de la TRD, decide qué
-    es CT y cuándo renovar. `file_id` identifica el objeto en los tipos con varios
-    artefactos por expediente; sin él se renovaría solo el más reciente."""
-    contexto = f"renovacion:{tipo}"
-    body: dict[str, Any] = {
-        "expediente_id": expediente_id,
-        "tipo": tipo,
-        "retencion_anios": retencion_anios,
-        "fecha_inicio": fecha_inicio,
-    }
-    if file_id is not None:
-        body["file_id"] = file_id
-    try:
-        payload = RenovarRetencionRequest(**body)
-        async with _tenant_conn() as conn:
-            response = await PreservationWormService(conn, tenant_slug).renovar_retencion(
-                payload, actor=str(SYSTEM_RECONCILER_ID)
-            )
-    except WormObjectNotFoundError:
-        logger.warning("Sin objeto WORM protegido para renovar (%s)", contexto)
-        return WormRenewalOutcome(ok=False, not_found=True)
-    except PreservationDisabledError:
-        logger.warning("Protección WORM deshabilitada al renovar (%s)", contexto)
-        return WormRenewalOutcome(ok=False, disabled=True)
-    except Exception:
-        logger.warning("Renovación WORM no completada (%s, transient)", contexto, exc_info=True)
-        return WormRenewalOutcome(ok=False, transient=True)
-    return WormRenewalOutcome(
-        ok=True, retain_until=response.retain_until, renovado=bool(response.renovado)
-    )
-
-
-async def renew_artifact(
-    *,
-    tenant_slug: str,
-    file_id_anterior: uuid.UUID,
-    file_id_nuevo: uuid.UUID,
-    sha256_nuevo: str,
-    firma_id: uuid.UUID,
-    ordinal: int,
-) -> dict[str, Any]:
-    """Registra la renovación del sello de archivo de una firma XAdES-LTA (B10 §8):
-    el XML nuevo hereda la política WORM del anterior y queda el evento PREMIS
-    `RENOVACION`. Idempotente por `firma_id` + `ordinal`. Lanza `StorageError`."""
-    try:
-        payload = RenovarArtefactoRequest(
-            file_id_anterior=file_id_anterior,
-            file_id_nuevo=file_id_nuevo,
-            sha256_nuevo=sha256_nuevo,
-            firma_id=firma_id,
-            ordinal=ordinal,
-        )
-        async with _tenant_conn() as conn:
-            response = await PreservationWormService(conn, tenant_slug).renovar_artefacto(
-                payload, actor=str(SYSTEM_RECONCILER_ID)
-            )
-    except Exception as exc:
-        raise StorageError(f"no se registró la renovación del artefacto: {exc}") from exc
-    return response.model_dump(mode="json")
-
-
 # ── Retención legal (ADR-043) ────────────────────────────────────────────────
 
 
@@ -1061,7 +902,7 @@ def _hold_error(exc: Exception) -> StorageLegalHoldError:
     if isinstance(exc, ValidationError):
         return StorageLegalHoldError(422, f"petición inválida: {exc}")
     if isinstance(exc, PreservationDisabledError):
-        return StorageLegalHoldError(503, "la protección WORM está desactivada", "preservation_disabled")
+        return StorageLegalHoldError(503, "el sellado está desactivado", "preservation_disabled")
     mapa: list[tuple[type[Exception], int, str]] = [
         (HoldNoEncontradoError, 404, "hold_not_found"),
         (HoldMotivoNoCoincideError, 409, "motivo_no_coincide"),
@@ -1094,8 +935,8 @@ async def set_legal_hold(
     fundamento: str,
     acta_ref: str,
 ) -> dict[str, Any]:
-    """Fija UNA retención legal por motivo. No exige objetos WORM: los que nazcan
-    después la heredan. Idempotente para `valoracion_pendiente`. Devuelve
+    """Fija UNA retención legal por motivo. No exige sellos: los que nazcan después
+    la heredan. Idempotente para `valoracion_pendiente`. Devuelve
     `{hold_id, creado, objetos_afectados}`. No es best-effort: un freeze que no se
     aplicó no puede darse por declarado (`StorageLegalHoldError`)."""
     actor, actor_uuid = _hold_actor(actor_id)
@@ -1124,7 +965,7 @@ async def lift_legal_hold(
     fundamento: str,
     acta_ref: str,
 ) -> dict[str, Any]:
-    """Levanta UN hold confirmando su motivo. El almacén se libera solo si no queda
+    """Levanta UN hold confirmando su motivo. Los sellos se liberan solo si no queda
     otro hold activo del expediente. Devuelve `{hold_id, objetos_liberados_s3,
     holds_restantes}`."""
     actor, actor_uuid = _hold_actor(actor_id)
@@ -1165,29 +1006,30 @@ async def set_deferred_retention(
     retencion_anios: int,
     fecha_inicio: date,
 ) -> dict[str, Any]:
-    """Fija COMPLIANCE por PRIMERA vez en los objetos `valoracion_pendiente` del
-    expediente (valoración CT). Nunca toca filas con calendario. Idempotente."""
+    """Fija la PRIMERA retención de los sellos diferidos del expediente (valoración CT).
+    Nunca toca un sello con fecha. Idempotente."""
+    from storage.services.seal_service import SealService
+
     try:
         payload = FijarRetencionRequest(
             expediente_id=expediente_id,
             retencion_anios=retencion_anios,
             fecha_inicio=fecha_inicio,
         )
-        async with _tenant_conn() as conn:
-            res = await PreservationWormService(conn, tenant_slug).fijar_retencion_diferida(
-                payload, actor=str(SYSTEM_RECONCILER_ID)
-            )
-        # ADR-050: los sellos diferidos del expediente reciben la misma fecha.
+        if not settings.preservation_enabled:
+            raise PreservationDisabledError("el sellado está desactivado (PRESERVATION_ENABLED=false)")
         from orpycamcp_common.database import acquire_tenant
 
-        from storage.services.seal_service import SealService
-
-        hasta = RetentionMixin(retencion_anios=retencion_anios, fecha_inicio=fecha_inicio).resolve_retain_until()
+        hasta = payload.resolve_retain_until()
         async with acquire_tenant(tenant_slug) as conn:
-            sellos = await SealService(conn, tenant_slug).resolve_deferred(expediente_id, hasta)
+            sellos = await SealService(conn, tenant_slug).resolve_deferred(payload.expediente_id, hasta)
     except Exception as exc:
         raise _hold_error(exc) from exc
-    return {**res.model_dump(mode="json"), "sellos_resueltos": sellos}
+    return {
+        "expediente_id": payload.expediente_id,
+        "retain_until": hasta.isoformat(),
+        "sellos_resueltos": sellos,
+    }
 
 
 # ── Eventos de preservación ───────────────────────────────────────────────────────────
@@ -1277,6 +1119,7 @@ async def open_export_zip(
         ExportEspacioInsuficienteError,
         ExportFixityError,
         ExportService,
+        FileNotFoundForPreservationError,
     )
 
     try:

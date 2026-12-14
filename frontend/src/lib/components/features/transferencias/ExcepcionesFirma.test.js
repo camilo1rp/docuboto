@@ -471,14 +471,36 @@ describe("ExcepcionesFirma — FIRMA-2: cadena, soporte y verificación", () => 
     );
   });
 
-  it("muestra el estado WORM de la revocación", () => {
+  it("muestra el estado del sello de la revocación", () => {
     sesion();
-    montar({
+    const { unmount } = montar({
       verificacion: verif({
-        excepciones: [exc("recibe", { revocada: true, revocacion_worm_protegido: false })],
+        excepciones: [exc("recibe", { revocada: true, revocacion_seal_requested_at: null })],
       }),
     });
-    expect(screen.getByTestId("revocacion-worm").textContent).toMatch(/Protección pendiente/);
+    expect(screen.getByTestId("revocacion-sello").textContent).toMatch(/Sello pendiente/);
+    unmount();
+    const r2 = montar({
+      verificacion: verif({
+        excepciones: [
+          exc("recibe", { revocada: true, revocacion_seal_requested_at: "2026-10-09T00:00:00Z" }),
+        ],
+      }),
+    });
+    expect(screen.getByTestId("revocacion-sello").textContent).toMatch(/Sello pedido/);
+    r2.unmount();
+    montar({
+      verificacion: verif({
+        excepciones: [
+          exc("recibe", {
+            revocada: true,
+            revocacion_seal_requested_at: null,
+            revocacion_seal_request_agotado: true,
+          }),
+        ],
+      }),
+    });
+    expect(screen.getByTestId("revocacion-sello").textContent).toMatch(/Petición de sello agotada/);
   });
 
   it("el botón de verificar el fundamento es para administración 3 y muestra las tres copias", async () => {
@@ -574,7 +596,7 @@ describe("ExcepcionesFirma — contrato final FIRMA-2", () => {
     expect(screen.getByText("La parte sí puede firmar")).toBeTruthy();
   });
 
-  it("enlace roto se señala; WORM retenido hasta se muestra", () => {
+  it("enlace roto se señala", () => {
     sesion();
     montar({
       verificacion: verif({
@@ -582,7 +604,6 @@ describe("ExcepcionesFirma — contrato final FIRMA-2", () => {
           exc("recibe", {
             enlace_valido: false,
             enlace_motivo: "ordinal_no_consecutivo, sustituida_no_revocada",
-            worm_retain_until: "2036-10-09T00:00:00Z",
           }),
         ],
       }),
@@ -590,58 +611,6 @@ describe("ExcepcionesFirma — contrato final FIRMA-2", () => {
     expect(screen.getByTestId("enlace-roto").textContent).toMatch(
       /la numeración no es consecutiva; la declaración que sustituye no está revocada/,
     );
-    expect(screen.getByTestId("worm-retain")).toBeTruthy();
-  });
-
-  it("«Reintentar protección» solo con WORM no confirmado y administración 3; llama una sola vez", async () => {
-    sesion();
-    respuestas({
-      "/worm/reintentar": { body: { repuestos: 1, artefactos: { sello: "protegido" } } },
-    });
-    montar({ verificacion: verif({ excepciones: [exc("recibe", { worm_protegido: false })] }) });
-    await fireEvent.click(
-      screen.getByRole("button", { name: /reintentar protección de la constancia/i }),
-    );
-    await waitFor(() => expect(screen.getByTestId("reintento-resultado")).toBeTruthy());
-    expect(screen.getByTestId("reintento-resultado").textContent).toMatch(/confirmada/);
-    expect(
-      fetchMock.mock.calls.filter(([u]) => String(u).includes("/worm/reintentar")),
-    ).toHaveLength(1);
-    expect(fetchMock.mock.calls[0][0]).toMatch(/\/x-recibe\/worm\/reintentar$/);
-  });
-
-  it("protegido, o sin administración 3, no hay botón de reintento", () => {
-    sesion();
-    const { unmount } = montar({
-      verificacion: verif({ excepciones: [exc("recibe", { worm_protegido: true })] }),
-    });
-    expect(screen.queryByRole("button", { name: /reintentar protección/i })).toBeNull();
-    unmount();
-    clearSession();
-    sesion(EXTERNO, { USUA_PERM_ADMIN: 2, PERM_FIRMA: 2 });
-    montar({ verificacion: verif({ excepciones: [exc("recibe", { worm_protegido: false })] }) });
-    expect(screen.queryByRole("button", { name: /reintentar protección/i })).toBeNull();
-  });
-
-  it("la protección de la revocación usa su propia ruta", async () => {
-    sesion();
-    respuestas({
-      "/revocacion/worm/reintentar": {
-        body: { repuestos: 1, artefactos: { sello: "agotado" } },
-      },
-    });
-    montar({
-      verificacion: verif({
-        excepciones: [exc("recibe", { revocada: true, revocacion_worm_protegido: false })],
-      }),
-    });
-    await fireEvent.click(
-      screen.getByRole("button", { name: /reintentar protección de la revocación/i }),
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId("reintento-resultado").textContent).toMatch(/Quedan sin proteger/),
-    );
-    expect(fetchMock.mock.calls[0][0]).toMatch(/\/x-recibe\/revocacion\/worm\/reintentar$/);
   });
 });
 
@@ -668,18 +637,6 @@ describe("ExcepcionesFirma — sobre firmado", () => {
     montar({ verificacion: verif({ excepciones: [exc("recibe", { sobre: true })] }) });
     await fireEvent.click(screen.getByRole("button", { name: /^descargar sobre/i }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/no tiene sobre/));
-  });
-
-  it("un sobre sin Object-Lock habilita el reintento aunque el sello esté protegido", () => {
-    sesion();
-    montar({
-      verificacion: verif({
-        excepciones: [exc("recibe", { worm_protegido: true, worm_sobre_protegido: false })],
-      }),
-    });
-    expect(
-      screen.getByRole("button", { name: /reintentar protección de la constancia/i }),
-    ).toBeTruthy();
   });
 
   it("la verificación del fundamento muestra el sobre como cuarta copia", async () => {
@@ -741,40 +698,6 @@ describe("ExcepcionesFirma — foco, jerga y accesibilidad", () => {
     await fireEvent.click(screen.getAllByRole("button", { name: /revocar excepción/i }).at(-1));
     await waitFor(() => expect(document.activeElement?.id).toBe("exc-titulo"));
     expect(document.getElementById("exc-titulo").getAttribute("tabindex")).toBe("-1");
-  });
-
-  it("tras un reintento exitoso avisa del cambio para recargar el acta", async () => {
-    sesion();
-    respuestas({
-      "/worm/reintentar": { body: { repuestos: 1, artefactos: { sobre: "protegido" } } },
-    });
-    const cambio = vi.fn();
-    montar(
-      {
-        verificacion: verif({ excepciones: [exc("recibe", { worm_protegido: false })] }),
-      },
-      { changed: cambio },
-    );
-    await fireEvent.click(
-      screen.getByRole("button", { name: /reintentar protección de la constancia/i }),
-    );
-    await waitFor(() => expect(cambio).toHaveBeenCalledTimes(1));
-  });
-
-  it("el reintento fallido explica el estado en español y no dice «sobre (agotado)»", async () => {
-    sesion();
-    respuestas({
-      "/worm/reintentar": { body: { repuestos: 1, artefactos: { sobre: "agotado" } } },
-    });
-    montar({ verificacion: verif({ excepciones: [exc("recibe", { worm_protegido: false })] }) });
-    await fireEvent.click(
-      screen.getByRole("button", { name: /reintentar protección de la constancia/i }),
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId("reintento-resultado").textContent).toMatch(
-        /sobre firmado: se agotaron los reintentos/,
-      ),
-    );
   });
 
   it("las advertencias usan el diccionario y los botones repetidos nombran rol y declaración", () => {

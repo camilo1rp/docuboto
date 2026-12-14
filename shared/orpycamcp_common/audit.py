@@ -68,7 +68,7 @@ VALID_CANALES: frozenset[str] = frozenset({"api", "ui", "system"})
 #: valor por omisión: `append` exige `canal=` en cada llamada (AREA-03-07), de modo
 #: que el que escribe el asiento elige entre `CANAL_PETICION` (acto de una persona
 #: que entra por la API, la UI o el MCP) y `"system"` (job, worker, consumidor, CLI).
-#: Antes `canal` valía `None` y caía a `'api'`: 109 asientos de trabajos de purga, WORM
+#: Antes `canal` valía `None` y caía a `'api'`: 109 asientos de trabajos de purga, sellado
 #: y reconciliación decían `'api'` aunque nadie hubiera hecho una petición.
 CANAL_PETICION = "peticion"
 

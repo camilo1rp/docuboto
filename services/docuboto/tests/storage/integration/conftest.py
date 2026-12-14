@@ -12,10 +12,9 @@
 Mismo patrón que `archive-service/tests/integration/conftest.py` (piloto): conexión
 `asyncpg` real contra un schema de tenant desechable, con COMMITS reales y
 `DROP SCHEMA ... CASCADE` en el teardown — sin envolver en una tx externa (el SUT,
-`PreservacionWormRepository`/`StorageService`, no abre ninguna tx propia para el
-gate de disposición, pero el criterio de aislamiento se mantiene igual: un schema
-nuevo por test es más simple de razonar que depender de que cada test recuerde
-hacer rollback).
+`SealService`/`StorageService`, abre sus propias transacciones y toma locks de
+sesión; un schema nuevo por test es más simple de razonar que depender de que cada
+test recuerde hacer rollback).
 
 El schema del tenant se provisiona con la cadena ÚNICA de migraciones (ADR-053,
 `services/docuboto/migrations/tenant`), así que trae también las tablas de los
@@ -229,7 +228,7 @@ async def tenant_ctx(
     terminar el test.
 
     Yields ``(slug, conn)``: ``slug`` es el tenant_slug "crudo" (p. ej.
-    ``itest-a1b2c3d4``), el mismo que consume `PreservacionWormRepository(conn, slug)`.
+    ``itest-a1b2c3d4``), el mismo que consume `SealService(conn, slug)`.
     """
     slug = _make_slug(request.node.name)
     schema = tenant_schema(slug)

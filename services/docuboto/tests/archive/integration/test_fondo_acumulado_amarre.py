@@ -12,7 +12,7 @@ Postgres REAL.
 
 El ADR es explícito: "Este punto [D4, la fecha base del calendario] EXIGE
 test de integración con Postgres real con fechas históricas antes de
-habilitar cualquier ruta WORM para fondo acumulado" -- este módulo es ese
+habilitar cualquier ruta de retención inmutable para fondo acumulado" -- este módulo es ese
 test. Un mock no prueba nada aquí: la propiedad que hay que verificar es que
 `close_expediente`/`compute_retention` usan `fecha_extrema_final` (1980s) y
 NO `closed_at` (hoy) -- si el test pasara con cualquiera de las dos bases,
@@ -257,7 +257,7 @@ async def test_expedientes_fondo_acumulado_forma_check(
 
 
 @pytest.mark.integration
-async def test_worm_resolvers_difieren_el_contenido_del_fondo_vencido_a_la_valoracion(
+async def test_los_resolvers_del_sello_difieren_el_contenido_del_fondo_vencido_a_la_valoracion(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     """ADR-026 D4 + AREA-06-04, enmendado por ADR-043 (C-5 / C7), contra Postgres REAL con fechas
@@ -267,8 +267,8 @@ async def test_worm_resolvers_difieren_el_contenido_del_fondo_vencido_a_la_valor
     `hoy + margen` (irreversible sobre contenido vencido): el sello del cierre recibe
     `RetencionDiferida` tras asegurar el hold `valoracion_pendiente` (storage mockeado en el
     borde HTTP) y la fila de amarre queda en `expediente_valoracion_hold`. El ACTA, en cambio,
-    sigue con retención por calendario cuya base es el acto, no la fecha extrema (ver
-    `test_worm_fondo_acumulado.py`).
+    sigue con retención por calendario cuya base es el acto, no la fecha extrema (ver el test
+    unitario del sello del fondo acumulado).
 
     Mutación que debe caer: restituir el clamp (`return _restar_anios(minimo, total_years)`) hace
     que `retention` sea una tupla y el `isinstance(..., RetencionDiferida)` falle; devolver
@@ -290,7 +290,7 @@ async def test_worm_resolvers_difieren_el_contenido_del_fondo_vencido_a_la_valor
     )
     expediente = await archive.create_expediente(
         payload=ExpedienteCreate(
-            name="itest WORM fondo acumulado",
+            name="itest sello fondo acumulado",
             trd_serie_id=tvd.id,
             origen="fondo_acumulado",
             fecha_extrema_inicial=date(1980, 1, 1),
@@ -312,11 +312,11 @@ async def test_worm_resolvers_difieren_el_contenido_del_fondo_vencido_a_la_valor
     hold_id = uuid.uuid4()
     fijar = AsyncMock(return_value={"hold_id": str(hold_id), "creado": True, "objetos_afectados": 0})
     with patch("storage.api.set_legal_hold", new=fijar):
-        retention = await index._resolve_worm_retention(expediente.id)
+        retention = await index._resolve_seal_retention(expediente.id)
         assert isinstance(retention, RetencionDiferida), "el fondo vencido debe diferirse"
         # Un reintento (la reconciliación vuelve a pedir el sello): el hold ya existe, no se
         # vuelve a fijar.
-        retention_reintento = await index._resolve_worm_retention(expediente.id)
+        retention_reintento = await index._resolve_seal_retention(expediente.id)
     assert isinstance(retention_reintento, RetencionDiferida)
     assert fijar.await_count == 1, "el hold se fija UNA vez por expediente"
     assert fijar.await_args.kwargs["motivo_tipo"] == "valoracion_pendiente"

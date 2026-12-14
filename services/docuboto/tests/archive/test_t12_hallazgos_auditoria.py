@@ -8,7 +8,7 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 
-"""Hallazgos de auditoría de la tanda T12 (Medios): base WORM de un fondo con fecha futura,
+"""Hallazgos de auditoría de la tanda T12 (Medios): base de retención del sello de un fondo con fecha futura,
 fixity fallida/parcial como evento PREMIS."""
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import pytest
 from pydantic import ValidationError
 
 from archive.schemas.archive import ExpedienteCreate
-from archive.services.retention_math import base_worm
+from archive.services.retention_math import base_retencion
 from docuboto.config import archive as settings
 from docuboto.core.local_time import local_today
 from tests.archive.conftest import TENANT_HEADERS, make_expediente_record, make_radicado_link_record
@@ -51,15 +51,15 @@ def test_fondo_con_fecha_extrema_de_hoy_se_acepta() -> None:
     assert ExpedienteCreate(**_fondo(HOY)).fecha_extrema_final == HOY
 
 
-def test_base_worm_fecha_futura_es_fail_closed() -> None:
+def test_base_retencion_fecha_futura_es_fail_closed() -> None:
     """Defensa en profundidad: sin el guard devolvería 2120 y el lock rondaría los 100 años."""
     assert (
-        base_worm(
+        base_retencion(
             origen="fondo_acumulado",
             closed_at=datetime.now(tz=UTC),
             fecha_extrema_final=date(HOY.year + 100, 12, 31),
             total_years=10,
-            margen_dias=settings.worm_piso_margen_dias,
+            margen_dias=settings.seal_floor_margin_days,
             hoy=HOY,
         )
         is None

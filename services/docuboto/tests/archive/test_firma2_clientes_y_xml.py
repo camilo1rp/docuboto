@@ -11,8 +11,6 @@
 """FIRMA-2 (ADR-030 addendum): lo que archive-service ENVÍA a signature/storage y los XML que firma.
 
 * El fundamento se huella con un compromiso con sal por registro, local (sin signature-service).
-* `renovar_retencion_worm_internal(file_id=...)`: los tipos multi-artefacto se renuevan por
-  `file_id`; sin él storage extendería solo el objeto más reciente.
 * XML canónico (C14N exclusiva) de la constancia v3 y de la revocación v3.
 """
 

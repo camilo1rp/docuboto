@@ -65,7 +65,7 @@ const item = (o = {}) => ({
   fecha_extrema_final: "2020-12-31",
   nivel_seguridad: 1,
   radicados_incluidos: 12,
-  worm_retain_until: null,
+  seal_retain_until: null,
   ...o,
 });
 
@@ -116,8 +116,8 @@ const acta = (o = {}) => ({
   acreditado: false,
   firmado_at: "2026-08-29T10:00:05Z",
   last_error: null,
-  worm_protegido_at: "2026-08-29T10:00:10Z",
-  worm_retain_until: "2126-08-29T10:00:10Z",
+  seal_status: "sealed",
+  seal_retain_until: "2126-08-29T10:00:10Z",
   ...o,
 });
 
@@ -253,27 +253,39 @@ describe("/admin/eliminacion — el acta (fase 4)", () => {
     expect(screen.queryByRole("button", { name: /Reintentar el sellado/i })).toBeNull();
   });
 
-  it("dice si el acta está de verdad PROTEGIDA contra borrado, no solo firmada", () => {
-    // Durante una fase entera el WORM del acta estuvo declarado como
-    // pendiente: quien mira tiene derecho a ver la diferencia.
+  it("dice si el acta está de verdad SELLADA contra borrado, no solo firmada", () => {
+    // Firmada no es sellada: quien mira tiene derecho a ver la diferencia.
     const l = avalado();
     render(Pagina, { props: { data: { ...conDetalle(l), acta: acta() } } });
-    expect(texto()).toMatch(/Protección WORM/i);
-    expect(texto()).toMatch(/Protegida hasta/i);
-    expect(texto()).toMatch(/Object-Lock/i);
+    const datos = screen.getByText(/^Sello$/).closest("div");
+    expect(datos.textContent).toMatch(/Sellada hasta/i);
   });
 
-  it("firmada pero SIN candado todavía se dice «pendiente», no se calla", () => {
+  it("firmada con el sello aún pendiente se dice «sello pendiente», no se calla", () => {
     const l = avalado();
     render(Pagina, {
       props: {
         data: {
           ...conDetalle(l),
-          acta: acta({ worm_protegido_at: null, worm_retain_until: null }),
+          acta: acta({ seal_status: "pending", seal_retain_until: null }),
         },
       },
     });
-    const datos = screen.getByText(/Protección WORM/i).closest("div");
+    const datos = screen.getByText(/^Sello$/).closest("div");
+    expect(datos.textContent).toMatch(/Sello pendiente/i);
+  });
+
+  it("firmada pero SIN sello pedido todavía se dice «pendiente», no se calla", () => {
+    const l = avalado();
+    render(Pagina, {
+      props: {
+        data: {
+          ...conDetalle(l),
+          acta: acta({ seal_status: null, seal_retain_until: null }),
+        },
+      },
+    });
+    const datos = screen.getByText(/^Sello$/).closest("div");
     expect(datos.textContent).toMatch(/Pendiente/i);
   });
 

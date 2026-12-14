@@ -13,16 +13,16 @@ no puede probar —la forma del SQL, los CHECK, los privilegios, los WHERE gatea
 de auditoría tras cada acto.
 
 Un test por garantía (ids AREA-xx-yy en el nombre). Los helpers de seed son los de
-`test_atomicity.py`; el `registrar_fixity_premis` y el `proteger_worm_firma_personal` de los
-tests unitarios están sustituidos por un doble autouse (no hay storage-service aquí): cuando un
-test necesita el método REAL usa `REGISTRAR_FIXITY_PREMIS_REAL` / `PROTEGER_WORM_FIRMA_PERSONAL_REAL`.
+`test_atomicity.py`; el `registrar_fixity_premis` y el `sellar_firma_personal` de los
+tests unitarios están sustituidos por un doble autouse (no hay storage aquí): cuando un
+test necesita el método REAL usa `REGISTRAR_FIXITY_PREMIS_REAL` / `SELLAR_FIRMA_PERSONAL_REAL`.
 """
 
 from __future__ import annotations
 
 import json
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date
 from unittest.mock import AsyncMock, patch
 
 import asyncpg
@@ -37,10 +37,10 @@ from archive.services.archive_service import ArchiveService
 from archive.services.index_service import IndexService
 from archive.services.transferencia_service import TransferenciaService
 from signature.api import SignPersonalOutcome
-from storage.api import WormProtectionOutcome
+from storage.api import SealRequestOutcome
 from tests.archive.conftest import (
-    PROTEGER_WORM_FIRMA_PERSONAL_REAL,
     REGISTRAR_FIXITY_PREMIS_REAL,
+    SELLAR_FIRMA_PERSONAL_REAL,
     registrar_radicado,
 )
 from tests.archive.test_transferencia_acta_firma_personal import _signed_personal
@@ -393,16 +393,16 @@ async def test_area_07_05_la_recepcion_guarda_el_detalle_y_el_evento_se_registra
     await _cadena_integra(conn, slug)
 
 
-# --- AREA-07-10: WORM de las firmas personales del acta -------------------------------
+# --- AREA-07-10: el sello de las firmas personales del acta (ADR-050) ------------------
 
 
-async def test_area_07_10_la_firma_personal_nace_pendiente_y_queda_protegida(
+async def test_area_07_10_la_firma_personal_nace_con_su_peticion_de_sello_y_queda_pedida(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     slug, conn = tenant_ctx
     schema = tenant_schema(slug)
     created, transferencia, _rid, _hash = await _seed_transferencia_lista_para_recibir_con_documento(
-        conn, slug, "itest 07-10 firma personal worm"
+        conn, slug, "itest 07-10 firma personal sello"
     )
     actor = Actor(id=uuid.uuid4(), username="itest-recibe")
     svc = TransferenciaService(conn, slug)
@@ -415,34 +415,42 @@ async def test_area_07_10_la_firma_personal_nace_pendiente_y_queda_protegida(
         firma = await svc.firmar_personal(transferencia.id, actor, "123456")
 
     assert firma.rol == "recibe"
-    pendientes = await svc._repo.list_firma_personal_worm_pending(10)
-    assert len(pendientes) == 1
-    firma_id = pendientes[0]["firma_personal_id"]
+    owner_id = f"{transferencia.id}:recibe"
+    # La petición nació en la MISMA tx que la firma (el disparo post-commit es un doble aquí).
+    pendientes = await svc._repo.list_seal_request_pending(10)
+    assert [(p["event"], p["owner_type"], p["owner_id"]) for p in pendientes] == [
+        ("transfer_signature", "transferencia", owner_id)
+    ]
 
-    svc._resolve_worm_retention_acta = AsyncMock(return_value=(10, date(2026, 10, 1)))  # type: ignore[method-assign]
-    salida = WormProtectionOutcome(
-        ok=True, worm_object_id=uuid.uuid4(), retain_until=datetime(2036, 10, 1, tzinfo=UTC)
-    )
+    svc._resolve_seal_retention_acta = AsyncMock(return_value=(10, date(2026, 10, 1)))  # type: ignore[method-assign]
+    seal_id = uuid.uuid4()
     with patch(
-        "storage.api.protect_artifact", new=AsyncMock(return_value=salida)
-    ) as proteger:
-        resultado = await PROTEGER_WORM_FIRMA_PERSONAL_REAL(
-            svc, firma_id, actor_id=actor.audit_actor, origen="close"
+        "storage.api.seal",
+        new=AsyncMock(return_value=SealRequestOutcome(seal_id=seal_id, status="pending", created=True)),
+    ) as sellar:
+        resultado = await SELLAR_FIRMA_PERSONAL_REAL(
+            svc, transferencia.id, "recibe", actor_id=actor.audit_actor, origen="close"
         )
 
-    assert resultado == "protegido"
-    assert proteger.await_args.kwargs["tipo"] == "acta_firma_recibe"
-    assert proteger.await_args.kwargs["expediente_id"] == str(created.id)
-    marca = await conn.fetchval(
-        f'SELECT worm_protegido_at FROM "{schema}".transferencia_acta_firma_personal_worm '
-        "WHERE firma_personal_id = $1",
-        firma_id,
+    assert resultado == "pedido"
+    kw = sellar.await_args.kwargs
+    assert (kw["event"], kw["owner_type"], kw["owner_id"]) == (
+        "transfer_signature",
+        "transferencia",
+        owner_id,
     )
-    assert marca is not None
-    assert await svc._repo.list_firma_personal_worm_pending(10) == []
+    assert kw["expediente_id"] == str(created.id)
+    assert [a.role for a in kw["artifacts"]] == ["signature"]
+    marca = await conn.fetchrow(
+        f'SELECT seal_requested_at, seal_id FROM "{schema}".transferencia_seal_request '
+        "WHERE event = 'transfer_signature' AND owner_id = $1",
+        owner_id,
+    )
+    assert marca["seal_requested_at"] is not None and marca["seal_id"] == seal_id
+    assert await svc._repo.list_seal_request_pending(10) == []
     n = await conn.fetchval(
         "SELECT count(*) FROM public.audit_log WHERE tenant_slug = $1 "
-        "AND action = 'archive.acta_firma_personal_worm_protegido'",
+        "AND action = 'archive.transferencia_seal_requested'",
         slug,
     )
     assert n == 1

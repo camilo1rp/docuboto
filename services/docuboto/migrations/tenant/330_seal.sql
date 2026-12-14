@@ -17,6 +17,7 @@ CREATE TABLE seal (
     event text NOT NULL,
     owner_type text NOT NULL,
     owner_id text NOT NULL,
+    expediente_id text,
     status text DEFAULT 'pending' NOT NULL,
     retain_until timestamp with time zone,
     deferred_reason text,
@@ -34,8 +35,10 @@ CREATE TABLE seal (
     sealed_at timestamp with time zone,
     renewed_at timestamp with time zone,
     CONSTRAINT seal_pkey PRIMARY KEY (id),
-    CONSTRAINT seal_event_check CHECK ((event = ANY (ARRAY['expediente_closed'::text, 'transfer_received'::text, 'elimination_executed'::text]))),
-    CONSTRAINT seal_owner_type_check CHECK ((owner_type = ANY (ARRAY['expediente'::text, 'transferencia'::text, 'lote'::text]))),
+    CONSTRAINT seal_event_check CHECK ((event = ANY (ARRAY['expediente_closed'::text, 'transfer_received'::text, 'transfer_signature'::text, 'transfer_exception'::text, 'elimination_act_signed'::text, 'elimination_executed'::text, 'signature_renewed'::text]))),
+    CONSTRAINT seal_owner_type_check CHECK ((owner_type = ANY (ARRAY['expediente'::text, 'transferencia'::text, 'acto'::text, 'lote'::text, 'firma'::text]))),
+    -- El contenido del expediente es suyo: expediente_id = owner_id.
+    CONSTRAINT seal_expediente_owner_check CHECK (((owner_type <> 'expediente'::text) OR (expediente_id = owner_id))),
     CONSTRAINT seal_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'sealed'::text]))),
     CONSTRAINT seal_retention_mode_check CHECK ((retention_mode = ANY (ARRAY['COMPLIANCE'::text, 'GOVERNANCE'::text]))),
     -- Retención diferida (valoración pendiente, ADR-043): sin fecha, solo el hold.
@@ -45,6 +48,9 @@ CREATE TABLE seal (
     CONSTRAINT seal_owner_event_key UNIQUE (event, owner_type, owner_id)
 );
 
+COMMENT ON COLUMN seal.event IS 'Qué hecho lo pidió. Cuatro actos lo disparan (cierre, transferencia, eliminación, renovación LTA de lo ya sellado), pero cada artefacto FIRMADO que un acto produce en su momento lleva su propio sello: expediente_closed (índice y anexos), transfer_received (acta FUID firmada), transfer_signature (cada firma personal), transfer_exception (cada acta de firma inobtenible o su revocación, con su sobre), elimination_act_signed (acta, antes de ejecutar), elimination_executed (lápidas), signature_renewed (el XML renovado por LTA).';
+COMMENT ON COLUMN seal.expediente_id IS 'El expediente al que pertenece lo sellado, si alguno (el contenido, el acta de su transferencia, sus firmas). Un hold del expediente alcanza a todos sus sellos; la disposición solo espera a los de su contenido (owner_type=expediente). NULL en lo que es de un lote de eliminación.';
+
 COMMENT ON TABLE seal IS 'Un sello por hecho y dueño (ADR-050). pending: aún hay objetos o manifiesto sin retención aplicada, el bucle seal-pending reintenta con backoff (next_attempt_at). sealed: todo bajo Object Lock. Nunca se borra.';
 COMMENT ON COLUMN seal.retain_until IS 'Retención calculada por la TRD (storage.schemas.preservacion.RetentionFields). NULL solo con retención diferida: entonces el sello es legal hold hasta que la valoración fije la fecha.';
 COMMENT ON COLUMN seal.metadata IS 'Lo que el dueño aporta al manifiesto (serie TRD, número del expediente, huella del índice, pid del asiento). Se copia tal cual al manifiesto firmado.';
@@ -52,6 +58,7 @@ COMMENT ON COLUMN seal.manifest_file_id IS 'files.id del manifiesto XML firmado 
 
 CREATE INDEX ix_seal_pending ON seal USING btree (next_attempt_at) WHERE (status = 'pending'::text);
 CREATE INDEX ix_seal_owner ON seal USING btree (owner_type, owner_id);
+CREATE INDEX ix_seal_expediente ON seal USING btree (expediente_id) WHERE (expediente_id IS NOT NULL);
 
 CREATE TABLE seal_object (
     seal_id uuid NOT NULL,
@@ -65,7 +72,7 @@ CREATE TABLE seal_object (
     sealed_at timestamp with time zone,
     CONSTRAINT seal_object_pkey PRIMARY KEY (seal_id, file_id),
     CONSTRAINT seal_object_seal_fkey FOREIGN KEY (seal_id) REFERENCES seal(id) ON DELETE RESTRICT,
-    CONSTRAINT seal_object_role_check CHECK ((role = ANY (ARRAY['index'::text, 'document'::text, 'acta'::text, 'tombstones'::text, 'manifest'::text])))
+    CONSTRAINT seal_object_role_check CHECK ((role = ANY (ARRAY['index'::text, 'document'::text, 'acta'::text, 'signature'::text, 'envelope'::text, 'tombstones'::text, 'manifest'::text])))
 );
 
 COMMENT ON TABLE seal_object IS 'Cada artefacto de un sello. file_id queda como referencia aunque la disposición purgue después la fila de files: el manifiesto es la prueba de que existió. Un file_id aquí impide la purga de huérfanos.';

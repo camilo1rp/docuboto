@@ -168,7 +168,7 @@ async def test_record_evento_forbidden_without_permission(client_with_conn) -> N
     mock_conn.fetchval.return_value = False  # check_permission → denegado
     resp = await client.post(
         "/api/v1/preservacion/eventos",
-        json={"object_ref": str(uuid.uuid4()), "tipo": "WORM", "resultado": "ok"},
+        json={"object_ref": str(uuid.uuid4()), "tipo": "FIJACION", "resultado": "ok"},
         headers=TENANT_HEADERS,
     )
     assert resp.status_code == 403

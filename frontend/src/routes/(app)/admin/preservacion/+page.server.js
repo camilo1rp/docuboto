@@ -11,17 +11,13 @@
  * admin/preservacion/+page.server.js — Carga SSR de la administración de
  * preservación digital (Fase 4, cierre de desfase API↔UI, E10).
  *
- * Cuatro facetas INDEPENDIENTES (`Promise.allSettled`, nunca un error
- * global): plan vigente, historial de versiones del plan, índices
- * pendientes de sellado XAdES, y artefactos WORM pendientes de renovación
- * de retención (Conservación Total). Quinta, solo USUA_PERM_ADMIN >= 3: sellos de
+ * Tres facetas INDEPENDIENTES (`Promise.allSettled`, nunca un error
+ * global): plan vigente, historial de versiones del plan e índices
+ * pendientes de sellado XAdES. Cuarta, solo USUA_PERM_ADMIN >= 3: sellos de
  * archivo (C-6).
  *
  * Endpoints reales verificados en `services/storage-service/app/routers/
- * preservacion.py` y `services/archive-service/app/routers/indice.py` — NO
- * se incluye aquí la protección WORM manual (`POST /preservacion/proteger-artefacto`):
- * requiere un `file_id` que solo archive-service conoce — ver la nota completa en
- * `+page.svelte`. Los eventos PREMIS de UN expediente concreto ya se muestran en la
+ * preservacion.py` y `services/archive-service/app/routers/indice.py`. Los eventos PREMIS de UN expediente concreto ya se muestran en la
  * pestaña "Preservación" del workspace de expediente (`/expedientes/[id]`).
  */
 
@@ -112,13 +108,11 @@ export async function load({ cookies, parent, fetch }) {
     };
   })();
 
-  const [planResult, versionsResult, pendientesFirmaResult, pendientesRenovacionResult] =
-    await Promise.allSettled([
-      fetchJson(doFetch, "/preservacion/plan"),
-      fetchJson(doFetch, "/preservacion/plan/versions"),
-      pendientesFirmaPromise,
-      fetchJson(doFetch, "/expedientes/indices/pendientes-renovacion?page=1&size=20"),
-    ]);
+  const [planResult, versionsResult, pendientesFirmaResult] = await Promise.allSettled([
+    fetchJson(doFetch, "/preservacion/plan"),
+    fetchJson(doFetch, "/preservacion/plan/versions"),
+    pendientesFirmaPromise,
+  ]);
 
   const pendientesFirma = settle(pendientesFirmaResult);
 
@@ -156,7 +150,6 @@ export async function load({ cookies, parent, fetch }) {
       error: pendientesFirma.error,
     },
     selladoDiferido: pendientesFirma.data?.selladoDiferido ?? null,
-    pendientesRenovacion: settle(pendientesRenovacionResult),
     // `null` = la persona no tiene el nivel: la faceta no se ofrece.
     sellos,
   };

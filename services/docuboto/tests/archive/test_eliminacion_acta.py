@@ -35,6 +35,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from archive.services.eliminacion_acta import construir_acta_xml
+from storage.api import SealInvalidError, SealRequestOutcome
 from tests.archive.conftest import TENANT_HEADERS
 
 LOTE = uuid.uuid4()
@@ -108,14 +109,13 @@ def _acta_row(*, firma_estado="pendiente_firma", last_error=None) -> dict:
         "acreditado": False,
         "last_error": last_error,
         "firmado_at": datetime(2026, 8, 29, tzinfo=UTC) if firma_estado == "firmado" else None,
-        # Contabilidad del cableado WORM (migración 050). `None` = firmada pero
-        # todavía sin candado, que es el estado en el que el cableado actúa.
-        "worm_protegido_at": None,
-        "worm_object_id": None,
-        "worm_retain_until": None,
-        "worm_last_error": None,
-        "worm_reconcile_intentos": 0,
-        "worm_reconcile_agotado": False,
+        # La petición del sello del acta (ADR-050). `None` = firmada pero todavía
+        # sin sello pedido, que es el estado en el que la petición actúa.
+        "seal_requested_at": None,
+        "seal_id": None,
+        "seal_request_intentos": 0,
+        "seal_request_ultimo_error": None,
+        "seal_request_agotado": False,
     }
 
 
@@ -130,6 +130,30 @@ class _Outcome:
     def __init__(self, *, signed=None, seal_absent=False):
         self.signed = signed
         self.seal_absent = seal_absent
+
+
+#: Lo que storage dice de los sellos del lote (`storage_api.get_seals`). Sin base en
+#: el carril unit: por omisión ninguno; la prueba que quiera uno lo declara.
+_SELLOS_DEL_LOTE: list[dict] = []
+
+
+@pytest.fixture(autouse=True)
+def _storage_sin_base():
+    """`get_acta_eliminacion` pregunta a storage por el sello del lote y el disparo
+    post-firma lo pide (`storage_api.seal`): ambos sin red ni base."""
+    _SELLOS_DEL_LOTE.clear()
+
+    async def _get_seals(*, tenant_slug, owner_type, owner_id):
+        return list(_SELLOS_DEL_LOTE)
+
+    with (
+        patch("storage.api.get_seals", AsyncMock(side_effect=_get_seals)),
+        patch(
+            "storage.api.seal",
+            AsyncMock(return_value=SealRequestOutcome(uuid.uuid4(), "pending", True)),
+        ),
+    ):
+        yield
 
 
 def _sellado(signed=None, seal_absent=False):
@@ -262,7 +286,8 @@ async def test_generar_congela_el_acta_y_ancla_su_sha_en_la_auditoria(client_wit
         _lote_row(),
         None,  # plazo_oposicion_efectivo (ADR-035): sin interrupcion
         {"id": LOTE},  # INSERT ... RETURNING
-        _acta_row(firma_estado="firmado"),  # la relee el cableado WORM
+        _acta_row(firma_estado="firmado"),  # la relee la petición del sello
+        _lote_row(),  # y lee el lote para los metadatos del sello
         _acta_row(firma_estado="firmado"),  # lectura final de la respuesta
         _CLEARANCE,
     ]
@@ -398,7 +423,8 @@ async def test_el_acta_se_sella_como_acta_eliminacion_y_sobre_SU_xml(
         _lote_row(),
         None,  # plazo_oposicion_efectivo (ADR-035): sin interrupcion
         {"id": LOTE},
-        _acta_row(firma_estado="firmado"),  # la relee el cableado WORM
+        _acta_row(firma_estado="firmado"),  # la relee la petición del sello
+        _lote_row(),  # y lee el lote para los metadatos del sello
         _acta_row(firma_estado="firmado"),  # lectura final de la respuesta
         _CLEARANCE,
     ]
@@ -423,45 +449,46 @@ async def test_reintentar_una_ya_firmada_no_es_un_error(client_with_conn) -> Non
     # reconciliación, así que el doble tiene que devolverlo de verdad.
     mock_conn.execute.return_value = "UPDATE 1"
     mock_conn.fetchval.return_value = 1
-    protegida = {**_acta_row(firma_estado="firmado"), "worm_protegido_at": datetime.now(tz=UTC)}
+    pedida = {**_acta_row(firma_estado="firmado"), "seal_requested_at": datetime.now(tz=UTC)}
     mock_conn.fetchrow.side_effect = [
-        protegida,  # el retry lee el acta
-        protegida,  # y la relee para responder
+        pedida,  # el retry lee el acta
+        pedida,  # y la relee para responder
         _CLEARANCE,
     ]
 
-    with _worm(_WormOk()) as proteger:
+    with _sello(SealRequestOutcome(uuid.uuid4(), "pending", True)) as pedir:
         resp = await client.post(f"{BASE}/acta/firmar", headers=TENANT_HEADERS)
 
     assert resp.status_code == 200
     assert resp.json()["firma_estado"] == "firmado"
-    # Firmada Y protegida: no hay nada que reintentar.
-    proteger.assert_not_awaited()
+    # Firmada Y con su sello pedido: no hay nada que reintentar.
+    pedir.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_reintentar_una_firmada_SIN_candado_completa_el_candado(client_with_conn) -> None:
-    """AREA-06-02: `ejecutar` exige el candado, y el único desbloqueo manual
-    (`/acta/firmar`) devolvía en cuanto veía `firmado` sin reintentar el WORM:
-    un acta firmada y sin candado no tenía salida salvo esperar a un job que no
-    existía."""
+async def test_reintentar_una_firmada_SIN_sello_pide_el_sello(client_with_conn) -> None:
+    """AREA-06-02: `ejecutar` exige el sello, y el único desbloqueo manual
+    (`/acta/firmar`) no puede devolver en cuanto ve `firmado` sin pedirlo: un acta
+    firmada y sin sello pedido no tendría salida salvo esperar a la reconciliación."""
     client, mock_conn = client_with_conn
     mock_conn.execute.return_value = "UPDATE 1"
     mock_conn.fetchval.return_value = 1
-    firmada = _acta_row(firma_estado="firmado")  # worm_protegido_at = None
+    firmada = _acta_row(firma_estado="firmado")  # seal_requested_at = None
     mock_conn.fetchrow.side_effect = [
         firmada,  # el retry lee el acta
-        firmada,  # el cableado la relee
+        firmada,  # la petición la relee
+        _lote_row(),  # y lee el lote
         firmada,  # y responde
         _CLEARANCE,
     ]
 
-    with _worm(_WormOk()) as proteger:
+    with _sello(SealRequestOutcome(uuid.uuid4(), "pending", True)) as pedir:
         resp = await client.post(f"{BASE}/acta/firmar", headers=TENANT_HEADERS)
 
     assert resp.status_code == 200
-    proteger.assert_awaited_once()
-    assert proteger.await_args.kwargs["objeto_tipo"] == "lote"
+    pedir.assert_awaited_once()
+    assert pedir.await_args.kwargs["owner_type"] == "lote"
+    assert pedir.await_args.kwargs["event"] == "elimination_act_signed"
 
 
 # ── Leerla: entera o nada ────────────────────────────────────────────────────
@@ -554,30 +581,17 @@ async def test_una_firma_SIN_artefacto_no_se_marca_firmada(client_with_conn) -> 
     assert asientos
 
 
-# ── El candado WORM del acta (E10 + RF-TRD-07, deuda de la fase 4) ───────────
+# ── El sello del acta (ADR-050, RF-TRD-07) ───────────────────────────────
 
 
-class _WormOk:
-    ok = True
-    transient = False
-    protected_object_id = uuid.uuid4()
-    retain_until = datetime(2126, 8, 29, tzinfo=UTC)
+def _sello(outcome=None, *, error: Exception | None = None):
+    """Doble de `storage_api.seal`: devuelve `outcome` o lanza `error`."""
+    mock = AsyncMock(side_effect=error) if error is not None else AsyncMock(return_value=outcome)
+    return patch("storage.api.seal", mock)
 
 
-class _WormFallo:
-    ok = False
-    transient = True
-    retain_until = None
-
-
-def _worm(outcome):
-    return patch(
-        "storage.api.protect_artifact",
-        AsyncMock(return_value=outcome),
-    )
-
-
-def _entorno_firmada(mock_conn):
+def _entorno_firmada(mock_conn, *, acta: dict | None = None):
+    acta = acta or _acta_row(firma_estado="firmado")
     mock_conn.execute.return_value = "UPDATE 1"
     mock_conn.fetchval.return_value = 1
     mock_conn.fetchrow.side_effect = [
@@ -585,134 +599,133 @@ def _entorno_firmada(mock_conn):
         _lote_row(),
         None,  # plazo_oposicion_efectivo (ADR-035): sin interrupcion
         {"id": LOTE},
-        _acta_row(firma_estado="firmado"),
-        _acta_row(firma_estado="firmado"),
+        acta,  # la petición del sello relee el acta
+        _lote_row(),  # y el lote
+        acta,  # lectura final de la respuesta
         _CLEARANCE,
     ]
     mock_conn.fetch.side_effect = _fetch_items_sin_soportes
 
 
-@pytest.mark.asyncio
-async def test_el_acta_firmada_se_protege_bajo_WORM_como_propiedad_del_LOTE(
-    client_with_conn,
-) -> None:
-    """La deuda que la fase 4 dejó declarada. El acta **no pertenece a un
-    expediente**: cubre N, y esos N van a dejar de existir — por eso viaja
-    `objeto_tipo='lote'` y el id del lote, no el de ningún expediente."""
-    client, mock_conn = client_with_conn
-    _entorno_firmada(mock_conn)
+def _bumps(mock_conn) -> list[tuple]:
+    """Las anotaciones de fallo de la petición: `(sql, lote_id, motivo, proximo_at, agotado)`."""
+    return [
+        c.args
+        for c in mock_conn.execute.call_args_list
+        if isinstance(c.args[0], str)
+        and "seal_request_ultimo_error = $2" in c.args[0]
+        and "eliminacion_acta_firma" in c.args[0]
+    ]
 
-    with _sellado(signed=_Firmada()), _worm(_WormOk()) as proteger:
-        resp = await client.post(f"{BASE}/acta", json=CUERPO, headers=TENANT_HEADERS)
 
-    assert resp.status_code == 201
-    kwargs = proteger.await_args.kwargs
-    assert kwargs["objeto_tipo"] == "lote"
-    assert kwargs["expediente_id"] == str(LOTE)
-    assert kwargs["tipo"] == "acta_eliminacion"
-    # Conservación permanente = el máximo que admite el contrato: Object-Lock
-    # exige una fecha, no un infinito.
-    assert kwargs["retencion_anios"] == 100
-    asientos = [
+def _asientos(mock_conn, accion: str) -> list[tuple]:
+    return [
         c.args
         for c in mock_conn.execute.call_args_list
         if isinstance(c.args[0], str)
         and "INSERT INTO public.audit_log" in c.args[0]
-        and c.args[5] == "archive.eliminacion_acta_worm_protegida"
+        and c.args[5] == accion
     ]
-    assert asientos
+
+
+@pytest.mark.asyncio
+async def test_el_acta_firmada_pide_su_sello_como_propiedad_del_LOTE(
+    client_with_conn,
+) -> None:
+    """El acta **no pertenece a un expediente**: cubre N, y esos N van a dejar de
+    existir — por eso el sello es del lote (`owner_type='lote'`, su id) y no lleva
+    `expediente_id`."""
+    client, mock_conn = client_with_conn
+    _entorno_firmada(mock_conn)
+    seal_id = uuid.uuid4()
+
+    with _sellado(signed=_Firmada()), _sello(SealRequestOutcome(seal_id, "pending", True)) as pedir:
+        resp = await client.post(f"{BASE}/acta", json=CUERPO, headers=TENANT_HEADERS)
+
+    assert resp.status_code == 201
+    kwargs = pedir.await_args.kwargs
+    assert kwargs["event"] == "elimination_act_signed"
+    assert kwargs["owner_type"] == "lote"
+    assert kwargs["owner_id"] == str(LOTE)
+    assert "expediente_id" not in kwargs
+    # Conservación permanente = el máximo que admite el almacén: Object Lock
+    # exige una fecha, no un infinito.
+    assert kwargs["retencion_anios"] == 100
+    assert kwargs["metadata"]["lote_codigo"] == "LOTE-2026-001"
+    [artefacto] = kwargs["artifacts"]
+    assert artefacto.role == "acta"
+    asientos = _asientos(mock_conn, "archive.eliminacion_acta_seal_requested")
+    assert len(asientos) == 1
+    assert str(seal_id) in asientos[0][8]
+    marca = [
+        c.args
+        for c in mock_conn.execute.call_args_list
+        if isinstance(c.args[0], str) and "SET seal_requested_at = now()" in c.args[0]
+    ]
+    assert marca and marca[0][1:] == (LOTE, seal_id)
 
 
 @pytest.mark.asyncio
 async def test_el_file_id_se_DERIVA_del_artefacto_firmado(client_with_conn) -> None:
-    """Frontera de confianza: sale de `firmado_file_id` (`"{file_id}/…"`),
-    nunca de una entrada externa."""
+    """Frontera de confianza: sale de `firmado_file_id`, nunca de una entrada externa."""
     client, mock_conn = client_with_conn
     _entorno_firmada(mock_conn)
 
-    with _sellado(signed=_Firmada()), _worm(_WormOk()) as proteger:
+    with _sellado(signed=_Firmada()), _sello(SealRequestOutcome(uuid.uuid4(), "pending", True)) as pedir:
         await client.post(f"{BASE}/acta", json=CUERPO, headers=TENANT_HEADERS)
 
-    assert proteger.await_args.kwargs["file_id"] == "k"
+    assert pedir.await_args.kwargs["artifacts"][0].file_id == "k"
 
 
 @pytest.mark.asyncio
-async def test_si_el_candado_falla_el_ACTA_SIGUE_firmada(client_with_conn) -> None:
-    """El cableado es best-effort y no revierte nada: la firma ya es un hecho
-    consumado. Lo que queda es el motivo anotado, para poder reintentarlo."""
+async def test_si_la_peticion_falla_el_ACTA_SIGUE_firmada(client_with_conn) -> None:
+    """La petición es best-effort y no revierte nada: la firma ya es un hecho
+    consumado. Lo que queda es el motivo anotado y su reintento programado."""
     client, mock_conn = client_with_conn
     _entorno_firmada(mock_conn)
 
-    with _sellado(signed=_Firmada()), _worm(_WormFallo()):
+    with _sellado(signed=_Firmada()), _sello(error=SealInvalidError("archivo inexistente")):
         resp = await client.post(f"{BASE}/acta", json=CUERPO, headers=TENANT_HEADERS)
 
     assert resp.status_code == 201
     assert resp.json()["firma_estado"] == "firmado"
-    sql = " ".join(str(c.args[0]) for c in mock_conn.execute.call_args_list)
-    assert "worm_last_error" in sql
-    # AREA-06-02: y el fallo PROGRAMA su reintento. Antes solo contaba el
-    # intento: `worm_reconcile_proximo_at` quedaba NULL y la fila sin dueño.
-    assert "worm_reconcile_proximo_at" in sql
-    llamada = next(
-        c.args
-        for c in mock_conn.execute.call_args_list
-        if isinstance(c.args[0], str) and "worm_last_error = $2" in c.args[0]
-    )
-    # (sql, lote_id, motivo, proximo_at, agotado)
-    assert llamada[2] == "worm_no_obtenido"
+    [llamada] = _bumps(mock_conn)
+    assert llamada[1] == LOTE
+    assert llamada[2] == "sello_invalido"
     assert llamada[3] is not None and llamada[3] > datetime.now(tz=UTC)
     assert llamada[4] is False
+    assert _asientos(mock_conn, "archive.eliminacion_acta_seal_requested") == []
 
 
 @pytest.mark.asyncio
 async def test_agotados_los_intentos_el_acta_se_marca_agotada_y_deja_asiento(
     client_with_conn,
 ) -> None:
-    """Sin proximo_at y con asiento de sistema: la visibilidad de un acta que
-    ya no se reintenta sola."""
+    """Sin proximo_at y con asiento de sistema: la visibilidad de un acta que ya no
+    se reintenta sola."""
     from docuboto.config import archive as settings
 
     client, mock_conn = client_with_conn
-    _entorno_firmada(mock_conn)
-    # La fila que lee el cableado ya trae los intentos previos al umbral.
     previa = {
         **_acta_row(firma_estado="firmado"),
-        "worm_reconcile_intentos": settings.indice_reconciliation_max_intentos - 1,
+        "seal_request_intentos": settings.indice_reconciliation_max_intentos - 1,
     }
-    mock_conn.fetchrow.side_effect = [
-        {"estado": "avalado", "publicado_hasta": date(2026, 8, 15), "publicidad_abierta": False},
-        _lote_row(),
-        None,  # plazo_oposicion_efectivo (ADR-035): sin interrupcion
-        {"id": LOTE},
-        previa,
-        previa,
-        _CLEARANCE,
-    ]
+    _entorno_firmada(mock_conn, acta=previa)
 
-    with _sellado(signed=_Firmada()), _worm(_WormFallo()):
+    with _sellado(signed=_Firmada()), _sello(error=SealInvalidError("x")):
         await client.post(f"{BASE}/acta", json=CUERPO, headers=TENANT_HEADERS)
 
-    llamada = next(
-        c.args
-        for c in mock_conn.execute.call_args_list
-        if isinstance(c.args[0], str) and "worm_last_error = $2" in c.args[0]
-    )
+    [llamada] = _bumps(mock_conn)
     assert llamada[3] is None and llamada[4] is True
-    asientos = [
-        c.args
-        for c in mock_conn.execute.call_args_list
-        if isinstance(c.args[0], str)
-        and "INSERT INTO public.audit_log" in c.args[0]
-        and "archive.eliminacion_acta_worm_reconcile_agotado" in c.args
-    ]
-    assert asientos
+    asientos = _asientos(mock_conn, "archive.eliminacion_acta_seal_request_agotado")
+    assert len(asientos) == 1
+    assert asientos[0][6] == "eliminacion_lote"
 
 
 @pytest.mark.asyncio
-async def test_sin_sello_NO_se_llega_siquiera_a_pedir_el_candado(client_with_conn) -> None:
-    """Verifica al LLAMANTE: si el sellado no ocurrió, el cableado ni se
-    invoca. (La guarda interna del propio método se prueba aparte, abajo — este
-    test seguía en verde al mutarla, porque nunca llegaba a ejecutarla.)"""
+async def test_sin_firma_NO_se_llega_siquiera_a_pedir_el_sello(client_with_conn) -> None:
+    """Verifica al LLAMANTE: si el sellado XAdES no ocurrió, la petición ni se
+    invoca. (La guarda interna del propio método se prueba aparte, abajo.)"""
     client, mock_conn = client_with_conn
     mock_conn.execute.return_value = "UPDATE 1"
     mock_conn.fetchval.return_value = 1
@@ -726,34 +739,153 @@ async def test_sin_sello_NO_se_llega_siquiera_a_pedir_el_candado(client_with_con
     ]
     mock_conn.fetch.side_effect = _fetch_items_sin_soportes
 
-    with _sellado(seal_absent=True), _worm(_WormOk()) as proteger:
+    with _sellado(seal_absent=True), _sello(SealRequestOutcome(uuid.uuid4(), "pending", True)) as pedir:
         await client.post(f"{BASE}/acta", json=CUERPO, headers=TENANT_HEADERS)
 
-    proteger.assert_not_awaited()
+    pedir.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_la_guarda_del_cableado_no_protege_un_acta_sin_firmar() -> None:
-    """La guarda **dentro** del método, ejercida directamente.
+async def test_el_acta_muestra_el_estado_del_sello_que_dice_storage(client_with_conn) -> None:
+    """`seal_status`/`seal_retain_until` salen de storage, no de una copia local:
+    `pending` aún no protege nada; solo `sealed` habilita la ejecución."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = 3
+    mock_conn.fetchrow.side_effect = [_acta_row(firma_estado="firmado"), _CLEARANCE]
+    hasta = datetime(2126, 8, 29, tzinfo=UTC)
+    _SELLOS_DEL_LOTE.append(
+        {"event": "elimination_act_signed", "status": "sealed", "retain_until": hasta}
+    )
 
-    Existe como defensa en profundidad para el día que la reconciliación llame
-    aquí sin pasar por el sellado — y probarla por el camino largo dejaba un
-    test que seguía verde al quitarla, porque nunca llegaba a ejecutarse."""
+    resp = await client.get(f"{BASE}/acta", headers=TENANT_HEADERS)
+
+    assert resp.status_code == 200
+    assert resp.json()["seal_status"] == "sealed"
+    assert resp.json()["seal_retain_until"].startswith("2126-08-29")
+
+
+@pytest.mark.asyncio
+async def test_sin_sello_en_storage_el_acta_no_tiene_estado_de_sello(client_with_conn) -> None:
+    """Un sello de OTRO hecho del lote (las lápidas) no se confunde con el del acta."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = 3
+    mock_conn.fetchrow.side_effect = [_acta_row(firma_estado="firmado"), _CLEARANCE]
+    _SELLOS_DEL_LOTE.append(
+        {"event": "elimination_executed", "status": "sealed", "retain_until": datetime.now(tz=UTC)}
+    )
+
+    resp = await client.get(f"{BASE}/acta", headers=TENANT_HEADERS)
+
+    assert resp.json()["seal_status"] is None
+    assert resp.json()["seal_retain_until"] is None
+
+
+# ── `sellar_acta_eliminacion` ejercido directamente ─────────────────────────
+
+
+def _servicio(fila: dict | None, *, marca: str = "UPDATE 1"):
     from unittest.mock import MagicMock
 
     from archive.services.archive_service import ArchiveService
 
-    servicio = ArchiveService(MagicMock(), "demo")
+    conn = AsyncMock()
+    conn.execute.return_value = marca
+    conn.transaction = MagicMock(return_value=AsyncMock())
+    servicio = ArchiveService(conn, "demo")
     servicio._repo = MagicMock()
-    # La fila lleva `firmado_file_id` A PROPÓSITO: sin él, el que corta es
-    # otro guard ("no hay artefacto") y este test pasaría aunque la condición
-    # sobre el estado de la firma desapareciera — que es justo lo que pasó la
-    # primera vez que lo escribí.
+    servicio._repo.get_acta_eliminacion = AsyncMock(return_value=fila)
+    servicio._repo.get_lote_row = AsyncMock(return_value=_lote_row())
+    servicio._repo.mark_acta_eliminacion_seal_requested = AsyncMock(
+        return_value=int(marca.split()[-1])
+    )
+    servicio._repo.bump_acta_eliminacion_seal_request = AsyncMock()
+    return servicio, conn
+
+
+@pytest.mark.asyncio
+async def test_la_guarda_de_la_peticion_no_sella_un_acta_sin_firmar() -> None:
+    """La guarda **dentro** del método, ejercida directamente: defensa en
+    profundidad para la reconciliación, que llama aquí sin pasar por el sellado.
+    La fila lleva `firmado_file_id` A PROPÓSITO: sin él cortaría otra guarda."""
     fila = _acta_row(firma_estado="pendiente_firma")
     fila["firmado_file_id"] = "k"
-    servicio._repo.get_acta_eliminacion = AsyncMock(return_value=fila)
+    servicio, _ = _servicio(fila)
 
-    with _worm(_WormOk()) as proteger:
-        await servicio._proteger_worm_acta_eliminacion(LOTE, actor=uuid.uuid4())
+    with _sello(SealRequestOutcome(uuid.uuid4(), "pending", True)) as pedir:
+        resultado = await servicio.sellar_acta_eliminacion(LOTE, actor=uuid.uuid4())
 
-    proteger.assert_not_awaited()
+    assert resultado == "omitido"
+    pedir.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fila",
+    [
+        None,
+        {**_acta_row(firma_estado="firmado"), "seal_requested_at": datetime(2026, 9, 1, tzinfo=UTC)},
+        {**_acta_row(firma_estado="firmado"), "firmado_file_id": None},
+    ],
+    ids=["sin_acta", "ya_pedido", "sin_artefacto"],
+)
+async def test_sin_nada_que_pedir_la_peticion_se_omite(fila) -> None:
+    servicio, _ = _servicio(fila)
+
+    with _sello(SealRequestOutcome(uuid.uuid4(), "pending", True)) as pedir:
+        resultado = await servicio.sellar_acta_eliminacion(LOTE, actor=None)
+
+    assert resultado == "omitido"
+    pedir.assert_not_awaited()
+    servicio._repo.bump_acta_eliminacion_seal_request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_la_marca_idempotente_no_deja_asiento_fantasma() -> None:
+    """Disparo post-firma y barrida a la vez: quien anota segundo afecta CERO filas
+    y no escribe `archive.eliminacion_acta_seal_requested` sobre lo que no hizo."""
+    servicio, conn = _servicio(_acta_row(firma_estado="firmado"), marca="UPDATE 0")
+
+    with _sello(SealRequestOutcome(uuid.uuid4(), "pending", False)):
+        resultado = await servicio.sellar_acta_eliminacion(LOTE, actor=None)
+
+    assert resultado == "omitido"
+    assert _asientos(conn, "archive.eliminacion_acta_seal_requested") == []
+
+
+@pytest.mark.asyncio
+async def test_desde_la_reconciliacion_el_asiento_es_de_sistema() -> None:
+    servicio, conn = _servicio(_acta_row(firma_estado="firmado"))
+
+    with _sello(SealRequestOutcome(uuid.uuid4(), "pending", True)) as pedir:
+        resultado = await servicio.sellar_acta_eliminacion(LOTE, actor=None)
+
+    assert resultado == "pedido"
+    [asiento] = _asientos(conn, "archive.eliminacion_acta_seal_requested")
+    assert asiento[4] == "system"
+    from archive.core.constants import SYSTEM_RECONCILER_ID
+
+    assert pedir.await_args.kwargs["requested_by"] == str(SYSTEM_RECONCILER_ID)
+
+
+@pytest.mark.asyncio
+async def test_una_excepcion_imprevista_NUNCA_se_propaga_y_programa_el_reintento() -> None:
+    servicio, _ = _servicio(_acta_row(firma_estado="firmado"))
+
+    with _sello(error=RuntimeError("boom")):
+        resultado = await servicio.sellar_acta_eliminacion(LOTE, actor=None)
+
+    assert resultado == "pendiente"
+    kwargs = servicio._repo.bump_acta_eliminacion_seal_request.await_args.kwargs
+    assert kwargs["motivo"] == "sello_excepcion"
+    assert kwargs["agotado"] is False and kwargs["proximo_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_si_ni_siquiera_se_lee_el_acta_queda_pendiente_sin_anotar() -> None:
+    servicio, _ = _servicio(None)
+    servicio._repo.get_acta_eliminacion = AsyncMock(side_effect=RuntimeError("sin base"))
+
+    resultado = await servicio.sellar_acta_eliminacion(LOTE, actor=None)
+
+    assert resultado == "pendiente"
+    servicio._repo.bump_acta_eliminacion_seal_request.assert_not_awaited()

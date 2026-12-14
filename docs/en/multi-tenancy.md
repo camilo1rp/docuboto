@@ -58,8 +58,9 @@ or unquoted slug into a `SET search_path`.
 | Resource | Pattern | Example |
 |---|---|---|
 | PostgreSQL schema | `tenant_{slug, hyphen → underscore}` | `tenant_gobernacion_caldas` |
-| Documents bucket | `orpycamcp-{slug}-documents` | `orpycamcp-gobernacion-caldas-documents` |
-| Preservation (WORM) bucket | `orpycamcp-{slug}-preservation` | `orpycamcp-gobernacion-caldas-preservation` |
+| Working files (disk, ADR-050) | `{DATA_DIR}/{slug}/{aa}/{sha256}` | `/data/blobs/gobernacion-caldas/3f/3f9a…` |
+| Replica bucket (versioned) | `orpycamcp-{slug}-blobs` | `orpycamcp-gobernacion-caldas-blobs` |
+| Sealed bucket (Object Lock) | `orpycamcp-{slug}-sealed` | `orpycamcp-gobernacion-caldas-sealed` |
 | Event stream (`stream` column of the `eventos` table in the institution's schema) | `orpycamcp.{service}.events` | `orpycamcp.document.events` |
 
 The stream **does not carry the slug**: there is one per service, and since ADR-049 events live in the

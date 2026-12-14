@@ -11,7 +11,8 @@
 
 Cada prueba apunta a una mutación concreta:
 
-* sobre sin WORM — no insertar la fila `sobre` de bookkeeping / no protegerla post-commit.
+* sobre fuera del sello — no incluir el sobre como objeto (`envelope`) del sello del acto, o no
+  insertar la petición del sello en la misma tx / no pedirlo post-commit.
 * sobre sin sello — escribir la fila aunque el sello del sobre falle (o consumir el TOTP antes).
 * sobre servible sin admin 3 — `min_crud=2` (o sin gate) en `GET .../sobre`.
 * sobre sin asiento de lectura — quitar `_asentar_lectura_fundamento` del camino de lectura.
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 import asyncpg
@@ -56,6 +58,7 @@ from tests.archive.test_acta_firma_inobtenible import (
     _fila_revocacion,
     _insert_excepcion,
     _payload,
+    _peticiones_de_sello,
     _revocar_payload,
     _secuencia,
     _sello_ok,
@@ -72,7 +75,6 @@ def _con_sobre(tid, **kw) -> dict:
         sobre_file_id=_KEY_SOBRE,
         sobre_sha256="s" * 64,
         sobre_xades_level="XAdES-T",
-        worm_sobre_protegido=True,
         **kw,
     )
 
@@ -109,16 +111,17 @@ def test_un_caracter_no_admitido_por_xml_no_produce_un_sobre_a_medias() -> None:
         build_sobre_xml(acto_id=uuid.uuid4(), acto="constancia", texto="malo\x00texto", huella=h)
 
 
-# --- declarar: el sobre se sella, se registra y se protege ---------------------------------
+# --- declarar: el sobre se firma, se registra y entra al sello del acto -----------------------------
 
 
 @pytest.mark.asyncio
-async def test_declarar_sella_el_sobre_lo_registra_y_lo_protege_worm() -> None:
+async def test_declarar_sella_el_sobre_lo_registra_y_pide_el_sello_del_acto() -> None:
     conn = _conn()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
-    _secuencia(conn, tid, exp_id, final=[None, None, _con_sobre(tid)])
+    fila = _con_sobre(tid)
+    _secuencia(conn, tid, exp_id, final=[None, None, fila])
 
-    with _externos() as (sign_xml, sign_pers, worm):
+    with _externos() as (sign_xml, sign_pers, sellar):
         resp = await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
             tid, Actor(id=ADMIN), _payload()
         )
@@ -140,14 +143,13 @@ async def test_declarar_sella_el_sobre_lo_registra_y_lo_protege_worm() -> None:
     # la fila guarda la referencia al objeto sellado y su huella, no el XML del sobre
     assert sha256_c14n(sobre["payload_xml"]) in insert.args
     assert "sobre_file_id" in insert.args[0] and "sobre_sha256" in insert.args[0]
-    # mutación «sobre sin WORM»: bookkeeping en la MISMA tx y protección post-commit
-    worm_inserts = [
-        c for c in conn.execute.call_args_list
-        if c.args and "INSERT INTO transferencia_acta_firma_excepcion_worm" in str(c.args[0])
-    ]
-    assert [c.args[2] for c in worm_inserts] == ["sello", "sobre"]
-    assert [c.args[1] for c in worm.await_args_list] == ["sello", "sobre"]
-    assert resp.sobre is True and resp.worm_sobre_protegido is True
+    # mutación «sobre fuera del sello»: la petición del sello del acto (que lleva el sobre como
+    # objeto `envelope`, ver `test_el_sobre_entra_al_sello_del_acto_como_envelope`) en la MISMA
+    # tx y pedida post-commit
+    (peticion,) = _peticiones_de_sello(conn)
+    assert peticion[:3] == ("transfer_exception", "acto", str(fila["id"]))
+    assert [c.args for c in sellar.await_args_list] == [("excepcion", fila["id"])]
+    assert resp.sobre is True and resp.seal_requested_at is not None
     # el asiento lleva la huella del sobre, nunca el texto ni la sal
     texto = _texto_asientos(conn)
     assert "sobre_sha256" in texto and "defuncion" not in texto and sal.hex() not in texto
@@ -161,7 +163,7 @@ async def test_sin_sello_del_sobre_no_se_declara_nada() -> None:
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None, _excepcion_row(tid)])
 
-    with _externos() as (sign_xml, _sp, _w):
+    with _externos() as (sign_xml, _sp, _sl):
         sign_xml.side_effect = [_sello_ok(), SignOutcome(signed=None, transient=True)]
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).declarar_firma_inobtenible(
@@ -210,7 +212,7 @@ async def _declarar_con_fallo(final_extra, file_id: uuid.UUID, purga_side=None):
     conn = _conn()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[None, None, final_extra])
-    with _externos() as (sign_xml, _sp, _w), patch(
+    with _externos() as (sign_xml, _sp, _sl), patch(
         "storage.api.purge_orphans",
         new=AsyncMock(side_effect=purga_side, return_value=[{"resultado": "purgado"}]),
     ) as purga:
@@ -307,7 +309,7 @@ async def test_revocar_sella_el_sobre_y_no_devuelve_el_fundamento_de_la_constanc
     )
     _secuencia(conn, tid, exp_id, final=[previa, revocacion])
 
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, sellar):
         resp = await TransferenciaService(conn, TENANT).revocar_firma_inobtenible(
             tid, Actor(id=ADMIN), _revocar_payload()
         )
@@ -319,18 +321,16 @@ async def test_revocar_sella_el_sobre_y_no_devuelve_el_fundamento_de_la_constanc
     assert resp.fundamento_compromiso == COMPROMISO  # el compromiso sí es público
     # lo que acaba de escribir quien revoca se mantiene
     assert resp.revocacion_fundamento == FUNDAMENTO_REVOCACION
-    # el sobre de la revocación: sellado aparte, con su bookkeeping WORM
+    # el sobre de la revocación: firmado aparte y objeto del sello de la revocación
     assert sign_xml.await_count == 2
     sobre = sign_xml.await_args_list[1].kwargs
     campos = leer_sobre(sobre["payload_xml"])
     assert campos["acto"] == "revocacion" and campos["texto"] == FUNDAMENTO_REVOCACION
     assert campos["id"] != str(previa["id"])  # el id del acto es el de la REVOCACIÓN
-    worm_inserts = [
-        c for c in conn.execute.call_args_list
-        if c.args and "INSERT INTO transferencia_acta_firma_excepcion_revocacion_worm" in str(c.args[0])
-    ]
-    assert [c.args[2] for c in worm_inserts] == ["sello", "sobre"]
-    assert resp.revocacion_sobre is True and resp.revocacion_worm_sobre_protegido is True
+    (peticion,) = _peticiones_de_sello(conn)
+    assert peticion[:3] == ("transfer_exception", "acto", f"revocacion:{peticion[6]}")
+    assert [c.args for c in sellar.await_args_list] == [("revocacion", peticion[6])]
+    assert resp.revocacion_sobre is True and resp.revocacion_seal_requested_at is not None
 
 
 @pytest.mark.asyncio
@@ -338,7 +338,7 @@ async def test_sin_sello_del_sobre_no_se_revoca_nada() -> None:
     conn = _conn()
     tid, exp_id = uuid.uuid4(), uuid.uuid4()
     _secuencia(conn, tid, exp_id, final=[_excepcion_row(tid)])
-    with _externos() as (sign_xml, _p, _w):
+    with _externos() as (sign_xml, _p, _sl):
         sign_xml.side_effect = [_sello_ok(), SignOutcome(signed=None, seal_absent=True)]
         with pytest.raises(HTTPException) as exc:
             await TransferenciaService(conn, TENANT).revocar_firma_inobtenible(
@@ -348,17 +348,23 @@ async def test_sin_sello_del_sobre_no_se_revoca_nada() -> None:
     assert not _asientos(conn)
 
 
-def test_no_se_redeclara_si_el_sobre_de_la_revocacion_no_esta_protegido() -> None:
+def test_no_se_redeclara_si_el_sello_de_la_revocacion_con_sobre_no_esta_pedido() -> None:
+    """El sobre es un objeto del MISMO sello de la revocación: la cadena solo admite una
+    constancia nueva cuando ese sello está pedido, haya sobre o no."""
     base = {
         "revocada_en": object(), "revocacion_firma_id": uuid.uuid4(),
-        "revocacion_worm_protegido": True, "revocacion_firma_personal_id": None,
-        "revocacion_sobre_file_id": _KEY_SOBRE,
+        "revocacion_firma_personal_id": None, "revocacion_sobre_file_id": _KEY_SOBRE,
     }
-    assert TransferenciaService._revocacion_protegida({**base, "revocacion_worm_sobre_protegido": False}) is False
-    assert TransferenciaService._revocacion_protegida({**base, "revocacion_worm_sobre_protegido": True}) is True
-    # una revocación anterior a la 064 (sin sobre) no queda bloqueada
-    legada = {**base, "revocacion_sobre_file_id": None, "revocacion_worm_sobre_protegido": None}
-    assert TransferenciaService._revocacion_protegida(legada) is True
+    pedido = datetime.now(tz=UTC)
+    assert TransferenciaService._revocacion_protegida({**base, "revocacion_seal_requested_at": None}) is False
+    assert TransferenciaService._revocacion_protegida({**base, "revocacion_seal_requested_at": pedido}) is True
+    # una revocación anterior a la 064 (sin sobre) sigue la misma regla
+    legada = {**base, "revocacion_sobre_file_id": None}
+    assert TransferenciaService._revocacion_protegida({**legada, "revocacion_seal_requested_at": pedido}) is True
+    assert TransferenciaService._revocacion_protegida({**legada, "revocacion_seal_requested_at": None}) is False
+    # sin firma no hay revocación protegida aunque haya petición
+    sin_firma = {**base, "revocacion_firma_id": None, "revocacion_seal_requested_at": pedido}
+    assert TransferenciaService._revocacion_protegida(sin_firma) is False
 
 
 # --- lectura mediada ---------------------------------------------------------------------
@@ -383,9 +389,9 @@ async def _leer(*, fila: dict | None, xml: str | None, acto: str = "constancia")
 @pytest.mark.asyncio
 async def test_leer_el_sobre_deja_asiento_de_lectura_via_sobre_sin_texto_ni_sal() -> None:
     tid = uuid.uuid4()
-    fila = _con_sobre(tid)
+    fila = _con_sobre(tid, seal_requested_at=datetime.now(tz=UTC))
     conn, descarga, res = await _leer(fila=fila, xml="<sobre-firmado/>")
-    assert res.xml_firmado == "<sobre-firmado/>" and res.worm_protegido is True
+    assert res.xml_firmado == "<sobre-firmado/>" and res.seal_requested is True
     assert res.sobre_sha256 == "s" * 64 and res.acto == "constancia"
     descarga.assert_awaited_once()
     assert descarga.await_args.kwargs["file_id"] == _KEY_SOBRE
@@ -405,11 +411,12 @@ async def test_leer_el_sobre_de_la_revocacion_usa_su_propia_clave_y_asienta() ->
     fila = _excepcion_row(
         tid, revocacion_id=uuid.uuid4(), revocacion_fundamento=FUNDAMENTO_REVOCACION,
         revocacion_sobre_file_id=uuid.UUID("e5925bad-a171-5ca0-b47f-493e9adf3cec"), revocacion_sobre_sha256="q" * 64,
-        revocacion_sobre_xades_level="XAdES-T", revocacion_worm_sobre_protegido=False,
+        revocacion_sobre_xades_level="XAdES-T", revocacion_seal_requested_at=None,
+        seal_requested_at=datetime.now(tz=UTC),  # el de la constancia NO cuenta para la revocación
     )
     conn, descarga, res = await _leer(fila=fila, xml="<x/>", acto="revocacion")
     assert descarga.await_args.kwargs["file_id"] == uuid.UUID("e5925bad-a171-5ca0-b47f-493e9adf3cec")
-    assert res.acto == "revocacion" and res.worm_protegido is False
+    assert res.acto == "revocacion" and res.seal_requested is False
     assert len(_asientos(conn)) == 1
 
 
@@ -500,18 +507,45 @@ async def test_un_sobre_que_no_se_puede_leer_no_cuenta_como_coincidencia() -> No
     assert ok is None
 
 
-# --- tipos de storage -----------------------------------------------------------------------
+# --- el sobre en el sello del acto ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("acto", ["excepcion", "revocacion"])
-@pytest.mark.parametrize("rol", ["elabora", "entrega", "recibe"])
-def test_el_tipo_del_sobre_en_storage(acto: str, rol: str) -> None:
-    from archive.services.index_service import _TIPO_FIRMA_EXCEPCION, _TIPO_FIRMA_REVOCACION
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("acto", "tabla"), [
+    ("constancia", "transferencia_acta_firma_excepcion "),
+    ("revocacion", "transferencia_acta_firma_excepcion_revocacion "),
+])
+@pytest.mark.parametrize("con_sobre", [True, False])
+async def test_el_sobre_entra_al_sello_del_acto_como_envelope(
+    acto: str, tabla: str, con_sobre: bool
+) -> None:
+    """Mutación «sobre fuera del sello»: los objetos del sello del acto son el XML sellado
+    (`acta`), la firma personal (`signature`) y, si existe, el sobre (`envelope`)."""
+    from archive.repositories.transferencia_repository import TransferenciaRepository
 
-    esperado = f"acta_firma_{acto}_sobre_{rol}"
-    assert TransferenciaService._tipo_worm_excepcion("sobre", rol, acto) == esperado
-    tabla = _TIPO_FIRMA_EXCEPCION if acto == "excepcion" else _TIPO_FIRMA_REVOCACION
-    assert tabla[("sobre", rol)] == esperado
+    acto_id = uuid.uuid4()
+    sellado, personal = uuid.uuid4(), uuid.uuid4()
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {
+        "firmado_file_id": sellado,
+        "firmado_personal_file_id": personal,
+        "sobre_file_id": _KEY_SOBRE if con_sobre else None,
+    }
+    fila = {
+        "firma_personal_id": None,
+        "excepcion_id": acto_id if acto == "constancia" else None,
+        "revocacion_id": acto_id if acto == "revocacion" else None,
+    }
+    archivos = await TransferenciaRepository(conn, TENANT).seal_request_files(fila)
+    esperados = [
+        (sellado, "acta", f"{acto}.xml"),
+        (personal, "signature", f"{acto}-firma-personal.xml"),
+    ]
+    if con_sobre:
+        esperados.append((_KEY_SOBRE, "envelope", f"{acto}-sobre.xml"))
+    assert archivos == esperados
+    sql, clave = conn.fetchrow.await_args.args
+    assert tabla in sql and "sobre_file_id" in sql and clave == acto_id
 
 
 # --- lectura a petición del fundamento (sin sal) ---------------------------------------------

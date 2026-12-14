@@ -23,7 +23,7 @@ const SITUACIONES = new Set([
   "por_vencer",
   "vencido",
   "sin_revocacion",
-  "pendiente_worm",
+  "pendiente_sello",
   "rechazado",
 ]);
 

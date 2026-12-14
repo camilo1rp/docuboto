@@ -105,7 +105,7 @@ async def publish_lta_renovada(
     gen_time: str,
 ) -> None:
     """Emite ``firma.lta_renovada`` (B10 §8) cuando un ``ArchiveTimeStamp`` renovado queda
-    ``vigente`` (storage ya registró la herencia WORM). Idempotente por ``firma:ordinal``.
+    ``vigente`` (storage ya pidió el sello del XML renovado, si había algo que heredar). Idempotente por ``firma:ordinal``.
 
     SEÑAL INFORMATIVA, SIN CONSUMIDOR POR DISEÑO (C-6, ADR-042): nada depende de ella."""
     await events.emit(

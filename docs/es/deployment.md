@@ -25,13 +25,14 @@ Una sola cifra, para una entidad de **hasta 50 funcionarios** (ADR-053 §6):
 
 **2 vCPU / 4 GB / 20 GB SSD**
 
-más el almacenamiento de objetos que pida el crecimiento del archivo (los anexos y
-los paquetes de preservación viven ahí, no en el disco del sistema). Es la única
+más el disco del volumen `app-data` que pida el crecimiento del archivo (los bytes de
+los anexos viven ahí, ADR-050) y el espacio en la nube S3 de la entidad para la réplica
+y los sellos. Es la única
 cifra de hardware de la documentación: cualquier otra es un error.
 
 Un guardián (`shared/tests/test_hardware_figure.py`) suma los `deploy.resources.limits`
 del perfil por defecto de `infra/docker-compose.prod.yml` y falla si exceden esta
-cifra. **Hoy la exceden** (sin gateway ni worker desde ADR-047, ni Keycloak desde ADR-048, ni Redis desde ADR-049, pero el almacén de objetos sigue ahí): la cifra es la meta del
+cifra. **Hoy la exceden** (sin gateway ni worker desde ADR-047, ni Keycloak desde ADR-048, ni Redis desde ADR-049, ni almacén de objetos local desde ADR-050): la cifra es la meta del
 rediseño (ADR-050), y el guardián está marcado como fallo esperado
 estricto hasta que el manifiesto quepa. Cuando quepa, la marca se quita.
 
@@ -69,7 +70,7 @@ sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-
 sudo chmod +x /usr/local/bin/docker-compose
 
 # Crear directorio de datos (fuera del árbol del código)
-sudo mkdir -p /srv/orpyca/{postgres,minio,certs}
+sudo mkdir -p /srv/orpyca/{postgres,certs}
 sudo chown $USER:$USER /srv/orpyca -R
 ```
 
@@ -211,7 +212,6 @@ cp infra/.env.example .env
 
 # 2. Generar contraseñas fuertes
 openssl rand -base64 32  # PostgreSQL password
-openssl rand -base64 32  # clave del almacén de objetos
 openssl rand -base64 32  # IDENTITY_KEY_ENCRYPTION_KEY
 
 # 3. Editar .env con valores reales
@@ -224,13 +224,14 @@ nano .env
 |---|---|---|
 | `DB_USER` | Usuario PostgreSQL | `orpycamcp_prod` |
 | `DB_PASSWORD` | Contraseña PostgreSQL (32+ caracteres) | `<openssl rand -base64 32>` |
-| `MINIO_ROOT_PASSWORD` | Clave raíz del almacén de objetos (el prefijo `MINIO_` es histórico, ADR-027) | `<openssl rand -base64 32>` |
+| `MINIO_ENDPOINT` | Endpoint S3 de la nube de la entidad, `host:puerto` sin esquema (ADR-050; el prefijo `MINIO_` es el contrato del cliente S3) | `objectstorage.sa-bogota-1.example:443` |
+| `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` | Credencial S3 de la entidad, con la política `infra/politica-s3-app.json`. **La app no arranca sin ellas** | la que emita el proveedor |
+| `MINIO_USE_SSL` | `true` contra la nube de la entidad | `true` |
 | `IDENTITY_KEY_ENCRYPTION_KEY` | KEK (base64 de 32 bytes) que sella las claves privadas con que la app firma sus JWT (ADR-048). **La app no arranca sin ella**; perderla obliga a rotar la clave de firma y cierra todas las sesiones | `<openssl rand -base64 32>` |
 | `ORPYCA_REGISTRY` / `ORPYCA_VERSION` | Registro de imágenes y versión a desplegar (un tag `X.Y.Z`; nunca `latest`). **Obligatorias** (`:?`) en `docker-compose.prod.yml`; `release-<versión>.yml` ya no las usa porque fija cada imagen por digest | `ghcr.io/camilo1rp/docuboto` / `1.0.0` |
 | `FRONTEND_HOSTNAME` | FQDN público del frontend SSR (define `ORIGIN`) | `app.yourdomain.com` |
 | `API_PUBLIC_HOSTNAME` | FQDN público de la API (la app, detrás de `edge`). `https://${API_PUBLIC_HOSTNAME}` es el `iss` de los JWT (`IDENTITY_ISSUER`) | `api.yourdomain.com` |
 | `SIGNATURE_SECRET` | Clave HMAC del sellado de firma (E06). Aleatoria, rotar. **El servicio no arranca sin ella** | `<openssl rand -base64 32>` |
-| `MINIO_ROOT_USER` | Usuario del almacén de objetos. **La app no arranca sin él** | `orpyca_prod` |
 | `WEBHOOK_SECRET_KEK` | KEK (base64 de 32 bytes) que cifra en reposo el secreto HMAC de los webhooks. **La app no arranca sin ella**; distinta de las demás KEK | `<openssl rand -base64 32>` |
 | `INTELLIGENCE_CREDENTIAL_KEK` | KEK (base64 de 32 bytes) que sella la clave de seudónimo y la de retorno de inteligencia. **`init_tenant.py` no da de alta una entidad sin ella**, con o sin el fragmento intelligence (ADR-053 §5) | `<openssl rand -base64 32>` |
 | `SMTP_HOST` | Host SMTP | `smtp.gmail.com` |
@@ -242,7 +243,35 @@ función dentro de un proceso: ya no existen `X-Internal-Token`, los `*_INTERNAL
 `KEYCLOAK_API_GATEWAY_SECRET`; tampoco, desde ADR-048, `KEYCLOAK_HOSTNAME`,
 `KEYCLOAK_ADMIN_USER`, `KEYCLOAK_ADMIN_PASSWORD` ni `KEYCLOAK_AUTH_SERVICE_SECRET`. Si su `infra/.env` viene de una versión anterior, bórrelas: nadie
 las lee. Los nombres de las demás variables no cambian; la app las lee todas desde
-`docuboto/config.py`.
+`docuboto/config.py`. Desde ADR-050 tampoco existen `MINIO_ROOT_USER` ni `MINIO_ROOT_PASSWORD`:
+no hay almacén local.
+
+### Almacén S3 de la entidad (ADR-050)
+
+Producción no despliega almacén de objetos propio: una copia en el mismo disco no protege de
+perderlo. Los bytes de trabajo viven en el volumen `app-data`; la réplica de cada blob
+(`orpycamcp-{slug}-blobs`, versionado) y el archivo sellado (`orpycamcp-{slug}-sealed`, Object
+Lock en modo COMPLIANCE) van a la nube S3 de la entidad (Oracle Cloud en Bogotá por defecto,
+cualquier S3 compatible).
+
+1. Cree en el proveedor una credencial con la política `infra/politica-s3-app.json`: lee,
+   escribe, fija retención y legal hold sobre `orpycamcp-*-blobs` y `orpycamcp-*-sealed`; niega
+   `BypassGovernanceRetention` sobre `-sealed` y cualquier cambio de política o de configuración
+   de Object Lock de un bucket. `backup.sh` y `restore.sh` usan la misma credencial.
+2. Defina en `infra/.env` `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` y
+   `MINIO_USE_SSL=true` con los datos de ese S3 (`MINIO_REGION` es opcional).
+   `docker-compose.prod.yml` no arranca sin ellas (`:?`).
+3. **Los buckets `-sealed` pueden tener que crearse desde la consola del proveedor.** La app crea
+   los buckets que faltan y pide el `-sealed` con Object Lock, pero su política le niega
+   `PutBucketObjectLockConfiguration`, y hay proveedores que solo habilitan Object Lock por esa
+   vía. Si `orpycamcp-<slug>-sealed` no queda con Object Lock, créelo desde la consola **con
+   Object Lock habilitado** antes de cerrar el primer expediente. Un `-sealed` sin Object Lock
+   hace fallar el sellado (`ObjectLockNotEnabledError`): la app no sella sobre una garantía
+   falsa y el sello se queda `pending`.
+
+Compruébelo contra el endpoint con
+`aws s3api get-object-lock-configuration --bucket orpycamcp-<slug>-sealed`: debe responder
+`"ObjectLockEnabled": "Enabled"`.
 
 ### Variables de la app (opcionales)
 
@@ -251,8 +280,8 @@ las lee. Los nombres de las demás variables no cambian; la app las lee todas de
 | `HEAVY_JOBS_CONCURRENCY` | `1` | Plazas para el trabajo pesado (veraPDF, migración de formato, renovación LTA, cola `worker` de `trabajo_fuera`). Comparten el mismo semáforo dentro del proceso; súbalo solo si la máquina tiene CPU de sobra |
 | `RATE_LIMIT_PER_USER` | `120` | Peticiones por persona y minuto (§4, límite de tasa) |
 | `FORMAT_MIGRATION_ENABLED` | `true` en los manifiestos | Bucle de migración de formatos obsoletos; corre en la app (antes en el contenedor `worker`) |
-| `BLOB_REPLICA_ENABLED` | `true` en desarrollo, `false` en producción hasta ADR-050 PR 2b | Bucle que replica cada blob al bucket versionado `orpycamcp-{slug}-blobs` (ADR-050). Intervalo `BLOB_REPLICA_INTERVAL_SECONDS` (60), tanda `BLOB_REPLICA_BATCH_SIZE` (200) |
-| `FIXITY_CHECK_ENABLED` | `true` en los manifiestos | Verificación periódica de fixity de los blobs y su réplica, por entidad según su plan de preservación (`FIXITY_DEFAULT_PERIOD_DAYS`, 7, sin plan). Mira cada `FIXITY_CHECK_INTERVAL_SECONDS` (3600) a quién le toca |
+| `BLOB_REPLICA_ENABLED` | `true` en los manifiestos | Bucle que replica cada blob al bucket versionado `orpycamcp-{slug}-blobs` (ADR-050). Intervalo `BLOB_REPLICA_INTERVAL_SECONDS` (60), tanda `BLOB_REPLICA_BATCH_SIZE` (200) |
+| `FIXITY_CHECK_ENABLED` | `true` en los manifiestos | Verificación periódica de fixity de los blobs, su réplica y los objetos sellados, por entidad según su plan de preservación (`FIXITY_DEFAULT_PERIOD_DAYS`, 7, sin plan). Mira cada `FIXITY_CHECK_INTERVAL_SECONDS` (3600) a quién le toca |
 | `TRUSTED_PROXIES` | `172.20.128.0/17` en prod | Saltos que pueden escribir `X-Forwarded-For` (ver arriba); lo lee la app |
 
 ### Variables que impiden el arranque si faltan
@@ -467,18 +496,18 @@ contenedor `worker` (`infra/Dockerfile.worker` se retiró), ni perfil `split`, n
 |---|---|---|
 | `migrate-docuboto` | sí, de un solo uso (imagen `app`) | sí, de un solo uso |
 | `postgres` | sí | sí (`127.0.0.1:15432`) |
-| `minio` (RustFS) | sí | sí (`19900`) |
+| `minio` (RustFS) | no: la nube S3 de la entidad (ADR-050) | sí (`19900`) |
 | `app` | sí | sí (`127.0.0.1:19000`) |
 | `frontend` | sí | sí (`19300`) |
 | `edge` (nginx) | sí, el único con `ports:` | no |
 | `mailpit` | no | opcional (perfil propio) |
 
-**La meta de ADR-047 —cuatro contenedores: `app`, `postgres`, `edge`, `frontend`— todavía no se
-cumple.** Keycloak salió con ADR-048 y Redis con ADR-049 (los eventos viven en PostgreSQL); el almacén
-de objetos sigue en el manifiesto: desde el primer PR de ADR-050 los archivos de trabajo viven
-en el volumen `app-data` (montado en `/data` del contenedor `app`), y el almacén guarda solo la
-preservación (WORM, AIP, réplica). El segundo PR lo convierte en el almacén de la entidad en la
-nube (réplica y sellado), fuera de la máquina.
+**La meta de ADR-047 —cuatro contenedores: `app`, `postgres`, `edge`, `frontend`— se cumple en
+producción.** Keycloak salió con ADR-048, Redis con ADR-049 (los eventos viven en PostgreSQL) y el
+almacén de objetos local con ADR-050: los archivos de trabajo viven en el volumen `app-data`
+(montado en `/data` del contenedor `app`), y la réplica y el archivo sellado van a la nube S3 de la
+entidad, fuera de la máquina (ver «Almacén S3 de la entidad»). En desarrollo y en CI, RustFS
+sigue haciendo de ese S3.
 
 ### Usando docker-compose.prod.yml
 
@@ -515,8 +544,8 @@ docker compose -f infra/docker-compose.prod.yml exec -e GRANT_ROOT_PASSWORD='<cl
 **Una instalación, una entidad (ADR-047 §3).** `public.tenants` es la fila de configuración de la
 entidad de la instalación: no tiene estados de ciclo de vida (`status`, `provisioning_status`), no
 hay registro de entidades por HTTP ni veto de entidad suspendida. Se conserva el esquema
-`tenant_{slug}`. Un pendiente declarado: los buckets siguen nombrándose por entidad
-(`orpycamcp-<slug>-documents`; lo retira ADR-050). La cuenta de servicio de inteligencia la crea
+`tenant_{slug}`. Los buckets se nombran por entidad
+(`orpycamcp-<slug>-blobs` y `orpycamcp-<slug>-sealed`, ADR-050). La cuenta de servicio de inteligencia la crea
 `init_tenant.py` en `public.auth_service_accounts` (ADR-048).
 
 **Certificado de firma personal.** Tras emitir offline el certificado de una persona con
@@ -537,11 +566,10 @@ docker compose logs -f app           # Errores de la aplicación
 # Probar health check (a través de Nginx si está configurado)
 curl -k https://api.yourdomain.com/.well-known/openid-configuration
 
-# Verificar que el almacén de objetos está funcionando
-#
-# Ya no hay cliente `mc` dentro del contenedor: el motor es RustFS (ADR-027) y
-# MinIO retiró también su cliente de los registros. Se usa `aws-cli`.
-docker compose exec minio curl -fsS http://localhost:9000/health
+# Verificar que la nube S3 de la entidad responde y que `-sealed` tiene Object Lock
+# (`s3.env`, modo 600: `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY`; no van en `-e`)
+docker run --rm --env-file s3.env amazon/aws-cli --endpoint-url "https://$MINIO_ENDPOINT" \
+  s3api get-object-lock-configuration --bucket orpycamcp-<entidad>-sealed
 
 # Verificar que los consumidores del bus no acumulan entregas sin confirmar
 docker compose exec postgres psql -U "$DB_USER" -d "$DB_NAME" \
@@ -657,7 +685,8 @@ ENV_FILE=infra/.env BACKUP_DIR=/srv/orpyca/backups ./infra/backup.sh
 Vuelca PostgreSQL (todos los schemas: `public` con la fila de la entidad y el
 `audit_log`, más un `tenant_*` por institución), copia los **archivos** del volumen
 `app-data` (`archivos.tar`; desde ADR-050 los bytes de cada anexo viven en disco, en
-`{slug}/{aa}/{sha256}`) y espeja el almacén de preservación. Garantías que
+`{slug}/{aa}/{sha256}`) y espeja los buckets de la entidad en su nube (`-blobs` y
+`-sealed`, con el mismo endpoint y la misma credencial que la app). Garantías que
 conviene conocer porque cambian cómo se opera:
 
 1. **El volcado se verifica antes de darse por bueno** (`pg_restore --list` parsea
@@ -727,8 +756,8 @@ RESTORE_OPERADOR="Nombre Apellido" ENV_FILE=infra/.env ./infra/restore.sh /srv/o
 
 `RESTORE_OPERADOR` es **obligatorio** (la persona que ejecuta la restauración; el script termina antes de confirmar o parar nada si falta): el acta `storage.restauracion` de `audit_log` se atribuye a `operador:<nombre>` y declara, por tenant, la **ventana de traza perdida** —el extremo de `audit_log` (conteo, id y hash del último asiento) se anota *antes* de `pg_restore` y se compara con el restaurado—. Restaurar un respaldo anterior al estado vivo suprime legalmente los asientos posteriores; el acta dice cuáles `(desde_id, hasta_id]` y cuántos.
 
-Para las aplicaciones pero **deja en pie Postgres y el almacén**, que son el
-destino del trabajo; los archivos del volumen `app-data` se reponen con un
+Para las aplicaciones pero **deja en pie Postgres**, que es el destino del trabajo
+(el almacén es la nube de la entidad, con el mismo endpoint que la app); los archivos del volumen `app-data` se reponen con un
 contenedor de un solo uso. Exige confirmación escrita: restaurar destruye el estado
 actual y es irreversible.
 
@@ -744,12 +773,12 @@ de cada objeto, y **termina con error** si queda sin reponer una sola retención
 o retención legal activa (objetos borrables con un mensaje verde es el defecto que esto
 impide). Una retención ya vencida se deja como está. Las versiones **previas** con
 retención no se pueden reponer (el espejo solo copia la versión actual): si alguna está
-bajo **COMPLIANCE vigente** (p. ej. un índice o un AIP re-sellado sobre la misma clave)
+bajo **COMPLIANCE vigente**
 la restauración **falla** —esa evidencia se perdería— salvo que el responsable la acepte
 con `RESTORE_ACEPTAR_PERDIDA_VERSIONES=1` (y la anote en el acta). Como tras restaurar el
-`version_id` de `preservacion_worm_objeto` ya no corresponde a ningún objeto, el script
+`version_id` de `seal_object` ya no corresponde a ningún objeto, el script
 escribe `mapa-version-id-<fecha>.tsv` junto a los respaldos y **registra el acto**:
-`auth.ops.registrar_restauracion` actualiza `preservacion_worm_objeto.version_id` desde el
+`auth.ops.registrar_restauracion` actualiza `seal_object.version_id` desde el
 mapa y deja el asiento `storage.restauracion` (hash del mapa, recuentos y previas no
 restauradas) en `audit_log`, en una sola transacción. Si ese paso falla, el script termina
 con error: registra el acta a mano con el mapa antes de dar el sistema por bueno.
@@ -785,14 +814,15 @@ no se traga un fallo al listar los buckets, y exige que `archivos.tar` contenga 
 directorio de cada entidad registrada en `public.tenants`; con el volumen sin leer el
 respaldo **falla** en vez de salir «correcto» sin archivos. `restore.sh` repone el volumen
 `app-data` desde `archivos.tar` con un contenedor de un solo uso de la imagen `app`
-(la app está parada) y se niega a seguir si el respaldo no lo trae. Ambos scripts toman
-la red del servicio `minio` y usan `amazon/aws-cli` por tag y digest (`S3_CLI_IMAGEN` lo sobrescribe).
+(la app está parada) y se niega a seguir si el respaldo no lo trae. Ambos scripts hablan con
+`MINIO_ENDPOINT` (el esquema sale de `MINIO_USE_SSL`; `S3_ENDPOINT` lo sobrescribe) y usan
+`amazon/aws-cli` por tag y digest (`S3_CLI_IMAGEN` lo sobrescribe).
 
 Dos cosas que no son evidentes:
 
 - Los objetos bajo **Object-Lock en modo COMPLIANCE no se borran** aunque el
   respaldo no los contenga, ni por root, hasta que venza su retención. Es lo
-  correcto: la inmutabilidad WORM está por encima de esta restauración.
+  correcto: la inmutabilidad del sello está por encima de esta restauración.
 - Tras restaurar, comprueba **un radicado con anexo: consúltalo y descárgalo**. Es
   la única prueba que ejercita la base y el almacén de objetos a la vez; con una
   sola de las dos, una restauración a medias parece completa.
@@ -1014,7 +1044,7 @@ medición perezosa (caché de `METRICS_TTL_SECONDS`, 30 s por defecto, plazo de 
 | `orpycamcp_signal_last_success_timestamp_seconds{signal}` | todas | epoch de la última medición completa |
 | `orpycamcp_dlq_pending_events` | `dlq` | eventos pendientes en las dead-letter de workflow, signature y notification |
 | `orpycamcp_dlq_oldest_pending_timestamp_seconds` | idem | el pendiente más antiguo (ausente si no hay) |
-| `orpycamcp_worm_exhausted_artifacts{artifact,phase}` | `worm` | artefactos WORM con el reintento agotado |
+| `orpycamcp_seal_request_exhausted{artifact}` | `seal` | artefactos cuya petición de sello agotó los reintentos |
 | `orpycamcp_audit_chain_breaks`, `_declared_breaks`, `_verification_ok`, `_last_verification_timestamp_seconds` | `audit_chain` | última corrida **completa** de `verify_audit_chains` |
 | `orpycamcp_intelligence_sends`, `_barrier_denials`, `_fallbacks`, `_suspensions` | `intelligence` | envíos y negativas de la pasarela de inteligencia |
 
@@ -1067,8 +1097,8 @@ groups:
       - alert: DeadLetterConEventos
         expr: max(orpycamcp_dlq_pending_events) by (job, instance) > 0
         for: 1h
-      - alert: WormAgotado
-        expr: sum(orpycamcp_worm_exhausted_artifacts) > 0
+      - alert: SelloAgotado
+        expr: sum(orpycamcp_seal_request_exhausted) > 0
       - alert: CadenaDeAuditoriaRota
         expr: orpycamcp_audit_chain_breaks > 0 or orpycamcp_audit_chain_verification_ok == 0
       - alert: VerificacionDeAuditoriaVencida
@@ -1110,7 +1140,7 @@ Configurar alertas para:
 
 - [ ] Todos los servicios tienen TLS habilitado (`scripts/preflight-prod.sh`)
 - [ ] PostgreSQL no es accesible externamente (manifiesto: guardián; host: `preflight-prod.sh`)
-- [ ] El almacén de objetos requiere autenticación (sin acceso público)
+- [ ] Los buckets `-blobs` y `-sealed` de la nube de la entidad no son públicos, la credencial lleva `infra/politica-s3-app.json` y `-sealed` tiene Object Lock
 - [ ] Los dos dominios tienen certificado válido y `edge` los sirve; `IDENTITY_KEY_ENCRYPTION_KEY` es propia de la instalación
 - [ ] Solo `edge` publica puertos (80 y 443): Docker se salta ufw en los puertos publicados (manifiesto: guardián; host: `scripts/preflight-prod.sh`)
 - [ ] `TRUSTED_PROXIES` sin el gateway de la red (`172.20.128.0/17`, no el `/16`)
@@ -1127,7 +1157,7 @@ cabeceras: son las tres cosas que dependen de `X-Forwarded-*` y fallan en silenc
 origen que SvelteKit comprueba en el formulario de login, la IP real que se sella en `audit_log` (registro con
 valor probatorio) y el reparto del límite por IP. Lleva también `proxy_buffering off`,
 sin el cual nginx vuelve a acumular en disco cada descarga que el sistema sirve por
-trozos (anexos, ZIP de expediente, AIP).
+trozos (anexos, ZIP de expediente, paquete de entrega).
 
 **HSTS va en el proxy, no en la aplicación.** Es una promesa sobre el dominio entero
 y quien puede hacerla es quien termina el TLS; el frontend SSR no la emite por eso
@@ -1186,34 +1216,31 @@ docker compose exec postgres psql -U postgres -c \
   "ALTER USER orpycamcp PASSWORD 'new-password';"
 ```
 
-### El almacén de objetos no se sincroniza con buckets
+### El almacén S3 de la entidad no responde o no sella
 
-El motor es **RustFS** desde el ADR-027 y no incluye el cliente `mc`, así que estas
-comprobaciones se hacen con `aws-cli` desde un contenedor efímero en la misma red.
+Producción no tiene almacén propio: las comprobaciones se hacen con `aws-cli` desde un
+contenedor efímero contra `MINIO_ENDPOINT`, con la credencial de la app en un fichero de
+entorno (`s3.env`, modo 600: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`; no van en `-e`).
 
 ```bash
-# Alias para no repetir el invocatorio
-alias s3orp='docker run --rm --network orpycamcp-net \
-  -e AWS_ACCESS_KEY_ID="$MINIO_ROOT_USER" \
-  -e AWS_SECRET_ACCESS_KEY="$MINIO_ROOT_PASSWORD" \
-  amazon/aws-cli --endpoint-url http://minio:9000'
-
-# Salud del almacén
-docker compose exec minio curl -fsS http://localhost:9000/health
+alias s3orp='docker run --rm --env-file s3.env amazon/aws-cli --endpoint-url "https://$MINIO_ENDPOINT"'
 
 # Listar buckets
 s3orp s3 ls
 
-# Recrear un bucket: **con Object Lock**, o deja de ser un bucket de preservación.
-# El bloqueo SOLO se puede habilitar al crear — no hay forma de activarlo después
-# sin perder el contenido.
-s3orp s3api create-bucket --bucket orpycamcp-tenant-documents \
-  --object-lock-enabled-for-bucket
+# ¿El bucket sellado tiene Object Lock?
+s3orp s3api get-object-lock-configuration --bucket orpycamcp-<entidad>-sealed
 ```
 
-> **No borre un bucket de preservación para «recrearlo limpio».** Sus objetos están
-> bajo retención en modo COMPLIANCE: no se pueden borrar ni reescribir, y si lo
-> consigue es que el almacén no está aplicando la garantía que el acta afirma.
+Un sello que no pasa de `pending` (`GET /api/v1/expedientes/{id}/seals`, `last_error`) suele
+ser un `-sealed` sin Object Lock o una credencial sin la política. **El bloqueo solo se puede
+habilitar al crear el bucket**, y la credencial de la app no puede hacerlo después
+(`PutBucketObjectLockConfiguration` está denegado): créelo desde la consola del proveedor con
+Object Lock habilitado.
+
+> **No borre un bucket `-sealed` para «recrearlo limpio».** Sus objetos están bajo retención
+> en modo COMPLIANCE: no se pueden borrar ni reescribir, y si lo consigue es que el almacén
+> no está aplicando la garantía que el manifiesto afirma.
 
 ### Alto uso de memoria
 

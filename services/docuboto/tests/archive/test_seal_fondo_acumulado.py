@@ -34,13 +34,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from archive.services.index_service import IndexService
-from archive.services.retention_math import RetencionDiferida, base_worm
+from archive.services.retention_math import RetencionDiferida, base_retencion
 from archive.services.transferencia_service import TransferenciaService
 from docuboto.config import archive as settings
 from docuboto.core.local_time import local_today
 
 HOY = local_today()
-MARGEN = settings.worm_piso_margen_dias
+MARGEN = settings.seal_floor_margin_days
 _RESOLVER = "archive.services.valoracion_service.ValoracionService.resolver_diferida"
 
 
@@ -77,10 +77,10 @@ async def _resolver(nombre: str, exp, *, gestion: int, central: int):
     if nombre == "indice":
         svc = IndexService(MagicMock(), "demo")
         svc._archive = repo
-        return await svc._resolve_worm_retention(exp.id)
+        return await svc._resolve_seal_retention(exp.id)
     svc3 = TransferenciaService(MagicMock(), "demo")
     svc3._archive = repo
-    return await svc3._resolve_worm_retention_acta(
+    return await svc3._resolve_seal_retention_acta(
         uuid.uuid4(), exp.id, firmado_at=datetime.now(tz=UTC)
     )
 
@@ -121,7 +121,7 @@ async def test_el_acta_de_un_fondo_vencido_conserva_retencion_por_calendario_con
     repo = _repo(exp, gestion=0, central=10)
     svc = TransferenciaService(MagicMock(), "demo")
     svc._archive = repo
-    resuelto = await svc._resolve_worm_retention_acta(uuid.uuid4(), exp.id, firmado_at=firmado)
+    resuelto = await svc._resolve_seal_retention_acta(uuid.uuid4(), exp.id, firmado_at=firmado)
 
     assert resuelto == (10, firmado.date())
 
@@ -174,26 +174,24 @@ async def test_el_acta_no_depende_de_la_fecha_extrema_del_fondo() -> None:
 
 @pytest.mark.asyncio
 async def test_renovacion_ct_ya_no_excluye_al_fondo_acumulado() -> None:
-    """Los resolutores de RENOVACIÓN (ventana rodante desde hoy) tampoco devuelven
-    `None` para un fondo."""
+    """El resolutor de RENOVACIÓN (ventana rodante desde hoy) tampoco devuelve `None`
+    para un fondo. Es el único: `run_once_seal_renovacion` renueva con él todo sello del
+    expediente (cierre, acta y firmas de su transferencia, renovaciones LTA)."""
     exp = _exp()
     repo = _repo(exp, gestion=0, central=10)
     idx = IndexService(MagicMock(), "demo")
     idx._archive = repo
-    acta = TransferenciaService(MagicMock(), "demo")
-    acta._archive = repo
     assert await idx._resolve_ct_retencion_anios(exp.id) == 10
-    assert await acta._resolve_ct_retencion_anios_acta(exp.id) == 10
 
 
 @pytest.mark.parametrize("anios", [1, 5, 10, 30, 100])
-def test_base_worm_nunca_fija_un_retain_until_menor_que_el_margen(anios: int) -> None:
+def test_base_retencion_nunca_fija_un_retain_until_menor_que_el_margen(anios: int) -> None:
     """Barrido: sea cual sea la antigüedad del fondo, o se difiere (sin retención) o el
     `retain_until` natural supera el piso. NUNCA un `retain_until` en el pasado ni 'recortado'
     hasta el margen (el clamp retirado)."""
     for antiguedad in (0, 1, 5, 40, 200):
         extrema = date(HOY.year - antiguedad, 2, 28)
-        inicio = base_worm(
+        inicio = base_retencion(
             origen="fondo_acumulado",
             closed_at=datetime.now(tz=UTC),
             fecha_extrema_final=extrema,
@@ -208,29 +206,29 @@ def test_base_worm_nunca_fija_un_retain_until_menor_que_el_margen(anios: int) ->
             assert _suma_storage(inicio, anios) >= HOY + timedelta(days=MARGEN)
 
 
-def test_base_worm_bisiesto_no_deja_una_retencion_natural_bajo_el_piso_de_storage() -> None:
+def test_base_retencion_bisiesto_no_deja_una_retencion_natural_bajo_el_piso_de_storage() -> None:
     hoy = date(2028, 2, 29)
     # fecha extrema + 5 años = 2033-01-01 > hoy + 400 d (2029-04-04): natural, vigente.
-    vigente = base_worm(
+    vigente = base_retencion(
         origen="fondo_acumulado", closed_at=None, fecha_extrema_final=date(2028, 1, 1),
         total_years=5, margen_dias=MARGEN, hoy=hoy,
     )
     assert vigente == date(2028, 1, 1)
     # Justo bajo el margen: se difiere en vez de fijar algo que storage rechazaría.
-    vencido = base_worm(
+    vencido = base_retencion(
         origen="fondo_acumulado", closed_at=None, fecha_extrema_final=date(2024, 2, 1),
         total_years=5, margen_dias=MARGEN, hoy=hoy,
     )
     assert isinstance(vencido, RetencionDiferida)
 
 
-def test_base_worm_instrumento_ignora_el_origen_del_fondo() -> None:
+def test_base_retencion_instrumento_ignora_el_origen_del_fondo() -> None:
     firmado = datetime(2026, 5, 4, tzinfo=UTC)
-    assert base_worm(
+    assert base_retencion(
         origen="fondo_acumulado", closed_at=firmado, fecha_extrema_final=date(1985, 12, 31),
         total_years=5, margen_dias=MARGEN, hoy=HOY, tipo="instrumento",
     ) == firmado.date()
-    assert base_worm(
+    assert base_retencion(
         origen="fondo_acumulado", closed_at=None, fecha_extrema_final=date(1985, 12, 31),
         total_years=5, margen_dias=MARGEN, hoy=HOY, tipo="instrumento",
     ) is None

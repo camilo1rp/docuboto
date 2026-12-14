@@ -11,7 +11,7 @@
 """El borrado de binarios huérfanos por `storage.api.purge_orphans` (AREA-09-14).
 
 Un resultado POR archivo para que quien orquesta distinga lo que debe reintentar
-(`error`) de lo que es una decisión correcta (`referenciado`, `protegido_worm`,
+(`error`) de lo que es una decisión correcta (`referenciado`, `protegido_sello`,
 `preexistente`).
 """
 

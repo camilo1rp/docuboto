@@ -100,16 +100,18 @@ async def _ok(conn: Any) -> list[Muestra]:
 def test_render_emite_help_y_type_una_sola_vez_por_familia() -> None:
     texto = metricas.render(
         [
-            Muestra("orpycamcp_worm_exhausted_artifacts", 2, {"artifact": "acta_transferencia", "phase": "renewal"}),
-            Muestra("orpycamcp_worm_exhausted_artifacts", 0, {"artifact": "expediente_indice", "phase": "reconcile"}),
+            Muestra("orpycamcp_intelligence_sends", 2, {"result": "error", "operation": "push"}),
+            Muestra("orpycamcp_intelligence_sends", 0, {"result": "accepted", "operation": "purge"}),
+            Muestra("orpycamcp_seal_request_exhausted", 1, {"artifact": "acta_eliminacion"}),
             Muestra("orpycamcp_dlq_pending_events", 7),
         ]
     )
-    assert texto.count("# HELP orpycamcp_worm_exhausted_artifacts ") == 1
-    assert texto.count("# TYPE orpycamcp_worm_exhausted_artifacts gauge") == 1
-    # el orden de etiquetas es el del registro (artifact, phase), no el del llamante
-    assert 'orpycamcp_worm_exhausted_artifacts{artifact="acta_transferencia",phase="renewal"} 2' in texto
-    assert 'orpycamcp_worm_exhausted_artifacts{artifact="expediente_indice",phase="reconcile"} 0' in texto
+    assert texto.count("# HELP orpycamcp_intelligence_sends ") == 1
+    assert texto.count("# TYPE orpycamcp_intelligence_sends gauge") == 1
+    # el orden de etiquetas es el del registro (operation, result), no el del llamante
+    assert 'orpycamcp_intelligence_sends{operation="push",result="error"} 2' in texto
+    assert 'orpycamcp_intelligence_sends{operation="purge",result="accepted"} 0' in texto
+    assert 'orpycamcp_seal_request_exhausted{artifact="acta_eliminacion"} 1' in texto
     assert "orpycamcp_dlq_pending_events 7\n" in texto
     assert texto.endswith("\n")
 
@@ -130,7 +132,7 @@ def test_numeros_enteros_sin_decimales_y_epoch_con_fraccion() -> None:
         Muestra("orpycamcp_dlq_pending_events", 1, {"tenant": "x"}),  # etiqueta no declarada
         Muestra("orpycamcp_signal_measured", 1),  # falta la etiqueta declarada
         Muestra("orpycamcp_signal_measured", 1, {"signal": "otra"}),  # valor fuera del conjunto cerrado
-        Muestra("orpycamcp_worm_exhausted_artifacts", 1, {"artifact": "x", "phase": "renewal"}),
+        Muestra("orpycamcp_seal_request_exhausted", 1, {"artifact": "x"}),
         Muestra("orpycamcp_dlq_pending_events", float("nan")),
         Muestra("orpycamcp_dlq_pending_events", float("inf")),
         Muestra("orpycamcp_dlq_pending_events", True),

@@ -12,8 +12,8 @@
 #   * COMPLETO (PR, tag X.Y.Z vía release.yml, o a mano con «Run workflow»): la
 #     matriz unitaria de los once servicios, integración contra PostgreSQL real,
 #     frontend, veraPDF por subproceso y la construcción estricta del sitio.
-#   * `storage-worm-real` además corre en un push a main que cambie un compose:
-#     RustFS es joven, y cambiar su imagen sin la batería WORM es el riesgo.
+#   * `storage-seal-real` además corre en un push a main que cambie un compose:
+#     RustFS es joven, y cambiar su imagen sin la batería del sellado es el riesgo.
 #
 # Los guardianes de `shared/tests/` (test_matriz_ci_cubre_servicios.py,
 # test_ci_guardianes_de_infra.py) leen ESTE fichero: la matriz se deriva del
@@ -84,7 +84,7 @@ jobs:
         working-directory: shared
 
   # Las puertas que no pueden quedar abiertas, en cada push: el gate de ruta de
-  # toda la app y las rutas de purga WORM de storage.
+  # toda la app y el gate de sello de la purga de storage.
   test-security-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -93,7 +93,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: pip install --quiet ./shared -r services/docuboto/requirements.lock
-      - run: pytest -q --tb=short tests/docuboto tests/storage/test_purge_worm_gate.py
+      - run: pytest -q --tb=short tests/docuboto tests/storage/test_purge_seal_gate.py
         working-directory: services/docuboto
 
   npm-audit:
@@ -151,8 +151,8 @@ jobs:
       - run: pip install --quiet ./shared -r services/docuboto/requirements.lock
       # Base de datos nueva y cadena única (ADR-053) antes de cada dominio: el
       # conftest provisiona esquemas de tenant pero da por hechas las
-      # migraciones de `public`. La batería WORM real la corre
-      # `storage-worm-real`, que tiene un almacén de objetos en pie.
+      # migraciones de `public`. La batería real del sellado la corre
+      # `storage-seal-real`, que tiene un almacén de objetos en pie.
       - run: ../../scripts/test-app.sh integration
         working-directory: services/docuboto
 
@@ -203,7 +203,7 @@ jobs:
       - run: pip install --quiet mkdocs mkdocs-material mkdocs-static-i18n
       - run: mkdocs build --strict --site-dir public
 
-  # ─── Batería WORM contra S3 real (AREA-13-01, AREA-08-12) ─────────────────
+  # ─── Batería del sellado contra S3 real (AREA-13-01, AREA-08-12) ──────────
   # Corre en el modo completo y en un push a main que toque un compose (donde
   # vive `image: rustfs/rustfs`). GitHub no filtra por rutas a nivel de trabajo:
   # `compose-changed` lo decide con git.
@@ -226,12 +226,13 @@ jobs:
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
-  storage-worm-real:
+  storage-seal-real:
     needs: compose-changed
     if: ${{ github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || needs.compose-changed.outputs.changed == 'true' }}
     runs-on: ubuntu-latest
     services:
-      # La MISMA imagen, con digest, que infra/docker-compose.prod.yml.
+      # La MISMA versión de RustFS que docker-compose.yml, fijada por digest.
+      # Producción no despliega almacén propio: es la nube de la entidad (ADR-050).
       rustfs:
         image: rustfs/rustfs:1.0.0@sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff
         env:
@@ -241,7 +242,7 @@ jobs:
         ports: ["9000:9000"]
     env:
       RUN_INTEGRATION: "1"
-      RUN_S3_WORM: "1"
+      RUN_S3_SEAL: "1"
       MINIO_ENDPOINT: localhost:9000
       MINIO_ACCESS_KEY: orpycamcp
       MINIO_SECRET_KEY: orpycamcp_dev
@@ -252,11 +253,11 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: pip install --quiet ./shared -r services/docuboto/requirements.lock
       # Sin esperar, el primer test fallaría por conexión y parecería que el motor
-      # reprueba el WORM.
+      # reprueba el sellado.
       - run: |
           for i in $(seq 1 30); do
             python -c "import urllib.request; urllib.request.urlopen('http://localhost:9000/health')" && break
             sleep 2
           done
-      - run: pytest -q tests/storage/integration/test_worm_object_lock_real_s3.py tests/storage/integration/test_cloud_real_s3.py --tb=short
+      - run: pytest -q tests/storage/integration/test_seal_object_lock_real_s3.py tests/storage/integration/test_cloud_real_s3.py --tb=short
         working-directory: services/docuboto

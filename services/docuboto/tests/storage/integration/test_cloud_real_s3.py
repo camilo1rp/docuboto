@@ -12,41 +12,36 @@
 Lo que el doble en memoria no puede probar: que el almacén acepta el versionado,
 guarda el metadato de la huella y lo devuelve al releer, y que borrar versión a
 versión deja el bucket sin rastro del blob. Mismo gate y misma allowlist de host
-que la batería WORM (`test_worm_object_lock_real_s3.py`): corre en el job
-`storage-worm-real` con `RUN_S3_WORM=1`.
+que la batería del sellado (`test_seal_object_lock_real_s3.py`): corre en el job
+`storage-seal-real` con `RUN_S3_SEAL=1`.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 
 import pytest
-from miniopy_async import Minio  # type: ignore[attr-defined]
 
 from storage.core import blobs, cloud
-from tests.storage.integration.test_worm_object_lock_real_s3 import _endpoint, gate  # noqa: F401
+from tests.storage.integration.test_seal_object_lock_real_s3 import cliente_raiz, gate  # noqa: F401
 
 pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture
 async def s3(gate, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
-    c = Minio(
-        _endpoint(),
-        access_key=os.environ.get("MINIO_ACCESS_KEY", "orpycamcp"),
-        secret_key=os.environ.get("MINIO_SECRET_KEY", "orpycamcp_dev"),
-        secure=os.environ.get("MINIO_SECURE", "false").lower() == "true",
-        region=os.environ.get("MINIO_REGION") or None,
-    )
+    c = cliente_raiz()
     monkeypatch.setattr(cloud, "get_minio", lambda: c)
     slug = f"itest{uuid.uuid4().hex[:8]}"
-    yield c, slug
-    bucket = cloud.replica_bucket(slug)
-    if await c.bucket_exists(bucket):
-        async for obj in c.list_objects(bucket, recursive=True, include_version=True):
-            await c.remove_object(bucket, obj.object_name, version_id=obj.version_id)
-        await c.remove_bucket(bucket)
+    try:
+        yield c, slug
+        bucket = cloud.replica_bucket(slug)
+        if await c.bucket_exists(bucket):
+            async for obj in c.list_objects(bucket, recursive=True, include_version=True):
+                await c.remove_object(bucket, obj.object_name, version_id=obj.version_id)
+            await c.remove_bucket(bucket)
+    finally:
+        await c.close_session()
 
 
 async def test_replica_en_bucket_versionado_con_la_huella_como_metadato(s3) -> None:

@@ -26,7 +26,7 @@ It is a fork of [OrpycaMCP](https://gitlab.com/orpyca/orfeo_mcp) under AGPL-3.0.
 | Frontend | SvelteKit 2 (Svelte 4), `adapter-node`, Bulma, SSR only, acts as backend-for-frontend |
 | Database | PostgreSQL 15, one database, one schema per tenant |
 | Messaging | Per-tenant PostgreSQL event tables, published in the domain transaction; `LISTEN/NOTIFY` wake-up (ADR-049) |
-| File storage | Local disk, content-addressed by SHA-256 (`app-data` volume, ADR-050); RustFS (S3-compatible) with Object Lock / WORM for preservation |
+| File storage | Local disk, content-addressed by SHA-256 (`app-data` volume, ADR-050); the entity's S3-compatible cloud for the blob replica and sealed objects (Object Lock); RustFS only in development and CI |
 | Identity | Issued by the app (ADR-048): argon2id, ES256 JWTs, JWKS, OIDC discovery and `client_credentials`; TOTP 2FA as a signing step-up |
 | Intelligence | No in-process models (ADR-046). knowledge-service answers from document-service FTS, or delegates to a provider over PPI v1.4.0 when the tenant is on `ppi` (ADR-051). No MCP layer, no generation route |
 | Packaging and CI | Docker Compose (dev and prod), GitLab CI, MkDocs bilingual docs |
@@ -85,7 +85,7 @@ graph TB
     end
 
     PG[("PostgreSQL<br/>one database, schema per entity")]
-    S3[("RustFS (S3)<br/>Object Lock / WORM (until ADR-050)")]
+    S3[("Entity S3 cloud<br/>blob replica, sealed objects (Object Lock)")]
 
     Browser --> EDGE
     EDGE --> FE
@@ -237,27 +237,26 @@ Registry of institutions and their per-tenant configuration: holidays and busine
 
 ### storage-service
 
-Stores bytes on local disk, content-addressed (`storage/core/blobs.py`, ADR-050), with fixity and soft delete, and owns long-term preservation: BagIt + PREMIS AIPs, WORM objects, legal holds, PDF/A validation, format migration and HTML-to-PDF/A rendering. 128 Python files, 67 test files.
+Stores bytes on local disk, content-addressed (`storage/core/blobs.py`, ADR-050), with fixity and soft delete, and owns long-term preservation: blob replica, seals (Object Lock plus a signed XML manifest, ADR-050), legal holds, PDF/A validation, format migration and HTML-to-PDF/A rendering. 128 Python files, 67 test files.
 
 | Router | Prefix | Capabilities |
 | --- | --- | --- |
 | `storage.py` | `/api/v1/storage` | `POST /upload` (the only route); reads, disposal purge and orphan purge are `storage/api.py` calls |
-| `preservacion.py` | `/api/v1/preservacion` | Plan and events, AIP create and versions, WORM protect index/artifact, format migration; `[int]` legal holds, retention renewal, export ZIP, AIP repackaging |
+| `preservacion.py` | `/api/v1/preservacion` | Instance state, plan and events, format migration; sealing, legal holds and export ZIP are `storage/api.py` calls |
 | `render.py` | `/api/v1/render` | `[int] POST /documento-internal` renders HTML to PDF/A |
 
 **Key functions**:
 
-- `StorageService`: `upload`, `replace`, `list_versions`, `verify_integrity`, `delete`, `purge_for_disposition`, `purge_orphan`. Refuses deletes under WORM lock or when an attachment is cited by a signature record.
+- `StorageService`: `upload`, `replace`, `list_versions`, `verify_integrity`, `delete`, `purge_for_disposition`, `purge_orphan`. Refuses deletes under a live seal or hold, or when an attachment is cited by a signature record.
 - `SealService` (`services/seal_service.py`): `request` (records a `pending` seal), `process` (Object Lock on every object, signed XML manifest, `sealed`), `sync_legal_hold`, `resolve_deferred`, `renew`; manifest builder `services/seal_manifest.py`; loop `jobs/seal_pending.py` (ADR-050).
-- `PreservationWormService`: `proteger_indice`, `renovar_retencion`, `fijar_retencion_diferida` (COMPLIANCE-mode bucket per tenant).
 - `LegalHoldService`: `fijar`, `levantar`, `listar` (many holds per object).
 - `FormatMigrationService.migrar_a_pdfa` (Ghostscript), veraPDF validator, WeasyPrint renderer.
 
-**Jobs**: `jobs/format_migration.py` daily loop, only when `FORMAT_MIGRATION_ENABLED`; `jobs/blob_replica.py` (`BLOB_REPLICA_ENABLED`) replicates every blob to the tenant's versioned bucket through `core/cloud.py`; `jobs/fixity.py` (`FIXITY_CHECK_ENABLED`) rehashes the blobs and checks their replica on the preservation plan's cadence (ADR-050 PR 2a). Publishes no events.
+**Jobs**: `jobs/format_migration.py` daily loop, only when `FORMAT_MIGRATION_ENABLED`; `jobs/blob_replica.py` (`BLOB_REPLICA_ENABLED`) replicates every blob to the tenant's versioned bucket through `core/cloud.py`; `jobs/fixity.py` (`FIXITY_CHECK_ENABLED`) rehashes the blobs and checks their replica and sealed objects on the preservation plan's cadence (ADR-050 PR 2a); `jobs/seal_pending.py` (with `PRESERVATION_ENABLED`) completes `pending` seals. Publishes no events.
 
-**Tables** (25 tenant migrations): `files`, `seal`, `seal_object`, `fixity_run`, `preservacion_plan`, `preservacion_evento`, `preservacion_worm_objeto`, `preservacion_legal_hold`, `preservacion_migracion`.
+**Tables** (25 tenant migrations): `files`, `seal`, `seal_object`, `fixity_run`, `preservacion_plan`, `preservacion_evento`, `preservacion_legal_hold`, `preservacion_migracion`.
 
-**Off by default** (`core/config.py`): `preservation_enabled`, `preservation_replica_enabled`, `preservation_pdfa_validation_enabled`, `format_migration_enabled`; `pdfa_validator="stub"` (returns `not_evaluated`); `format_migrator` and `render_engine` are `"none"`, so those endpoints answer 503 until configured.
+**Off by default** (`core/config.py`): `preservation_enabled`, `blob_replica_enabled`, `fixity_check_enabled`, `preservation_pdfa_validation_enabled`, `format_migration_enabled`; `pdfa_validator="stub"` (returns `not_evaluated`); `format_migrator` and `render_engine` are `"none"`, so those endpoints answer 503 until configured.
 
 ### signature-service
 
@@ -340,11 +339,11 @@ Permissions used: `PERM_RADI`, `PERM_RADI_SALIDA`, `PERM_SOL_ANULAR`, `PERM_PANU
 
 ### archive-service
 
-Owns the expediente and the archival instruments: TRD and TVD with a versioned approval lifecycle, the derived classification chart, document types, the electronic index (Acuerdo AGN 001/2024) sealed with XAdES and stored WORM, the AIP at closure, legal holds, transfers with signed FUID acts, disposal batches and the physical archive. It publishes no stream events; traceability goes to `audit_log`. 84 app files (41k lines), 147 test files.
+Owns the expediente and the archival instruments: TRD and TVD with a versioned approval lifecycle, the derived classification chart, document types, the electronic index (Acuerdo AGN 001/2024) signed with XAdES, the seals it requests (expediente close, transfer acts and signatures, elimination act and tombstones), legal holds, transfers with signed FUID acts, disposal batches and the physical archive. It publishes no stream events; traceability goes to `audit_log`. 84 app files (41k lines), 147 test files.
 
 | Router | Prefix | Capabilities |
 | --- | --- | --- |
-| `expedientes.py` | `/api/v1/expedientes` | Create, search, update, `close`, `transfer`, publish, legal holds, AIP and retry, export ZIP, foliation, link/unlink radicados |
+| `expedientes.py` | `/api/v1/expedientes` | Create, search, update, `close`, `transfer`, publish, legal holds, seals, export ZIP, foliation, link/unlink radicados |
 | `indice.py` | `/api/v1/expedientes` | Electronic index: JSON, XML, versions, `verify`, `firmar`, `rebuild`; queues pending signature and renewal |
 | `trd.py` | `/api/v1/trd` | Series CRUD, `GET /cuadro`, retention, overdue disposition; versions: approve, return, register RUSD, convalidate, derogate |
 | `tvd.py` | `/api/v1/tvd` | TVD groupings with the same lifecycle, plus valuation and selection |
@@ -362,15 +361,15 @@ Permissions used: `USUA_PERM_EXPEDIENTE`, `USUA_PERM_TRD`, `USUA_PERM_ADMIN`, `P
 
 - `ArchiveService` (6,921 lines): `create_expediente(payload, opened_by)`, `close_expediente(expediente_id, firmante, actor_id)`, `link_radicado(...)`, `compute_retention(serie_id, base_date, base_date_origen)`, TRD/TVD version lifecycle (`create`, `aprobar`, `devolver`, `convalidar`, `derogar`, `registrar_rusd`), `get_cuadro_clasificacion`, disposal (`proponer_lote_eliminacion`, `avalar_lote_eliminacion`, `ejecutar_lote_eliminacion(lote_id, actor)`), `decidir_disposicion`.
 - `TransferenciaService` (5,680 lines): `create`, `enviar`, `recibir`, `rechazar`, `fuid`, `firmar_personal(transferencia_id, actor, totp_code, ...)`, `declarar_firma_inobtenible`, `paquete_entrega`.
-- `IndexService`: `create_version_zero`, `regenerate(expediente_id, ...)`, `firmar_indice`, `verify`, `fixity`, `proteger_worm_indice`; `index_builder.build_xml`, `index_xsd.validar_indice_xml`.
+- `IndexService`: `create_version_zero`, `regenerate(expediente_id, ...)`, `firmar_indice`, `verify`, `fixity`, `sellar_expediente`; `index_builder.build_xml`, `index_xsd.validar_indice_xml`.
 - `FisicoService`: units, `create_prestamo`, `devolver_prestamo`, `generate_fuid_xml`.
 - `ValoracionService` (reversible holds until TVD valuation), `RetencionLegalService` (holds per reason; ADR-043), `retention_math`, `cuadro_clasificacion.armar_cuadro`.
 
-**Periodic jobs** (each with a kill-switch): index reconciliation every 300 s (sealing, WORM, renewals, PREMIS fixity, AIP, repackaging, valuation holds); act reconciliation every 900 s; weekly overdue-disposition email alert. Retries use exponential backoff.
+**Periodic jobs** (each with a kill-switch): index reconciliation every 300 s (XAdES sealing, seal requests for close, transfer and elimination, CT seal renewal, PREMIS fixity, valuation holds); act reconciliation every 900 s; weekly overdue-disposition email alert. Retries use exponential backoff.
 
 **Tables** (76 tenant migrations): `expedientes`, `expediente_radicados`, `expediente_eventos`, `expediente_indice`, `expediente_indice_item`, `trd_series` (also holds TVD), `tipos_documentales`, `tvd_valoracion`, `disposicion_decisiones`, `eliminacion_*` (5 tables), `transferencias` and act/signature tables, `ubicacion`, `unidad_conservacion`, `prestamo`, `movimiento_fisico`, `batch_jobs`.
 
-**Calls**: document (attachments, metadata, classified list, purge), storage (preservation, WORM, AIP, legal holds, hashes), signature (seal, verify, personal sign, index sign), notification (`/send`).
+**Calls**: document (attachments, metadata, classified list, purge), storage (preservation, seals, legal holds, hashes), signature (seal, verify, personal sign, index sign), notification (`/send`).
 
 ### workflow-service
 
@@ -447,11 +446,11 @@ graph TB
     S1["1 · Register the radicado (document-service)<br/>UI, citizen portal (PQRSD), email inbox or bulk filing<br/>tracking number, due date in business days, event in the same transaction"]
     S2["2 · Distribute and process (workflow-service)<br/>rules assign a dependencia; inbox, transfer, return<br/>vistos buenos; status derived from each step"]
     S3["3 · Respond and sign (document + signature)<br/>draft from template, approval, filed as a linked Salida<br/>XAdES seal or personal signature with 2FA"]
-    S4["4 · File in an expediente (archive-service)<br/>link radicados; electronic index rebuilt and sealed<br/>index stored WORM; access history kept"]
-    S5["5 · Close and retain (archive + storage)<br/>AIP (BagIt + PREMIS) packaged at closure<br/>TRD sets retention time and final disposition"]
+    S4["4 · File in an expediente (archive-service)<br/>link radicados; electronic index rebuilt and signed<br/>access history kept"]
+    S5["5 · Close and retain (archive + storage)<br/>index and annexes sealed at closure<br/>TRD sets retention time and final disposition"]
     EV["Event fan-out: document.radicado.created<br/>workflow: distribute · notification: alert the recipient<br/>signature: check if required"]
     T["Transfer<br/>FUID and signed act"]
-    P["Preserve<br/>WORM, replica, PDF/A checks"]
+    P["Preserve<br/>seals, replica, fixity, PDF/A checks"]
     D["Dispose<br/>batch, signed act, purge, tombstone"]
 
     S1 --> S2 --> S3 --> S4 --> S5
@@ -473,13 +472,13 @@ Every capability in the table below sits on one stage of this path; the event pu
 | Overdue detection | `scan_overdue` and `workflow.step.overdue` alerts, triggered manually through `POST /overdue/scan` | workflow, notification | Partial |
 | Approvals (vistos buenos) | Sequential approval chains on radicados | workflow | Live |
 | Electronic signature | Institutional XAdES seal with TSA, personal PKI signature with TOTP, signature chains with turn order, batch signing, LTA renewal; LT/OCSP off by default, CA not accredited | signature, auth | Partial |
-| Case files (expedientes) | Create, link radicados, close, foliation, electronic index (XML, XSD-validated, sealed, WORM), access history | archive | Live |
+| Case files (expedientes) | Create, link radicados, close, foliation, electronic index (XML, XSD-validated, signed, sealed at close), access history | archive | Live |
 | Retention instruments | TRD and TVD with versioned lifecycle (approve, convalidate, derogate, RUSD), derived classification chart, document types, valuation | archive | Live |
 | Disposal | Disposal batches: propose, publish, endorse, signed act, execute purge, tombstones, public notice; separation of duties | archive, document, storage | Live |
 | Transfers | Primary/secondary transfers with FUID, signed acts (institutional and personal), unobtainable-signature records, delivery package | archive | Live |
 | Physical archive | Locations, storage units, loans and returns, movements, FUID XML | archive | Live |
 | Legal holds | Holds per reason on expedientes and objects (ADR-043) | archive, storage | Live |
-| Digital preservation | BagIt + PREMIS AIPs (versioned), WORM Object Lock, replica, PDF/A validation (veraPDF), format migration, rendering | storage, archive | Off by default |
+| Digital preservation | Seals (Object Lock plus signed XML manifest), blob replica, fixity, PDF/A validation (veraPDF), format migration, rendering | storage, archive | Off by default |
 | Search and reports | Full-text + trigram + metadata filters; filing statistics with CSV export | document | Live |
 | Metadata | JSON-Schema templates and reusable elements for radicados and expedientes | document, archive | Live |
 | Citizen portal | PQRSD filing with ALTCHA and provisional record, status inquiry by code, public disposal and classified indexes | document, archive, frontend | Live |
@@ -508,7 +507,7 @@ All services share one PostgreSQL database: global tables live in `public`, and 
 | PostgreSQL `public` | `tenants`, `audit_log` (partitioned, hash-chained), `schema_migrations`, `audit_chain_runs`, DIVIPOLA | Global tables are always written as `public.` in SQL |
 | PostgreSQL `tenant_{slug}` | Every domain table (radicados, expedientes, flows, signatures, files, …) | `search_path` is set to the tenant schema only |
 | PostgreSQL (event bus) | `eventos`, `evento_entregas`, `evento_ultimo_error` per tenant; ALTCHA anti-replay in `altcha_usados` | Confirmed events purged after `EVENTOS_RETENCION_DIAS` (30); last errors after 24 h |
-| RustFS (S3) | Per-tenant buckets `…-{slug}-documents`, `…-{slug}-preservation` (Object Lock COMPLIANCE), `…-preservation-replica` | Never exposed directly; bytes go through storage-service |
+| Entity S3 cloud (`MINIO_ENDPOINT`) | Per-tenant buckets `…-{slug}-blobs` (versioned replica) and `…-{slug}-sealed` (Object Lock COMPLIANCE) | Never exposed directly; bytes go through storage-service. RustFS only in development and CI |
 
 ### Migrations by service
 
@@ -605,11 +604,11 @@ Several guard tests carry ratchet allowlists (`EXCEPCIONES`, `SIN_NIVEL_DECLARAD
 
 ### CI pipeline
 
-GitHub Actions (`.github/workflows/ci.yml`, ADR-053 §3). On every PR and push to `main`: `lint` (`scripts/lint.sh`: ruff + mypy over the app), `test-unit-shared`, `test-security-smoke` (`tests/docuboto` and the WORM purge gate) and `npm-audit`. On PRs, tags and manual runs: `test-unit` and `test-integration` (both `scripts/test-app.sh`), frontend lint/check/vitest/build, veraPDF by subprocess, MkDocs, and the real WORM suite on RustFS. `scripts/ci-local.sh` mirrors the same jobs locally.
+GitHub Actions (`.github/workflows/ci.yml`, ADR-053 §3). On every PR and push to `main`: `lint` (`scripts/lint.sh`: ruff + mypy over the app), `test-unit-shared`, `test-security-smoke` (`tests/docuboto` and the seal purge gate) and `npm-audit`. On PRs, tags and manual runs: `test-unit` and `test-integration` (both `scripts/test-app.sh`), frontend lint/check/vitest/build, veraPDF by subprocess, MkDocs, and the real Object Lock seal suite on RustFS (`storage-seal-real`). `scripts/ci-local.sh` mirrors the same jobs locally.
 
 ## Tech debt, risks and open items
 
-The biggest risks are not missing features but production readiness: CI does not gate on the full suites, backup/restore and the full stack on RustFS were never validated end to end, and the preservation and accredited-signature stack ships switched off or on a development CA. After that come two structural debts: a handful of very large files, and per-service copies of security-sensitive code that have started to diverge.
+The biggest risks are not missing features but production readiness: CI does not gate on the full suites, backup/restore and the full stack against an S3 cloud were never validated end to end, and the preservation and accredited-signature stack ships switched off or on a development CA. After that come two structural debts: a handful of very large files, and per-service copies of security-sensitive code that have started to diverge.
 
 Priority below is a suggested starting point from this review, not a decision; leads should re-rank it. Sources: code, `docs/es/roadmap.md`, `docs/es/security-audit.md`, `docs/es/plan-pruebas.md` and the CHANGELOG "Deuda / No se hizo" notes.
 
@@ -618,10 +617,10 @@ Priority below is a suggested starting point from this review, not a decision; l
 | Item | Area | Why it matters | Suggested action | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
 | Full suites do not gate commits; commits go straight to `main`; no Playwright job; authenticated e2e lane has no runner | CI | Regressions reach `main` unseen; the guard tests only protect what runs | Merge-request flow on `main`; budget runner minutes for unit + integration on MR; add a nightly e2e job | High | Open |
-| Backup/restore never tested end to end against the live store; full stack never validated on RustFS (only the WORM battery); `nginx -t` never run | Ops | Recovery and the object store are unproven before go-live | Scheduled restore drill on staging; full regression on RustFS | High | Open |
+| Backup/restore never tested end to end against the live store; full stack never validated against an S3 cloud (only the seal battery on RustFS); `nginx -t` never run | Ops | Recovery and the object store are unproven before go-live | Scheduled restore drill on staging; full regression against the entity S3 cloud | High | Open |
 | Preservation off by default (`preservation_enabled`, replica, PDF/A validation), PDF/A validator is a stub returning `not_evaluated` | storage | Compliance features look present but do nothing until configured | Production config profile that enables and verifies them; fail readiness if a tenant requires them and they are off | High | Open |
 | No HSM/KMS; CA and TSA are local and not accredited; LT/OCSP off; `FIRMA_PERSONAL_REQUIRE_XADES` off, so classified material can be signed with HMAC | signature | Signatures may not hold legal weight with third parties | Pick an ONAC-accredited provider behind `SignerProvider`; enable LT/OCSP and XAdES-only for classified | High | Open |
-| COMPLIANCE WORM retention (about 400 days, irreversible) on documents already past their schedule | storage, archive | Irreversible data decision still open | Product and legal decision before first production tenant | High | Open |
+| COMPLIANCE seal retention (about 400 days, irreversible) on documents already past their schedule | storage, archive | Irreversible data decision still open | Product and legal decision before first production tenant | High | Open |
 | Signature verification gap: `/verify` reads the empty `signatures` table, not `firma`; no screen answers "is this PDF the one that was signed" | document, signature, frontend | Core trust question has no answer in the product | ADR-054: checked against the code, `POST /api/v1/signature/verify` already read `firma`; the wrong-table route was document-service's `/signatures/verify`, now `/signatures/match` (`matched`, `kind=simple_signature_record`). Public verification by code (`GET /api/v1/public/signature/{tenant}/{firma_id}`) and the `/firma/[id]` screen answer the question | High | Closed (ADR-054) |
 | Diverged per-service copies: `core/clearance.py` (7 variants, 110–292 lines), `internal_auth.py`, `database.py`, `health.py`, migrations `runner.py` (9 copies) | All services | Security logic drifting apart is how bypasses appear | Move into `orpycamcp_common` and add a "defined once" guard test per module | High | Open |
 | Very large files: `archive_service.py` 6,921 lines, `transferencia_service.py` 5,680; screens `bandeja` 3,380 and `expedientes/[id]` 3,243 | archive, frontend | Slow reviews, merge conflicts, hard onboarding | Split by subdomain (TRD, disposal, expediente lifecycle; catalog per epic; screen into components) behind current tests | Medium | Open |
@@ -636,7 +635,7 @@ Priority below is a suggested starting point from this review, not a decision; l
 | Export/import are synchronous and in memory (export cap 5,000 radicados; import 20,000 entries / 256 MiB) | document | Large institutions hit 422s | Background job + streaming ZIP | Medium | Open |
 | Signing chains can only be created from the UI on a draft; radicado, expediente and document chains have a proxy no view calls | frontend | Built capability users cannot reach | Add entry points on radicado and expediente screens | Medium | Open |
 | Frontend stack: Svelte 4 (Svelte 5 current), ESLint 8 (EOL), Bulma 0.9, ALTCHA 3.x needed for PBKDF2 v2 | frontend | Upgrade cost grows with the 70k-line UI | Plan a Svelte 5 migration, starting with shared `ui/` components | Medium | Open |
-| Fork rename: about 7,000 `orpycamcp`/`orpyca` occurrences (package, DB, realm, streams, metrics); URNs inside signed/WORM artifacts cannot change; dev credentials still `orpycamcp_dev` | All | Branding confusion; default credentials leak into new environments | Keep internal prefixes; rename only user-visible branding and change all default credentials | Low | Open |
+| Fork rename: about 7,000 `orpycamcp`/`orpyca` occurrences (package, DB, realm, streams, metrics); URNs inside signed/sealed artifacts cannot change; dev credentials still `orpycamcp_dev` | All | Branding confusion; default credentials leak into new environments | Keep internal prefixes; rename only user-visible branding and change all default credentials | Low | Open |
 | Duplicated `oai_service.py` in archive and document; inconsistent event name `documento.contenido_cambiado` | archive, document | Small drift risks | Extract shared OAI helpers; alias the event name | Low | Open |
 | Stale comments and docs: `signing_service.py:144` TODO, archive `main.py:234` "ejecutar no existe", storage veraPDF comment, roadmap "\~14k LOC" | Docs | Misleads planners | Clean up in one docs pass; extend `test_la_documentacion_dice_lo_que_hay.py` | Low | Open |
 | Expediente metadata not editable (`ExpedienteUpdate` forbids extra); metadata without an active template is saved unvalidated | archive, document | Data quality | Allow versioned metadata edits; require a template per document type | Low | Open |
@@ -664,7 +663,7 @@ Start every estimate by naming the owning service and the guard tests the change
 | Expedientes, TRD/TVD, disposal, transfers, physical archive, electronic index | archive-service | `app/services/archive_service.py`, `transferencia_service.py`, `index_service.py` |
 | Routing, inbox, approvals, distribution rules, radicado status | workflow-service | `app/services/workflow_service.py`, `rules_engine.py` |
 | Signatures, seals, timestamps, signature chains | signature-service | `app/services/cadena_service.py`, `app/providers/` |
-| Files, seals, WORM, PDF/A, rendering | storage-service | `storage/services/storage_service.py`, `seal_service.py` |
+| Files, seals, PDF/A, rendering | storage-service | `storage/services/storage_service.py`, `seal_service.py` |
 | Users, roles, permissions, clearance, 2FA, audit | auth-service | `app/services/` + permission seed migrations |
 | Institutions, dependencias, catalogs, holidays, parameters, PINAR | tenant-service | `app/routers/`, `core/calendar.py` |
 | Email and webhooks | notification-service | `services/event_consumer.py`, `webhook_service.py` |
@@ -712,6 +711,6 @@ Start every estimate by naming the owning service and the guard tests the change
 ### Estimating tips
 
 - Changes in archive-service and the `bandeja` and `expedientes/[id]` screens cost more: the files are large and heavily tested, so budget for test updates.
-- Anything touching signatures, WORM or disposal is irreversible in production; plan a staging run against RustFS with Object Lock before merging.
+- Anything touching signatures, seals or disposal is irreversible in production; plan a staging run against an S3 store with Object Lock before merging.
 - Features that "exist" may be switched off by default (see the Features catalog); enabling one in production usually needs config, secrets and a verification run rather than code.
 - Run the full suite locally and in Docker before each commit until CI gates on it: unit tests per service, `RUN_INTEGRATION=1` integration tests, `shared/tests`, and the frontend's `vitest run`.

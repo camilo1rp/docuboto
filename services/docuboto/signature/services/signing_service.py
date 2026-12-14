@@ -215,7 +215,7 @@ async def sign_payload(
     except SelloInstitucionalVencidoError as exc:
         # ARC-M2: el sello institucional caducó; ANTES de firmar nada. Fallo de
         # infraestructura (el tenant debe renovar su sello), no del cliente: el llamador
-        # best-effort deja el índice 'pendiente_firma' y no se archiva (WORM) algo
+        # best-effort deja el índice 'pendiente_firma' y no se sella algo
         # que nace inverificable.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

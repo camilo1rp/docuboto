@@ -45,7 +45,7 @@ _SELLO_COLS_S = ", ".join(f"s.{c.strip()}" for c in _SELLO_COLS.split(","))
 _VENCE_AT_S = "LEAST(s.tsa_cert_not_after, COALESCE(s.tsa_cadena_not_after, s.tsa_cert_not_after))"
 
 #: Situaciones que la consulta de administración sabe distinguir (``GET /admin/sellos-archivo``).
-SITUACIONES_SELLO = ("por_vencer", "vencido", "sin_revocacion", "pendiente_worm", "rechazado")
+SITUACIONES_SELLO = ("por_vencer", "vencido", "sin_revocacion", "pendiente_sello", "rechazado")
 
 
 class FirmaRepository:
@@ -357,8 +357,8 @@ class FirmaRepository:
         """Firmas cuyo ÚLTIMO sello vigente tiene el certificado de su TSA —o el de la CA de esa TSA, lo
         primero que caduque (``vence_at``, C-6)— a punto de caducar.
 
-        Una firma con un eslabón ``pendiente_worm`` NO sale aquí: ya tiene una renovación en
-        curso y lo que falta es el paso de storage (:meth:`renovaciones_pendientes_worm`)."""
+        Una firma con un eslabón ``pendiente_sello`` NO sale aquí: ya tiene una renovación en
+        curso y lo que falta es el paso de storage (:meth:`renovaciones_pendientes_sello`)."""
         return list(
             await self._conn.fetch(
                 f"""SELECT t.*, f.certificado_fingerprint, f.tsa_cert_fingerprint AS firma_tsa_fp,
@@ -376,22 +376,22 @@ class FirmaRepository:
                        AND t.vence_at < now() + make_interval(days => $1)
                        AND NOT EXISTS (
                              SELECT 1 FROM firma_sello_archivo p
-                              WHERE p.firma_id = t.firma_id AND p.estado = 'pendiente_worm')
+                              WHERE p.firma_id = t.firma_id AND p.estado = 'pendiente_sello')
                      ORDER BY t.vence_at""",
                 margen_dias,
             )
         )
 
-    async def renovaciones_pendientes_worm(self) -> list[asyncpg.Record]:
-        """Eslabones ya subidos a storage cuya herencia WORM aún no se registró, con la clave del
-        eslabón ANTERIOR (lo que storage necesita para heredar la política)."""
+    async def renovaciones_pendientes_sello(self) -> list[asyncpg.Record]:
+        """Eslabones ya subidos a storage cuyo sello aún no se pidió, con la clave del eslabón
+        ANTERIOR (lo que storage necesita para heredar la retención y el expediente de sus sellos)."""
         return list(
             await self._conn.fetch(
                 f"""SELECT {_SELLO_COLS_S}, a.xml_file_id AS xml_file_id_anterior
                       FROM firma_sello_archivo s
                       JOIN firma_sello_archivo a
                         ON a.firma_id = s.firma_id AND a.ordinal = s.ordinal - 1
-                     WHERE s.estado = 'pendiente_worm'
+                     WHERE s.estado = 'pendiente_sello'
                      ORDER BY s.created_at"""
             )
         )
@@ -431,8 +431,8 @@ class FirmaRepository:
 
     async def artefactos_vigentes(self, firma_ids: list[uuid.UUID]) -> list[asyncpg.Record]:
         """El XML vigente de cada firma pedida (vista ``firma_artefacto_vigente``), en lote. Solo las
-        que existen: una firma sin fila no aparece. Un eslabón ``pendiente_worm`` NO cuenta como
-        vigente (la vista lo excluye): aún no hereda la política WORM y storage no lo reempaquetaría."""
+        que existen: una firma sin fila no aparece. Un eslabón ``pendiente_sello`` NO cuenta como
+        vigente (la vista lo excluye): su sello aún no se pidió y no hereda la retención del anterior."""
         return list(
             await self._conn.fetch(
                 "SELECT firma_id, xml_file_id, xml_sha256, ordinal FROM firma_artefacto_vigente"
@@ -463,7 +463,7 @@ class FirmaRepository:
                          CASE WHEN u.estado = 'vigente' AND u.vence_at >= now()
                                    AND u.vence_at < now() + make_interval(days => $1)
                               THEN 'por_vencer' END,
-                         CASE WHEN u.estado = 'pendiente_worm' THEN 'pendiente_worm' END,
+                         CASE WHEN u.estado = 'pendiente_sello' THEN 'pendiente_sello' END,
                          CASE WHEN u.tsa_revocacion_fuente IN ('ninguna', 'autofirmada')
                                    OR u.ultimo_aviso IN ('sin_revocacion_tsa', 'tsa_revocada')
                               THEN 'sin_revocacion' END,

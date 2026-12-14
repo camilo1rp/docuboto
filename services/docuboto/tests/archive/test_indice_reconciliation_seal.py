@@ -232,8 +232,14 @@ def _pool_con(slugs: list[str]) -> MagicMock:
 @pytest.mark.asyncio
 async def test_run_once_seal_renovacion_renews_only_ct_series_seals() -> None:
     exp_ct, exp_e = uuid.uuid4(), uuid.uuid4()
-    sello_ct = {"id": uuid.uuid4(), "owner_id": str(exp_ct), "retain_until": None}
-    sello_e = {"id": uuid.uuid4(), "owner_id": str(exp_e), "retain_until": None}
+    # Cualquier sello con expediente: el cierre, el acta de su transferencia, una
+    # renovación LTA. El filtro es la serie del expediente, no el evento.
+    sello_ct = {"id": uuid.uuid4(), "event": "expediente_closed", "owner_type": "expediente",
+                "owner_id": str(exp_ct), "expediente_id": str(exp_ct), "retain_until": None}
+    sello_acta_ct = {"id": uuid.uuid4(), "event": "transfer_received", "owner_type": "transferencia",
+                     "owner_id": str(uuid.uuid4()), "expediente_id": str(exp_ct), "retain_until": None}
+    sello_e = {"id": uuid.uuid4(), "event": "expediente_closed", "owner_type": "expediente",
+               "owner_id": str(exp_e), "expediente_id": str(exp_e), "retain_until": None}
     conn_a = _mock_conn()
     # `IndexRepository.ct_expedientes`: solo el primero es de serie CT.
     conn_a.fetch.return_value = [{"id": str(exp_ct)}]
@@ -246,7 +252,8 @@ async def test_run_once_seal_renovacion_renews_only_ct_series_seals() -> None:
         patch("archive.jobs.indice_reconciliation.get_pool", return_value=_pool_con(["tenant-a"])),
         patch("archive.jobs.indice_reconciliation.acquire_tenant", fake_acquire_tenant),
         patch(
-            "storage.api.list_seals_expiring", new=AsyncMock(return_value=[sello_ct, sello_e])
+            "storage.api.list_seals_expiring",
+            new=AsyncMock(return_value=[sello_ct, sello_acta_ct, sello_e]),
         ) as expiring,
         patch(
             "archive.jobs.indice_reconciliation.IndexService.renovar_sello",
@@ -255,11 +262,14 @@ async def test_run_once_seal_renovacion_renews_only_ct_series_seals() -> None:
     ):
         summary = await indice_reconciliation.run_once_seal_renovacion()
 
-    assert summary == {"vistos": 1, "renovados": 1, "fallidos": 0}
-    renovar.assert_awaited_once_with(sello_ct["id"], exp_ct)
+    assert summary == {"vistos": 2, "renovados": 2, "fallidos": 0}
+    assert [c.args for c in renovar.await_args_list] == [
+        (sello_ct["id"], exp_ct),
+        (sello_acta_ct["id"], exp_ct),
+    ]
     kw = expiring.await_args.kwargs
-    assert kw["owner_type"] == "expediente"
-    assert kw["within_days"] == indice_reconciliation.settings.worm_renovacion_ventana_dias
+    assert "owner_type" not in kw
+    assert kw["within_days"] == indice_reconciliation.settings.seal_renewal_window_days
     # El filtro CT se pide con los códigos de conservación total y los dueños listados.
     args = conn_a.fetch.await_args.args
     assert set(args[1]) == {str(exp_ct), str(exp_e)}
@@ -290,8 +300,10 @@ async def test_run_once_seal_renovacion_without_expiring_seals_does_not_open_the
 async def test_run_once_seal_renovacion_isolates_failures_per_seal_and_per_tenant() -> None:
     exp_boom, exp_ok = uuid.uuid4(), uuid.uuid4()
     sellos = [
-        {"id": uuid.uuid4(), "owner_id": str(exp_boom), "retain_until": None},
-        {"id": uuid.uuid4(), "owner_id": str(exp_ok), "retain_until": None},
+        {"id": uuid.uuid4(), "event": "expediente_closed", "expediente_id": str(exp_boom),
+         "retain_until": None},
+        {"id": uuid.uuid4(), "event": "transfer_signature", "expediente_id": str(exp_ok),
+         "retain_until": None},
     ]
     conn_a = _mock_conn()
     conn_a.fetch.return_value = [{"id": str(exp_boom)}, {"id": str(exp_ok)}]

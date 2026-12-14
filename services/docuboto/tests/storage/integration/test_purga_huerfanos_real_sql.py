@@ -208,20 +208,27 @@ async def test_un_anexo_de_cualquier_radicado_lo_conserva(ctx) -> None:
 
 
 @pytest.mark.asyncio
-async def test_un_objeto_bajo_worm_no_se_toca(ctx) -> None:
+async def test_un_objeto_sellado_no_se_toca(ctx) -> None:
+    """Un archivo que es objeto de un sello (aunque siga pendiente) es `protegido_sello`."""
     slug, conn = ctx
     fid = await _archivo(conn, slug)
     sha = await _sha(conn, fid)
     _envejecer_blob(sha, slug)
+    seal_id = await conn.fetchval(
+        "INSERT INTO seal (event, owner_type, owner_id, expediente_id, retain_until, retention_mode) "
+        "VALUES ('expediente_closed', 'expediente', 'E-1', 'E-1', now() + interval '5 years', "
+        "'COMPLIANCE') RETURNING id"
+    )
     await conn.execute(
-        "INSERT INTO preservacion_worm_objeto (expediente_id, tipo, bucket, object_key, sha256, "
-        "retain_until, retention_mode, file_id) VALUES ('E-1', 'indice', 'b', 'k', $1, "
-        "now() + interval '5 years', 'COMPLIANCE', $2)",
-        "a" * 64,
+        "INSERT INTO seal_object (seal_id, file_id, sha256, role, name, size) "
+        "VALUES ($1, $2, $3, 'index', 'indice.xml', 1)",
+        seal_id,
         fid,
+        sha,
     )
     r = await _purgar(conn, slug, fid)
-    assert r.resultado == "protegido_worm"
+    assert r.resultado == "protegido_sello"
+    assert "seal_object" in (r.detalle or "")
     assert await _existe(conn, fid)
     assert _blob_existe(sha, slug)
 

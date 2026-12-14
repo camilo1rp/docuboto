@@ -800,7 +800,7 @@ async def test_sign_xml_xades_fingerprint_mismatch(signature_env) -> None:
 async def test_sign_xml_xades_expired_cert_detected(signature_env) -> None:
     """ARC-M2: un sello caducado NO firma (503 `sello_institucional_vencido`).
 
-    Antes se firmaba, se archivaba (WORM) y solo `/verify` lo rechazaba después: el sistema
+    Antes se firmaba, se sellaba y solo `/verify` lo rechazaba después: el sistema
     emitía firmas que nacían inverificables. La vigencia se exige ANTES de producir nada.
     """
     client, conn, table, uploads, install_seal, install_tsa_seal = signature_env

@@ -11,15 +11,17 @@
 
 `infra/restore.sh` reponía la retención de cada objeto y escribía el mapa
 `version_id viejo -> nuevo` en un fichero del host: ni asiento en `audit_log` ni
-actualización de `preservacion_worm_objeto.version_id`, que tras restaurar apuntaba
-a versiones que ya no existían (ADR-027 exige el acta; Ley 594 art. 4, trazabilidad;
+actualización del `version_id` guardado en la BD, que tras restaurar apuntaba a
+versiones que ya no existían (ADR-027 exige el acta; Ley 594 art. 4, trazabilidad;
 PREMIS, evento de migración/replicación).
 
 Este módulo, en UNA transacción:
 
- 1. actualiza `preservacion_worm_objeto.version_id` (schema `tenant_{slug}` derivado
-    del bucket de preservación `orpycamcp-{slug}-preservation`) desde el mapa, solo donde el
-    `version_id` guardado es exactamente el viejo;
+ 1. actualiza `seal_object.version_id` (schema `tenant_{slug}` derivado del bucket
+    sellado `orpycamcp-{slug}-sealed`, cuya clave es el sha256, ADR-050) desde el mapa,
+    solo donde el `version_id` guardado es exactamente el viejo. La réplica `-blobs`
+    no se remapea: es mutable, sin retención que reponer, y la fixity la compara por
+    clave, huella y tamaño, no por versión;
  2. inserta un evento PREMIS `REPLICA` (`detalle.motivo='restauracion'`) por objeto
     remapeado en `preservacion_evento` (si la tabla falta, todo se revierte);
  3. deja el asiento `storage.restauracion` en `public.audit_log` (tenant de sistema)
@@ -63,9 +65,9 @@ except Exception:  # noqa: BLE001
     _audit = None  # type: ignore[assignment]
 
 # El slug capturado se valida con el validador único (`orpycamcp_common.tenant`).
-# Solo los buckets de preservación tienen versiones retenidas que remapear: los
-# objetos protegidos viven ahí (ADR-023); los archivos de trabajo, en disco (ADR-050).
-_BUCKET_RE = re.compile(r"^orpycamcp-([a-z0-9-]+?)-preservation$")
+# Solo el bucket sellado tiene versiones retenidas que remapear (ADR-050 §1): los
+# archivos de trabajo viven en disco y la réplica `-blobs` no guarda retención.
+_BUCKET_RE = re.compile(r"^orpycamcp-([a-z0-9-]+?)-sealed$")
 _ACTOR = "system:ops-restauracion"
 
 
@@ -198,15 +200,16 @@ async def registrar(
                 continue
             schema = tenant_schema(m.group(1))
             # El nombre de schema no admite `$1`: sale de un slug validado por regex.
-            if await conn.fetchval("SELECT to_regclass($1)", f'"{schema}".preservacion_worm_objeto') is None:
+            if await conn.fetchval("SELECT to_regclass($1)", f'"{schema}".seal_object') is None:
                 sin_fila += 1
                 continue
+            # La clave del objeto sellado es su sha256: el mismo blob sellado por dos
+            # hechos es un solo objeto, y todas sus filas se remapean juntas.
             filas = await conn.fetch(
-                f'UPDATE "{schema}".preservacion_worm_objeto SET version_id = $1 '
-                "WHERE bucket = $2 AND object_key = $3 AND version_id = $4 "
-                "RETURNING expediente_id, tipo, sha256",
+                f'UPDATE "{schema}".seal_object SET version_id = $1 '
+                "WHERE sha256 = $2 AND version_id = $3 "
+                "RETURNING seal_id, role, sha256",
                 r.nueva,
-                r.bucket,
                 r.clave,
                 r.vieja,
             )
@@ -226,7 +229,7 @@ async def registrar(
                     f'INSERT INTO "{schema}".preservacion_evento '
                     "(object_ref, tipo, resultado, hash_before, hash_after, detalle, agente) "
                     "VALUES ($1, 'REPLICA', 'ok', $2, NULL, $3::jsonb, $4)",
-                    str(fila["expediente_id"]),
+                    str(fila["seal_id"]),
                     fila["sha256"],
                     json.dumps(
                         {
@@ -237,7 +240,7 @@ async def registrar(
                             "object_key": r.clave,
                             "version_vieja": r.vieja,
                             "version_nueva": r.nueva,
-                            "artefacto": fila["tipo"],
+                            "artefacto": fila["role"],
                             "fixity": "no_verificada",
                         }
                     ),
@@ -252,8 +255,8 @@ async def registrar(
             "asientos_perdidos": sum(int(v["asientos_perdidos"]) for v in ventanas),  # type: ignore[call-overload]
             "mapa_sha256": hashlib.sha256(mapa_texto.encode("utf-8")).hexdigest(),
             "objetos_en_mapa": len(remapeos),
-            "filas_worm_actualizadas": sum(actualizadas.values()),
-            "sin_fila_worm": sin_fila,
+            "filas_selladas_actualizadas": sum(actualizadas.values()),
+            "sin_fila_sellada": sin_fila,
             "eventos_premis": eventos,
             "previas_compliance_no_restauradas": previas_no_restauradas,
         }

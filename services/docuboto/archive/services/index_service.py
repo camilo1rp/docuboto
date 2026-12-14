@@ -43,16 +43,13 @@ from orpycamcp_common import audit
 from orpycamcp_common.rbac import CLEARANCE_SIN_RESTRICCION
 
 from archive.core.constants import SYSTEM_RECONCILER_ID
-from archive.core.disposition import CT_DISPOSITION_CODES
 from archive.models.archive import Expediente
 from archive.repositories.archive_repository import ArchiveRepository
 from archive.repositories.index_repository import IndexRepository
-from archive.repositories.transferencia_repository import TransferenciaRepository
 from archive.schemas.archive import (
     IndiceFixityResult,
     IndiceItemResponse,
     IndicePendienteFirma,
-    IndicePendienteRenovacion,
     IndiceResponse,
     IndiceVerifyDoc,
     IndiceVerifyFirma,
@@ -72,7 +69,7 @@ from archive.services.index_builder import (
     xml_sha256,
 )
 from archive.services.index_xsd import MOTIVO_XSD_INVALIDO, validar_indice_xml
-from archive.services.retention_math import RetencionDiferida, base_worm, total_trd_years
+from archive.services.retention_math import RetencionDiferida, base_retencion, total_trd_years
 from docuboto.config import archive as settings
 from docuboto.core.local_time import local_today
 
@@ -86,31 +83,6 @@ _SERVICE = "archive-service"
 # ADR-019/D-03) — 'system' (jobs/regeneraciones internas) queda excluido: no
 # ensucia la pista de acceso ni amplifica escrituras (E15 perfil v4, R3-a).
 _CANALES_AUDITABLES = frozenset({"api", "ui"})
-
-
-_TIPO_FIRMA_PERSONAL: dict[str, Literal["acta_firma_elabora", "acta_firma_entrega", "acta_firma_recibe"]] = {
-    "elabora": "acta_firma_elabora",
-    "entrega": "acta_firma_entrega",
-    "recibe": "acta_firma_recibe",
-}
-
-
-_PREFIJO_ARTEFACTO = {"personal": "personal_", "sobre": "sobre_"}
-
-# Constancia de «firma inobtenible» (AREA-07-10): `(artefacto, rol)` -> `tipo` en storage.
-_TIPO_FIRMA_EXCEPCION: dict[tuple[str, str], str] = {
-    (artefacto, rol): f"acta_firma_excepcion_{_PREFIJO_ARTEFACTO.get(artefacto, '')}{rol}"
-    for artefacto in ("sello", "personal", "sobre")
-    for rol in ("elabora", "entrega", "recibe")
-}
-
-
-# Revocación de la constancia (FIRMA-2): `(artefacto, rol)` -> `tipo` en storage (migración 020).
-_TIPO_FIRMA_REVOCACION: dict[tuple[str, str], str] = {
-    (artefacto, rol): f"acta_firma_revocacion_{_PREFIJO_ARTEFACTO.get(artefacto, '')}{rol}"
-    for artefacto in ("sello", "personal", "sobre")
-    for rol in ("elabora", "entrega", "recibe")
-}
 
 
 class IndexService:
@@ -590,7 +562,7 @@ class IndexService:
             )
             return None
         # AREA-07-01: el XML se valida contra su XSD ANTES de pedir el sello. Sellar
-        # (XAdES-T) y proteger (WORM) un índice que su propio contrato rechaza es
+        # (XAdES-T) y sellar un índice que su propio contrato rechaza es
         # irreversible; aquí se degrada a pendiente con motivo y asiento, sin firmar.
         error_xsd = validar_indice_xml(current["xml"])
         if error_xsd is not None:
@@ -936,113 +908,6 @@ class IndexService:
         ]
         return items, total
 
-    async def list_pendientes_renovacion(
-        self, *, page: int, size: int, user_id: uuid.UUID | None
-    ) -> tuple[list[IndicePendienteRenovacion], int]:
-        """Visibilidad operacional de artefactos WORM de series CT cuya
-        renovación de retención está AGOTADA o EN RIESGO de vencer sin
-        renovar (E10 debt, `GET /expedientes/indices/pendientes-renovacion`)
-        -- gemela de `list_pendientes_firma` para el eje de RENOVACIÓN en vez
-        del de SELLADO: complementa al job de reconciliación
-        (`run_once_worm_renovacion`, `app/jobs/indice_reconciliation.py`) con
-        visibilidad directa, incluidos los `worm_renovacion_agotado=TRUE` que
-        requieren intervención manual URGENTE (un lock COMPLIANCE de
-        conservación PERMANENTE a punto de expirar).
-
-        No-read-up (RF-SEG-08): resuelve el clearance real del llamante y lo
-        pasa a cada consulta -- mismo criterio que `list_pendientes_firma`.
-
-        UN endpoint combinado (`tipo` distingue el acta y cada firma personal,
-        ver `IndicePendienteRenovacion`): el volumen esperado por tenant es
-        pequeño (solo artefactos CT en riesgo), así que se combinan y paginan en
-        MEMORIA. El índice ya no figura: se sella con el cierre (ADR-050)."""
-        clearance = await self._archive.caller_clearance(user_id)
-        ct_codes = list(CT_DISPOSITION_CODES)
-        ventana_dias = settings.worm_renovacion_ventana_dias
-
-        acta_rows = await TransferenciaRepository(
-            self._conn, self._tenant_slug
-        ).list_worm_renovacion_visibilidad(
-            max_clearance=clearance, ct_codes=ct_codes, ventana_dias=ventana_dias
-        )
-        firma_personal_rows = await TransferenciaRepository(
-            self._conn, self._tenant_slug
-        ).list_firma_personal_renovacion_visibilidad(
-            max_clearance=clearance, ct_codes=ct_codes, ventana_dias=ventana_dias
-        )
-        firma_excepcion_rows = await TransferenciaRepository(
-            self._conn, self._tenant_slug
-        ).list_firma_excepcion_renovacion_visibilidad(
-            max_clearance=clearance, ct_codes=ct_codes, ventana_dias=ventana_dias
-        )
-        firma_revocacion_rows = await TransferenciaRepository(
-            self._conn, self._tenant_slug
-        ).list_firma_excepcion_renovacion_visibilidad(
-            max_clearance=clearance, ct_codes=ct_codes, ventana_dias=ventana_dias, acto="revocacion"
-        )
-        # El índice y sus anexos ya no son objetos WORM: son un sello (ADR-050), y su
-        # renovación la hace `run_once_seal_renovacion` sobre el sello.
-        items = [
-            IndicePendienteRenovacion(
-                expediente_id=r["expediente_id"],
-                expediente_code=r["expediente_code"],
-                tipo="acta_transferencia",
-                worm_retain_until=r["worm_retain_until"],
-                worm_renovacion_intentos=r["worm_renovacion_intentos"],
-                worm_renovacion_agotado=r["worm_renovacion_agotado"],
-                worm_renovacion_ultimo_error=r["worm_renovacion_ultimo_error"],
-            )
-            for r in acta_rows
-        ] + [
-            IndicePendienteRenovacion(
-                expediente_id=r["expediente_id"],
-                expediente_code=r["expediente_code"],
-                tipo=_TIPO_FIRMA_PERSONAL[r["rol"]],
-                worm_retain_until=r["worm_retain_until"],
-                worm_renovacion_intentos=r["worm_renovacion_intentos"],
-                worm_renovacion_agotado=r["worm_renovacion_agotado"],
-                worm_renovacion_ultimo_error=r["worm_renovacion_ultimo_error"],
-            )
-            for r in firma_personal_rows
-        ] + [
-            IndicePendienteRenovacion(
-                expediente_id=r["expediente_id"],
-                expediente_code=r["expediente_code"],
-                tipo=_TIPO_FIRMA_EXCEPCION[(r["artefacto"], r["rol"])],
-                worm_retain_until=r["worm_retain_until"],
-                worm_renovacion_intentos=r["worm_renovacion_intentos"],
-                worm_renovacion_agotado=r["worm_renovacion_agotado"],
-                worm_renovacion_ultimo_error=r["worm_renovacion_ultimo_error"],
-            )
-            for r in firma_excepcion_rows
-        ] + [
-            IndicePendienteRenovacion(
-                expediente_id=r["expediente_id"],
-                expediente_code=r["expediente_code"],
-                tipo=_TIPO_FIRMA_REVOCACION[(r["artefacto"], r["rol"])],
-                worm_retain_until=r["worm_retain_until"],
-                worm_renovacion_intentos=r["worm_renovacion_intentos"],
-                worm_renovacion_agotado=r["worm_renovacion_agotado"],
-                worm_renovacion_ultimo_error=r["worm_renovacion_ultimo_error"],
-            )
-            for r in firma_revocacion_rows
-        ]
-        # Más urgente primero: agotado antes que en-riesgo, y dentro de cada
-        # grupo, el vencimiento más próximo primero. `datetime.max` (UTC) para
-        # el `None` teórico (`worm_retain_until` no debería ser NULL aquí --
-        # ambas consultas ya filtran `worm_retain_until IS NOT NULL` salvo la
-        # rama `agotado=TRUE`, que sí podría cargar un NULL legado) evita que
-        # ese caso se cuele al frente del orden.
-        items.sort(
-            key=lambda it: (
-                not it.worm_renovacion_agotado,
-                it.worm_retain_until or datetime.max.replace(tzinfo=UTC),
-            )
-        )
-        total = len(items)
-        start = (page - 1) * size
-        return items[start : start + size], total
-
     def _fixity_from_row(self, exp: Expediente, row, items) -> IndiceFixityResult:
         """Comparación de huellas pura-BD sobre un `row`/`items` YA obtenidos
         (E12 H-G). Núcleo compartido por `fixity()` (autocontenido, una
@@ -1280,13 +1145,13 @@ class IndexService:
             for r in rows
         ], total
 
-    # -- E10 Inc.1: cableado WORM/Object-Lock del índice ----------------
+    # -- ADR-050: el sello del cierre (índice firmado y anexos) ----------
 
-    async def _resolve_worm_retention(
+    async def _resolve_seal_retention(
         self, expediente_id: uuid.UUID
     ) -> tuple[int, date] | RetencionDiferida | None:
         """Deriva ``(retencion_anios_total, fecha_inicio=fecha_cierre)`` de la
-        TRD del expediente para el cableado WORM (E10 Inc.1, AGN 001/2024
+        TRD del expediente para el sello del cierre (ADR-050, AGN 001/2024
         Art. 4.3.2.6) — ``retencion_anios_total`` es la suma de las DOS fases
         (`archivo_gestion_years` + `archivo_central_years`), mismo cálculo
         que `ArchiveService.compute_retention` (que reporta cada fase por
@@ -1320,12 +1185,12 @@ class IndexService:
         total = total_trd_years(serie.archivo_gestion_years, serie.archivo_central_years)
         if total is None:
             return None
-        inicio = base_worm(
+        inicio = base_retencion(
             origen=exp.origen,
             closed_at=exp.closed_at,
             fecha_extrema_final=exp.fecha_extrema_final,
             total_years=total,
-            margen_dias=settings.worm_piso_margen_dias,
+            margen_dias=settings.seal_floor_margin_days,
         )
         if inicio is None:
             return None
@@ -1339,7 +1204,7 @@ class IndexService:
 
     async def _resolve_ct_retencion_anios(self, expediente_id: uuid.UUID) -> int | None:
         """Total TRD (ambas fases) del expediente -- versión de RENOVACIÓN
-        (E10 debt) de `_resolve_worm_retention`: la ventana rodante de
+        (E10 debt) de `_resolve_seal_retention`: la ventana rodante de
         renovación siempre usa `fecha_inicio=hoy` (no `closed_at`), así que
         este helper SOLO necesita el total y no exige `exp.closed_at`
         (aunque en la práctica siempre está poblado -- solo se sella tras el cierre).
@@ -1453,7 +1318,7 @@ class IndexService:
             from archive.services.valoracion_service import ValoracionHoldError
 
             try:
-                retention = await self._resolve_worm_retention(expediente_id)
+                retention = await self._resolve_seal_retention(expediente_id)
             except ValoracionHoldError:
                 logger.warning(
                     "Sello del cierre: no se pudo fijar el hold de valoración (expediente_id=%s)",

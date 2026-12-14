@@ -13,7 +13,7 @@ ADR-043, enmienda de ADR-026 D4.4).
 Flujo:
 
 1. Al sellar el contenido (índice y anexos, ADR-050) de un fondo cuyo calendario ya venció,
-   `retention_math.base_worm` devuelve `RetencionDiferida`. `resolver_diferida` ASEGURA PRIMERO el
+   `retention_math.base_retencion` devuelve `RetencionDiferida`. `resolver_diferida` ASEGURA PRIMERO el
    hold `valoracion_pendiente` en storage y lo amarra a la versión de TVD
    (`expediente_valoracion_hold`); solo DESPUÉS el llamador protege con `retencion_diferida`.
    Orden conservador: si el hold falla no hay objeto sin protección, hay objeto sin crear.
@@ -338,7 +338,7 @@ class ValoracionService:
                     return await self._fallo(fila, "trd_sin_retencion")
                 # PRIMERO la retención, DESPUÉS el levantamiento: invertir el orden y fallar el
                 # segundo paso dejaría el contenido sin ninguna protección.
-                # storage fija la fecha en los objetos WORM y en los sellos diferidos.
+                # storage fija la fecha en los sellos diferidos del expediente.
                 await storage_api.set_deferred_retention(
                     tenant_slug=self._tenant_slug,
                     expediente_id=str(expediente_id),

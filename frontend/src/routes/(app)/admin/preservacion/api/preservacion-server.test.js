@@ -17,7 +17,6 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { GET as getPlan, PUT as putPlan } from "./plan/+server.js";
 import { GET as getVersions } from "./plan/versions/+server.js";
 import { GET as getPendientesFirma } from "./indices/pendientes-firma/+server.js";
-import { GET as getPendientesRenovacion } from "./indices/pendientes-renovacion/+server.js";
 import { POST as postFirmar } from "./indices/[expedienteId]/firmar/+server.js";
 
 const SESSION_LOCALS = {
@@ -151,16 +150,6 @@ describe("GET /admin/preservacion/api/indices/pendientes-firma", () => {
     );
     const res = await getPendientesFirma({ locals: SESSION_LOCALS, url: new URL("http://x/") });
     expect(res.headers.get("X-Total-Count")).toBe("5");
-  });
-});
-
-describe("GET /admin/preservacion/api/indices/pendientes-renovacion", () => {
-  it("401 sin sesión", async () => {
-    globalThis.fetch = vi.fn(() => {
-      throw new Error("fetch no debió invocarse sin sesión");
-    });
-    const res = await getPendientesRenovacion({ locals: {}, url: new URL("http://x/") });
-    expect(res.status).toBe(401);
   });
 });
 

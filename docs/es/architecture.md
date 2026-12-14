@@ -30,7 +30,7 @@ graph TB
 
     subgraph infra["Infraestructura"]
         PG[("PostgreSQL 15")]
-        MINIO[("RustFS<br/>Almacén de objetos S3")]
+        MINIO[("Nube S3 de la entidad<br/>réplica y sellos (RustFS en dev)")]
         MAIL["Mailpit<br/>(solo dev)"]
     end
 
@@ -45,11 +45,12 @@ graph TB
 ```
 
 El objetivo de ADR-047 son cuatro contenedores (`app`, `postgres`, `edge`, `frontend`).
-**Todavía no se alcanza**: Keycloak ya salió ([ADR-048](adr/ADR-048-identidad-emitida-por-docuboto.md):
-la identidad la emite la app) y Redis también ([ADR-049](adr/ADR-049-eventos-en-postgresql-sin-redis.md):
-los eventos viven en PostgreSQL), pero el almacén de objetos sigue en los manifiestos. Desde el
-primer PR de [ADR-050](adr/ADR-050-bytes-en-disco-y-archivo-sellado.md) los archivos de trabajo
-viven en disco (volumen `app-data`) y el almacén guarda solo la preservación.
+**En producción se alcanza**: Keycloak salió ([ADR-048](adr/ADR-048-identidad-emitida-por-docuboto.md):
+la identidad la emite la app), Redis también ([ADR-049](adr/ADR-049-eventos-en-postgresql-sin-redis.md):
+los eventos viven en PostgreSQL) y el almacén de objetos local con
+[ADR-050](adr/ADR-050-bytes-en-disco-y-archivo-sellado.md): los archivos de trabajo viven en disco
+(volumen `app-data`), y la réplica y el archivo sellado van a la nube S3 de la entidad. RustFS
+queda solo en desarrollo y CI.
 
 Docuboto no llama a ningún modelo de lenguaje
 ([ADR-046](adr/ADR-046-conocimiento-sin-modelos.md)) y **no es un servidor de herramientas
@@ -90,7 +91,7 @@ Los nueve paquetes viven al lado (`services/docuboto/<paquete>/`), con sus prueb
 | `migrate-docuboto` | — | — | Aplica la cadena de migraciones (ADR-053) y termina; `app` lo espera |
 | `frontend` | 3000 | **19300** | SvelteKit SSR — capa de presentación (E22) |
 | PostgreSQL | 5432 | **15432** | Base de datos única, multi-schema |
-| RustFS (`minio`) | 9000 | **19900** | Almacén de objetos S3 (sustituye a MinIO, ADR-027): desde ADR-050 solo preservación; los archivos de trabajo están en el volumen `app-data`. Sin consola web: se inspecciona con `aws-cli` |
+| RustFS (`minio`) | 9000 | **19900** | Solo desarrollo y CI: hace de la nube S3 de la entidad (réplica `-blobs` y archivo sellado `-sealed`, ADR-050); los archivos de trabajo están en el volumen `app-data`. Sin consola web: se inspecciona con `aws-cli` |
 | Mailpit | 1025 (SMTP) / 8025 (web) | 1025 / 8025 | Captura de correos en desarrollo (perfil `dev`) |
 | `edge` | 80 / 443 | 80 / 443 | Solo producción: nginx con TLS, límite de tasa por IP y proxy a `app` y `frontend` |
 
@@ -102,7 +103,7 @@ Los nueve paquetes viven al lado (`services/docuboto/<paquete>/`), con sus prueb
 | `tenant` | Configuración de la entidad de la instalación, dependencias, catálogos, PINAR |
 | `document` | Radicación E/S/I, anexos, respuestas, anulación, import/export, ingesta IMAP, OAI-PMH/CMIS |
 | `archive` | Expedientes, TRD/CCD, índice electrónico, archivo físico, transferencias, eliminación |
-| `storage` | Subida y lectura de archivos en disco, direccionados por contenido (`storage/core/blobs.py`, ADR-050); preservación (WORM/Object-Lock) en el almacén de objetos |
+| `storage` | Subida y lectura de archivos en disco, direccionados por contenido (`storage/core/blobs.py`, ADR-050); réplica y sellado (Object Lock y manifiesto firmado) en la nube S3 de la entidad |
 | `workflow` | Flujos de distribución, vistos buenos, reglas, dead-letter |
 | `notification` | Correo/alertas, webhooks salientes, dead-letter |
 | `signature` | Firma electrónica XAdES-B/T/LT/LTA verificable por terceros (ADR-034): personal, sello institucional del índice/acta y renovación del sello de archivo LTA |
@@ -168,7 +169,7 @@ La entidad se da de alta con `scripts/init-tenant.sh`; no hay ruta HTTP para ell
 | Router | Qué gestiona |
 |---|---|
 | `storage` | `POST /upload` (lo usa el frontend); la lectura de bytes es `storage/api.py`, sin ruta |
-| `preservacion` | WORM/Object-Lock, empaquetado AIP BagIt/PREMIS |
+| `preservacion` | Estado de la instancia, plan y eventos PREMIS, migración de formato |
 
 ### `workflow`
 | Router | Qué gestiona |
@@ -277,8 +278,8 @@ Una instalación sirve a **una entidad** (ADR-047 §3), y esa entidad conserva s
 `search_path` de la conexión asyncpg según el `tenant_slug` del JWT — nunca se recibe el tenant
 desde el body ni desde un header manipulable por el cliente. `public.tenants` es la fila de
 configuración de la entidad, sin estados de ciclo de vida. Los archivos viven en un
-árbol por entidad, `{DATA_DIR}/{slug}/{aa}/{sha256}` (ADR-050); la preservación usa buckets
-prefijados por entidad (`orpycamcp-{slug}-preservation`).
+árbol por entidad, `{DATA_DIR}/{slug}/{aa}/{sha256}` (ADR-050); la réplica y el archivo sellado
+usan buckets prefijados por entidad (`orpycamcp-{slug}-blobs` y `orpycamcp-{slug}-sealed`).
 
 ## Flujo de autenticación
 

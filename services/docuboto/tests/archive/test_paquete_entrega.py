@@ -13,7 +13,8 @@
 Cada prueba apunta a una mutación concreta:
 
 * asentar tras servir — mover los asientos fuera de la tx / después de empaquetar.
-* quitar el 409 — `componentes_sin_object_lock` (o descargar antes de comprobar el lock).
+* quitar el 409 — `componentes_sin_object_lock` (o descargar antes de comprobar que cada
+  componente es objeto de un sello ya `sealed`, ADR-050).
 * servir una primaria o no recibida — quitar `paquete_solo_secundaria_recibida`.
 * no-read-up — quitar el 404 neutro del expediente (o su `max_clearance`).
 * sobre «presente» por defecto — la nota debe decir `ausente` para v2/legadas.
@@ -58,8 +59,7 @@ class _Tx:
 
 
 def _con_sobre(tid, **kw) -> dict:
-    base = {"sobre_file_id": F_SOBRE, "worm_sobre_protegido": True, "worm_protegido": True}
-    return _excepcion_row(tid, **{**base, **kw})
+    return _excepcion_row(tid, **{"sobre_file_id": F_SOBRE, **kw})
 
 
 def _svc(
@@ -68,7 +68,6 @@ def _svc(
     estado: str = "recibida",
     excepciones: list | None = None,
     visible: bool = True,
-    sello_lock: bool = True,
     personales: list | None = None,
 ):
     eventos: list = []
@@ -87,15 +86,10 @@ def _svc(
             "indice_version": 1,
         }
     )
-    repo.get_acta_firma_worm = AsyncMock(
-        return_value={
-            "estado": "firmado",
-            "firmado_file_id": F_ACTA,
-            "worm_protegido_at": NOW if sello_lock else None,
-        }
+    repo.get_acta_firma_seal = AsyncMock(
+        return_value={"estado": "firmado", "firmado_file_id": F_ACTA}
     )
     repo.list_acta_firma_personal = AsyncMock(return_value=personales or [])
-    repo.get_firma_personal_worm = AsyncMock(return_value={"worm_protegido_at": NOW})
     repo.list_acta_firma_excepciones = AsyncMock(return_value=excepciones or [])
     svc._repo = repo
     svc._index_repo = MagicMock()
@@ -147,9 +141,11 @@ def _externos(
     contenidos: dict | None = None,
     capturas: dict | None = None,
     sellos: list | Exception | None = None,
+    sin_sellar: set | None = None,
 ):
     """`contenidos` cambia lo que ENTREGA el almacén (por file_id); `capturas` cambia la huella que
-    el almacén registró al subir (por file_id; `None` = sin huella). Sin cambios coinciden."""
+    el almacén registró al subir (por file_id; `None` = sin huella). Sin cambios coinciden.
+    `sin_sellar`: file_ids que NO son objeto de un sello `sealed` (por defecto, todos lo son)."""
     contenidos = contenidos or {}
 
     def _original(fid: str) -> bytes:
@@ -178,6 +174,12 @@ def _externos(
             raise sellos
         return [SELLO] if sellos is None else sellos
 
+    async def _sealed_files(*, tenant_slug, file_ids, include_pending=False):
+        # un sello `pending` aún no está bajo Object Lock: el paquete nunca lo pide
+        assert include_pending is False
+        eventos.append(("sealed_files", sorted(str(f) for f in file_ids)))
+        return {f for f in file_ids if f not in (sin_sellar or set())}
+
     dl = AsyncMock(side_effect=_dl)
     return (
         patch("storage.api.read_signed_bytes", new=dl),
@@ -185,6 +187,7 @@ def _externos(
             patch("archive.services.transferencia_service.audit.append", new=AsyncMock(side_effect=_audit)),
             patch("storage.api.get_file_hashes", new=AsyncMock(side_effect=_hashes)),
             patch("storage.api.get_seals", new=AsyncMock(side_effect=_get_seals)),
+            patch("storage.api.sealed_files", new=AsyncMock(side_effect=_sealed_files)),
         ),
         dl,
     )
@@ -216,9 +219,7 @@ async def test_el_paquete_trae_acta_cadena_completa_y_nota_con_huellas() -> None
     svc, tid, eventos, _ = _svc()
     revocada = _revocada(tid, protegida=True)
     revocada.update(
-        sobre_file_id=F_SOBREC, worm_sobre_protegido=True, worm_protegido=True,
-        revocacion_sobre_file_id=F_SOBRER, revocacion_worm_sobre_protegido=True,
-        rol="recibe", ordinal=1,
+        sobre_file_id=F_SOBREC, revocacion_sobre_file_id=F_SOBRER, rol="recibe", ordinal=1,
     )
     vigente = _con_sobre(tid, rol="recibe", ordinal=2)
     svc._repo.list_acta_firma_excepciones.return_value = [revocada, vigente]
@@ -228,6 +229,12 @@ async def test_el_paquete_trae_acta_cadena_completa_y_nota_con_huellas() -> None
     ficheros = _abrir(paquete)
     paquete.close()
 
+    # la protección de CADA componente se pregunta a storage por sus file_id (un solo viaje)
+    (consulta,) = [e for e in eventos if e[0] == "sealed_files"]
+    assert set(consulta[1]) == {
+        str(F_ACTA), str(F_IDX), str(F_SOBREC), str(F_SOBRER), str(F_SOBRE),
+        str(revocada["firmado_file_id"]), str(revocada["revocacion_firmado_file_id"]),
+    }
     assert tamano > 0
     assert set(ficheros) == {
         "acta/acta-fuid.xml",
@@ -277,7 +284,7 @@ async def test_el_paquete_trae_acta_cadena_completa_y_nota_con_huellas() -> None
 @pytest.mark.asyncio
 async def test_sobre_ausente_se_declara_en_la_nota_y_no_se_inventa() -> None:
     svc, tid, eventos, _ = _svc()
-    legada = _excepcion_row(tid, worm_protegido=True, sobre_file_id=None)
+    legada = _excepcion_row(tid, sobre_file_id=None)
     svc._repo.list_acta_firma_excepciones.return_value = [legada]
     dl, au, _m = _externos(eventos)
     with dl, au:
@@ -331,26 +338,35 @@ async def test_sin_asiento_no_hay_paquete() -> None:
         await svc.paquete_entrega(tid, Actor(id=ADMIN))
 
 
+F_PERS = uuid.uuid5(uuid.NAMESPACE_URL, "f-pers/personal.xml")
+F_OTRO = uuid.uuid5(uuid.NAMESPACE_URL, "f-otro/indice.xml")
+
+
+def _excepciones(s, filas) -> None:
+    s._repo.list_acta_firma_excepciones.return_value = filas
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "mutar",
+    # cada mutación devuelve los file_id que quedan FUERA de un sello `sealed`
     [
-        pytest.param(lambda s, t: setattr(s._repo.get_acta_firma_worm, "return_value",
-                     {"estado": "firmado", "firmado_file_id": "k", "worm_protegido_at": None}),
-                     id="sello-del-acta-sin-lock"),
-        pytest.param(lambda s, t: setattr(s._repo.get_acta_firma_worm, "return_value",
-                     {"estado": "pendiente_firma", "firmado_file_id": None, "worm_protegido_at": None}),
+        pytest.param(lambda s, t: {F_ACTA}, id="sello-del-acta-sin-sello"),
+        pytest.param(lambda s, t: setattr(s._repo.get_acta_firma_seal, "return_value",
+                     {"estado": "pendiente_firma", "firmado_file_id": None}),
                      id="acta-sin-sellar"),
-        pytest.param(lambda s, t: setattr(s._repo.list_acta_firma_excepciones, "return_value",
-                     [_con_sobre(t, worm_protegido=False)]), id="constancia-sin-lock"),
-        pytest.param(lambda s, t: setattr(s._repo.list_acta_firma_excepciones, "return_value",
-                     [_con_sobre(t, worm_sobre_protegido=False)]), id="sobre-sin-lock"),
-        pytest.param(lambda s, t: setattr(s._repo.list_acta_firma_excepciones, "return_value",
-                     [_con_sobre(t, worm_sobre_protegido=None)]), id="sobre-sin-fila-worm"),
-        pytest.param(lambda s, t: setattr(s._repo.list_acta_firma_excepciones, "return_value",
-                     [_revocada(t, protegida=False, worm_protegido=True)]), id="revocacion-sin-lock"),
+        pytest.param(lambda s, t: {_con_sobre(t)["firmado_file_id"]}, id="constancia-sin-sello"),
+        pytest.param(lambda s, t: {F_SOBRE}, id="sobre-sin-sello"),
+        pytest.param(lambda s, t: _excepciones(s, [_con_sobre(
+                     t, firma_personal_id=uuid.uuid4(), firmado_personal_file_id=F_PERS)]) or {F_PERS},
+                     id="firma-personal-de-la-constancia-sin-sello"),
+        pytest.param(lambda s, t: _excepciones(s, [_revocada(t)]) or {
+                     _revocada(t)["revocacion_firmado_file_id"]}, id="revocacion-sin-sello"),
+        pytest.param(lambda s, t: setattr(s._repo.list_acta_firma_personal, "return_value",
+                     [{"rol": "entrega", "firmado_file_id": F_PERS}]) or {F_PERS},
+                     id="firma-personal-del-acta-sin-sello"),
         pytest.param(lambda s, t: setattr(s._index_repo.get_version, "return_value",
-                     {"id": uuid.uuid4(), "estado": "firmado", "firmado_file_id": uuid.uuid4()}),
+                     {"id": uuid.uuid4(), "estado": "firmado", "firmado_file_id": F_OTRO}) or {F_OTRO},
                      id="indice-firmado-fuera-del-sello"),
         pytest.param(lambda s, t: setattr(s._index_repo.get_version, "return_value",
                      {"id": uuid.uuid4(), "estado": "pendiente_firma", "firmado_file_id": None}),
@@ -361,8 +377,8 @@ async def test_409_si_algun_componente_no_esta_bajo_object_lock(mutar) -> None:
     """Mutación «quitar el 409»: nada se descarga ni se asienta."""
     svc, tid, eventos, _ = _svc()
     svc._repo.list_acta_firma_excepciones.return_value = [_con_sobre(tid)]
-    mutar(svc, tid)
-    dl, au, descargas = _externos(eventos)
+    sin_sellar = mutar(svc, tid) or set()
+    dl, au, descargas = _externos(eventos, sin_sellar=sin_sellar)
     with dl, au, pytest.raises(HTTPException) as exc:
         await svc.paquete_entrega(tid, Actor(id=ADMIN))
     assert exc.value.status_code == 409
@@ -421,15 +437,16 @@ async def test_el_asiento_referencia_el_sello_por_su_id_y_su_manifiesto() -> Non
 async def test_el_409_agrega_los_clasificados_y_no_enumera_sus_rutas() -> None:
     """Mutación: volver a listar `clasificado/...` en `componentes` (revela cuántas excepciones hay)."""
     svc, tid, eventos, _ = _svc()
-    svc._repo.list_acta_firma_excepciones.return_value = [
-        _con_sobre(tid, rol="recibe", ordinal=1, worm_protegido=False),
-        _con_sobre(tid, rol="recibe", ordinal=2, worm_protegido=False),
-    ]
-    # el índice entregado no es un objeto del sello del cierre
+    c1 = _con_sobre(tid, rol="recibe", ordinal=1, firmado_file_id=uuid.uuid4())
+    c2 = _con_sobre(tid, rol="recibe", ordinal=2, firmado_file_id=uuid.uuid4())
+    svc._repo.list_acta_firma_excepciones.return_value = [c1, c2]
+    # el índice entregado no es un objeto de un sello `sealed`
     svc._index_repo.get_version.return_value = {
-        "id": uuid.uuid4(), "estado": "firmado", "firmado_file_id": uuid.uuid4(),
+        "id": uuid.uuid4(), "estado": "firmado", "firmado_file_id": F_OTRO,
     }
-    dl, au, _m = _externos(eventos)
+    dl, au, _m = _externos(
+        eventos, sin_sellar={c1["firmado_file_id"], c2["firmado_file_id"], F_OTRO}
+    )
     with dl, au, pytest.raises(HTTPException) as exc:
         await svc.paquete_entrega(tid, Actor(id=ADMIN))
     d = exc.value.detail
@@ -466,7 +483,7 @@ async def test_acta_alterada_en_la_base_es_409_con_asiento_de_incidente() -> Non
 
 @pytest.mark.asyncio
 async def test_sello_del_acta_que_no_firma_el_acta_congelada_es_incidente() -> None:
-    """Copia WORM del acta distinta del acta de la base (mutación: quitar el cotejo con el sello)."""
+    """Copia sellada del acta distinta del acta de la base (mutación: quitar el cotejo con el sello)."""
     svc, tid, eventos, _ = _svc()
     otro = b"<fuid>otra acta</fuid>"
     dl, au, _m = _externos(

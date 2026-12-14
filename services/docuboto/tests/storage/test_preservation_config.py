@@ -8,7 +8,7 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 """
-Tests de `Settings.preservation_startup_guard` (E10 Increment A, WORM foundation).
+Tests de `Settings.preservation_startup_guard` (E10 Increment A; hoy, el sellado de ADR-050).
 
 Guard de arranque puro (sin BD/MinIO/red): `storage.main.lifespan` lo usa para
 rechazar el arranque en producción si el modo de retención no es COMPLIANCE

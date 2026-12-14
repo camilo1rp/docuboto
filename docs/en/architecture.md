@@ -30,7 +30,7 @@ graph TB
 
     subgraph infra["Infrastructure"]
         PG[("PostgreSQL 15")]
-        MINIO[("RustFS<br/>S3 object store")]
+        MINIO[("Entity S3 cloud<br/>replica and seals (RustFS in dev)")]
         MAIL["Mailpit<br/>(dev only)"]
     end
 
@@ -44,11 +44,13 @@ graph TB
     DOM -.->|PPI, only with PPI_PROVIDER_URL| PPI["Intelligence provider<br/>(optional)"]
 ```
 
-ADR-047 targets four containers (`app`, `postgres`, `edge`, `frontend`). **That target isn't
-reached yet**: Keycloak is gone ([ADR-048](adr/ADR-048-identidad-emitida-por-docuboto.md): the
-app issues identity itself) and so is Redis ([ADR-049](adr/ADR-049-eventos-en-postgresql-sin-redis.md):
-events live in PostgreSQL), but the object store stays in the manifests, holding only preservation since the first ADR-050 PR (working files live on disk, in the `app-data` volume) until
-[ADR-050](adr/ADR-050-bytes-en-disco-y-archivo-sellado.md) removes it.
+ADR-047 targets four containers (`app`, `postgres`, `edge`, `frontend`). **Production reaches
+it**: Keycloak is gone ([ADR-048](adr/ADR-048-identidad-emitida-por-docuboto.md): the app issues
+identity itself), so is Redis ([ADR-049](adr/ADR-049-eventos-en-postgresql-sin-redis.md): events
+live in PostgreSQL) and so is the local object store with
+[ADR-050](adr/ADR-050-bytes-en-disco-y-archivo-sellado.md): working files live on disk (the
+`app-data` volume), and the replica and the sealed archive go to the entity's S3 cloud. RustFS
+remains only in development and CI.
 
 Docuboto does not call any language model
 ([ADR-046](adr/ADR-046-conocimiento-sin-modelos.md)) and is **not a tool server for
@@ -89,7 +91,7 @@ The nine packages live side by side (`services/docuboto/<package>/`), with their
 | `migrate-docuboto` | — | — | Applies the migration chain (ADR-053) and exits; `app` waits for it |
 | `frontend` | 3000 | **19300** | SvelteKit SSR — presentation layer (E22) |
 | PostgreSQL | 5432 | **15432** | Single database, multi-schema |
-| RustFS (`minio`) | 9000 | **19900** | S3 object store (replaces MinIO, ADR-027): preservation only since ADR-050; working files are in the `app-data` volume. No web console: inspect it with `aws-cli` |
+| RustFS (`minio`) | 9000 | **19900** | Development and CI only: stands in for the entity's S3 cloud (`-blobs` replica and `-sealed` archive, ADR-050); working files are in the `app-data` volume. No web console: inspect it with `aws-cli` |
 | Mailpit | 1025 (SMTP) / 8025 (web) | 1025 / 8025 | Email capture in development (`dev` profile) |
 | `edge` | 80 / 443 | 80 / 443 | Production only: nginx with TLS, per-IP rate limiting, and proxying to `app` and `frontend` |
 
@@ -101,7 +103,7 @@ The nine packages live side by side (`services/docuboto/<package>/`), with their
 | `tenant` | Configuration of the installation's entity, dependencias, catalogs, PINAR |
 | `document` | E/S/I registration, attachments, replies, annulment, import/export, IMAP ingestion, OAI-PMH/CMIS |
 | `archive` | Case files, TRD/CCD, electronic index, physical archive, transfers, disposal |
-| `storage` | Upload and read of files on disk, content-addressed (`storage/core/blobs.py`, ADR-050); preservation (WORM/Object-Lock) in the object store |
+| `storage` | Upload and read of files on disk, content-addressed (`storage/core/blobs.py`, ADR-050); replica and sealing (Object Lock plus signed manifest) in the entity's S3 cloud |
 | `workflow` | Distribution flows, approvals (vistos buenos), rules, dead-letter |
 | `notification` | Email/alerts, outgoing webhooks, dead-letter |
 | `signature` | XAdES-B/T/LT/LTA electronic signature verifiable by third parties (ADR-034): personal, institutional seal of the index/record, and LTA archive-timestamp renewal |
@@ -167,7 +169,7 @@ You provision the entity with `scripts/init-tenant.sh`; there's no HTTP route fo
 | Router | What it manages |
 |---|---|
 | `storage` | `POST /upload` (used by the frontend); reading bytes is `storage/api.py`, with no route |
-| `preservacion` | WORM/Object-Lock, BagIt/PREMIS AIP packaging |
+| `preservacion` | Instance state, plan and PREMIS events, format migration |
 
 ### `workflow`
 | Router | What it manages |
@@ -276,8 +278,8 @@ One installation serves **one entity** (ADR-047 §3), and that entity keeps its 
 asyncpg connection's `search_path` from the JWT's `tenant_slug` — the tenant never comes from
 the body or from a client-controlled header. `public.tenants` is the entity's configuration
 row, with no lifecycle states. Files live in a per-entity tree,
-`{DATA_DIR}/{slug}/{aa}/{sha256}` (ADR-050); preservation uses per-entity buckets
-(`orpycamcp-{slug}-preservation`).
+`{DATA_DIR}/{slug}/{aa}/{sha256}` (ADR-050); the replica and the sealed archive use
+per-entity buckets (`orpycamcp-{slug}-blobs` and `orpycamcp-{slug}-sealed`).
 
 ## Authentication flow
 

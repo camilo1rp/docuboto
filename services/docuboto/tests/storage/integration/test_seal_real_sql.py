@@ -35,7 +35,7 @@ from storage.repositories.file_repository import FileRepository
 from storage.repositories.seal_repository import SealArtifact, SealRepository
 from storage.services import seal_manifest
 from storage.services.seal_service import SealRequestError, SealService
-from storage.services.storage_service import StorageService, WormLockActiveError
+from storage.services.storage_service import SealLockActiveError, StorageService
 from tests.storage.fakes.fake_s3 import FakeS3
 
 pytestmark = pytest.mark.integration
@@ -306,10 +306,10 @@ async def test_la_disposicion_espera_al_sello_y_luego_borra_la_copia_sellada(ctx
     out = await _pedir(ctx, [SealArtifact(doc, "document")])
     svc = StorageService(ctx.conn, ctx.slug)
 
-    with pytest.raises(WormLockActiveError):
+    with pytest.raises(SealLockActiveError):
         await svc.purge_for_disposition(doc, EXP, "trd")  # pendiente
     await SealService(ctx.conn, ctx.slug).process(out.seal_id)
-    with pytest.raises(WormLockActiveError):
+    with pytest.raises(SealLockActiveError):
         await svc.purge_for_disposition(doc, EXP, "trd")  # retención vigente
 
     # Venció la retención (en la base y en el almacén).
@@ -335,7 +335,7 @@ async def test_un_archivo_sellado_nunca_es_huerfano(ctx) -> None:
         actor=None,
         subido_desde=datetime.now(tz=UTC) - timedelta(minutes=5),
     )
-    assert r.resultado == "protegido_worm" and "seal_object" in (r.detalle or "")
+    assert r.resultado == "protegido_sello" and "seal_object" in (r.detalle or "")
 
 
 @pytest.mark.asyncio
@@ -354,3 +354,236 @@ async def test_fixity_devuelve_a_pendiente_un_sello_cuyo_objeto_falta(ctx) -> No
     assert (await SealRepository(ctx.conn).get(out.seal_id))["status"] == "pending"
     assert await SealService(ctx.conn, ctx.slug).process(out.seal_id) == "sealed"
     assert ctx.s3.versions(cloud.sealed_bucket(ctx.slug), sha) == 1
+
+
+# ── sellos de instrumentos de control: el hold sí, la disposición no ─────────
+
+
+async def _pedir_de(c, event: str, owner_type: str, owner_id: str, artefactos, *, expediente_id=None, retain_until=None):
+    return await SealService(c.conn, c.slug).request(
+        event=event,
+        owner_type=owner_type,
+        owner_id=owner_id,
+        artifacts=artefactos,
+        retain_until=retain_until or _en(),
+        deferred_reason=None,
+        metadata={},
+        requested_by="tester",
+        expediente_id=expediente_id,
+    )
+
+
+async def _fijar_hold(conn, expediente_id: str) -> None:
+    await conn.execute(
+        "INSERT INTO preservacion_legal_hold (expediente_id, motivo_tipo, fundamento, acta_ref, fijado_por) "
+        "VALUES ($1, 'judicial', 'oficio 123', 'ACTA-1', $2)",
+        expediente_id,
+        uuid.uuid4(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_un_hold_alcanza_el_sello_de_la_transferencia_por_su_expediente_y_no_el_del_lote(ctx) -> None:
+    exp = str(uuid.uuid4())
+    acta = await _archivo(ctx.conn, ctx.slug, b"<acta-fuid/>", nombre="acta.xml")
+    acta_lote = await _archivo(ctx.conn, ctx.slug, b"<acta-eliminacion/>", nombre="acta-elim.xml")
+    transfer = await _pedir_de(
+        ctx, "transfer_received", "transferencia", str(uuid.uuid4()), [SealArtifact(acta, "acta")], expediente_id=exp
+    )
+    lote = await _pedir_de(ctx, "elimination_act_signed", "lote", str(uuid.uuid4()), [SealArtifact(acta_lote, "acta")])
+    svc = SealService(ctx.conn, ctx.slug)
+    assert await svc.process(transfer.seal_id) == "sealed"
+    assert await svc.process(lote.seal_id) == "sealed"
+    repo = SealRepository(ctx.conn)
+    assert (await repo.get(transfer.seal_id))["expediente_id"] == exp
+    assert (await repo.get(lote.seal_id))["expediente_id"] is None
+
+    await _fijar_hold(ctx.conn, exp)
+    assert await svc.sync_legal_hold(exp, actor="tester") == 1
+
+    bucket = cloud.sealed_bucket(ctx.slug)
+    assert (await repo.get(transfer.seal_id))["legal_hold"]
+    assert ctx.s3.current(bucket, await _sha(ctx.conn, acta)).legal_hold
+    assert not (await repo.get(lote.seal_id))["legal_hold"], "lo de un lote no es de ningún expediente"
+    assert not ctx.s3.current(bucket, await _sha(ctx.conn, acta_lote)).legal_hold
+
+
+@pytest.mark.asyncio
+async def test_la_disposicion_ignora_los_sellos_que_no_son_del_contenido(ctx) -> None:
+    """Los sellos de la transferencia del expediente (pendiente o con retención vigente) no
+    postergan la disposición del contenido; el sello del contenido sí."""
+    exp = str(uuid.uuid4())
+    tid = str(uuid.uuid4())
+    acta = await _archivo(ctx.conn, ctx.slug, b"<acta-fuid/>", nombre="acta.xml")
+    firma = await _archivo(ctx.conn, ctx.slug, b"<firma-recibe/>", nombre="firma.xml")
+    pendiente = await _pedir_de(
+        ctx, "transfer_received", "transferencia", tid, [SealArtifact(acta, "acta")], expediente_id=exp
+    )
+    vigente = await _pedir_de(
+        ctx, "transfer_signature", "transferencia", f"{tid}:recibe", [SealArtifact(firma, "signature")],
+        expediente_id=exp, retain_until=_en(50),
+    )
+    await SealService(ctx.conn, ctx.slug).process(vigente.seal_id)
+    repo = SealRepository(ctx.conn)
+    assert (await repo.get(pendiente.seal_id))["status"] == "pending"
+    assert (await repo.get(vigente.seal_id))["status"] == "sealed"
+
+    svc = StorageService(ctx.conn, ctx.slug)
+    doc = await _archivo(ctx.conn, ctx.slug, b"contenido a eliminar")
+    assert await svc.purge_for_disposition(doc, exp, "trd")
+
+    # El sello del contenido del expediente sí bloquea.
+    indice = await _archivo(ctx.conn, ctx.slug, b"<indice/>", nombre="indice.xml")
+    await _pedir(ctx, [SealArtifact(indice, "index")], owner_id=exp)
+    otro = await _archivo(ctx.conn, ctx.slug, b"otro contenido")
+    with pytest.raises(SealLockActiveError):
+        await svc.purge_for_disposition(otro, exp, "trd")
+    assert (
+        await ctx.conn.fetchval(
+            "SELECT count(*) FROM public.audit_log WHERE action = 'file.purga_bloqueada_sello' "
+            "AND object_ref = $1",
+            str(otro),
+        )
+        == 1
+    )
+
+
+# ── la renovación LTA de lo ya sellado ───────────────────────────────────────
+
+
+@pytest.fixture
+def api_conn(ctx, monkeypatch: pytest.MonkeyPatch):
+    """`storage.api` abre su propia conexión de tenant: aquí, la del test."""
+    import contextlib
+
+    from orpycamcp_common import database
+
+    @contextlib.asynccontextmanager
+    async def _misma(_slug):
+        yield ctx.conn
+
+    monkeypatch.setattr(database, "acquire_tenant", _misma)
+    return ctx
+
+
+async def _renovar(c, anterior, nuevo, *, firma_id=None, ordinal: int = 1):
+    from storage import api as storage_api
+
+    return await storage_api.seal_renewal(
+        tenant_slug=c.slug,
+        previous_file_id=anterior,
+        new_file_id=nuevo,
+        firma_id=firma_id or uuid.uuid4(),
+        ordinal=ordinal,
+    )
+
+
+@pytest.mark.asyncio
+async def test_la_renovacion_hereda_la_retencion_mas_larga_y_el_expediente(api_conn) -> None:
+    c = api_conn
+    exp = str(uuid.uuid4())
+    anterior = await _archivo(c.conn, c.slug, b"<firma-lta/>", nombre="firma.xml")
+    nuevo = await _archivo(c.conn, c.slug, b"<firma-lta-renovada/>", nombre="firma-lta1.xml")
+    corto, largo = _en(5), _en(9)
+    await _pedir(c, [SealArtifact(anterior, "index")], owner_id=exp, retain_until=corto)
+    await _pedir_de(
+        c, "transfer_received", "transferencia", str(uuid.uuid4()), [SealArtifact(anterior, "acta")],
+        expediente_id=exp, retain_until=largo,
+    )
+    firma_id = uuid.uuid4()
+
+    out = await _renovar(c, anterior, nuevo, firma_id=firma_id, ordinal=1)
+
+    assert out.created and out.status == "pending"
+    sello = await SealRepository(c.conn).get(out.seal_id)
+    assert (sello["event"], sello["owner_type"], sello["owner_id"]) == (
+        "signature_renewed",
+        "firma",
+        f"{firma_id}:1",
+    )
+    assert sello["retain_until"] == largo and sello["expediente_id"] == exp
+    objetos = await SealRepository(c.conn).objects(out.seal_id)
+    assert [(o["file_id"], o["role"]) for o in objetos] == [(nuevo, "signature")]
+
+    # Otro eslabón de la misma firma es otro sello; repetir el mismo, el mismo.
+    nuevo2 = await _archivo(c.conn, c.slug, b"<firma-lta-renovada-2/>", nombre="firma-lta2.xml")
+    otra = await _renovar(c, nuevo, nuevo2, firma_id=firma_id, ordinal=2)
+    assert otra.created and otra.seal_id != out.seal_id
+    assert (await SealRepository(c.conn).get(otra.seal_id))["owner_id"] == f"{firma_id}:2"
+    repetida = await _renovar(c, anterior, nuevo, firma_id=firma_id, ordinal=1)
+    assert (repetida.seal_id, repetida.created) == (out.seal_id, False)
+
+
+@pytest.mark.asyncio
+async def test_la_renovacion_sube_al_piso_una_retencion_heredada_por_debajo(api_conn) -> None:
+    c = api_conn
+    anterior = await _archivo(c.conn, c.slug, b"<firma-casi-vencida/>", nombre="firma.xml")
+    nuevo = await _archivo(c.conn, c.slug, b"<firma-renovada/>", nombre="firma-lta1.xml")
+    # `request` no admite una retención bajo el piso: la fila se escribe directamente.
+    viejo = await c.conn.fetchval(
+        "INSERT INTO seal (event, owner_type, owner_id, retain_until, retention_mode) "
+        "VALUES ('signature_renewed', 'firma', $1, now() + interval '1 day', 'COMPLIANCE') RETURNING id",
+        f"{uuid.uuid4()}:1",
+    )
+    await c.conn.execute(
+        "INSERT INTO seal_object (seal_id, file_id, sha256, role, name, size) "
+        "VALUES ($1, $2, $3, 'signature', 'firma.xml', 1)",
+        viejo,
+        anterior,
+        await _sha(c.conn, anterior),
+    )
+    dias = storage_settings.preservation_min_retention_days + 1
+    antes = datetime.now(tz=UTC) + timedelta(days=dias)
+
+    out = await _renovar(c, anterior, nuevo)
+
+    despues = datetime.now(tz=UTC) + timedelta(days=dias)
+    hasta = (await SealRepository(c.conn).get(out.seal_id))["retain_until"]
+    assert antes <= hasta <= despues
+
+
+@pytest.mark.asyncio
+async def test_la_renovacion_de_lo_diferido_sigue_diferida(api_conn) -> None:
+    c = api_conn
+    anterior = await _archivo(c.conn, c.slug, b"<firma-fondo-acumulado/>", nombre="firma.xml")
+    nuevo = await _archivo(c.conn, c.slug, b"<firma-renovada/>", nombre="firma-lta1.xml")
+    await _pedir(c, [SealArtifact(anterior, "index")], owner_id=str(uuid.uuid4()), diferida="valoracion_pendiente")
+
+    out = await _renovar(c, anterior, nuevo)
+
+    sello = await SealRepository(c.conn).get(out.seal_id)
+    assert sello["retain_until"] is None and sello["deferred_reason"] == "valoracion_pendiente"
+    assert sello["legal_hold"], "diferido es hold hasta la valoración"
+
+
+@pytest.mark.asyncio
+async def test_renovar_un_xml_que_no_esta_sellado_es_sello_invalido(api_conn) -> None:
+    from storage import api as storage_api
+
+    c = api_conn
+    anterior = await _archivo(c.conn, c.slug, b"<firma-sin-sello/>", nombre="firma.xml")
+    nuevo = await _archivo(c.conn, c.slug, b"<firma-renovada/>", nombre="firma-lta1.xml")
+    with pytest.raises(storage_api.SealInvalidError):
+        await _renovar(c, anterior, nuevo)
+    assert await c.conn.fetchval("SELECT count(*) FROM seal WHERE event = 'signature_renewed'") == 0
+
+
+@pytest.mark.asyncio
+async def test_sealed_files_distingue_sellado_pendiente_y_sin_sello(api_conn) -> None:
+    from storage import api as storage_api
+
+    c = api_conn
+    sellado = await _archivo(c.conn, c.slug, b"sellado")
+    pendiente = await _archivo(c.conn, c.slug, b"pendiente")
+    suelto = await _archivo(c.conn, c.slug, b"sin sello")
+    a = await _pedir(c, [SealArtifact(sellado, "document")], owner_id=str(uuid.uuid4()))
+    await SealService(c.conn, c.slug).process(a.seal_id)
+    await _pedir(c, [SealArtifact(pendiente, "document")], owner_id=str(uuid.uuid4()))
+    ids = [sellado, pendiente, suelto]
+
+    assert await storage_api.sealed_files(tenant_slug=c.slug, file_ids=ids) == {sellado}
+    assert await storage_api.sealed_files(tenant_slug=c.slug, file_ids=ids, include_pending=True) == {
+        sellado,
+        pendiente,
+    }
+    assert await storage_api.sealed_files(tenant_slug=c.slug, file_ids=[]) == set()

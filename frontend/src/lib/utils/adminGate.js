@@ -49,7 +49,7 @@ export const ADMIN_AREA_PERMISSIONS = {
   terceros: ["PERM_RADI"],
   colas: ["PERM_DLQ_ADMIN"],
   interoperabilidad: ["USUA_PERM_EXPEDIENTE", "PERM_RADI"],
-  // Plan, índices y WORM los lee USUA_PERM_EXPEDIENTE; la faceta de sellos de archivo (C-6,
+  // Plan e índices los lee USUA_PERM_EXPEDIENTE; la faceta de sellos de archivo (C-6,
   // ADR-042) la lee USUA_PERM_ADMIN con nivel >= 3. Quien tiene solo lo segundo entra al área
   // (ver `ADMIN_AREA_MIN_LEVEL`) y las demás facetas le responderán 403 por sí mismas.
   preservacion: ["USUA_PERM_EXPEDIENTE", "USUA_PERM_ADMIN"],

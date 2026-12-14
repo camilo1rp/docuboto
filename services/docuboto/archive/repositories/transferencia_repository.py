@@ -81,14 +81,11 @@ _ACTA_FIRMA_COLS = (
     "created_at, firmado_at"
 )
 
-# E10 Inc.2 wiring (migración 030): estado del cableado WORM del acta —
-# ORTOGONAL a `estado`/`reconcile_*` de arriba (esas son del SELLADO XAdES).
-# Columnas aparte en vez de sumarlas a `_ACTA_FIRMA_COLS`: solo
-# `get_acta_firma_worm`/`list_worm_pending_actas` (consumidores del cableado
-# WORM) las necesitan — mismo criterio que `IndexRepository._WORM_COLS`.
-_ACTA_FIRMA_WORM_COLS = (
-    "worm_protegido_at, worm_object_id, worm_reconcile_intentos, "
-    "worm_reconcile_proximo_at, worm_reconcile_ultimo_error, worm_reconcile_agotado"
+# ADR-050: estado de la PETICIÓN del sello del acta firmada — ORTOGONAL a
+# `estado`/`reconcile_*` de arriba (esas son del SELLADO XAdES).
+_ACTA_FIRMA_SEAL_COLS = (
+    "seal_requested_at, seal_id, seal_request_intentos, "
+    "seal_request_proximo_at, seal_request_ultimo_error, seal_request_agotado"
 )
 
 # Migración 027 (E17/F4 Incremento 1 -- firma PERSONAL PKI por-usuario del
@@ -115,14 +112,14 @@ _ACTA_FIRMA_EXCEPCION_COLS = (
     "referencia_anexo_sha256, declarante_nombre, declarante_cargo, declarante_fuente, "
     "parte_nombre, parte_cargo, parte_fuente, fundamento_sal, fundamento_compromiso, "
     "fundamento_compromiso_algoritmo, "
-    # Migración 064: sobre de revelación del fundamento (objeto sellado y bajo Object-Lock).
+    # Migración 064: sobre de revelación del fundamento (va en el sello de su acto).
     "sobre_firma_id, sobre_file_id, sobre_sha256, sobre_xades_level"
 )
 
-# Constancia + revocación (hecho posterior, fila aparte) + estado WORM de los artefactos de ambas
-# (migraciones 061/062). `worm_*_protegido` es NULL cuando el artefacto no existe (constancia
-# legada o sin firma personal). `constancia_xml`/`revocacion_xml` NO se proyectan: son pesados y
-# solo los necesitan el WORM y la verificación del fundamento.
+# Constancia + revocación (hecho posterior, fila aparte) + la petición del sello de cada acto
+# (ADR-050). `seal_*` es NULL cuando el acto no tiene petición (constancia legada sin firmar).
+# `constancia_xml`/`revocacion_xml` NO se proyectan: son pesados y solo los necesita la
+# verificación del fundamento.
 _ACTA_FIRMA_EXCEPCION_SELECT = (
     "SELECT "
     + ", ".join(f"e.{c.strip()}" for c in _ACTA_FIRMA_EXCEPCION_COLS.split(","))
@@ -144,20 +141,10 @@ _ACTA_FIRMA_EXCEPCION_SELECT = (
        r.sobre_file_id AS revocacion_sobre_file_id,
        r.sobre_sha256 AS revocacion_sobre_sha256,
        r.sobre_xades_level AS revocacion_sobre_xades_level,
-       ws.worm_retain_until AS worm_retain_until,
-       rws.worm_retain_until AS revocacion_worm_retain_until,
-       CASE WHEN ws.excepcion_id IS NULL THEN NULL
-            ELSE ws.worm_protegido_at IS NOT NULL END AS worm_protegido,
-       CASE WHEN wp.excepcion_id IS NULL THEN NULL
-            ELSE wp.worm_protegido_at IS NOT NULL END AS worm_personal_protegido,
-       CASE WHEN rws.revocacion_id IS NULL THEN NULL
-            ELSE rws.worm_protegido_at IS NOT NULL END AS revocacion_worm_protegido,
-       CASE WHEN rwp.revocacion_id IS NULL THEN NULL
-            ELSE rwp.worm_protegido_at IS NOT NULL END AS revocacion_worm_personal_protegido,
-       CASE WHEN sw.excepcion_id IS NULL THEN NULL
-            ELSE sw.worm_protegido_at IS NOT NULL END AS worm_sobre_protegido,
-       CASE WHEN rsw.revocacion_id IS NULL THEN NULL
-            ELSE rsw.worm_protegido_at IS NOT NULL END AS revocacion_worm_sobre_protegido,
+       se.seal_requested_at AS seal_requested_at,
+       se.seal_request_agotado AS seal_request_agotado,
+       sr.seal_requested_at AS revocacion_seal_requested_at,
+       sr.seal_request_agotado AS revocacion_seal_request_agotado,
        -- C14 (ADR-043): estado DERIVADO del soporte documental citado.
        CASE WHEN e.referencia_anexo_id IS NULL THEN NULL
             WHEN sb.lote_id IS NULL THEN 'vigente'
@@ -178,34 +165,10 @@ _ACTA_FIRMA_EXCEPCION_SELECT = (
          LIMIT 1
   ) sb ON TRUE
   LEFT JOIN transferencia_acta_firma_excepcion_revocacion r ON r.excepcion_id = e.id
-  LEFT JOIN transferencia_acta_firma_excepcion_worm ws
-         ON ws.excepcion_id = e.id AND ws.artefacto = 'sello'
-  LEFT JOIN transferencia_acta_firma_excepcion_worm wp
-         ON wp.excepcion_id = e.id AND wp.artefacto = 'personal'
-  LEFT JOIN transferencia_acta_firma_excepcion_revocacion_worm rws
-         ON rws.revocacion_id = r.id AND rws.artefacto = 'sello'
-  LEFT JOIN transferencia_acta_firma_excepcion_revocacion_worm rwp
-         ON rwp.revocacion_id = r.id AND rwp.artefacto = 'personal'
-  LEFT JOIN transferencia_acta_firma_excepcion_worm sw
-         ON sw.excepcion_id = e.id AND sw.artefacto = 'sobre'
-  LEFT JOIN transferencia_acta_firma_excepcion_revocacion_worm rsw
-         ON rsw.revocacion_id = r.id AND rsw.artefacto = 'sobre'
+  LEFT JOIN transferencia_seal_request se ON se.excepcion_id = e.id
+  LEFT JOIN transferencia_seal_request sr ON sr.revocacion_id = r.id
 """
 )
-
-#: Tablas por ACTO del cableado WORM de la constancia: la constancia ('excepcion') y su
-#: revocación ('revocacion') comparten el ciclo (protección inicial + renovación CT) y difieren
-#: en tabla, clave y de dónde sale el XML firmado. Constantes de código, nunca datos del cliente.
-_WORM_ACTOS: dict[str, dict[str, str]] = {
-    "excepcion": {
-        "worm": "transferencia_acta_firma_excepcion_worm",
-        "fk": "excepcion_id",
-    },
-    "revocacion": {
-        "worm": "transferencia_acta_firma_excepcion_revocacion_worm",
-        "fk": "revocacion_id",
-    },
-}
 
 # Columnas que `update_estado` NUNCA acepta en `assignments`: `estado` tiene su
 # propio parámetro (para que la guarda `expected_estado` quede visible en la
@@ -764,7 +727,7 @@ class TransferenciaRepository:
         self, transferencia_id: uuid.UUID, rol: str
     ) -> datetime | None:
         """Instante del ÚLTIMO acto (declaración o revocación) de la cadena del rol: ancla común
-        de la retención WORM de todos sus eslabones (A3)."""
+        de la retención de los sellos de todos sus eslabones (A3)."""
         await self._sp()
         return await self._conn.fetchval(
             "SELECT GREATEST(MAX(e.declarada_en), MAX(r.revocada_en)) "
@@ -773,88 +736,6 @@ class TransferenciaRepository:
             "WHERE e.transferencia_id = $1 AND e.rol = $2",
             transferencia_id,
             rol,
-        )
-
-    async def list_cadena_worm_protegidos(
-        self, transferencia_id: uuid.UUID, rol: str
-    ) -> builtins.list[asyncpg.Record]:
-        """Todo artefacto YA protegido de la cadena del rol (constancias y revocaciones, sello y
-        personal) con su clave en el almacén y el espejo de su retención, para alinearlos (A3)."""
-        await self._sp()
-        return list(
-            await self._conn.fetch(
-                """
-                SELECT 'excepcion' AS acto, e.id AS acto_id, w.artefacto, e.rol,
-                       CASE w.artefacto WHEN 'personal' THEN e.firmado_personal_file_id
-                            WHEN 'sobre' THEN e.sobre_file_id
-                            ELSE e.firmado_file_id END AS firmado_file_id,
-                       w.worm_retain_until, w.worm_renovacion_intentos
-                  FROM transferencia_acta_firma_excepcion e
-                  JOIN transferencia_acta_firma_excepcion_worm w ON w.excepcion_id = e.id
-                 WHERE e.transferencia_id = $1 AND e.rol = $2 AND w.worm_protegido_at IS NOT NULL
-                UNION ALL
-                SELECT 'revocacion' AS acto, rv.id AS acto_id, w.artefacto, e.rol,
-                       CASE w.artefacto WHEN 'personal' THEN rv.firmado_personal_file_id
-                            WHEN 'sobre' THEN rv.sobre_file_id
-                            ELSE rv.firmado_file_id END AS firmado_file_id,
-                       w.worm_retain_until, w.worm_renovacion_intentos
-                  FROM transferencia_acta_firma_excepcion e
-                  JOIN transferencia_acta_firma_excepcion_revocacion rv ON rv.excepcion_id = e.id
-                  JOIN transferencia_acta_firma_excepcion_revocacion_worm w ON w.revocacion_id = rv.id
-                 WHERE e.transferencia_id = $1 AND e.rol = $2 AND w.worm_protegido_at IS NOT NULL
-                """,
-                transferencia_id,
-                rol,
-            )
-        )
-
-    async def reset_firma_excepcion_worm_agotado(
-        self, acto_id: uuid.UUID, *, acto: str = "excepcion"
-    ) -> builtins.list[asyncpg.Record]:
-        """Salida de `agotado` (A4): repone a PENDIENTE (intentos a cero, sin backoff ni error) la
-        protección inicial agotada y la renovación agotada de los artefactos del acto. Devuelve
-        las filas repuestas (`artefacto`); vacío = nada estaba agotado. Va en la MISMA tx que su
-        asiento."""
-        await self._sp()
-        t = self._acto(acto)
-        return list(
-            await self._conn.fetch(
-                f"UPDATE {t['worm']} SET "
-                "worm_reconcile_agotado = CASE WHEN worm_protegido_at IS NULL THEN FALSE "
-                "ELSE worm_reconcile_agotado END, "
-                "worm_reconcile_intentos = CASE WHEN worm_reconcile_agotado "
-                "AND worm_protegido_at IS NULL THEN 0 ELSE worm_reconcile_intentos END, "
-                "worm_reconcile_proximo_at = CASE WHEN worm_reconcile_agotado "
-                "AND worm_protegido_at IS NULL THEN NULL ELSE worm_reconcile_proximo_at END, "
-                "worm_reconcile_ultimo_error = CASE WHEN worm_reconcile_agotado "
-                "AND worm_protegido_at IS NULL THEN NULL ELSE worm_reconcile_ultimo_error END, "
-                "worm_renovacion_agotado = FALSE, "
-                "worm_renovacion_intentos = CASE WHEN worm_renovacion_agotado THEN 0 "
-                "ELSE worm_renovacion_intentos END, "
-                "worm_renovacion_proximo_at = CASE WHEN worm_renovacion_agotado THEN NULL "
-                "ELSE worm_renovacion_proximo_at END, "
-                "worm_renovacion_ultimo_error = CASE WHEN worm_renovacion_agotado THEN NULL "
-                "ELSE worm_renovacion_ultimo_error END "
-                f"WHERE {t['fk']} = $1 AND ((worm_reconcile_agotado AND worm_protegido_at IS NULL) "
-                "OR (worm_renovacion_agotado AND worm_protegido_at IS NOT NULL)) "
-                "RETURNING artefacto, worm_protegido_at IS NOT NULL AS protegido",
-                acto_id,
-            )
-        )
-
-    async def list_firma_excepcion_worm_artefactos(
-        self, acto_id: uuid.UUID, *, acto: str = "excepcion"
-    ) -> builtins.list[asyncpg.Record]:
-        """Artefactos (sello/personal/sobre) del acto con su estado WORM, para el reintento manual."""
-        await self._sp()
-        t = self._acto(acto)
-        return list(
-            await self._conn.fetch(
-                f"SELECT artefacto, worm_protegido_at IS NOT NULL AS protegido, "
-                f"worm_reconcile_agotado AS agotado FROM {t['worm']} "
-                f"WHERE {t['fk']} = $1 ORDER BY artefacto",
-                acto_id,
-            )
         )
 
     async def list_sobres_huerfanos(
@@ -1047,497 +928,6 @@ class TransferenciaRepository:
             *data.values(),
         )
 
-    # -----------------------------------------------------------------
-    # AREA-07-10 (migración 057): cableado WORM de cada firma personal
-    # -----------------------------------------------------------------
-
-    async def insert_firma_personal_worm_pendiente(self, firma_personal_id: uuid.UUID) -> None:
-        """Fila de bookkeeping WORM de una firma personal recién insertada: va en la MISMA
-        tx que la firma, así toda firma personal tiene su fila aunque el proceso muera
-        antes del disparo post-commit y la reconciliación la recoge igual."""
-        await self._sp()
-        await self._conn.execute(
-            "INSERT INTO transferencia_acta_firma_personal_worm (firma_personal_id) "
-            "VALUES ($1) ON CONFLICT (firma_personal_id) DO NOTHING",
-            firma_personal_id,
-        )
-
-    async def get_firma_personal_worm(
-        self, firma_personal_id: uuid.UUID
-    ) -> asyncpg.Record | None:
-        """La firma personal + su estado WORM + la transferencia (expediente) a la que
-        pertenece, para `proteger_worm_firma_personal`."""
-        await self._sp()
-        return await self._conn.fetchrow(
-            """
-            SELECT fp.id, fp.transferencia_id, fp.rol, fp.firmado_file_id, fp.creada_en,
-                   t.expediente_id,
-                   w.worm_protegido_at, w.worm_reconcile_intentos
-              FROM transferencia_acta_firma_personal fp
-              JOIN transferencias t ON t.id = fp.transferencia_id
-              LEFT JOIN transferencia_acta_firma_personal_worm w ON w.firma_personal_id = fp.id
-             WHERE fp.id = $1
-            """,
-            firma_personal_id,
-        )
-
-    async def mark_firma_personal_worm_protegido(
-        self,
-        firma_personal_id: uuid.UUID,
-        worm_object_id: uuid.UUID | None,
-        *,
-        worm_retain_until: datetime | None,
-    ) -> int:
-        """Marca la copia WORM de la firma personal como confirmada. `WHERE ... IS NULL`:
-        se fija UNA vez; devuelve las filas afectadas para no asentar un acto que esta
-        llamada no produjo (carrera del disparo post-commit con la barrida)."""
-        await self._sp()
-        tag = await self._conn.execute(
-            "UPDATE transferencia_acta_firma_personal_worm SET worm_protegido_at = now(), "
-            "worm_object_id = $2, worm_retain_until = $3, worm_reconcile_proximo_at = NULL, "
-            "worm_reconcile_ultimo_error = NULL "
-            "WHERE firma_personal_id = $1 AND worm_protegido_at IS NULL",
-            firma_personal_id,
-            worm_object_id,
-            worm_retain_until,
-        )
-        try:
-            return int(tag.split()[-1])
-        except (AttributeError, ValueError, IndexError):
-            return 0
-
-    async def bump_firma_personal_worm_intento(
-        self,
-        firma_personal_id: uuid.UUID,
-        *,
-        proximo_at: datetime | None,
-        ultimo_error: str,
-        agotado: bool,
-    ) -> None:
-        await self._sp()
-        await self._conn.execute(
-            "UPDATE transferencia_acta_firma_personal_worm SET "
-            "worm_reconcile_intentos = worm_reconcile_intentos + 1, "
-            "worm_reconcile_proximo_at = $2, worm_reconcile_ultimo_error = $3, "
-            "worm_reconcile_agotado = $4 WHERE firma_personal_id = $1",
-            firma_personal_id,
-            proximo_at,
-            ultimo_error,
-            agotado,
-        )
-
-    async def list_firma_personal_worm_pending(
-        self, limit: int
-    ) -> builtins.list[asyncpg.Record]:
-        """Firmas personales sin proteger, no agotadas y con el backoff cumplido."""
-        await self._sp()
-        return list(
-            await self._conn.fetch(
-                """
-                SELECT w.firma_personal_id, w.worm_reconcile_intentos
-                  FROM transferencia_acta_firma_personal_worm w
-                 WHERE w.worm_protegido_at IS NULL
-                   AND w.worm_reconcile_agotado = FALSE
-                   AND (w.worm_reconcile_proximo_at IS NULL OR w.worm_reconcile_proximo_at <= now())
-                 ORDER BY w.worm_reconcile_proximo_at ASC NULLS FIRST
-                 LIMIT $1
-                """,
-                limit,
-            )
-        )
-
-    # -----------------------------------------------------------------
-    # E10 debt (migración 060): renovación de retención WORM CT de cada firma
-    # personal del acta -- espejo de `list_worm_renovacion_*` del sello.
-    # -----------------------------------------------------------------
-
-    async def list_firma_personal_renovacion_pending(
-        self, *, ventana_dias: int, ct_codes: builtins.list[str], limit: int
-    ) -> builtins.list[asyncpg.Record]:
-        """Firmas personales YA protegidas, de expediente CT, cuyo `worm_retain_until`
-        vence dentro de `ventana_dias` y con el backoff cumplido."""
-        await self._sp()
-        return list(
-            await self._conn.fetch(
-                """
-                SELECT w.firma_personal_id, fp.transferencia_id, fp.rol, t.expediente_id,
-                       w.worm_retain_until, w.worm_renovacion_intentos
-                FROM transferencia_acta_firma_personal_worm w
-                JOIN transferencia_acta_firma_personal fp ON fp.id = w.firma_personal_id
-                JOIN transferencias t ON t.id = fp.transferencia_id
-                JOIN expedientes e ON e.id = t.expediente_id
-                JOIN trd_series s ON s.id = e.trd_serie_id
-                WHERE w.worm_protegido_at IS NOT NULL
-                  AND w.worm_renovacion_agotado = FALSE
-                  AND w.worm_retain_until IS NOT NULL
-                  AND w.worm_retain_until < now() + ($1 * INTERVAL '1 day')
-                  AND (w.worm_renovacion_proximo_at IS NULL OR w.worm_renovacion_proximo_at <= now())
-                  AND s.disposition = ANY($2::text[])
-                ORDER BY w.worm_renovacion_proximo_at ASC NULLS FIRST
-                LIMIT $3
-                """,
-                ventana_dias,
-                ct_codes,
-                limit,
-            )
-        )
-
-    async def list_firma_personal_renovacion_visibilidad(
-        self, *, max_clearance: int, ct_codes: builtins.list[str], ventana_dias: int
-    ) -> builtins.list[asyncpg.Record]:
-        """Firmas personales protegidas, de expediente CT, con la renovación AGOTADA o en
-        riesgo de vencer; no-read-up en el `WHERE` (mismo criterio que el sello)."""
-        await self._sp()
-        return list(
-            await self._conn.fetch(
-                """
-                SELECT t.expediente_id, e.code AS expediente_code, fp.rol,
-                       w.worm_retain_until, w.worm_renovacion_intentos,
-                       w.worm_renovacion_agotado, w.worm_renovacion_ultimo_error
-                FROM transferencia_acta_firma_personal_worm w
-                JOIN transferencia_acta_firma_personal fp ON fp.id = w.firma_personal_id
-                JOIN transferencias t ON t.id = fp.transferencia_id
-                JOIN expedientes e ON e.id = t.expediente_id
-                JOIN trd_series s ON s.id = e.trd_serie_id
-                WHERE w.worm_protegido_at IS NOT NULL
-                  AND s.disposition = ANY($1::text[])
-                  AND e.nivel_seguridad <= $2
-                  AND (
-                        w.worm_renovacion_agotado = TRUE
-                        OR (
-                            w.worm_retain_until IS NOT NULL
-                            AND w.worm_retain_until < now() + ($3 * INTERVAL '1 day')
-                        )
-                      )
-                ORDER BY w.worm_renovacion_agotado DESC, w.worm_retain_until ASC NULLS LAST
-                """,
-                ct_codes,
-                max_clearance,
-                ventana_dias,
-            )
-        )
-
-    async def mark_firma_personal_worm_renovado(
-        self, firma_personal_id: uuid.UUID, *, worm_retain_until: datetime
-    ) -> None:
-        """Actualiza el espejo tras una renovación CONFIRMADA. Monotónico: `GREATEST`, el
-        espejo nunca retrocede aunque llegue una respuesta tardía/reordenada."""
-        await self._sp()
-        await self._conn.execute(
-            "UPDATE transferencia_acta_firma_personal_worm SET "
-            "worm_retain_until = GREATEST(worm_retain_until, $2), "
-            "worm_renovacion_intentos = 0, worm_renovacion_proximo_at = NULL, "
-            "worm_renovacion_ultimo_error = NULL, worm_renovacion_agotado = FALSE "
-            "WHERE firma_personal_id = $1",
-            firma_personal_id,
-            worm_retain_until,
-        )
-
-    async def bump_firma_personal_worm_renovacion_intento(
-        self,
-        firma_personal_id: uuid.UUID,
-        *,
-        proximo_at: datetime | None,
-        ultimo_error: str,
-        agotado: bool,
-    ) -> None:
-        await self._sp()
-        await self._conn.execute(
-            "UPDATE transferencia_acta_firma_personal_worm SET "
-            "worm_renovacion_intentos = worm_renovacion_intentos + 1, "
-            "worm_renovacion_proximo_at = $2, worm_renovacion_ultimo_error = $3, "
-            "worm_renovacion_agotado = $4 WHERE firma_personal_id = $1",
-            firma_personal_id,
-            proximo_at,
-            ultimo_error,
-            agotado,
-        )
-
-    # -----------------------------------------------------------------
-    # AREA-07-10 (migraciones 061/062): WORM de los XML firmados de la constancia de firma
-    # inobtenible y de su REVOCACIÓN (sello institucional + firma personal de quien actúa) y su
-    # renovación CT. Espejo de los métodos de la firma personal (057/060), con `artefacto` en la
-    # clave y `acto` ('excepcion' | 'revocacion') eligiendo tabla y origen del XML.
-    # -----------------------------------------------------------------
-
-    @staticmethod
-    def _acto(acto: str) -> dict[str, str]:
-        try:
-            return _WORM_ACTOS[acto]
-        except KeyError:
-            raise ValueError(f"acto WORM desconocido: {acto!r}") from None
-
-    async def insert_firma_excepcion_worm_pendiente(
-        self, acto_id: uuid.UUID, artefacto: str, *, acto: str = "excepcion"
-    ) -> None:
-        """Fila de bookkeeping WORM del artefacto; va en la MISMA tx que la constancia (o la
-        revocación)."""
-        await self._sp()
-        t = self._acto(acto)
-        await self._conn.execute(
-            f"INSERT INTO {t['worm']} ({t['fk']}, artefacto) "
-            f"VALUES ($1, $2) ON CONFLICT ({t['fk']}, artefacto) DO NOTHING",
-            acto_id,
-            artefacto,
-        )
-
-    async def get_firma_excepcion_worm(
-        self, acto_id: uuid.UUID, artefacto: str, *, acto: str = "excepcion"
-    ) -> asyncpg.Record | None:
-        """El artefacto (clave en el almacén según `artefacto`), su estado WORM y el
-        expediente de la transferencia, para `proteger_worm_*`. `actuada_en` es la base del
-        cálculo de retención: la declaración (o la revocación)."""
-        await self._sp()
-        t = self._acto(acto)
-        if acto == "excepcion":
-            sql = f"""
-                SELECT e.id, e.transferencia_id, e.rol, e.declarada_en AS actuada_en,
-                       CASE w.artefacto WHEN 'personal' THEN e.firmado_personal_file_id
-                            WHEN 'sobre' THEN e.sobre_file_id
-                            ELSE e.firmado_file_id END AS firmado_file_id,
-                       tr.expediente_id, w.artefacto,
-                       w.worm_protegido_at, w.worm_reconcile_intentos
-                  FROM {t['worm']} w
-                  JOIN transferencia_acta_firma_excepcion e ON e.id = w.excepcion_id
-                  JOIN transferencias tr ON tr.id = e.transferencia_id
-                 WHERE w.excepcion_id = $1 AND w.artefacto = $2
-                """
-        else:
-            sql = f"""
-                SELECT rv.id, e.transferencia_id, e.rol, rv.revocada_en AS actuada_en,
-                       CASE w.artefacto WHEN 'personal' THEN rv.firmado_personal_file_id
-                            WHEN 'sobre' THEN rv.sobre_file_id
-                            ELSE rv.firmado_file_id END AS firmado_file_id,
-                       tr.expediente_id, w.artefacto,
-                       w.worm_protegido_at, w.worm_reconcile_intentos
-                  FROM {t['worm']} w
-                  JOIN transferencia_acta_firma_excepcion_revocacion rv ON rv.id = w.revocacion_id
-                  JOIN transferencia_acta_firma_excepcion e ON e.id = rv.excepcion_id
-                  JOIN transferencias tr ON tr.id = e.transferencia_id
-                 WHERE w.revocacion_id = $1 AND w.artefacto = $2
-                """
-        return await self._conn.fetchrow(sql, acto_id, artefacto)
-
-    async def mark_firma_excepcion_worm_protegido(
-        self,
-        acto_id: uuid.UUID,
-        artefacto: str,
-        worm_object_id: uuid.UUID | None,
-        *,
-        worm_retain_until: datetime | None,
-        acto: str = "excepcion",
-    ) -> int:
-        """Marca el artefacto como confirmado. `WHERE ... IS NULL`: se fija UNA vez; devuelve
-        las filas afectadas para no asentar un acto que esta llamada no produjo."""
-        await self._sp()
-        t = self._acto(acto)
-        tag = await self._conn.execute(
-            f"UPDATE {t['worm']} SET worm_protegido_at = now(), "
-            "worm_object_id = $3, worm_retain_until = $4, worm_reconcile_proximo_at = NULL, "
-            f"worm_reconcile_ultimo_error = NULL WHERE {t['fk']} = $1 AND artefacto = $2 "
-            "AND worm_protegido_at IS NULL",
-            acto_id,
-            artefacto,
-            worm_object_id,
-            worm_retain_until,
-        )
-        try:
-            return int(tag.split()[-1])
-        except (AttributeError, ValueError, IndexError):
-            return 0
-
-    async def bump_firma_excepcion_worm_intento(
-        self,
-        acto_id: uuid.UUID,
-        artefacto: str,
-        *,
-        proximo_at: datetime | None,
-        ultimo_error: str,
-        agotado: bool,
-        acto: str = "excepcion",
-    ) -> None:
-        await self._sp()
-        t = self._acto(acto)
-        await self._conn.execute(
-            f"UPDATE {t['worm']} SET "
-            "worm_reconcile_intentos = worm_reconcile_intentos + 1, "
-            "worm_reconcile_proximo_at = $3, worm_reconcile_ultimo_error = $4, "
-            f"worm_reconcile_agotado = $5 WHERE {t['fk']} = $1 AND artefacto = $2",
-            acto_id,
-            artefacto,
-            proximo_at,
-            ultimo_error,
-            agotado,
-        )
-
-    async def list_firma_excepcion_worm_pending(
-        self, limit: int, *, acto: str = "excepcion"
-    ) -> builtins.list[asyncpg.Record]:
-        """Artefactos sin proteger, no agotados y con el backoff cumplido (la clave de la fila
-        es `excepcion_id` o `revocacion_id` según el `acto`)."""
-        await self._sp()
-        t = self._acto(acto)
-        return list(
-            await self._conn.fetch(
-                f"""
-                SELECT w.{t['fk']}, w.artefacto, w.worm_reconcile_intentos
-                  FROM {t['worm']} w
-                 WHERE w.worm_protegido_at IS NULL
-                   AND w.worm_reconcile_agotado = FALSE
-                   AND (w.worm_reconcile_proximo_at IS NULL OR w.worm_reconcile_proximo_at <= now())
-                 ORDER BY w.worm_reconcile_proximo_at ASC NULLS FIRST
-                 LIMIT $1
-                """,
-                limit,
-            )
-        )
-
-    async def list_firma_excepcion_renovacion_pending(
-        self,
-        *,
-        ventana_dias: int,
-        ct_codes: builtins.list[str],
-        limit: int,
-        acto: str = "excepcion",
-    ) -> builtins.list[asyncpg.Record]:
-        """Artefactos YA protegidos, de expediente CT, cuyo `worm_retain_until` vence dentro de
-        `ventana_dias` y con el backoff cumplido. Trae `firmado_file_id` del artefacto: storage
-        identifica estos tipos (multi-artefacto) por `file_id`, no por (expediente, tipo)."""
-        await self._sp()
-        t = self._acto(acto)
-        if acto == "excepcion":
-            origen = (
-                "JOIN transferencia_acta_firma_excepcion e ON e.id = w.excepcion_id",
-                "CASE w.artefacto WHEN 'personal' THEN e.firmado_personal_file_id "
-                "WHEN 'sobre' THEN e.sobre_file_id ELSE e.firmado_file_id END",
-            )
-        else:
-            origen = (
-                "JOIN transferencia_acta_firma_excepcion_revocacion rv ON rv.id = w.revocacion_id "
-                "JOIN transferencia_acta_firma_excepcion e ON e.id = rv.excepcion_id",
-                "CASE w.artefacto WHEN 'personal' THEN rv.firmado_personal_file_id "
-                "WHEN 'sobre' THEN rv.sobre_file_id ELSE rv.firmado_file_id END",
-            )
-        return list(
-            await self._conn.fetch(
-                f"""
-                SELECT w.{t['fk']}, w.artefacto, e.transferencia_id, e.rol, tr.expediente_id,
-                       {origen[1]} AS firmado_file_id,
-                       w.worm_retain_until, w.worm_renovacion_intentos
-                FROM {t['worm']} w
-                {origen[0]}
-                JOIN transferencias tr ON tr.id = e.transferencia_id
-                JOIN expedientes x ON x.id = tr.expediente_id
-                JOIN trd_series s ON s.id = x.trd_serie_id
-                WHERE w.worm_protegido_at IS NOT NULL
-                  AND w.worm_renovacion_agotado = FALSE
-                  AND w.worm_retain_until IS NOT NULL
-                  AND w.worm_retain_until < now() + ($1 * INTERVAL '1 day')
-                  AND (w.worm_renovacion_proximo_at IS NULL OR w.worm_renovacion_proximo_at <= now())
-                  AND s.disposition = ANY($2::text[])
-                ORDER BY w.worm_renovacion_proximo_at ASC NULLS FIRST
-                LIMIT $3
-                """,
-                ventana_dias,
-                ct_codes,
-                limit,
-            )
-        )
-
-    async def list_firma_excepcion_renovacion_visibilidad(
-        self,
-        *,
-        max_clearance: int,
-        ct_codes: builtins.list[str],
-        ventana_dias: int,
-        acto: str = "excepcion",
-    ) -> builtins.list[asyncpg.Record]:
-        """Artefactos protegidos, de expediente CT, con la renovación AGOTADA o en riesgo de
-        vencer; no-read-up en el `WHERE` (mismo criterio que la firma personal)."""
-        await self._sp()
-        t = self._acto(acto)
-        if acto == "excepcion":
-            origen = "JOIN transferencia_acta_firma_excepcion e ON e.id = w.excepcion_id"
-        else:
-            origen = (
-                "JOIN transferencia_acta_firma_excepcion_revocacion rv ON rv.id = w.revocacion_id "
-                "JOIN transferencia_acta_firma_excepcion e ON e.id = rv.excepcion_id"
-            )
-        return list(
-            await self._conn.fetch(
-                f"""
-                SELECT tr.expediente_id, x.code AS expediente_code, e.rol, w.artefacto,
-                       w.worm_retain_until, w.worm_renovacion_intentos,
-                       w.worm_renovacion_agotado, w.worm_renovacion_ultimo_error
-                FROM {t['worm']} w
-                {origen}
-                JOIN transferencias tr ON tr.id = e.transferencia_id
-                JOIN expedientes x ON x.id = tr.expediente_id
-                JOIN trd_series s ON s.id = x.trd_serie_id
-                WHERE w.worm_protegido_at IS NOT NULL
-                  AND s.disposition = ANY($1::text[])
-                  AND x.nivel_seguridad <= $2
-                  AND (
-                        w.worm_renovacion_agotado = TRUE
-                        OR (
-                            w.worm_retain_until IS NOT NULL
-                            AND w.worm_retain_until < now() + ($3 * INTERVAL '1 day')
-                        )
-                      )
-                ORDER BY w.worm_renovacion_agotado DESC, w.worm_retain_until ASC NULLS LAST
-                """,
-                ct_codes,
-                max_clearance,
-                ventana_dias,
-            )
-        )
-
-    async def mark_firma_excepcion_worm_renovado(
-        self,
-        acto_id: uuid.UUID,
-        artefacto: str,
-        *,
-        worm_retain_until: datetime,
-        acto: str = "excepcion",
-    ) -> None:
-        """Espejo tras una renovación CONFIRMADA. Monotónico (`GREATEST`)."""
-        await self._sp()
-        t = self._acto(acto)
-        await self._conn.execute(
-            f"UPDATE {t['worm']} SET "
-            "worm_retain_until = GREATEST(worm_retain_until, $3), "
-            "worm_renovacion_intentos = 0, worm_renovacion_proximo_at = NULL, "
-            "worm_renovacion_ultimo_error = NULL, worm_renovacion_agotado = FALSE "
-            f"WHERE {t['fk']} = $1 AND artefacto = $2",
-            acto_id,
-            artefacto,
-            worm_retain_until,
-        )
-
-    async def bump_firma_excepcion_worm_renovacion_intento(
-        self,
-        acto_id: uuid.UUID,
-        artefacto: str,
-        *,
-        proximo_at: datetime | None,
-        ultimo_error: str,
-        agotado: bool,
-        acto: str = "excepcion",
-    ) -> None:
-        await self._sp()
-        t = self._acto(acto)
-        await self._conn.execute(
-            f"UPDATE {t['worm']} SET "
-            "worm_renovacion_intentos = worm_renovacion_intentos + 1, "
-            "worm_renovacion_proximo_at = $3, worm_renovacion_ultimo_error = $4, "
-            f"worm_renovacion_agotado = $5 WHERE {t['fk']} = $1 AND artefacto = $2",
-            acto_id,
-            artefacto,
-            proximo_at,
-            ultimo_error,
-            agotado,
-        )
-
     async def list_acta_firmas_pendientes(self, limit: int) -> builtins.list[asyncpg.Record]:
         """Actas `'pendiente_firma'` elegibles para el job de reconciliación
         (gemela de `IndexRepository.list_pending_signature`). A diferencia
@@ -1565,231 +955,243 @@ class TransferenciaRepository:
         )
 
     # -----------------------------------------------------------------
-    # E10 Inc.2 wiring: cableado WORM del acta -- espejo EXACTO de
-    # `IndexRepository.get_by_id`/`mark_worm_protegido`/
-    # `bump_worm_reconcile_intento`/`list_worm_pending`.
+    # ADR-050: petición del sello del ACTA firmada (transfer_received)
     # -----------------------------------------------------------------
 
-    async def get_acta_firma_worm(self, transferencia_id: uuid.UUID) -> asyncpg.Record | None:
-        """Fila de `transferencia_acta_firma` con las columnas del cableado
-        WORM (`_ACTA_FIRMA_WORM_COLS`) incluidas -- usada por
-        `TransferenciaService.proteger_worm_acta` (disparo síncrono
-        post-commit Y 4ª fase de reconciliación) para leer
-        `firmado_file_id`/`estado`/`firmado_at`/`worm_protegido_at` de la
-        MISMA fila que se acaba de firmar (gemela de `IndexRepository.
-        get_by_id`)."""
+    async def get_acta_firma_seal(self, transferencia_id: uuid.UUID) -> asyncpg.Record | None:
+        """Fila de `transferencia_acta_firma` con la petición de su sello, para
+        `TransferenciaService.sellar_acta` (disparo post-commit y reconciliación)."""
         await self._sp()
         return await self._conn.fetchrow(
-            f"SELECT {_ACTA_FIRMA_COLS}, {_ACTA_FIRMA_WORM_COLS} "
+            f"SELECT {_ACTA_FIRMA_COLS}, {_ACTA_FIRMA_SEAL_COLS} "
             "FROM transferencia_acta_firma WHERE transferencia_id = $1",
             transferencia_id,
         )
 
-    async def mark_acta_worm_protegido(
+    async def mark_acta_seal_requested(self, transferencia_id: uuid.UUID, seal_id: uuid.UUID) -> int:
+        """Anota el sello pedido. Idempotente: solo la primera escritura cuenta (0 si otra
+        llamada concurrente ya lo anotó; el llamador no escribe un asiento fantasma)."""
+        await self._sp()
+        result = await self._conn.execute(
+            "UPDATE transferencia_acta_firma SET seal_requested_at = now(), seal_id = $2, "
+            "seal_request_proximo_at = NULL, seal_request_ultimo_error = NULL "
+            "WHERE transferencia_id = $1 AND seal_requested_at IS NULL",
+            transferencia_id,
+            seal_id,
+        )
+        return int(result.split()[-1])
+
+    async def bump_acta_seal_request(
         self,
         transferencia_id: uuid.UUID,
-        worm_object_id: uuid.UUID,
         *,
-        worm_retain_until: datetime | None = None,
+        proximo_at: datetime | None,
+        ultimo_error: str,
+        agotado: bool,
+    ) -> None:
+        await self._sp()
+        await self._conn.execute(
+            "UPDATE transferencia_acta_firma SET "
+            "seal_request_intentos = seal_request_intentos + 1, "
+            "seal_request_proximo_at = $2, seal_request_ultimo_error = $3, "
+            "seal_request_agotado = $4 WHERE transferencia_id = $1",
+            transferencia_id,
+            proximo_at,
+            ultimo_error,
+            agotado,
+        )
+
+    async def list_acta_seal_request_pending(self, limit: int) -> builtins.list[asyncpg.Record]:
+        """Actas 'firmado' cuyo sello aún no se pidió, no agotadas y con el backoff cumplido."""
+        await self._sp()
+        return list(
+            await self._conn.fetch(
+                """
+                SELECT transferencia_id, seal_request_intentos
+                  FROM transferencia_acta_firma
+                 WHERE estado = 'firmado' AND seal_requested_at IS NULL
+                   AND seal_request_agotado = FALSE
+                   AND (seal_request_proximo_at IS NULL OR seal_request_proximo_at <= now())
+                 ORDER BY seal_request_proximo_at ASC NULLS FIRST
+                 LIMIT $1
+                """,
+                limit,
+            )
+        )
+
+    # -----------------------------------------------------------------
+    # ADR-050: petición del sello de cada FIRMA PERSONAL (transfer_signature) y de cada
+    # constancia de firma inobtenible o su revocación (transfer_exception). Una fila por acto
+    # en `transferencia_seal_request`, insertada en la MISMA tx que el acto.
+    # -----------------------------------------------------------------
+
+    async def insert_seal_request(
+        self,
+        *,
+        event: str,
+        owner_type: str,
+        owner_id: str,
+        transferencia_id: uuid.UUID,
+        firma_personal_id: uuid.UUID | None = None,
+        excepcion_id: uuid.UUID | None = None,
+        revocacion_id: uuid.UUID | None = None,
+    ) -> None:
+        await self._sp()
+        await self._conn.execute(
+            "INSERT INTO transferencia_seal_request (event, owner_type, owner_id, transferencia_id, "
+            "firma_personal_id, excepcion_id, revocacion_id) VALUES ($1, $2, $3, $4, $5, $6, $7) "
+            "ON CONFLICT (event, owner_type, owner_id) DO NOTHING",
+            event,
+            owner_type,
+            owner_id,
+            transferencia_id,
+            firma_personal_id,
+            excepcion_id,
+            revocacion_id,
+        )
+
+    async def get_seal_request(
+        self, event: str, owner_type: str, owner_id: str
+    ) -> asyncpg.Record | None:
+        """La petición con el expediente de su transferencia y el instante del acto (base de
+        la retención): la firma personal, la declaración o la revocación."""
+        await self._sp()
+        return await self._conn.fetchrow(
+            """
+            SELECT r.*, t.expediente_id,
+                   COALESCE(rv.revocada_en, e.declarada_en, fp.creada_en) AS actuada_en,
+                   COALESCE(fp.rol, e.rol, er.rol) AS rol
+              FROM transferencia_seal_request r
+              JOIN transferencias t ON t.id = r.transferencia_id
+              LEFT JOIN transferencia_acta_firma_personal fp ON fp.id = r.firma_personal_id
+              LEFT JOIN transferencia_acta_firma_excepcion e ON e.id = r.excepcion_id
+              LEFT JOIN transferencia_acta_firma_excepcion_revocacion rv ON rv.id = r.revocacion_id
+              LEFT JOIN transferencia_acta_firma_excepcion er ON er.id = rv.excepcion_id
+             WHERE r.event = $1 AND r.owner_type = $2 AND r.owner_id = $3
+            """,
+            event,
+            owner_type,
+            owner_id,
+        )
+
+    async def seal_request_files(self, fila: asyncpg.Record) -> builtins.list[tuple[uuid.UUID, str, str]]:
+        """Los archivos firmados del acto, `(file_id, role, nombre)`: la firma personal; o el
+        XML sellado de la constancia (o su revocación), su firma personal y su sobre."""
+        await self._sp()
+        if fila["firma_personal_id"] is not None:
+            r = await self._conn.fetchrow(
+                "SELECT rol, firmado_file_id FROM transferencia_acta_firma_personal WHERE id = $1",
+                fila["firma_personal_id"],
+            )
+            if r is None or r["firmado_file_id"] is None:
+                return []
+            return [(r["firmado_file_id"], "signature", f"firma-personal-{r['rol']}.xml")]
+        if fila["excepcion_id"] is not None:
+            tabla, clave, nombre = "transferencia_acta_firma_excepcion", fila["excepcion_id"], "constancia"
+        else:
+            tabla, clave, nombre = (
+                "transferencia_acta_firma_excepcion_revocacion",
+                fila["revocacion_id"],
+                "revocacion",
+            )
+        r = await self._conn.fetchrow(
+            f"SELECT firmado_file_id, firmado_personal_file_id, sobre_file_id FROM {tabla} WHERE id = $1",
+            clave,
+        )
+        if r is None:
+            return []
+        archivos = []
+        if r["firmado_file_id"] is not None:
+            archivos.append((r["firmado_file_id"], "acta", f"{nombre}.xml"))
+        if r["firmado_personal_file_id"] is not None:
+            archivos.append((r["firmado_personal_file_id"], "signature", f"{nombre}-firma-personal.xml"))
+        if r["sobre_file_id"] is not None:
+            archivos.append((r["sobre_file_id"], "envelope", f"{nombre}-sobre.xml"))
+        return archivos
+
+    async def mark_seal_requested(
+        self, event: str, owner_type: str, owner_id: str, seal_id: uuid.UUID
     ) -> int:
-        """Marca la copia WORM del acta como confirmada (E10 Inc.2 wiring,
-        gemela de `IndexRepository.mark_worm_protegido`).
-
-        Defensa en profundidad (mismo patrón que `mark_acta_firmada`): el
-        `WHERE` excluye filas ya protegidas -- `worm_protegido_at` se fija UNA
-        sola vez, nunca se re-escribe. Devuelve el número de filas afectadas
-        (0 o 1): `TransferenciaService.proteger_worm_acta` lo usa para no
-        escribir un asiento `archive.acta_worm_protegido` fantasma si OTRA
-        llamada concurrente (el disparo síncrono post-commit vs. la barrida de
-        reconciliación corriendo en paralelo) ya ganó la carrera.
-
-        `worm_retain_until` (E10 debt, migración 032) puebla el espejo local
-        del `retain_until` confirmado por storage-service -- opcional
-        (default `None`, mismo criterio que `IndexRepository.mark_worm_protegido`).
-        """
         await self._sp()
-        tag = await self._conn.execute(
-            "UPDATE transferencia_acta_firma SET worm_protegido_at = now(), "
-            "worm_object_id = $2, worm_retain_until = COALESCE($3, worm_retain_until) "
-            "WHERE transferencia_id = $1 AND worm_protegido_at IS NULL",
-            transferencia_id,
-            worm_object_id,
-            worm_retain_until,
+        result = await self._conn.execute(
+            "UPDATE transferencia_seal_request SET seal_requested_at = now(), seal_id = $4, "
+            "seal_request_proximo_at = NULL, seal_request_ultimo_error = NULL "
+            "WHERE event = $1 AND owner_type = $2 AND owner_id = $3 AND seal_requested_at IS NULL",
+            event,
+            owner_type,
+            owner_id,
+            seal_id,
         )
-        try:
-            return int(tag.split()[-1])
-        except (AttributeError, ValueError, IndexError):
-            # Mismo fallback defensivo que `mark_acta_firmada` -- solo protege
-            # mocks de test cuyo `conn.execute` no configura un valor de
-            # retorno realista.
-            return 0
+        return int(result.split()[-1])
 
-    async def bump_acta_worm_reconcile_intento(
+    async def bump_seal_request(
         self,
-        transferencia_id: uuid.UUID,
+        event: str,
+        owner_type: str,
+        owner_id: str,
         *,
         proximo_at: datetime | None,
         ultimo_error: str,
         agotado: bool,
     ) -> None:
-        """Registra un intento FALLIDO de protección WORM del acta (E10 Inc.2
-        wiring) -- gemelo de `IndexRepository.bump_worm_reconcile_intento`:
-        incrementa `worm_reconcile_intentos` atómicamente en el propio UPDATE
-        y fija `worm_reconcile_proximo_at`/`worm_reconcile_ultimo_error`/
-        `worm_reconcile_agotado` con lo que decidió el llamador."""
         await self._sp()
         await self._conn.execute(
-            "UPDATE transferencia_acta_firma SET "
-            "worm_reconcile_intentos = worm_reconcile_intentos + 1, "
-            "worm_reconcile_proximo_at = $2, worm_reconcile_ultimo_error = $3, "
-            "worm_reconcile_agotado = $4 WHERE transferencia_id = $1",
-            transferencia_id,
+            "UPDATE transferencia_seal_request SET "
+            "seal_request_intentos = seal_request_intentos + 1, "
+            "seal_request_proximo_at = $4, seal_request_ultimo_error = $5, "
+            "seal_request_agotado = $6 WHERE event = $1 AND owner_type = $2 AND owner_id = $3",
+            event,
+            owner_type,
+            owner_id,
             proximo_at,
             ultimo_error,
             agotado,
         )
 
-    async def list_worm_pending_actas(self, limit: int) -> builtins.list[asyncpg.Record]:
-        """Actas 'firmado' elegibles para `run_once_actas_worm` (4ª fase de
-        reconciliación, E10 Inc.2 wiring): sin proteger todavía
-        (`worm_protegido_at IS NULL`), no agotadas, y con el backoff cumplido
-        -- gemela de `IndexRepository.list_worm_pending`.
-
-        Sin `DISTINCT ON`: el acta es 1:1 por transferencia (no versiona como
-        el índice), a lo sumo una fila por `transferencia_id` puede llegar a
-        `estado='firmado'`.
-        """
+    async def list_seal_request_pending(self, limit: int) -> builtins.list[asyncpg.Record]:
+        """Peticiones sin sello pedido, no agotadas y con el backoff cumplido."""
         await self._sp()
         return list(
             await self._conn.fetch(
                 """
-                SELECT taf.transferencia_id, taf.firmado_file_id, t.expediente_id,
-                       taf.worm_reconcile_intentos, taf.worm_reconcile_agotado,
-                       taf.worm_reconcile_ultimo_error
-                FROM transferencia_acta_firma taf
-                JOIN transferencias t ON t.id = taf.transferencia_id
-                WHERE taf.estado = 'firmado'
-                  AND taf.worm_protegido_at IS NULL
-                  AND taf.worm_reconcile_agotado = FALSE
-                  AND (taf.worm_reconcile_proximo_at IS NULL OR taf.worm_reconcile_proximo_at <= now())
-                ORDER BY taf.worm_reconcile_proximo_at ASC NULLS FIRST
-                LIMIT $1
+                SELECT event, owner_type, owner_id, seal_request_intentos
+                  FROM transferencia_seal_request
+                 WHERE seal_requested_at IS NULL AND seal_request_agotado = FALSE
+                   AND (seal_request_proximo_at IS NULL OR seal_request_proximo_at <= now())
+                 ORDER BY seal_request_proximo_at ASC NULLS FIRST
+                 LIMIT $1
                 """,
                 limit,
             )
         )
 
-    # -----------------------------------------------------------------
-    # E10 debt: renovación de retención WORM del acta para series CT --
-    # espejo EXACTO de `IndexRepository.list_worm_renovacion_pending`/
-    # `mark_worm_renovado`/`bump_worm_renovacion_intento`.
-    # -----------------------------------------------------------------
-
-    async def list_worm_renovacion_pending(
-        self, *, ventana_dias: int, ct_codes: builtins.list[str], limit: int
+    async def list_cadena_seals(
+        self, transferencia_id: uuid.UUID, rol: str
     ) -> builtins.list[asyncpg.Record]:
-        """Actas CUYO EXPEDIENTE es de disposición Conservación Total (CT) y
-        cuyo `worm_retain_until` vence dentro de `ventana_dias` (E10 debt,
-        migración 032) -- 5ª fase de reconciliación, `run_once_worm_renovacion`.
-        Gemela EXACTA de `IndexRepository.list_worm_renovacion_pending`."""
+        """Los sellos ya pedidos de la cadena del rol (constancias y revocaciones), para
+        alinear su retención a la del último eslabón (A3)."""
         await self._sp()
         return list(
             await self._conn.fetch(
                 """
-                SELECT taf.transferencia_id, t.expediente_id, taf.worm_retain_until,
-                       taf.worm_renovacion_intentos
-                FROM transferencia_acta_firma taf
-                JOIN transferencias t ON t.id = taf.transferencia_id
-                JOIN expedientes e ON e.id = t.expediente_id
-                JOIN trd_series s ON s.id = e.trd_serie_id
-                WHERE taf.worm_protegido_at IS NOT NULL
-                  AND taf.worm_renovacion_agotado = FALSE
-                  AND taf.worm_retain_until IS NOT NULL
-                  AND taf.worm_retain_until < now() + ($1 * INTERVAL '1 day')
-                  AND (taf.worm_renovacion_proximo_at IS NULL OR taf.worm_renovacion_proximo_at <= now())
-                  AND s.disposition = ANY($2::text[])
-                ORDER BY taf.worm_renovacion_proximo_at ASC NULLS FIRST
-                LIMIT $3
+                SELECT r.owner_id, r.seal_id
+                  FROM transferencia_seal_request r
+                  LEFT JOIN transferencia_acta_firma_excepcion e ON e.id = r.excepcion_id
+                  LEFT JOIN transferencia_acta_firma_excepcion_revocacion rv ON rv.id = r.revocacion_id
+                  LEFT JOIN transferencia_acta_firma_excepcion er ON er.id = rv.excepcion_id
+                 WHERE r.event = 'transfer_exception' AND r.transferencia_id = $1
+                   AND COALESCE(e.rol, er.rol) = $2 AND r.seal_id IS NOT NULL
                 """,
-                ventana_dias,
-                ct_codes,
-                limit,
+                transferencia_id,
+                rol,
             )
         )
 
-    async def list_worm_renovacion_visibilidad(
-        self, *, max_clearance: int, ct_codes: builtins.list[str], ventana_dias: int
-    ) -> builtins.list[asyncpg.Record]:
-        """Actas YA protegidas bajo WORM, de expediente CT, cuya renovación
-        está AGOTADA o EN RIESGO de vencer -- gemela EXACTA de
-        `IndexRepository.list_worm_renovacion_visibilidad` (mismo criterio de
-        no-read-up, misma ventana, mismos códigos CT); ver su docstring para
-        el contraste con `list_worm_renovacion_pending` (consumida por el
-        job)."""
+    async def seal_request_personal(self, firma_personal_id: uuid.UUID) -> asyncpg.Record | None:
+        """La petición del sello de una firma personal (paquete de entrega)."""
         await self._sp()
-        return list(
-            await self._conn.fetch(
-                """
-                SELECT t.expediente_id, e.code AS expediente_code,
-                       taf.worm_retain_until, taf.worm_renovacion_intentos,
-                       taf.worm_renovacion_agotado, taf.worm_renovacion_ultimo_error
-                FROM transferencia_acta_firma taf
-                JOIN transferencias t ON t.id = taf.transferencia_id
-                JOIN expedientes e ON e.id = t.expediente_id
-                JOIN trd_series s ON s.id = e.trd_serie_id
-                WHERE taf.worm_protegido_at IS NOT NULL
-                  AND s.disposition = ANY($1::text[])
-                  AND e.nivel_seguridad <= $2
-                  AND (
-                        taf.worm_renovacion_agotado = TRUE
-                        OR (
-                            taf.worm_retain_until IS NOT NULL
-                            AND taf.worm_retain_until < now() + ($3 * INTERVAL '1 day')
-                        )
-                      )
-                ORDER BY taf.worm_renovacion_agotado DESC, taf.worm_retain_until ASC NULLS LAST
-                """,
-                ct_codes,
-                max_clearance,
-                ventana_dias,
-            )
-        )
-
-    async def mark_acta_worm_renovado(
-        self, transferencia_id: uuid.UUID, *, worm_retain_until: datetime
-    ) -> None:
-        """Actualiza el espejo `worm_retain_until` del acta tras una llamada
-        CONFIRMADA a `renovar-retencion-internal` -- gemela EXACTA de
-        `IndexRepository.mark_worm_renovado`."""
-        await self._sp()
-        await self._conn.execute(
-            "UPDATE transferencia_acta_firma SET worm_retain_until = $2, "
-            "worm_renovacion_intentos = 0, worm_renovacion_proximo_at = NULL, "
-            "worm_renovacion_ultimo_error = NULL, worm_renovacion_agotado = FALSE "
-            "WHERE transferencia_id = $1",
-            transferencia_id,
-            worm_retain_until,
-        )
-
-    async def bump_acta_worm_renovacion_intento(
-        self,
-        transferencia_id: uuid.UUID,
-        *,
-        proximo_at: datetime | None,
-        ultimo_error: str,
-        agotado: bool,
-    ) -> None:
-        """Registra un intento FALLIDO de renovación de retención WORM del
-        acta (E10 debt) -- gemela EXACTA de
-        `IndexRepository.bump_worm_renovacion_intento`."""
-        await self._sp()
-        await self._conn.execute(
-            "UPDATE transferencia_acta_firma SET "
-            "worm_renovacion_intentos = worm_renovacion_intentos + 1, "
-            "worm_renovacion_proximo_at = $2, worm_renovacion_ultimo_error = $3, "
-            "worm_renovacion_agotado = $4 WHERE transferencia_id = $1",
-            transferencia_id,
-            proximo_at,
-            ultimo_error,
-            agotado,
+        return await self._conn.fetchrow(
+            "SELECT seal_requested_at, seal_id FROM transferencia_seal_request "
+            "WHERE firma_personal_id = $1",
+            firma_personal_id,
         )

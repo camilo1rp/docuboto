@@ -39,7 +39,7 @@ METRICS = APP / "docuboto" / "routers" / "metrics.py"
 NGINX = RAIZ / "infra" / "nginx" / "orpyca.conf.template"
 
 #: Señales del proceso. Lista de admisión: añadir una exige tocar esto.
-ADMITIDAS = {"dlq", "audit_chain", "worm", "intelligence"}
+ADMITIDAS = {"dlq", "audit_chain", "seal", "intelligence"}
 
 
 def test_solo_la_app_expone_metrics() -> None:

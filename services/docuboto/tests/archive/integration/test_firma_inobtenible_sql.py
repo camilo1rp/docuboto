@@ -13,9 +13,10 @@
   interés con ninguna de las tres partes (servicio Y motor), exclusión mutua firma<->excepción
   en el MOTOR en ambos sentidos, revocación append-only que devuelve a la parte el derecho a
   firmar, y el verificador que no promueve nunca a `firmada_completa`.
-* WORM de la constancia (sello y firma personal del declarante) y su renovación CT.
-* Renovación CT de las firmas personales (migración 060): el filtro CT y el no-read-up
-  viven en el `WHERE`, y el espejo local es monotónico.
+* Sello de la constancia y de su revocación (ADR-050): una fila de `transferencia_seal_request`
+  por acto en la MISMA tx, la petición post-commit con sus objetos (XML sellado, firma personal,
+  sobre), la barrida, y la alineación de la retención de la cadena (A3). La renovación CT ya no
+  es por artefacto: la hace `run_once_seal_renovacion` sobre todo sello del expediente.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ from signature.api import (
     SignPersonalOutcome,
     VerifyResult,
 )
-from storage.api import PurgaHuerfano, WormProtectionOutcome, WormRenewalOutcome
+from storage.api import PurgaHuerfano
 from tests.archive.test_transferencia_acta_firma_personal import _signed_personal
 
 from .test_atomicity import _seed_transferencia_lista_para_recibir_con_documento
@@ -100,9 +101,10 @@ def _sello(*_a, **k) -> SignOutcome:
 
 
 @contextmanager
-def _externos(*, worm: bool = False):
-    """document-service (soporte) y signature-service (sello/firma personal) simulados; el
-    Object-Lock post-commit también salvo que el test quiera el método real (`worm=True`)."""
+def _externos(*, sellar: bool = False):
+    """document-service (soporte) y signature-service (sello/firma personal) simulados; la
+    petición del sello post-commit también salvo que el test quiera el método real
+    (`sellar=True`)."""
     with (
         # el declarante del test no es un usuario del catálogo: se le da PERM_FIRMA (el sello se
         # estampa a su nombre); el RBAC real se prueba en las pruebas del router y las de unidad
@@ -128,19 +130,13 @@ def _externos(*, worm: bool = False):
             new=AsyncMock(return_value=SignPersonalOutcome(signed=_signed_personal())),
         ) as sp,
     ):
-        if worm:
+        if sellar:
             yield sx, sp, None
         else:
-            with (
-                patch(
-                    "archive.services.transferencia_service.TransferenciaService.proteger_worm_firma_excepcion",
-                    new=AsyncMock(return_value="protegido"),
-                ) as w,
-                patch(
-                    "archive.services.transferencia_service.TransferenciaService.proteger_worm_revocacion",
-                    new=AsyncMock(return_value="protegido"),
-                ),
-            ):
+            with patch(
+                "archive.services.transferencia_service.TransferenciaService.sellar_acto",
+                new=AsyncMock(return_value="pedido"),
+            ) as w:
                 yield sx, sp, w
 
 
@@ -213,6 +209,25 @@ def _insert_sql(schema: str) -> str:
     )
 
 
+async def _peticiones(conn: asyncpg.Connection, schema: str, *, where: str = "TRUE", args=()) -> list:
+    """Las filas de `transferencia_seal_request` de los actos de la excepción."""
+    return list(await conn.fetch(
+        f'SELECT * FROM "{schema}".transferencia_seal_request '
+        f"WHERE event = 'transfer_exception' AND {where} ORDER BY owner_id", *args,
+    ))
+
+
+class _Sellado:
+    """Desenlace de `storage.api.seal` simulado: solo el `seal_id`."""
+
+    def __init__(self) -> None:
+        self.seal_id = uuid.uuid4()
+
+
+def _seal_mock() -> AsyncMock:
+    return AsyncMock(side_effect=lambda **_k: _Sellado())
+
+
 # --- el acto ----------------------------------------------------------------------------
 
 
@@ -247,11 +262,19 @@ async def test_declarar_deja_constancia_firmada_y_asiento_atomicos_y_la_cadena_i
     assert fila["fundamento_hmac"] is None and fila["constancia_version"] == 3
     assert fila["ordinal"] == 1 and fila["sustituye_a"] is None
     assert fila["referencia_radicado_numero"] == NUMERO_RAD and fila["referencia_anexo_sha256"] == SHA_ANEXO
-    # bookkeeping WORM del sello en la MISMA tx (sin firma personal: un solo artefacto)
-    assert await conn.fetchval(
-        f'SELECT array_agg(artefacto) FROM "{schema}".transferencia_acta_firma_excepcion_worm '
-        "WHERE excepcion_id = $1", fila["id"],
-    ) == ["sello", "sobre"]
+    # la petición del sello nace en la MISMA tx: una fila por acto, dueño acto/{excepcion_id};
+    # sin firma personal sus objetos son el XML sellado y el sobre
+    peticiones = await _peticiones(conn, schema)
+    assert len(peticiones) == 1
+    pet = peticiones[0]
+    assert (pet["owner_type"], pet["owner_id"]) == ("acto", str(fila["id"]))
+    assert pet["excepcion_id"] == fila["id"] and pet["revocacion_id"] is None
+    assert pet["transferencia_id"] == tid and pet["seal_requested_at"] is None
+    archivos = await TransferenciaRepository(conn, slug).seal_request_files(pet)
+    assert archivos == [
+        (fila["firmado_file_id"], "acta", "constancia.xml"),
+        (fila["sobre_file_id"], "envelope", "constancia-sobre.xml"),
+    ]
     asiento = await conn.fetchrow(
         "SELECT actor, payload FROM public.audit_log WHERE tenant_slug = $1 "
         "AND action = 'archive.acta_firma_inobtenible_declarada'", slug,
@@ -267,7 +290,7 @@ async def test_declarar_deja_constancia_firmada_y_asiento_atomicos_y_la_cadena_i
     await _cadena_integra(conn, slug)
 
 
-async def test_con_la_firma_personal_del_declarante_quedan_dos_artefactos_para_el_worm(
+async def test_con_la_firma_personal_del_declarante_el_sello_lleva_tres_objetos(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     slug, conn = tenant_ctx
@@ -278,12 +301,18 @@ async def test_con_la_firma_personal_del_declarante_quedan_dos_artefactos_para_e
     with _externos():
         resp = await svc.declarar_firma_inobtenible(tid, admin, _req(totp_code="123456"))
     assert resp.firma_personal is True
+    # la firma personal del declarante NO abre una petición propia: viaja en el sello del acto
+    peticiones = await _peticiones(conn, schema)
+    assert len(peticiones) == 1
     assert await conn.fetchval(
-        f'SELECT array_agg(artefacto ORDER BY artefacto) FROM "{schema}".transferencia_acta_firma_excepcion_worm',
-    ) == ["personal", "sello", "sobre"]
+        f'SELECT count(*) FROM "{schema}".transferencia_seal_request WHERE event = \'transfer_signature\''
+    ) == 0
+    archivos = await TransferenciaRepository(conn, slug).seal_request_files(peticiones[0])
+    assert [r for _f, r, _n in archivos] == ["acta", "signature", "envelope"]
+    assert len({f for f, _r, _n in archivos}) == 3  # tres objetos distintos
 
 
-async def test_si_el_asiento_falla_no_queda_ni_constancia_ni_bookkeeping_worm(
+async def test_si_el_asiento_falla_no_queda_ni_constancia_ni_peticion_de_sello(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     slug, conn = tenant_ctx
@@ -300,7 +329,7 @@ async def test_si_el_asiento_falla_no_queda_ni_constancia_ni_bookkeeping_worm(
         f'SELECT count(*) FROM "{schema}".transferencia_acta_firma_excepcion WHERE transferencia_id = $1', tid,
     ) == 0
     assert await conn.fetchval(
-        f'SELECT count(*) FROM "{schema}".transferencia_acta_firma_excepcion_worm'
+        f'SELECT count(*) FROM "{schema}".transferencia_seal_request'
     ) == 0
 
 
@@ -458,8 +487,8 @@ async def test_la_revocacion_es_append_only_y_quien_revoca_no_puede_ser_parte(
     for sql in (
         f'UPDATE "{schema}".transferencia_acta_firma_excepcion_revocacion SET fundamento = repeat(\'x\', 30)',
         f'DELETE FROM "{schema}".transferencia_acta_firma_excepcion_revocacion',
-        # CASCADE: desde la 062 la tabla WORM de la revocación la referencia y un TRUNCATE plano
-        # lo frena la FK antes que el trigger; con CASCADE llega el trigger de cada tabla.
+        # CASCADE: `transferencia_seal_request` referencia la revocación y un TRUNCATE plano
+        # lo frena la FK antes que el trigger; con CASCADE llega el trigger de la tabla.
         f'TRUNCATE "{schema}".transferencia_acta_firma_excepcion_revocacion CASCADE',
     ):
         with pytest.raises(asyncpg.PostgresError, match="append-only"):
@@ -621,11 +650,13 @@ async def test_la_politica_de_la_entidad_hace_obligatoria_la_firma_personal_del_
     assert ok.firma_personal and ok.firma_personal_requerida
 
 
-# --- WORM de la constancia (migración 061) ------------------------------------------------
+# --- Sello de la constancia (ADR-050) -------------------------------------------------------
 
 
-async def _serie_y_constancia(conn, slug, nombre, *, disposition: str, con_personal: bool = False):
-    created, tid, _elabora, _recibe = await _acta_recibida(conn, slug, nombre)
+async def _asignar_serie(conn, slug, expediente_id, *, disposition: str) -> None:
+    """Serie TRD con retención (2 + 3 años) para el expediente ya transferido. La versión TRD
+    de un expediente transferido es inmutable (ADR-025): se desactiva el trigger SOLO en este
+    schema desechable."""
     schema = tenant_schema(slug)
     serie = await ArchiveService(conn, slug).create_trd_serie(
         TrdSerieCreate(
@@ -637,9 +668,14 @@ async def _serie_y_constancia(conn, slug, nombre, *, disposition: str, con_perso
     )
     await conn.execute(f'ALTER TABLE "{schema}".expedientes DISABLE TRIGGER USER')
     await conn.execute(
-        f'UPDATE "{schema}".expedientes SET trd_serie_id = $2 WHERE id = $1', created.id, serie.id
+        f'UPDATE "{schema}".expedientes SET trd_serie_id = $2 WHERE id = $1', expediente_id, serie.id
     )
     await conn.execute(f'ALTER TABLE "{schema}".expedientes ENABLE TRIGGER USER')
+
+
+async def _serie_y_constancia(conn, slug, nombre, *, disposition: str, con_personal: bool = False):
+    created, tid, _elabora, _recibe = await _acta_recibida(conn, slug, nombre)
+    await _asignar_serie(conn, slug, created.id, disposition=disposition)
     svc = TransferenciaService(conn, slug)
     with _externos():
         exc = await svc.declarar_firma_inobtenible(
@@ -648,229 +684,168 @@ async def _serie_y_constancia(conn, slug, nombre, *, disposition: str, con_perso
     return svc, created, tid, exc.id
 
 
-async def test_la_proteccion_worm_de_la_constancia_espeja_y_asienta_y_la_barrida_la_recoge(
+async def _peticion(conn: asyncpg.Connection, schema: str, owner_id: str) -> asyncpg.Record:
+    return await conn.fetchrow(
+        f'SELECT * FROM "{schema}".transferencia_seal_request '
+        "WHERE event = 'transfer_exception' AND owner_type = 'acto' AND owner_id = $1", owner_id,
+    )
+
+
+async def test_el_sello_de_la_constancia_pide_sus_objetos_marca_asienta_y_la_barrida_la_recoge(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     slug, conn = tenant_ctx
     schema = tenant_schema(slug)
     svc, created, _tid, eid = await _serie_y_constancia(
-        conn, slug, "itest 07-10 worm", disposition="CT", con_personal=True
+        conn, slug, "itest 07-10 sello", disposition="CT", con_personal=True
     )
     repo = TransferenciaRepository(conn, slug)
-    pendientes = await repo.list_firma_excepcion_worm_pending(10)
-    assert sorted(p["artefacto"] for p in pendientes) == ["personal", "sello", "sobre"]
-
-    retain = datetime.now(tz=UTC) + timedelta(days=365 * 7)
-    salida = WormProtectionOutcome(ok=True, worm_object_id=uuid.uuid4(), retain_until=retain)
-    with patch(
-        "storage.api.protect_artifact_as_system",
-        new=AsyncMock(return_value=salida),
-    ) as st:
-        r1 = await svc.proteger_worm_firma_excepcion(eid, "sello", actor_id=None, origen="reconciliation")
-        r2 = await svc.proteger_worm_firma_excepcion(eid, "personal", actor_id=None, origen="reconciliation")
-        r3 = await svc.proteger_worm_firma_excepcion(eid, "sobre", actor_id=None, origen="reconciliation")
-        again = await svc.proteger_worm_firma_excepcion(eid, "sello", actor_id=None, origen="reconciliation")
-    assert (r1, r2, r3, again) == ("protegido", "protegido", "protegido", "omitido")
-    assert [c.kwargs["tipo"] for c in st.await_args_list] == [
-        "acta_firma_excepcion_recibe", "acta_firma_excepcion_personal_recibe",
-        "acta_firma_excepcion_sobre_recibe",
+    # el disparo post-commit estaba simulado: la barrida la ve pendiente
+    assert [(p["event"], p["owner_type"], p["owner_id"]) for p in await repo.list_seal_request_pending(10)] == [
+        ("transfer_exception", "acto", str(eid))
     ]
-    # el sobre es un objeto propio: su file_id sale de SU clave, no de la del sello
-    llave_sobre = await conn.fetchval(
-        f'SELECT sobre_file_id FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid
-    )
-    assert st.await_args_list[2].kwargs["file_id"] == str(llave_sobre)
-    # el file_id sale de la clave del XML guardado, nunca de una entrada externa
-    llave = await conn.fetchval(
-        f'SELECT firmado_file_id FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid
-    )
-    assert st.await_args_list[0].kwargs["file_id"] == str(llave)
-    assert await repo.list_firma_excepcion_worm_pending(10) == []
-    assert await _n_asientos(conn, slug, "archive.acta_firma_excepcion_worm_protegido") == 3
 
-    # ...y la visibilidad/renovación solo ve CT, por vencer y con el clearance en el WHERE
-    await conn.execute(
-        f'UPDATE "{schema}".transferencia_acta_firma_excepcion_worm '
-        "SET worm_retain_until = now() + interval '30 days'"
+    with patch("storage.api.seal", new=_seal_mock()) as st, patch(
+        "storage.api.renew_seal", new=AsyncMock()
+    ) as renovar:
+        r1 = await svc.sellar_acto("excepcion", eid, actor_id=None, origen="reconciliation")
+        again = await svc.sellar_acto("excepcion", eid, actor_id=None, origen="reconciliation")
+    assert (r1, again) == ("pedido", "omitido")
+    st.assert_awaited_once()  # la segunda llamada ya no pide nada
+    renovar.assert_not_awaited()  # primer eslabón: nada anterior que alinear
+    kw = st.await_args.kwargs
+    assert (kw["event"], kw["owner_type"], kw["owner_id"]) == ("transfer_exception", "acto", str(eid))
+    assert kw["expediente_id"] == str(created.id)
+    assert kw["retencion_anios"] == 5  # total TRD (2 + 3) de la serie del expediente
+    # los file_id salen de las claves guardadas en la fila, nunca de una entrada externa
+    llaves = await conn.fetchrow(
+        "SELECT firmado_file_id, firmado_personal_file_id, sobre_file_id FROM "
+        f'"{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid,
     )
-    ren = await repo.list_firma_excepcion_renovacion_pending(ventana_dias=400, ct_codes=["CT"], limit=10)
-    assert sorted(r["artefacto"] for r in ren) == ["personal", "sello", "sobre"]
-    # la renovación del sobre usa SU file_id (el del objeto sellado del sobre)
-    assert next(r for r in ren if r["artefacto"] == "sobre")["firmado_file_id"] == llave_sobre
-    assert await repo.list_firma_excepcion_renovacion_pending(ventana_dias=400, ct_codes=["E"], limit=10) == []
-    assert await repo.list_firma_excepcion_renovacion_pending(ventana_dias=10, ct_codes=["CT"], limit=10) == []
-    await conn.execute(f'UPDATE "{schema}".expedientes SET nivel_seguridad = 3')
-    assert await repo.list_firma_excepcion_renovacion_visibilidad(
-        max_clearance=1, ct_codes=["CT"], ventana_dias=400) == []
-    assert len(await repo.list_firma_excepcion_renovacion_visibilidad(
-        max_clearance=3, ct_codes=["CT"], ventana_dias=400)) == 3
-    assert created.id  # el expediente de la constancia
-
-
-async def test_renovar_la_constancia_extiende_asienta_y_nunca_retrocede_el_espejo(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    schema = tenant_schema(slug)
-    svc, created, tid, eid = await _serie_y_constancia(
-        conn, slug, "itest 07-10 renueva constancia", disposition="CT"
-    )
-    await conn.execute(
-        f'UPDATE "{schema}".transferencia_acta_firma_excepcion_worm '
-        "SET worm_protegido_at = now(), worm_retain_until = now() + interval '30 days'"
-    )
-    nueva = datetime.now(tz=UTC) + timedelta(days=365 * 5)
-    with patch(
-        "storage.api.renew_retention",
-        new=AsyncMock(return_value=WormRenewalOutcome(ok=True, retain_until=nueva, renovado=True)),
-    ) as st:
-        llave = await conn.fetchval(
-            f'SELECT firmado_file_id FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', eid
-        )
-        res = await svc.renovar_worm_firma_excepcion(
-            eid, "sello", tid, created.id, "recibe", intentos_previos=0, firmado_file_id=llave
-        )
-    assert res == "renovado" and st.await_args.kwargs["tipo"] == "acta_firma_excepcion_recibe"
-    assert st.await_args.kwargs["file_id"] == str(llave)
-    espejo = await conn.fetchval(
-        f'SELECT worm_retain_until FROM "{schema}".transferencia_acta_firma_excepcion_worm '
-        "WHERE excepcion_id = $1 AND artefacto = 'sello'", eid,
-    )
-    assert abs((espejo - nueva).total_seconds()) < 1
-    assert await _n_asientos(conn, slug, "archive.acta_firma_excepcion_worm_retencion_renovada") == 1
-    # una respuesta tardía con una fecha ANTERIOR no hace retroceder el espejo
-    await TransferenciaRepository(conn, slug).mark_firma_excepcion_worm_renovado(
-        eid, "sello", worm_retain_until=nueva - timedelta(days=200)
-    )
-    espejo2 = await conn.fetchval(
-        f'SELECT worm_retain_until FROM "{schema}".transferencia_acta_firma_excepcion_worm '
-        "WHERE excepcion_id = $1 AND artefacto = 'sello'", eid,
-    )
-    assert abs((espejo2 - nueva).total_seconds()) < 1
+    assert [(a.file_id, a.role) for a in kw["artifacts"]] == [
+        (llaves["firmado_file_id"], "acta"),
+        (llaves["firmado_personal_file_id"], "signature"),
+        (llaves["sobre_file_id"], "envelope"),
+    ]
+    fila = await _peticion(conn, schema, str(eid))
+    assert fila["seal_requested_at"] is not None and fila["seal_id"] is not None
+    assert fila["seal_request_intentos"] == 0 and fila["seal_request_ultimo_error"] is None
+    assert await repo.list_seal_request_pending(10) == []
+    assert await _n_asientos(conn, slug, "archive.transferencia_seal_requested") == 1
+    # la vista de la excepción refleja la petición
+    vista = await repo.get_excepcion_vigente(_tid, rol="recibe")
+    assert vista["seal_requested_at"] is not None and vista["seal_request_agotado"] is False
     await _cadena_integra(conn, slug)
 
 
-# --- renovación CT de las firmas personales (migración 060) ------------------------------
+async def test_los_fallos_cuentan_intentos_con_backoff_y_al_agotar_queda_asiento(
+    tenant_ctx: tuple[str, asyncpg.Connection],
+) -> None:
+    """SQL real del backoff: un fallo transitorio del almacén (`storage_error`) y un rechazo
+    (`sello_invalido`) suman intentos y aplazan la barrida; al agotar, la fila sale de la barrida
+    y queda el asiento del sistema."""
+    from docuboto.config import archive as settings
+    from storage.api import SealInvalidError
 
-
-async def _acta_ct_con_firma_protegida(conn, slug, nombre, *, disposition: str, nivel: int = 1):
-    created, tid, elabora, recibe = await _acta_recibida(conn, slug, nombre, nivel_seguridad=nivel)
+    slug, conn = tenant_ctx
     schema = tenant_schema(slug)
-    serie = await ArchiveService(conn, slug).create_trd_serie(
-        TrdSerieCreate(
-            code=f"IT-{uuid.uuid4().hex[:6]}", name="itest serie", disposition=disposition,
-            archivo_gestion_years=2,
-            archivo_central_years=3,
-        ),
-        actor=None,
-    )
-    # La versión TRD de un expediente transferido es inmutable (ADR-025): el seed ya lo
-    # transfirió, así que se desactiva el trigger SOLO en este schema desechable para
-    # asignarle la serie CT/no-CT cuyo filtro se prueba.
-    await conn.execute(f'ALTER TABLE "{schema}".expedientes DISABLE TRIGGER USER')
+    svc, _created, _tid, eid = await _serie_y_constancia(conn, slug, "itest 07-10 backoff", disposition="CT")
+    repo = TransferenciaRepository(conn, slug)
+
+    with patch("storage.api.seal", new=AsyncMock(side_effect=RuntimeError("almacén caído"))):
+        assert await svc.sellar_acto("excepcion", eid, actor_id=None, origen="reconciliation") == "pendiente"
+    fila = await _peticion(conn, schema, str(eid))
+    assert fila["seal_requested_at"] is None and fila["seal_request_intentos"] == 1
+    assert fila["seal_request_ultimo_error"] == "storage_error"
+    assert fila["seal_request_proximo_at"] > datetime.now(tz=UTC)
+    assert await repo.list_seal_request_pending(10) == []  # aplazada por el backoff
+
     await conn.execute(
-        f'UPDATE "{schema}".expedientes SET trd_serie_id = $2 WHERE id = $1', created.id, serie.id
+        f'UPDATE "{schema}".transferencia_seal_request SET seal_request_proximo_at = now() - interval \'1 second\''
     )
-    await conn.execute(f'ALTER TABLE "{schema}".expedientes ENABLE TRIGGER USER')
+    assert len(await repo.list_seal_request_pending(10)) == 1
+    with patch("storage.api.seal", new=AsyncMock(side_effect=SealInvalidError("objeto ausente"))):
+        assert await svc.sellar_acto("excepcion", eid, actor_id=None, origen="reconciliation") == "pendiente"
+    fila = await _peticion(conn, schema, str(eid))
+    assert fila["seal_request_intentos"] == 2 and fila["seal_request_ultimo_error"] == "sello_invalido"
+
+    await conn.execute(
+        f'UPDATE "{schema}".transferencia_seal_request SET seal_request_proximo_at = NULL, '
+        "seal_request_intentos = $1", settings.indice_reconciliation_max_intentos - 1,
+    )
+    with patch("storage.api.seal", new=AsyncMock(side_effect=SealInvalidError("objeto ausente"))):
+        assert await svc.sellar_acto("excepcion", eid, actor_id=None, origen="reconciliation") == "agotado"
+    fila = await _peticion(conn, schema, str(eid))
+    assert fila["seal_request_agotado"] is True and fila["seal_request_proximo_at"] is None
+    assert fila["seal_requested_at"] is None
+    assert await repo.list_seal_request_pending(10) == []
+    assert await _n_asientos(conn, slug, "archive.transferencia_seal_request_agotado") == 1
+    assert await _n_asientos(conn, slug, "archive.transferencia_seal_requested") == 0
+    vista = await repo.get_excepcion_vigente(_tid, rol="recibe")
+    assert vista["seal_requested_at"] is None and vista["seal_request_agotado"] is True
+    await _cadena_integra(conn, slug)
+
+
+# --- Sello de las firmas personales (ADR-050) ------------------------------------------------
+#
+# La renovación CT ya no es por artefacto ni vive en archive: `run_once_seal_renovacion` renueva
+# todo sello del expediente (ver `test_seal_renovacion_ct_filter.py`).
+
+
+async def test_la_firma_personal_nace_con_su_peticion_y_se_sella_sola(
+    tenant_ctx: tuple[str, asyncpg.Connection],
+) -> None:
+    from tests.archive.conftest import SELLAR_FIRMA_PERSONAL_REAL
+
+    slug, conn = tenant_ctx
+    schema = tenant_schema(slug)
+    created, tid, _elabora, recibe = await _acta_recibida(conn, slug, "itest 07-10 firma personal")
+    await _asignar_serie(conn, slug, created.id, disposition="CT")
     svc = TransferenciaService(conn, slug)
     firma = await _firmar(svc, tid, recibe)
-    fid = await conn.fetchval(
-        f'SELECT id FROM "{schema}".transferencia_acta_firma_personal WHERE transferencia_id = $1 AND rol = $2',
-        tid, firma.rol,
+    fp = await conn.fetchrow(
+        f'SELECT id, firmado_file_id FROM "{schema}".transferencia_acta_firma_personal '
+        "WHERE transferencia_id = $1 AND rol = $2", tid, firma.rol,
     )
-    await conn.execute(
-        f'UPDATE "{schema}".transferencia_acta_firma_personal_worm '
-        "SET worm_protegido_at = now(), worm_retain_until = now() + interval '30 days' "
-        "WHERE firma_personal_id = $1", fid,
+    owner_id = f"{tid}:{firma.rol}"
+    pet = await conn.fetchrow(
+        f'SELECT * FROM "{schema}".transferencia_seal_request WHERE event = \'transfer_signature\''
     )
-    return svc, created, tid, fid
+    assert (pet["owner_type"], pet["owner_id"], pet["firma_personal_id"]) == ("transferencia", owner_id, fp["id"])
+    assert pet["seal_requested_at"] is None
+    # una firma personal no admite una segunda fila (PK) ni la de un acto
+    with pytest.raises(asyncpg.CheckViolationError):
+        await conn.execute(
+            f'INSERT INTO "{schema}".transferencia_seal_request (event, owner_type, owner_id, transferencia_id, '
+            "firma_personal_id) VALUES ('transfer_exception', 'acto', 'x', $1, $2)", tid, fp["id"],
+        )
 
-
-async def test_la_renovacion_solo_ve_firmas_de_series_ct_protegidas_y_por_vencer(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    schema = tenant_schema(slug)
-    svc, created, tid, fid = await _acta_ct_con_firma_protegida(conn, slug, "itest 07-10 ct", disposition="CT")
-    repo = TransferenciaRepository(conn, slug)
-
-    filas = await repo.list_firma_personal_renovacion_pending(ventana_dias=400, ct_codes=["CT"], limit=10)
-    assert [f["firma_personal_id"] for f in filas] == [fid]
-    assert filas[0]["rol"] == "recibe" and filas[0]["expediente_id"] == created.id
-    # fuera de la ventana, de otra disposición, o agotada: no entra
-    assert await repo.list_firma_personal_renovacion_pending(ventana_dias=10, ct_codes=["CT"], limit=10) == []
-    assert await repo.list_firma_personal_renovacion_pending(ventana_dias=400, ct_codes=["E", "S", "M"], limit=10) == []
-    await conn.execute(
-        f'UPDATE "{schema}".transferencia_acta_firma_personal_worm SET worm_renovacion_agotado = TRUE'
-    )
-    assert await repo.list_firma_personal_renovacion_pending(ventana_dias=400, ct_codes=["CT"], limit=10) == []
-    # ...pero la agotada SÍ la ve la visibilidad operacional
-    vis = await repo.list_firma_personal_renovacion_visibilidad(max_clearance=1, ct_codes=["CT"], ventana_dias=400)
-    assert len(vis) == 1 and vis[0]["worm_renovacion_agotado"] is True
-
-
-async def test_la_visibilidad_de_renovacion_respeta_el_clearance_en_el_where(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    slug, conn = tenant_ctx
-    _svc, _created, _tid, _fid = await _acta_ct_con_firma_protegida(
-        conn, slug, "itest 07-10 clearance", disposition="CT"
-    )
-    schema = tenant_schema(slug)
-    await conn.execute(f'UPDATE "{schema}".expedientes SET nivel_seguridad = 3')
-    repo = TransferenciaRepository(conn, slug)
-    assert await repo.list_firma_personal_renovacion_visibilidad(max_clearance=1, ct_codes=["CT"], ventana_dias=400) == []
-    assert len(await repo.list_firma_personal_renovacion_visibilidad(max_clearance=3, ct_codes=["CT"], ventana_dias=400)) == 1
-
-
-async def test_renovar_extiende_marca_el_espejo_asienta_y_nunca_retrocede(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    from datetime import UTC, datetime, timedelta
-
-    from storage.api import WormRenewalOutcome
-
-    slug, conn = tenant_ctx
-    schema = tenant_schema(slug)
-    svc, created, tid, fid = await _acta_ct_con_firma_protegida(conn, slug, "itest 07-10 renueva", disposition="CT")
-    nueva = datetime.now(tz=UTC) + timedelta(days=365 * 5)
-
-    with patch(
-        "storage.api.renew_retention",
-        new=AsyncMock(return_value=WormRenewalOutcome(ok=True, retain_until=nueva, renovado=True)),
-    ) as st:
-        res = await svc.renovar_worm_firma_personal(fid, tid, created.id, "recibe", intentos_previos=0)
-    assert res == "renovado"
-    assert st.await_args.kwargs["tipo"] == "acta_firma_recibe"
-    espejo = await conn.fetchval(
-        f'SELECT worm_retain_until FROM "{schema}".transferencia_acta_firma_personal_worm WHERE firma_personal_id = $1', fid
-    )
-    assert abs((espejo - nueva).total_seconds()) < 1
+    with patch("storage.api.seal", new=_seal_mock()) as st, patch(
+        "storage.api.renew_seal", new=AsyncMock()
+    ) as renovar:
+        res = await SELLAR_FIRMA_PERSONAL_REAL(svc, tid, firma.rol, actor_id=None, origen="reconciliation")
+    assert res == "pedido"
+    kw = st.await_args.kwargs
+    assert (kw["event"], kw["owner_type"], kw["owner_id"]) == ("transfer_signature", "transferencia", owner_id)
+    assert kw["expediente_id"] == str(created.id) and kw["retencion_anios"] == 5
+    assert [(a.file_id, a.role) for a in kw["artifacts"]] == [(fp["firmado_file_id"], "signature")]
+    renovar.assert_not_awaited()  # una firma personal no es eslabón de la cadena
     assert await conn.fetchval(
-        "SELECT count(*) FROM public.audit_log WHERE tenant_slug = $1 "
-        "AND action = 'archive.acta_firma_personal_worm_retencion_renovada'", slug,
-    ) == 1
-
-    # una respuesta tardía con una fecha ANTERIOR no hace retroceder el espejo
-    vieja = nueva - timedelta(days=200)
-    await TransferenciaRepository(conn, slug).mark_firma_personal_worm_renovado(fid, worm_retain_until=vieja)
-    espejo2 = await conn.fetchval(
-        f'SELECT worm_retain_until FROM "{schema}".transferencia_acta_firma_personal_worm WHERE firma_personal_id = $1', fid
+        f'SELECT seal_requested_at IS NOT NULL FROM "{schema}".transferencia_seal_request '
+        "WHERE owner_id = $1", owner_id,
     )
-    assert abs((espejo2 - nueva).total_seconds()) < 1
-    await _cadena_integra(conn, slug)
+    assert (await TransferenciaRepository(conn, slug).seal_request_personal(fp["id"]))["seal_id"] is not None
 
 
 # --- FIRMA-2 (migración 062): cadena de constancias y revocación como prueba ---------------------
 
 
-async def _proteger_revocaciones(conn: asyncpg.Connection, schema: str, *, solo: str | None = None) -> None:
-    """Marca el Object-Lock de las revocaciones como confirmado (lo que hace
-    `proteger_worm_revocacion` con storage vivo); `solo` limita a un artefacto."""
-    filtro = f" WHERE artefacto = '{solo}'" if solo else ""
+async def _pedir_sello_revocaciones(conn: asyncpg.Connection, schema: str) -> None:
+    """Anota el sello de las revocaciones como pedido (lo que hace `sellar_acto` con storage
+    vivo)."""
     await conn.execute(
-        f'UPDATE "{schema}".transferencia_acta_firma_excepcion_revocacion_worm '
-        f"SET worm_protegido_at = now(), worm_retain_until = now() + interval '400 days'{filtro}"
+        f'UPDATE "{schema}".transferencia_seal_request SET seal_requested_at = now(), '
+        "seal_id = gen_random_uuid() WHERE revocacion_id IS NOT NULL AND seal_requested_at IS NULL"
     )
 
 
@@ -893,7 +868,7 @@ async def _insert_v2(conn, schema, tid, *, parte, declarante, ordinal, sustituye
     )
 
 
-async def test_la_cadena_llega_al_ordinal_3_con_la_revocacion_protegida_en_cada_vuelta(
+async def test_la_cadena_llega_al_ordinal_3_con_el_sello_de_la_revocacion_pedido_en_cada_vuelta(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     slug, conn = tenant_ctx
@@ -912,12 +887,12 @@ async def test_la_cadena_llega_al_ordinal_3_con_la_revocacion_protegida_en_cada_
     assert await repo.get_excepcion_vigente(tid, rol="recibe") is None
     assert (await repo.get_ultima_excepcion(tid, rol="recibe"))["id"] == c1.id
 
-    # revocación sellada pero SIN Object-Lock confirmado: el servicio y el motor se niegan
+    # revocación firmada pero SIN su sello pedido: el servicio y el motor se niegan
     with pytest.raises(HTTPException) as e0:
         await _declarar(svc, tid, admin)
     assert e0.value.status_code == 409 and e0.value.detail["error"] == "revocacion_sin_proteger"
 
-    await _proteger_revocaciones(conn, schema)
+    await _pedir_sello_revocaciones(conn, schema)
     c2 = await _declarar(svc, tid, admin)
     assert c2.ordinal == 2 and c2.sustituye_a == c1.id
     # sobre la vigente no se declara otra
@@ -926,7 +901,7 @@ async def test_la_cadena_llega_al_ordinal_3_con_la_revocacion_protegida_en_cada_
     assert e1.value.status_code == 409 and e1.value.detail["error"] == "excepcion_vigente"
 
     await _revocar(svc, tid, otro, _rev())
-    await _proteger_revocaciones(conn, schema)
+    await _pedir_sello_revocaciones(conn, schema)
     c3 = await _declarar(svc, tid, admin)
     assert (c3.ordinal, c3.sustituye_a) == (3, c2.id)
 
@@ -951,12 +926,12 @@ async def test_la_cadena_llega_al_ordinal_3_con_la_revocacion_protegida_en_cada_
     await _cadena_integra(conn, slug)
 
 
-async def test_el_motor_exige_la_revocacion_sellada_y_protegida_para_encadenar(
+async def test_el_motor_exige_la_revocacion_firmada_y_con_su_sello_pedido_para_encadenar(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
-    """El trigger lo repite aunque el servicio se equivoque: sin sello, sin Object-Lock del sello
-    o sin el del artefacto personal, un INSERT crudo de ordinal 2 es rechazado con el nombre
-    estable `ck_firma_excepcion_revocacion_sin_proteger`."""
+    """El trigger lo repite aunque el servicio se equivoque: sin revocación, sin el sello de la
+    revocación pedido, o con su petición agotada, un INSERT crudo de ordinal 2 es rechazado con
+    el nombre estable `ck_firma_excepcion_revocacion_sin_sello`."""
     slug, conn = tenant_ctx
     schema = tenant_schema(slug)
     _c, tid, _e, recibe = await _acta_recibida(conn, slug, "itest FIRMA-2 motor cadena")
@@ -966,27 +941,39 @@ async def test_el_motor_exige_la_revocacion_sellada_y_protegida_para_encadenar(
     # una constancia ordinal 2 sin haber revocado
     with pytest.raises(asyncpg.CheckViolationError) as e_a:
         await _insert_v2(conn, schema, tid, parte=recibe.id, declarante=admin.id, ordinal=2, sustituye_a=c1.id)
-    assert e_a.value.constraint_name == "ck_firma_excepcion_revocacion_sin_proteger"
+    assert e_a.value.constraint_name == "ck_firma_excepcion_revocacion_sin_sello"
 
     with _externos():
-        await _revocar(svc, tid, otro, _rev(totp_code="123456"))
-    assert await conn.fetchval(
-        f'SELECT array_agg(artefacto ORDER BY artefacto) FROM "{schema}".transferencia_acta_firma_excepcion_revocacion_worm'
-    ) == ["personal", "sello", "sobre"]
-    # revocada, con firma personal, sin NINGÚN Object-Lock confirmado
-    for solo in (None, "sello", "personal"):
-        if solo == "sello":
-            await _proteger_revocaciones(conn, schema, solo="sello")
-        with pytest.raises(asyncpg.CheckViolationError) as e_b:
-            await _insert_v2(conn, schema, tid, parte=recibe.id, declarante=admin.id, ordinal=2, sustituye_a=c1.id)
-        assert e_b.value.constraint_name == "ck_firma_excepcion_revocacion_sin_proteger"
-    # sello y personal protegidos pero el SOBRE de la revocación no: el motor tampoco la admite
-    await _proteger_revocaciones(conn, schema, solo="personal")
+        rev = await _revocar(svc, tid, otro, _rev(totp_code="123456"))
+    # la revocación tiene SU petición (una sola, con sus tres objetos), distinta de la constancia
+    pet = await _peticion(conn, schema, f"revocacion:{rev.revocacion_id}")
+    assert pet["revocacion_id"] == rev.revocacion_id and pet["excepcion_id"] is None
+    archivos = await TransferenciaRepository(conn, slug).seal_request_files(pet)
+    assert [r for _f, r, _n in archivos] == ["acta", "signature", "envelope"]
+    assert [n for _f, _r, n in archivos] == [
+        "revocacion.xml", "revocacion-firma-personal.xml", "revocacion-sobre.xml"
+    ]
+    # una sola petición por revocación (índice único)
+    with pytest.raises(asyncpg.UniqueViolationError):
+        await conn.execute(
+            f'INSERT INTO "{schema}".transferencia_seal_request (event, owner_type, owner_id, '
+            "transferencia_id, revocacion_id) VALUES ('transfer_exception', 'acto', 'otra', $1, $2)",
+            tid, rev.revocacion_id,
+        )
+    # revocada y firmada, pero sin el sello pedido
+    with pytest.raises(asyncpg.CheckViolationError) as e_b:
+        await _insert_v2(conn, schema, tid, parte=recibe.id, declarante=admin.id, ordinal=2, sustituye_a=c1.id)
+    assert e_b.value.constraint_name == "ck_firma_excepcion_revocacion_sin_sello"
+    # una petición agotada tampoco cuenta: lo que vale es el sello pedido
+    await conn.execute(
+        f'UPDATE "{schema}".transferencia_seal_request SET seal_request_agotado = TRUE, '
+        "seal_request_intentos = 5 WHERE revocacion_id = $1", rev.revocacion_id,
+    )
     with pytest.raises(asyncpg.CheckViolationError) as e_s:
         await _insert_v2(conn, schema, tid, parte=recibe.id, declarante=admin.id, ordinal=2, sustituye_a=c1.id)
-    assert e_s.value.constraint_name == "ck_firma_excepcion_revocacion_sin_proteger"
-    # con los TRES artefactos protegidos, el motor la admite
-    await _proteger_revocaciones(conn, schema, solo="sobre")
+    assert e_s.value.constraint_name == "ck_firma_excepcion_revocacion_sin_sello"
+    # con el sello pedido, el motor la admite
+    await _pedir_sello_revocaciones(conn, schema)
     assert await _insert_v2(
         conn, schema, tid, parte=recibe.id, declarante=admin.id, ordinal=2, sustituye_a=c1.id
     )
@@ -994,7 +981,7 @@ async def test_el_motor_exige_la_revocacion_sellada_y_protegida_para_encadenar(
     with pytest.raises(asyncpg.CheckViolationError) as e_c:
         await _insert_v2(conn, schema, tid, parte=recibe.id, declarante=admin.id, ordinal=5, sustituye_a=c1.id)
     assert e_c.value.constraint_name in (
-        "ck_firma_excepcion_cadena_invalida", "ck_firma_excepcion_revocacion_sin_proteger"
+        "ck_firma_excepcion_cadena_invalida", "ck_firma_excepcion_revocacion_sin_sello"
     )
 
 
@@ -1029,7 +1016,7 @@ async def test_si_la_parte_firmo_en_la_ventana_revocada_la_cadena_queda_cerrada_
     admin, otro = Actor(id=uuid.uuid4()), Actor(id=uuid.uuid4())
     c1 = await _declarar(svc, tid, admin)
     await _revocar(svc, tid, otro, _rev())
-    await _proteger_revocaciones(conn, schema)
+    await _pedir_sello_revocaciones(conn, schema)
     await _firmar(svc, tid, recibe)  # la parte firma durante la ventana revocada
 
     with pytest.raises(HTTPException) as exc:
@@ -1062,53 +1049,53 @@ async def test_sin_sello_la_declaracion_y_la_revocacion_dejan_cero_filas_y_cero_
             await svc.revocar_firma_inobtenible(tid, otro, _rev())
     assert e2.value.status_code == 503
     assert await conn.fetchval(f'SELECT count(*) FROM "{schema}".transferencia_acta_firma_excepcion_revocacion') == 0
-    assert await conn.fetchval(f'SELECT count(*) FROM "{schema}".transferencia_acta_firma_excepcion_revocacion_worm') == 0
+    assert await conn.fetchval(
+        f'SELECT count(*) FROM "{schema}".transferencia_seal_request WHERE revocacion_id IS NOT NULL'
+    ) == 0
     assert await _n_asientos(conn, slug, "archive.acta_firma_inobtenible_revocada") == 0
     await _cadena_integra(conn, slug)
 
 
-async def test_el_object_lock_de_la_revocacion_se_confirma_y_destraba_la_cadena_de_verdad(
+async def test_el_sello_de_la_revocacion_se_pide_y_destraba_la_cadena_de_verdad(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
-    """Extremo a extremo con el método REAL `proteger_worm_revocacion` (storage simulado): el
-    tipo es de revocación, el `file_id` sale del XML de la revocación, la marca queda en SU tabla
-    y solo entonces el motor admite la nueva constancia."""
+    """Extremo a extremo con el método REAL `sellar_acto` (storage simulado): el dueño es la
+    revocación, los `file_id` salen de SU fila, la marca queda en SU petición y solo entonces el
+    motor admite la nueva constancia."""
     slug, conn = tenant_ctx
     schema = tenant_schema(slug)
-    svc, _created, tid, c1 = await _serie_y_constancia(conn, slug, "itest FIRMA-2 worm rev", disposition="CT")
+    svc, _created, tid, c1 = await _serie_y_constancia(conn, slug, "itest FIRMA-2 sello rev", disposition="CT")
     otro = Actor(id=uuid.uuid4())
     with _externos():
         rev = await _revocar(svc, tid, otro, _rev())
-        with pytest.raises(HTTPException):
+        with pytest.raises(HTTPException) as sin_sello:
             await svc.declarar_firma_inobtenible(tid, Actor(id=uuid.uuid4()), _req())
+    assert sin_sello.value.detail["error"] == "revocacion_sin_proteger"
     rid = rev.revocacion_id
+    owner = f"revocacion:{rid}"
     repo = TransferenciaRepository(conn, slug)
-    assert sorted(p["artefacto"] for p in await repo.list_firma_excepcion_worm_pending(10, acto="revocacion")) == ["sello", "sobre"]
-    # la constancia NO figura como pendiente por la revocación (tablas distintas)
-    retain = datetime.now(tz=UTC) + timedelta(days=365 * 7)
-    salida = WormProtectionOutcome(ok=True, worm_object_id=uuid.uuid4(), retain_until=retain)
-    with patch(
-        "storage.api.protect_artifact_as_system", new=AsyncMock(return_value=salida)
-    ) as st:
-        res = await svc.proteger_worm_revocacion(rid, "sello", actor_id=None, origen="reconciliation")
-    assert res == "protegido"
-    llave = await conn.fetchval(
-        f'SELECT firmado_file_id FROM "{schema}".transferencia_acta_firma_excepcion_revocacion WHERE id = $1', rid
+    # constancia y revocación tienen peticiones distintas; ambas pendientes
+    assert sorted(p["owner_id"] for p in await repo.list_seal_request_pending(10)) == sorted([str(c1), owner])
+
+    with patch("storage.api.seal", new=_seal_mock()) as st, patch(
+        "storage.api.renew_seal", new=AsyncMock()
+    ) as renovar:
+        assert await svc.sellar_acto("revocacion", rid, actor_id=None, origen="reconciliation") == "pedido"
+    llaves = await conn.fetchrow(
+        f'SELECT firmado_file_id, sobre_file_id FROM "{schema}".transferencia_acta_firma_excepcion_revocacion '
+        "WHERE id = $1", rid,
     )
-    assert st.await_args.kwargs["tipo"] == "acta_firma_revocacion_recibe"
-    assert st.await_args.kwargs["file_id"] == str(llave)
-    assert await _n_asientos(conn, slug, "archive.acta_firma_revocacion_worm_protegido") == 1
-    # el sobre de la revocación sigue pendiente y SIN él el motor no admite la nueva constancia
-    assert [p["artefacto"] for p in await repo.list_firma_excepcion_worm_pending(10, acto="revocacion")] == ["sobre"]
-    with _externos(), pytest.raises(HTTPException) as sin_sobre:
-        await svc.declarar_firma_inobtenible(tid, Actor(id=uuid.uuid4()), _req())
-    assert sin_sobre.value.detail["error"] == "revocacion_sin_proteger"
-    with patch(
-        "storage.api.protect_artifact_as_system", new=AsyncMock(return_value=salida)
-    ) as st_sobre:
-        assert await svc.proteger_worm_revocacion(rid, "sobre", actor_id=None, origen="reconciliation") == "protegido"
-    assert st_sobre.await_args.kwargs["tipo"] == "acta_firma_revocacion_sobre_recibe"
-    assert await repo.list_firma_excepcion_worm_pending(10, acto="revocacion") == []
+    kw = st.await_args.kwargs
+    assert (kw["owner_type"], kw["owner_id"]) == ("acto", owner)
+    assert [(a.file_id, a.role) for a in kw["artifacts"]] == [
+        (llaves["firmado_file_id"], "acta"), (llaves["sobre_file_id"], "envelope")
+    ]
+    renovar.assert_not_awaited()  # la constancia aún no tiene sello: nada que alinear
+    assert await _n_asientos(conn, slug, "archive.transferencia_seal_requested") == 1
+    # la constancia sigue pendiente; la revocación ya no
+    assert [p["owner_id"] for p in await repo.list_seal_request_pending(10)] == [str(c1)]
+    vista = await repo.get_ultima_excepcion(tid, rol="recibe")
+    assert vista["revocacion_seal_requested_at"] is not None
 
     with _externos():
         c2 = await svc.declarar_firma_inobtenible(tid, Actor(id=uuid.uuid4()), _req())
@@ -1272,100 +1259,34 @@ async def test_verificar_fundamento_recalcula_en_local_y_coteja_columna_xml_y_as
 # --- Ronda de auditoría FIRMA-2 (migración 063, A3/A4) ---------------------------------------------
 
 
-async def test_reintentar_el_worm_repone_de_agotado_con_asiento_y_dice_el_estado_real(
-    tenant_ctx: tuple[str, asyncpg.Connection],
-) -> None:
-    """A4 contra Postgres real: `agotado` no tenía salida. El reintento repone el artefacto a
-    pendiente, deja su asiento en la misma tx, reintenta la protección y devuelve el estado REAL."""
-    slug, conn = tenant_ctx
-    schema = tenant_schema(slug)
-    svc, _created, tid, eid = await _serie_y_constancia(conn, slug, "itest A4 reintento", disposition="CT")
-    repo = TransferenciaRepository(conn, slug)
-    await conn.execute(
-        f'UPDATE "{schema}".transferencia_acta_firma_excepcion_worm SET worm_reconcile_agotado = TRUE, '
-        "worm_reconcile_intentos = 5, worm_reconcile_ultimo_error = 'worm_disabled' WHERE excepcion_id = $1",
-        eid,
-    )
-    assert await repo.list_firma_excepcion_worm_pending(10) == []  # agotado: la barrida ya no lo recoge
-    admin = Actor(id=uuid.uuid4(), username="itest-admin")
-
-    # el almacén sigue sin responder (p. ej. preservación apagada): vuelve a PENDIENTE, no agotado
-    with patch(
-        "storage.api.protect_artifact",
-        new=AsyncMock(return_value=WormProtectionOutcome(ok=False, disabled=True)),
-    ):
-        primero = await svc.reintentar_worm_firma_excepcion(tid, eid, admin, acto="excepcion")
-    assert primero.repuestos == 2 and primero.artefactos == {"sello": "pendiente", "sobre": "pendiente"}
-    estado = await conn.fetchrow(
-        f'SELECT worm_reconcile_agotado, worm_reconcile_intentos FROM "{schema}".'
-        "transferencia_acta_firma_excepcion_worm WHERE excepcion_id = $1", eid,
-    )
-    assert estado["worm_reconcile_agotado"] is False and estado["worm_reconcile_intentos"] == 1
-    assert await _n_asientos(conn, slug, "archive.acta_firma_excepcion_worm_reintento_manual") == 1
-
-    # con el almacén de vuelta, el reintento protege
-    salida = WormProtectionOutcome(
-        ok=True, worm_object_id=uuid.uuid4(), retain_until=datetime.now(tz=UTC) + timedelta(days=365 * 7)
-    )
-    with patch("storage.api.protect_artifact", new=AsyncMock(return_value=salida)):
-        segundo = await svc.reintentar_worm_firma_excepcion(tid, eid, admin, acto="excepcion")
-    assert segundo.repuestos == 0 and segundo.artefactos == {"sello": "protegido", "sobre": "protegido"}
-    assert await _n_asientos(conn, slug, "archive.acta_firma_excepcion_worm_reintento_manual") == 2
-
-    # la revocación aún no existe: 404 neutro, y un id ajeno también
-    with pytest.raises(HTTPException) as e1:
-        await svc.reintentar_worm_firma_excepcion(tid, eid, admin, acto="revocacion")
-    assert e1.value.status_code == 404 and e1.value.detail["error"] == "revocacion_not_found"
-    with pytest.raises(HTTPException) as e2:
-        await svc.reintentar_worm_firma_excepcion(tid, uuid.uuid4(), admin, acto="excepcion")
-    assert e2.value.status_code == 404
-    await _cadena_integra(conn, slug)
-
-
-async def test_proteger_la_revocacion_alinea_la_retencion_de_la_constancia_anterior(
+async def test_sellar_la_revocacion_alinea_la_retencion_de_la_constancia_anterior(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     """A3 contra Postgres real: todos los eslabones de la cadena llegan hasta la misma ancla. Al
-    protegerse la revocación, la constancia (protegida antes, con retención más corta) se renueva,
-    su espejo local sube (monotónico) y la extensión deja asiento."""
+    pedirse el sello de la revocación, el de la constancia (pedido antes) se extiende a la
+    retención de la revocación; la revocación no se renueva a sí misma."""
     slug, conn = tenant_ctx
     schema = tenant_schema(slug)
     svc, _created, tid, c1 = await _serie_y_constancia(conn, slug, "itest A3 ancla", disposition="CT")
-    corta = datetime.now(tz=UTC) + timedelta(days=365 * 7)
-    larga = corta + timedelta(days=200)
-    with patch(
-        "storage.api.protect_artifact_as_system",
-        new=AsyncMock(return_value=WormProtectionOutcome(ok=True, worm_object_id=uuid.uuid4(), retain_until=corta)),
-    ):
-        assert await svc.proteger_worm_firma_excepcion(c1, "sello", actor_id=None, origen="reconciliation") == "protegido"
+    with patch("storage.api.seal", new=_seal_mock()) as st1:
+        assert await svc.sellar_acto("excepcion", c1, actor_id=None, origen="reconciliation") == "pedido"
+    sello_c1 = (await _peticion(conn, schema, str(c1)))["seal_id"]
     rev = await _revocar(svc, tid, Actor(id=uuid.uuid4()), _rev())
-    llave = await conn.fetchval(
-        f'SELECT firmado_file_id FROM "{schema}".transferencia_acta_firma_excepcion WHERE id = $1', c1
-    )
 
-    with (
-        patch(
-            "storage.api.protect_artifact_as_system",
-            new=AsyncMock(return_value=WormProtectionOutcome(ok=True, worm_object_id=uuid.uuid4(), retain_until=larga)),
-        ),
-        patch(
-            "storage.api.renew_retention",
-            new=AsyncMock(return_value=WormRenewalOutcome(ok=True, retain_until=larga, renovado=True)),
-        ) as renovar,
-    ):
-        assert await svc.proteger_worm_revocacion(
-            rev.revocacion_id, "sello", actor_id=None, origen="reconciliation"
-        ) == "protegido"
+    with patch("storage.api.seal", new=_seal_mock()) as st2, patch(
+        "storage.api.renew_seal", new=AsyncMock(return_value=datetime.now(tz=UTC))
+    ) as renovar:
+        assert await svc.sellar_acto(
+            "revocacion", rev.revocacion_id, actor_id=None, origen="reconciliation"
+        ) == "pedido"
 
-    renovar.assert_awaited_once()  # la revocación recién protegida NO se renueva a sí misma
+    renovar.assert_awaited_once()  # solo el eslabón anterior, nunca el recién pedido
     kw = renovar.await_args.kwargs
-    assert kw["tipo"] == "acta_firma_excepcion_recibe" and kw["file_id"] == str(llave)
-    espejo = await conn.fetchval(
-        f'SELECT worm_retain_until FROM "{schema}".transferencia_acta_firma_excepcion_worm '
-        "WHERE excepcion_id = $1 AND artefacto = 'sello'", c1,
-    )
-    assert espejo == larga  # subió hasta la misma ancla
-    assert await _n_asientos(conn, slug, "archive.acta_firma_excepcion_worm_retencion_renovada") == 1
+    assert kw["seal_id"] == sello_c1
+    pedido = st2.await_args.kwargs
+    assert (kw["retencion_anios"], kw["fecha_inicio"]) == (pedido["retencion_anios"], pedido["fecha_inicio"])
+    # el ancla nunca retrocede: la revocación es posterior a la constancia
+    assert pedido["fecha_inicio"] >= st1.await_args.kwargs["fecha_inicio"]
     await _cadena_integra(conn, slug)
 
 
@@ -1401,12 +1322,13 @@ async def test_el_sobre_se_sella_se_guarda_aparte_y_solo_se_lee_mediado_con_asie
     # el texto y la sal viven SOLO en el sobre (y en las columnas): jamás en la constancia
     assert "defuncion" not in fila["constancia_xml"] and sal.hex() not in fila["constancia_xml"]
     assert c1.sobre is True and c1.sobre_sha256 == fila["sobre_sha256"]
-    # el motor solo admite los tres artefactos conocidos
-    with pytest.raises(asyncpg.CheckViolationError):
-        await conn.execute(
-            f'INSERT INTO "{schema}".transferencia_acta_firma_excepcion_worm (excepcion_id, artefacto) '
-            "VALUES ($1, 'otro')", c1.id,
-        )
+    # el motor solo admite peticiones de sello de los eventos y dueños conocidos
+    for evento, dueno in (("otro", "acto"), ("transfer_exception", "lote")):
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                f'INSERT INTO "{schema}".transferencia_seal_request (event, owner_type, owner_id, '
+                "transferencia_id, excepcion_id) VALUES ($1, $2, 'x', $3, $4)", evento, dueno, tid, c1.id,
+            )
 
     # lectura mediada: el asiento de lectura queda ANTES de servirlo, con via=sobre, sin texto ni sal
     assert await _n_asientos(conn, slug, "transferencia.acta_fundamento_leido") == 0

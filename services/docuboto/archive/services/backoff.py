@@ -8,15 +8,13 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 """Backoff exponencial compartido por las fases de reconciliación (residual
-Ac. AGN 001/2024 art. 4.3.2.4: sellado del índice/acta, y E10 Inc.1: cableado
-WORM del índice).
+Ac. AGN 001/2024 art. 4.3.2.4: sellado XAdES del índice/acta, y la petición de los
+sellos, ADR-050).
 
-Extraído de `app/jobs/indice_reconciliation.py::_next_backoff_seconds` (antes
-un helper module-level solo de ese archivo, reusado ahí mismo por las fases
-del índice Y del acta) para que `IndexService.proteger_worm_indice` (que NO
-es un job, corre tanto en el disparo síncrono del cierre como dentro de
-`run_once_worm`) pueda usar la MISMA fórmula sin que `archive/services/` importe
-de `app/jobs/` (capas invertidas)."""
+Extraído de `archive/jobs/indice_reconciliation.py` para que los servicios que
+piden un sello (que NO son jobs: corren tanto en el disparo síncrono del acto como
+dentro de la reconciliación) usen la MISMA fórmula sin que `archive/services/`
+importe de `archive/jobs/` (capas invertidas)."""
 
 from __future__ import annotations
 

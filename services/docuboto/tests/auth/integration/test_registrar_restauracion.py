@@ -9,7 +9,8 @@
 
 """`registrar_restauracion` contra Postgres REAL (T14).
 
-Fija: el mapa `version_id viejo -> nuevo` actualiza `preservacion_worm_objeto` y deja
+Fija: el mapa `version_id viejo -> nuevo` del bucket `-sealed` actualiza `seal_object`
+(clave = sha256, ADR-050) y deja
 el asiento `storage.restauracion` en la MISMA transacción. Todo dentro de una
 transacción que SIEMPRE se revierte (`audit_log` es append-only).
 
@@ -40,6 +41,10 @@ pytestmark = pytest.mark.asyncio
 
 CAPT = "CAPTURA_PREVIA\tOK\n"
 OPER = "Ana Pérez"
+SHA_A = "a" * 64
+SHA_B = "b" * 64
+SEAL_A = "00000000-0000-0000-0000-00000000000a"
+SEAL_B = "00000000-0000-0000-0000-00000000000b"
 
 
 @pytest_asyncio.fixture
@@ -57,10 +62,10 @@ async def _tenant(conn: asyncpg.Connection, *, con_eventos: bool = True) -> tupl
     schema = f"tenant_{slug.replace('-', '_')}"
     await conn.execute(f'CREATE SCHEMA "{schema}"')
     await conn.execute(
-        f'CREATE TABLE "{schema}".preservacion_worm_objeto ('
-        "id UUID PRIMARY KEY DEFAULT gen_random_uuid(), bucket TEXT NOT NULL, "
-        "object_key TEXT NOT NULL, version_id TEXT, expediente_id TEXT NOT NULL DEFAULT 'exp-1', "
-        "tipo TEXT NOT NULL DEFAULT 'indice', sha256 CHAR(64) NOT NULL DEFAULT repeat('a', 64))"
+        f'CREATE TABLE "{schema}".seal_object ('
+        "seal_id UUID NOT NULL DEFAULT gen_random_uuid(), file_id UUID NOT NULL DEFAULT gen_random_uuid(), "
+        "sha256 VARCHAR(64) NOT NULL, role TEXT NOT NULL DEFAULT 'index', version_id TEXT, "
+        "PRIMARY KEY (seal_id, file_id))"
     )
     if con_eventos:
         await conn.execute(
@@ -75,18 +80,18 @@ async def _tenant(conn: asyncpg.Connection, *, con_eventos: bool = True) -> tupl
 
 async def test_el_mapa_actualiza_la_fila_y_deja_el_asiento(tx: asyncpg.Connection) -> None:
     slug, schema = await _tenant(tx)
-    bucket = f"orpycamcp-{slug}-preservation"
+    bucket = f"orpycamcp-{slug}-sealed"
     await tx.execute(
-        f'INSERT INTO "{schema}".preservacion_worm_objeto (bucket, object_key, version_id) VALUES '
-        "($1, 'indice/a.json', 'v-vieja'), ($1, 'indice/b.json', 'otra')",
-        bucket,
+        f'INSERT INTO "{schema}".seal_object (sha256, version_id) VALUES ($1, \'v-vieja\'), ($2, \'otra\')',
+        SHA_A,
+        SHA_B,
     )
-    mapa = f"OBJETO\t{bucket}/indice/a.json\tv-vieja\tv-nueva\nOBJETO\t{bucket}/indice/b.json\tno-coincide\tv-x\n"
+    mapa = f"OBJETO\t{bucket}/{SHA_A}\tv-vieja\tv-nueva\nOBJETO\t{bucket}/{SHA_B}\tno-coincide\tv-x\n"
     resumen = await job.registrar(tx, mapa_texto=CAPT + mapa, respaldo="20261003_020000", operador=OPER, previas_no_restauradas=2)
 
-    filas = {r["object_key"]: r["version_id"] for r in await tx.fetch(f'SELECT * FROM "{schema}".preservacion_worm_objeto')}
-    assert filas == {"indice/a.json": "v-nueva", "indice/b.json": "otra"}, "solo cambia donde el version_id viejo coincide"
-    assert resumen["filas_worm_actualizadas"] == 1 and resumen["sin_fila_worm"] == 1
+    filas = {r["sha256"]: r["version_id"] for r in await tx.fetch(f'SELECT * FROM "{schema}".seal_object')}
+    assert filas == {SHA_A: "v-nueva", SHA_B: "otra"}, "solo cambia donde el version_id viejo coincide"
+    assert resumen["filas_selladas_actualizadas"] == 1 and resumen["sin_fila_sellada"] == 1
     asiento = await tx.fetchrow(
         "SELECT actor, payload FROM public.audit_log WHERE tenant_slug = $1 AND action = 'storage.restauracion' "
         "AND object_ref = '20261003_020000' ORDER BY id DESC LIMIT 1",
@@ -102,26 +107,27 @@ async def test_el_mapa_actualiza_la_fila_y_deja_el_asiento(tx: asyncpg.Connectio
 
 async def test_si_el_asiento_falla_la_actualizacion_se_revierte(tx: asyncpg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     slug, schema = await _tenant(tx)
-    bucket = f"orpycamcp-{slug}-preservation"
-    await tx.execute(
-        f'INSERT INTO "{schema}".preservacion_worm_objeto (bucket, object_key, version_id) VALUES ($1, \'k\', \'v1\')',
-        bucket,
-    )
+    bucket = f"orpycamcp-{slug}-sealed"
+    await tx.execute(f'INSERT INTO "{schema}".seal_object (sha256, version_id) VALUES ($1, \'v1\')', SHA_A)
 
     async def _roto(*_a: object, **_k: object) -> str:
         raise RuntimeError("auditoría caída")
 
     monkeypatch.setattr(job._audit, "append", _roto)
     with pytest.raises(RuntimeError):
-        await job.registrar(tx, mapa_texto=CAPT + f"OBJETO\t{bucket}/k\tv1\tv2\n", respaldo="r", operador=OPER)
-    v = await tx.fetchval(f'SELECT version_id FROM "{schema}".preservacion_worm_objeto')
+        await job.registrar(tx, mapa_texto=CAPT + f"OBJETO\t{bucket}/{SHA_A}\tv1\tv2\n", respaldo="r", operador=OPER)
+    v = await tx.fetchval(f'SELECT version_id FROM "{schema}".seal_object')
     assert v == "v1", "sin asiento no hay actualización (misma transacción)"
 
 
 async def test_un_bucket_ajeno_o_sin_tabla_no_rompe_ni_se_toca(tx: asyncpg.Connection) -> None:
-    mapa = "OBJETO\tbucket-raro/k\tv1\tv2\nOBJETO\torpycamcp-no-existe-preservation/k\tv1\tv2\n"
+    # La réplica `-blobs` tampoco se remapea: no guarda retención ni versión que importe.
+    mapa = (
+        "OBJETO\tbucket-raro/k\tv1\tv2\nOBJETO\torpycamcp-no-existe-sealed/k\tv1\tv2\n"
+        f"OBJETO\torpycamcp-demo-blobs/{SHA_A}\tv1\tv2\n"
+    )
     resumen = await job.registrar(tx, mapa_texto=CAPT + mapa, respaldo="r2", operador=OPER)
-    assert resumen["filas_worm_actualizadas"] == 0 and resumen["sin_fila_worm"] == 2
+    assert resumen["filas_selladas_actualizadas"] == 0 and resumen["sin_fila_sellada"] == 3
 
 
 async def test_un_mapa_malformado_se_rechaza() -> None:
@@ -133,41 +139,56 @@ async def test_cada_objeto_remapeado_deja_un_evento_premis_de_replica(tx: asyncp
     import json
 
     slug, schema = await _tenant(tx)
-    bucket = f"orpycamcp-{slug}-preservation"
+    bucket = f"orpycamcp-{slug}-sealed"
     await tx.execute(
-        f'INSERT INTO "{schema}".preservacion_worm_objeto (bucket, object_key, version_id, expediente_id, tipo) VALUES '
-        "($1, 'indice/a.json', 'v-vieja', 'exp-A', 'indice'), ($1, 'indice/b.json', 'otra', 'exp-B', 'acta_transferencia')",
-        bucket,
+        f'INSERT INTO "{schema}".seal_object (seal_id, sha256, version_id, role) VALUES '
+        "($1, $3, 'v-vieja', 'index'), ($2, $4, 'otra', 'acta')",
+        SEAL_A,
+        SEAL_B,
+        SHA_A,
+        SHA_B,
     )
-    mapa = f"OBJETO\t{bucket}/indice/a.json\tv-vieja\tv-nueva\nOBJETO\t{bucket}/indice/b.json\tno-coincide\tv-x\n"
+    mapa = f"OBJETO\t{bucket}/{SHA_A}\tv-vieja\tv-nueva\nOBJETO\t{bucket}/{SHA_B}\tno-coincide\tv-x\n"
     resumen = await job.registrar(tx, mapa_texto=CAPT + mapa, respaldo="R1", operador=OPER)
     assert resumen["eventos_premis"] == 1, "un evento por fila remapeada, ninguno por la que no coincide"
     eventos = await tx.fetch(f'SELECT * FROM "{schema}".preservacion_evento')
     assert len(eventos) == 1
     e = eventos[0]
-    assert (e["object_ref"], e["tipo"], e["resultado"], e["agente"]) == ("exp-A", "REPLICA", "ok", "system:ops-restauracion")
+    assert (e["object_ref"], e["tipo"], e["resultado"], e["agente"]) == (SEAL_A, "REPLICA", "ok", "system:ops-restauracion")
     # No se mide el objeto restaurado: nunca se sobre-declara `hash_after`.
-    assert e["hash_before"] == "a" * 64 and e["hash_after"] is None
+    assert e["hash_before"] == SHA_A and e["hash_after"] is None
     d = e["detalle"] if isinstance(e["detalle"], dict) else json.loads(e["detalle"])
     assert d["fixity"] == "no_verificada"
     assert d["motivo"] == "restauracion" and d["evento"] == "replication" and d["respaldo"] == "R1"
-    assert (d["version_vieja"], d["version_nueva"], d["artefacto"]) == ("v-vieja", "v-nueva", "indice")
-    assert (d["bucket"], d["object_key"]) == (bucket, "indice/a.json")
+    assert (d["version_vieja"], d["version_nueva"], d["artefacto"]) == ("v-vieja", "v-nueva", "index")
+    assert (d["bucket"], d["object_key"]) == (bucket, SHA_A)
+
+
+async def test_el_mismo_blob_sellado_por_dos_hechos_se_remapea_entero(tx: asyncpg.Connection) -> None:
+    """Clave = sha256: dos sellos que contienen el mismo documento son un solo objeto."""
+    slug, schema = await _tenant(tx)
+    bucket = f"orpycamcp-{slug}-sealed"
+    await tx.execute(
+        f'INSERT INTO "{schema}".seal_object (seal_id, sha256, version_id) VALUES ($1, $3, \'v1\'), ($2, $3, \'v1\')',
+        SEAL_A,
+        SEAL_B,
+        SHA_A,
+    )
+    resumen = await job.registrar(tx, mapa_texto=CAPT + f"OBJETO\t{bucket}/{SHA_A}\tv1\tv2\n", respaldo="R2", operador=OPER)
+    assert resumen["filas_selladas_actualizadas"] == 2 and resumen["eventos_premis"] == 2
+    assert {r["version_id"] for r in await tx.fetch(f'SELECT version_id FROM "{schema}".seal_object')} == {"v2"}
 
 
 async def test_sin_la_tabla_de_eventos_todo_se_revierte(tx: asyncpg.Connection) -> None:
     slug, schema = await _tenant(tx, con_eventos=False)
-    bucket = f"orpycamcp-{slug}-preservation"
-    await tx.execute(
-        f'INSERT INTO "{schema}".preservacion_worm_objeto (bucket, object_key, version_id) VALUES ($1, \'k\', \'v1\')',
-        bucket,
-    )
+    bucket = f"orpycamcp-{slug}-sealed"
+    await tx.execute(f'INSERT INTO "{schema}".seal_object (sha256, version_id) VALUES ($1, \'v1\')', SHA_A)
     sp = tx.transaction()  # savepoint: el fallo no aborta la transacción de la prueba
     await sp.start()
     with pytest.raises(asyncpg.PostgresError):
-        await job.registrar(tx, mapa_texto=CAPT + f"OBJETO\t{bucket}/k\tv1\tv2\n", respaldo="r", operador=OPER)
+        await job.registrar(tx, mapa_texto=CAPT + f"OBJETO\t{bucket}/{SHA_A}\tv1\tv2\n", respaldo="r", operador=OPER)
     await sp.rollback()
-    assert await tx.fetchval(f'SELECT version_id FROM "{schema}".preservacion_worm_objeto') == "v1"
+    assert await tx.fetchval(f'SELECT version_id FROM "{schema}".seal_object') == "v1"
 
 
 # ── ARC-M4: operador y ventana de traza perdida ───────────────────────────────

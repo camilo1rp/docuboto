@@ -352,7 +352,7 @@ class SellosArchivoResumen(BaseModel):
     por_vencer: int
     vencido: int
     sin_revocacion: int
-    pendiente_worm: int
+    pendiente_sello: int
     rechazado: int
     margen_dias: int
 

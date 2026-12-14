@@ -16,7 +16,7 @@ Call sequence (ArchiveService.get_seals):
   fetchval — D-08 gate (require_permission)
   fetchrow — resolve_caller_clearance (caller_clearance)
   fetchrow — get_expediente_by_id (visibilidad, filtrada por clearance)
-  [storage_api.get_seals — mockeado]
+  [storage_api.get_expediente_seals — mockeado]
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ _NOW = datetime(2026, 3, 16, tzinfo=UTC)
 
 
 def _sello() -> dict:
-    """Lo que devuelve `storage.api.get_seals`: la fila de `seal` y sus `seal_object`,
+    """Lo que devuelve `storage.api.get_expediente_seals`: la fila de `seal` y sus `seal_object`,
     con columnas que la respuesta no expone (attempts, file_id, version_id…)."""
     return {
         "id": uuid.uuid4(),
@@ -84,12 +84,12 @@ async def test_get_seals_visible_devuelve_los_sellos_con_sus_objetos(
     mock_conn.fetchrow.side_effect = [{"is_root": True, "max_level": None}, exp]
     sello = _sello()
 
-    with patch("storage.api.get_seals", new=AsyncMock(return_value=[sello])) as get_seals:
+    with patch("storage.api.get_expediente_seals", new=AsyncMock(return_value=[sello])) as get_seals:
         response = await client.get(_URL, headers=TENANT_HEADERS)
 
     assert response.status_code == 200
     get_seals.assert_awaited_once_with(
-        tenant_slug="demo", owner_type="expediente", owner_id=str(EXPEDIENTE_ID)
+        tenant_slug="demo", expediente_id=str(EXPEDIENTE_ID)
     )
     (body,) = response.json()
     assert set(body) == {
@@ -119,7 +119,7 @@ async def test_get_seals_sin_sello_todavia_es_lista_vacia(
     mock_conn.fetchval.return_value = True
     mock_conn.fetchrow.side_effect = [None, make_expediente_record(exp_id=EXPEDIENTE_ID)]
 
-    with patch("storage.api.get_seals", new=AsyncMock(return_value=[])):
+    with patch("storage.api.get_expediente_seals", new=AsyncMock(return_value=[])):
         response = await client.get(_URL, headers=TENANT_HEADERS)
 
     assert response.status_code == 200
@@ -134,7 +134,7 @@ async def test_get_seals_por_encima_del_clearance_es_404_neutro_sin_tocar_storag
     mock_conn.fetchval.return_value = True
     mock_conn.fetchrow.side_effect = [None, None]  # get_expediente_by_id filtrado: no visible
 
-    with patch("storage.api.get_seals", new=AsyncMock()) as get_seals:
+    with patch("storage.api.get_expediente_seals", new=AsyncMock()) as get_seals:
         response = await client.get(_URL, headers=TENANT_HEADERS)
 
     assert response.status_code == 404
@@ -147,7 +147,7 @@ async def test_get_seals_sin_permiso_es_403(client_with_conn: tuple[AsyncClient,
     client, mock_conn = client_with_conn
     mock_conn.fetchval.return_value = False  # D-08 denegado
 
-    with patch("storage.api.get_seals", new=AsyncMock()) as get_seals:
+    with patch("storage.api.get_expediente_seals", new=AsyncMock()) as get_seals:
         response = await client.get(_URL, headers=TENANT_HEADERS)
 
     assert response.status_code == 403
@@ -160,7 +160,7 @@ async def test_get_seals_almacen_caido_es_503(client_with_conn: tuple[AsyncClien
     mock_conn.fetchval.return_value = True
     mock_conn.fetchrow.side_effect = [None, make_expediente_record(exp_id=EXPEDIENTE_ID)]
 
-    with patch("storage.api.get_seals", new=AsyncMock(side_effect=RuntimeError("pool caído"))):
+    with patch("storage.api.get_expediente_seals", new=AsyncMock(side_effect=RuntimeError("pool caído"))):
         response = await client.get(_URL, headers=TENANT_HEADERS)
 
     assert response.status_code == 503
@@ -178,7 +178,7 @@ async def test_get_seals_deja_asiento_de_acceso(client_with_conn: tuple[AsyncCli
     append = AsyncMock()
 
     with (
-        patch("storage.api.get_seals", new=AsyncMock(return_value=[_sello()])),
+        patch("storage.api.get_expediente_seals", new=AsyncMock(return_value=[_sello()])),
         patch.object(_svc.audit, "append", append),
     ):
         response = await client.get(_URL, headers={**TENANT_HEADERS, "X-Canal": "ui"})

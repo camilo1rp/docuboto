@@ -9,7 +9,7 @@
 /**
  * /admin/preservacion/api/sellos-archivo/resumen — Proxy SSR del resumen de
  * sellos de archivo (C-6): `GET /api/v1/signature/admin/sellos-archivo/resumen`
- * → { por_vencer, vencido, sin_revocacion, pendiente_worm, rechazado, margen_dias }.
+ * → { por_vencer, vencido, sin_revocacion, pendiente_sello, rechazado, margen_dias }.
  */
 
 import { json } from "@sveltejs/kit";

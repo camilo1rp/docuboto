@@ -22,27 +22,9 @@
     - GET /expedientes/indices/pendientes-firma (archive-service) —
       visibilidad operacional de índices sin sellar XAdES, con reintento
       manual POST /expedientes/{id}/indice/firmar.
-    - GET /expedientes/indices/pendientes-renovacion (archive-service) —
-      visibilidad operacional de las actas bajo WORM de Conservación Total
-      cuya retención está agotada o en riesgo (el índice se sella con el
-      cierre, ADR-050).
 
-  CAPACIDADES DELIBERADAMENTE OMITIDAS (reportadas, no simuladas):
-    - Protección WORM manual de un artefacto (`POST
-      /preservacion/proteger-artefacto`) — requiere el `file_id` exacto del
-      artefacto YA FIRMADO; no hay una fuente para ese dato fuera del
-      cableado automático (sellado del índice / acta al cierre/recepción).
-      La renovación de retención (`renovar-retencion-internal`) es,
-      textualmente, "disparo SISTEMA únicamente" — sin ruta pública
-      equivalente por diseño (remediación de seguridad declarada en el
-      propio schema). Esta pantalla solo puede dar VISIBILIDAD sobre su
-      estado, nunca un botón que la dispare.
-
-  WORM es irreversible por definición: un objeto bloqueado no puede
-  modificarse ni borrarse hasta que expire su retención — la única acción
-  de escritura real de esta pantalla (reintentar el sellado del índice) NO
-  es en sí misma la protección WORM, así que no exige el mismo aviso; se
-  deja documentado aquí para quien extienda esta pantalla en el futuro.
+  Los sellos del almacén (ADR-050) los pide el sistema al cerrar o al
+  recibir; esta pantalla todavía no los muestra.
 
   RBAC: lectura con USUA_PERM_EXPEDIENTE (mismo gate que el backend);
   reintento de sellado con USUA_PERM_EXPEDIENTE + PERM_FIRMA (backend exige
@@ -99,7 +81,6 @@
   const TABS_BASE = [
     { id: "plan", label: "Plan de preservación", icon: "fa-clipboard-list" },
     { id: "firma", label: "Índices pendientes de firma", icon: "fa-file-signature" },
-    { id: "worm", label: "Renovación WORM", icon: "fa-lock" },
   ];
   const TAB_SELLOS = { id: "sellos", label: "Sellos de archivo", icon: "fa-stamp" };
   $: TABS = veSellos ? [...TABS_BASE, TAB_SELLOS] : TABS_BASE;
@@ -229,16 +210,6 @@
       firmando = { ...firmando, [expedienteId]: false };
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Faceta: renovación WORM (solo lectura — ver nota en el encabezado)
-  // ---------------------------------------------------------------------------
-  $: pendientesRenovacion = data.pendientesRenovacion?.data ?? [];
-  $: pendientesRenovacionError = data.pendientesRenovacion?.error ?? null;
-
-  const TIPO_ARTEFACTO_LABELS = {
-    acta_transferencia: "Acta de transferencia",
-  };
 
   /** @param {string|null|undefined} iso */
   function fmtDatetime(iso) {
@@ -567,87 +538,6 @@
       </Card>
     </div>
 
-    <!-- ===================================================================
-         Panel — Renovación WORM (solo lectura)
-         =================================================================== -->
-    <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
-    <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
-    <div
-      id="prsv-panel-worm"
-      role="tabpanel"
-      aria-labelledby="prsv-tab-worm"
-      hidden={activeTab !== "worm"}
-      tabindex="0"
-      class="prsv-panel"
-    >
-      <Card>
-        <div slot="header" class="prsv-worm-header">
-          <h2 class="op-card-title">Artefactos WORM pendientes de renovación</h2>
-          <span class="prsv-worm-header__note">
-            <i class="fas fa-circle-info" aria-hidden="true"></i>
-            Solo visibilidad — la renovación de retención WORM es un proceso de sistema (reconciliación
-            automática), sin acción manual expuesta.
-          </span>
-        </div>
-        {#if pendientesRenovacionError}
-          <EmptyState
-            icon="fas fa-exclamation-triangle"
-            title="No se pudo cargar el listado"
-            description={mensajeError(pendientesRenovacionError, "Intenta recargar la página.")}
-          />
-        {:else if pendientesRenovacion.length === 0}
-          <EmptyState
-            icon="fas fa-circle-check"
-            title="Sin pendientes"
-            description="No hay artefactos WORM visibles para usted pendientes de renovación."
-          />
-        {:else}
-          <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
-          <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
-          <div
-            class="prsv-table-wrap"
-            role="region"
-            aria-label="Artefactos WORM pendientes de renovación de retención"
-            tabindex="0"
-          >
-            <table class="table is-fullwidth is-hoverable">
-              <caption class="is-sr-only"
-                >Artefactos WORM pendientes de renovación de retención</caption
-              >
-              <thead>
-                <tr>
-                  <th scope="col">Expediente</th>
-                  <th scope="col">Artefacto</th>
-                  <th scope="col">Retención hasta</th>
-                  <th scope="col">Intentos</th>
-                  <th scope="col">Estado</th>
-                  <th scope="col">Último error</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each pendientesRenovacion as row (`${row.expediente_id}-${row.tipo}`)}
-                  <tr>
-                    <td><code>{row.expediente_code}</code></td>
-                    <td>{TIPO_ARTEFACTO_LABELS[row.tipo] ?? row.tipo}</td>
-                    <td>{fmtDatetime(row.worm_retain_until)}</td>
-                    <td>{row.worm_renovacion_intentos}</td>
-                    <td>
-                      {#if row.worm_renovacion_agotado}
-                        <StatusChip status="error" label="Agotado — URGENTE" dot />
-                      {:else}
-                        <StatusChip status="warning" label="En riesgo" dot />
-                      {/if}
-                    </td>
-                    <td class="prsv-cell-truncate">{row.worm_renovacion_ultimo_error ?? "—"}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        {/if}
-      </Card>
-    </div>
-
     {#if veSellos}
       <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
       <div
@@ -816,23 +706,6 @@
       font-size: var(--op-font-xs);
       color: var(--op-text-secondary);
       font-family: var(--op-font-family-mono);
-    }
-  }
-
-  .prsv-worm-header {
-    display: flex;
-    flex-direction: column;
-    gap: var(--op-space-1);
-    width: 100%;
-
-    &__note {
-      font-size: var(--op-font-xs);
-      color: var(--op-text-secondary);
-
-      i {
-        color: var(--op-info);
-        margin-right: var(--op-space-1);
-      }
     }
   }
 
