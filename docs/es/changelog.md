@@ -18,6 +18,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `feat(archive,storage,frontend)`: **ADR-050 (PR 2b-3) — la pantalla de sellos.**
+  *Por qué*: una petición de sello agotada no tenía reintento manual (el del AIP se fue con él) y nada mostraba qué sellos seguían sin terminar.
+  *Qué cambia*:
+  - **`/api/v1/seals`** (`USUA_PERM_ADMIN` nivel 3): sellos con su estado y objetos sellados, recuentos, la cola de peticiones sin registrar (las cinco tablas de seguimiento) y dos reintentos: el de una petición (la reinicia y la repite ahora, `archive.seal_request_retried`) y el de un sello pendiente (adelanta su turno, `seal.retry_requested`). Un expediente reservado se ve sin nombre.
+  - **Interfaz.** Pestaña «Archivo sellado» en `/admin/preservacion`; la pestaña Preservación del expediente enseña sus sellos.
+  - **Fuera**: `trd_series.pdfa_profile` y la excepción que lo dejaba editar en cualquier estado (TRD y TVD).
+  *Impacto*: esquema editado en sitio (`reset-entorno.sh`) por la columna retirada.
+
 - `feat(storage,docuboto,infra)`: **ADR-050 (PR 2a) — réplica de cada blob y verificación de fixity.**
   *Por qué*: el disco es el único lugar de los bytes de trabajo desde el PR 1, y nada comprobaba que siguieran intactos (`periodicidad_fixity_dias` se guardaba y nadie la leía).
   *Qué cambia*:
