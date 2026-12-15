@@ -66,7 +66,12 @@ from tenant.schemas.pinar import (
     TableroObjetivo,
     TableroResponse,
 )
-from tenant.services.pinar_service import PinarConflict, PinarNotFound, PinarService
+from tenant.services.pinar_service import (
+    PinarConflict,
+    PinarInvalid,
+    PinarNotFound,
+    PinarService,
+)
 
 router = APIRouter(
     prefix="/api/v1/pinar",
@@ -117,6 +122,13 @@ def _conflict(exc: PinarConflict) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail={"error": exc.error, "detail": exc.detail, "status": 409},
+    )
+
+
+def _invalid(exc: PinarInvalid) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail={"error": exc.error, "detail": exc.detail, "status": 422},
     )
 
 
@@ -180,6 +192,8 @@ async def update_plan(
         raise _not_found(exc)
     except PinarConflict as exc:
         raise _conflict(exc)
+    except PinarInvalid as exc:
+        raise _invalid(exc)
 
 
 @router.post(
@@ -484,6 +498,8 @@ async def update_proyecto(
         raise _not_found(exc)
     except PinarConflict as exc:
         raise _conflict(exc)
+    except PinarInvalid as exc:
+        raise _invalid(exc)
 
 
 @router.delete(

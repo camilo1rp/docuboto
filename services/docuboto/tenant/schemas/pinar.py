@@ -14,22 +14,47 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+#: Código del 422 del servicio cuando un PATCH con una sola fecha deja el fin antes
+#: del inicio guardado. El del schema es un `value_error` con el mismo mensaje: el
+#: frontend solo muestra los mensajes de los validadores propios (`Value error, …`).
+FECHAS_INVERTIDAS = "fechas_invertidas"
+MSG_FECHAS_INVERTIDAS = "La fecha de fin no puede ser anterior a la de inicio."
+
+
+def fechas_en_orden(inicio: date | None, fin: date | None) -> bool:
+    return inicio is None or fin is None or fin >= inicio
+
+
+def _validar_orden(inicio: date | None, fin: date | None) -> None:
+    if not fechas_en_orden(inicio, fin):
+        raise ValueError(MSG_FECHAS_INVERTIDAS)
+
+
 # ── Plan ──────────────────────────────────────────────────────────────────────
 
 
-class PlanCreate(BaseModel):
-    vision: str | None = None
+class _PlanVigencia(BaseModel):
+    """La vigencia del plan, con el CHECK `pinar_plan_check` dicho antes de llegar a
+    la tabla. En un PATCH con una sola fecha, el servicio la compara con la guardada."""
+
     vigencia_desde: date | None = None
     vigencia_hasta: date | None = None
+
+    @model_validator(mode="after")
+    def _hasta_no_antes_de_desde(self) -> "_PlanVigencia":
+        _validar_orden(self.vigencia_desde, self.vigencia_hasta)
+        return self
+
+
+class PlanCreate(_PlanVigencia):
+    vision: str | None = None
     acto_administrativo: str | None = Field(None, max_length=200)
 
 
-class PlanUpdate(BaseModel):
+class PlanUpdate(_PlanVigencia):
     """Solo editable en estado 'borrador' (invariante 1)."""
 
     vision: str | None = None
-    vigencia_desde: date | None = None
-    vigencia_hasta: date | None = None
 
 
 class PlanAprobar(BaseModel):
@@ -149,8 +174,8 @@ class ObjetivoResponse(BaseModel):
 class _ProyectoFechas(BaseModel):
     """Las fechas de un proyecto, con el CHECK `pinar_proyecto_check` de la tabla
     dicho antes de llegar a ella: un fin anterior al inicio es un 422 con su motivo,
-    no un 500 de la base. En un PATCH solo se comparan si vienen las dos; la base
-    cubre el resto."""
+    no un 500 de la base. En un PATCH con una sola fecha, el servicio la compara con
+    la guardada."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -159,8 +184,7 @@ class _ProyectoFechas(BaseModel):
 
     @model_validator(mode="after")
     def _fin_no_antes_del_inicio(self) -> "_ProyectoFechas":
-        if self.fecha_inicio and self.fecha_fin and self.fecha_fin < self.fecha_inicio:
-            raise ValueError("La fecha de fin no puede ser anterior a la de inicio.")
+        _validar_orden(self.fecha_inicio, self.fecha_fin)
         return self
 
 
