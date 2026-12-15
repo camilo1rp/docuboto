@@ -18,7 +18,7 @@
  * (create_tvd_agrupacion, min_crud=1 default).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen } from "@testing-library/svelte";
+import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
 vi.mock("$app/state", () => ({
@@ -95,5 +95,36 @@ describe("/admin/tvd — gate por nivel CRUD (A6, revisión UX)", () => {
     expect(screen.queryByRole("button", { name: "Nueva agrupación TVD" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Aprobar" })).not.toBeInTheDocument();
+  });
+});
+
+describe("/admin/tvd — editar por el proxy BFF único (ADR-056)", () => {
+  beforeEach(() =>
+    initSession(
+      sessionWith({ permissions: ["USUA_PERM_TRD"], permission_levels: { USUA_PERM_TRD: 3 } }),
+    ),
+  );
+  afterEach(() => clearSession());
+
+  it("PATCH a la ruta de la app; lo que queda en blanco no viaja (deja el valor que tiene)", async () => {
+    render(TvdPage, { props: { data: baseData() } });
+    await fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    // La agrupación no trae justificación: el campo queda vacío y no se envía.
+    await fireEvent.input(screen.getAllByLabelText(/Fondo \/ productora/).at(-1), {
+      target: { value: "   " },
+    });
+    globalThis.fetch = vi.fn(
+      async () => new Response(JSON.stringify(AGRUPACION_1), { status: 200 }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe("/api/v1/tvd/tvd-1");
+    expect(init.method).toBe("PATCH");
+    const cuerpo = JSON.parse(init.body);
+    expect(cuerpo.name).toBe(AGRUPACION_1.name);
+    expect(cuerpo.fecha_extrema_inicial).toBe("1990-01-01");
+    expect("fondo_nombre" in cuerpo).toBe(false);
+    expect("justificacion_valoracion" in cuerpo).toBe(false);
   });
 });

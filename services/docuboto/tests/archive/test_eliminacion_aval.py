@@ -33,6 +33,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
+from archive.schemas.archive import LoteAnulacion, LoteAval
 from tests.archive.conftest import TENANT_HEADERS, USER_ID
 
 LOTE = uuid.uuid4()
@@ -242,6 +243,29 @@ async def test_el_aval_no_se_afirma_sin_sus_tres_constancias(client_with_conn, c
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("campo", ["acta_comite", "acto_administrativo"])
+async def test_una_constancia_de_espacios_no_es_una_constancia(client_with_conn, campo) -> None:
+    """El mínimo se cuenta sin los blancos de los extremos: «  A  » no identifica
+    un acta. Antes lo recortaba solo el proxy de la pantalla (ADR-056)."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+
+    resp = await client.post(
+        f"{BASE}/avalar", json={**AVAL, campo: "   A   "}, headers=TENANT_HEADERS
+    )
+
+    assert resp.status_code == 422
+    mock_conn.fetchrow.assert_not_called()
+
+
+def test_el_aval_llega_sin_los_blancos_de_los_extremos() -> None:
+    aval = LoteAval(
+        acta_comite="  Acta 07  ", fecha_aval=date(2026, 8, 20), acto_administrativo=" Res. 512 "
+    )
+    assert (aval.acta_comite, aval.acto_administrativo) == ("Acta 07", "Res. 512")
+
+
+@pytest.mark.asyncio
 async def test_la_fecha_del_aval_no_puede_ser_futura(client_with_conn) -> None:
     """Se registra un acta que ya existe, no una reunión que aún no ha
     ocurrido."""
@@ -337,6 +361,27 @@ async def test_anular_sin_motivo_util_no_es_una_constancia(client_with_conn) -> 
 
     resp = await client.post(f"{BASE}/anular", json={"motivo": "no"}, headers=TENANT_HEADERS)
     assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_un_motivo_de_espacios_no_retira_el_lote(client_with_conn) -> None:
+    """Diez espacios cumplirían `min_length=10` si no se recortaran: el motivo es la
+    constancia de por qué NO se eliminó. Antes lo exigía solo el proxy (ADR-056)."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+
+    resp = await client.post(
+        f"{BASE}/anular", json={"motivo": "   corto    "}, headers=TENANT_HEADERS
+    )
+
+    assert resp.status_code == 422
+    mock_conn.fetchrow.assert_not_called()
+
+
+def test_el_motivo_de_anulacion_llega_recortado() -> None:
+    assert LoteAnulacion(motivo="  Se retira por error material \n").motivo == (
+        "Se retira por error material"
+    )
 
 
 @pytest.mark.asyncio
