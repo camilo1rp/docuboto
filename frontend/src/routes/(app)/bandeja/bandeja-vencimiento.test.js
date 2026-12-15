@@ -49,11 +49,11 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 function mock(extra) {
   globalThis.fetch = vi.fn(async (url, opts) => {
     const u = url.toString();
-    if (u === `/bandeja/api/${ID}`) return json(DOC);
+    if (u === `/api/v1/documents/${ID}`) return json(DOC);
     if (u.endsWith("/due-date")) return extra(u, opts);
     if (u.endsWith("/actores") || u.endsWith("/respuestas")) return json([]);
     if (u.endsWith("/current")) return json({ error: "no_active_step" }, 404);
-    return json({ items: [], total: 0 }, 404);
+    return json([], 404);
   });
 }
 
@@ -110,7 +110,8 @@ describe("/bandeja — vencimiento", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Guardar vencimiento" }));
     await waitFor(() => {
       const llamada = globalThis.fetch.mock.calls.find((c) => String(c[0]).endsWith("/due-date"));
-      expect(llamada).toBeTruthy();
+      expect(llamada[0]).toBe(`/api/v1/documents/${ID}/due-date`);
+      expect(llamada[1].method).toBe("PUT");
       expect(JSON.parse(llamada[1].body)).toEqual({
         due_date: "2026-07-10",
         motivo: "El término contado de más se acorta.",

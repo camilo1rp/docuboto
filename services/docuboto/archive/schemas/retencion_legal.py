@@ -37,9 +37,10 @@ FUNDAMENTO_MIN_LEVANTAR_DDHH = 50
 
 class LegalHoldFijarRequest(BaseModel):
     """`POST /expedientes/{id}/legal-holds`. Motivo, fundamento y acta son obligatorios: un freeze
-    que bloquea la disposición final sin acto que lo respalde es un bloqueo arbitrario."""
+    que bloquea la disposición final sin acto que lo respalde es un bloqueo arbitrario. Los mínimos
+    se cuentan sin los blancos de los extremos: diez espacios no son un fundamento."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     motivo_tipo: MotivoHold
     fundamento: str = Field(..., min_length=10, max_length=2000)
@@ -49,9 +50,9 @@ class LegalHoldFijarRequest(BaseModel):
 class LegalHoldLevantarRequest(BaseModel):
     """`POST /expedientes/{id}/legal-holds/{hold_id}/levantar`. `motivo_tipo` es la CONFIRMACIÓN
     del motivo del hold que se levanta: si no coincide, 409 `motivo_no_coincide` (un acto no
-    levanta el hold de otro)."""
+    levanta el hold de otro). Mismos mínimos sin blancos de los extremos que al fijar."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     motivo_tipo: MotivoHold
     fundamento: str = Field(..., min_length=10, max_length=2000)
@@ -61,7 +62,7 @@ class LegalHoldLevantarRequest(BaseModel):
     def _criterio_ddhh(self) -> LegalHoldLevantarRequest:
         if (
             self.motivo_tipo == "ddhh_memoria_historica"
-            and len(self.fundamento.strip()) < FUNDAMENTO_MIN_LEVANTAR_DDHH
+            and len(self.fundamento) < FUNDAMENTO_MIN_LEVANTAR_DDHH
         ):
             raise ValueError(
                 "levantar una retención por DDHH / memoria histórica exige el acto de la "

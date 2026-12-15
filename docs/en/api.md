@@ -1022,7 +1022,7 @@ Get by UUID. Includes the list of linked radicados. **Access control (RF-SEG-08)
 
 #### `PATCH /api/v1/expedientes/{id}`
 
-Update `name`, `description`, `trd_serie_id`, `status`.
+Update `name`, `description`, `trd_serie_id`, `status`. Text is trimmed; `name`, when sent, cannot end up blank (1–500).
 Valid transitions: `open → closed → transferred`. It cannot be reopened.
 
 #### `POST /api/v1/expedientes/{id}/radicados`
@@ -1033,9 +1033,9 @@ Link a radicado to the expediente.
 { "radicado_id": "uuid", "tracking_number": "2024-ICETEX-E-000001" }
 ```
 
-#### `DELETE /api/v1/expedientes/{id}/radicados/{radicado_id}` (`?causal=…`)
+#### `DELETE /api/v1/expedientes/{id}/radicados/{radicado_id}` (`?causal=…`, required)
 
-Excludes (unlinks) a radicado. It is a **soft delete** (E15 v3): it marks `estado='excluido'` (+ `excluido_at`, `excluido_causal` from the optional query param) — it does **not** delete the row; the `orden_documental` is never reused and the index keeps the gap traceable. `204`. Requires `USUA_PERM_EXPEDIENTE` with `crud≥3` (disposition). `404` if it was not linked.
+Excludes (unlinks) a radicado. It is a **soft delete** (E15 v3): it marks `estado='excluido'` (+ `excluido_at`, `excluido_causal` from the **required** query param: non-blank after trimming, ≤ 500; otherwise `422 causal_requerida`; ADR-056 PR 4) — it does **not** delete the row; the `orden_documental` is never reused and the index keeps the gap traceable. `204`. Requires `USUA_PERM_EXPEDIENTE` with `crud≥3` (disposition). `404` if it was not linked.
 
 ### TRD
 

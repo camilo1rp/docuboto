@@ -56,8 +56,8 @@
 
   import { permissions, permissionLevels } from "$lib/stores/auth.js";
   import { notifySuccess, notifyError } from "$lib/stores/notifications.js";
-  // Las acciones (cerrar/transferir, descargar XML/anexos) usan los endpoints locales
-  // /expedientes/[id]/api/* que leen la cookie httpOnly en el servidor (D-05).
+  // Las acciones (cerrar/transferir, descargar XML/anexos…) llaman a /api/v1/* por el
+  // proxy BFF único, que pone el token de la cookie httpOnly (D-05, ADR-056).
   // El token nunca alcanza el JS del cliente.
 
   /** @type {import('./$types').PageData} */
@@ -96,9 +96,8 @@
     metaError = "";
     metaSchema = null;
     try {
-      const res = await fetch(
-        `/expedientes/api/metadata-templates?${new URLSearchParams({ trd_serie_id: serieId })}`,
-      );
+      const q = new URLSearchParams({ trd_serie_id: serieId });
+      const res = await fetch(`/api/v1/expediente-metadata/templates?${q}`);
       const lista = await res.json().catch(() => null);
       if (!res.ok || !Array.isArray(lista)) throw new Error("plantilla");
       metaSchema = lista.find((t) => t?.activo)?.json_schema ?? null;
@@ -282,7 +281,7 @@
   async function handleClose() {
     actionLoading = true;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/close`, { method: "POST" });
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/close`, { method: "POST" });
       const result = await res.json();
       if (!res.ok) throw result;
       notifySuccess(`Expediente ${expediente.code} cerrado correctamente.`);
@@ -301,7 +300,7 @@
   async function handleTransfer() {
     actionLoading = true;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/transfer`, { method: "POST" });
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/transfer`, { method: "POST" });
       const result = await res.json();
       if (!res.ok) throw result;
       notifySuccess(`Expediente ${expediente.code} transferido correctamente.`);
@@ -370,16 +369,13 @@
     }
     excluirLoading = true;
     try {
+      // La causal viaja en la query: es un DELETE y el backend la exige (204 sin cuerpo).
+      const q = new URLSearchParams({ causal: excluirCausal.trim() });
       const res = await fetch(
-        `/expedientes/${expediente.id}/api/radicados/${excluirTarget.radicado_id}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ causal: excluirCausal.trim() }),
-        },
+        `/api/v1/expedientes/${expediente.id}/radicados/${excluirTarget.radicado_id}?${q}`,
+        { method: "DELETE" },
       );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw data;
+      if (!res.ok) throw await res.json().catch(() => ({}));
       notifySuccess(`Radicado ${excluirTarget.tracking_number} excluido del expediente.`);
       closeExcluirModal();
       resetIndiceInspectionState();
@@ -428,7 +424,7 @@
   async function handleExport() {
     exporting = true;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/export`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/export.zip`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw err;
@@ -454,10 +450,10 @@
     if (indiceVersionsState.status === "loading") return;
     indiceVersionsState = { status: "loading", items: [], total: 0, errorMsg: null };
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/indice/versions`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/indice/versions`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw data;
-      const items = data.items ?? [];
+      const items = Array.isArray(data) ? data : [];
       indiceVersionsState = {
         status: "loaded",
         items,
@@ -465,7 +461,7 @@
         // (`X-Total-Count`), no `items.length` (esta vista pide una sola
         // página de 20) — si no, un expediente con 30 versiones muestra "20"
         // y las 10 restantes son inalcanzables sin decirlo.
-        total: Number(data.total ?? items.length),
+        total: Number(res.headers.get("X-Total-Count") ?? items.length),
         errorMsg: null,
       };
     } catch (err) {
@@ -482,7 +478,7 @@
     if (indiceVerifyState.status === "loading") return;
     indiceVerifyState = { status: "loading", data: null, errorMsg: null };
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/indice/verify`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/indice/verify`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw data;
       indiceVerifyState = { status: "loaded", data, errorMsg: null };
@@ -498,7 +494,7 @@
   async function handleFirmarIndice() {
     firmarLoading = true;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/indice/firmar`, {
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/indice/firmar`, {
         method: "POST",
       });
       const data = await res.json().catch(() => ({}));
@@ -536,7 +532,7 @@
     if (foliadoState.status !== "idle") return;
     foliadoState = { status: "loading", data: null, errorMsg: null };
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/foliado`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/foliado`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw data;
       foliadoState = { status: "loaded", data, errorMsg: null };
@@ -573,8 +569,8 @@
     // AREA-12-04: el estado de INSTANCIA. Solo `enabled === false` lo apaga: si
     // la consulta falla o no responde con ese campo, no se inventa «desactivada».
     const [estadoRes, eventosRes, sellosRes] = await Promise.allSettled([
-      fetch("/expedientes/api/preservacion-estado").then((r) => (r.ok ? r.json() : null)),
-      fetch(`/expedientes/${expediente.id}/api/preservacion-eventos`).then(async (r) => {
+      fetch("/api/v1/preservacion/estado").then((r) => (r.ok ? r.json() : null)),
+      fetch(`/api/v1/expedientes/${expediente.id}/preservacion/eventos`).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw d;
         return d;
@@ -636,12 +632,14 @@
       roles: { status: "loading", items: [], errorMsg: null },
     };
     const [historialRes, rolesRes] = await Promise.allSettled([
-      fetch(`/expedientes/${expediente.id}/api/historial-acceso`).then(async (r) => {
+      fetch(`/api/v1/expedientes/${expediente.id}/historial-acceso`).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw d;
-        return d;
+        // Una página de 20; el total real viene en `X-Total-Count`.
+        const items = Array.isArray(d) ? d : [];
+        return { items, total: Number(r.headers.get("X-Total-Count") ?? items.length) };
       }),
-      fetch(`/expedientes/${expediente.id}/api/roles-autorizados`).then(async (r) => {
+      fetch(`/api/v1/expedientes/${expediente.id}/roles-autorizados`).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw d;
         return d;
@@ -652,11 +650,11 @@
       historial:
         historialRes.status === "fulfilled"
           ? {
-              status: (historialRes.value.items ?? []).length ? "loaded" : "empty",
-              items: historialRes.value.items ?? [],
+              status: historialRes.value.items.length ? "loaded" : "empty",
+              items: historialRes.value.items,
               // A2: total real (`X-Total-Count`), no el tamaño de esta única
               // página pedida — ver comentario homólogo en loadIndiceVersions.
-              total: Number(historialRes.value.total ?? (historialRes.value.items ?? []).length),
+              total: historialRes.value.total,
               errorMsg: null,
             }
           : {
@@ -704,7 +702,7 @@
   async function migrarAPdfa(anexo) {
     migrandoFileId = anexo.file_id;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/migrar-formato`, {
+      const res = await fetch("/api/v1/preservacion/migrar-formato", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ file_id: anexo.file_id, perfil: "2b" }),
@@ -744,19 +742,17 @@
   // Descarga de anexo (mediada por document-service — E07, RF-SEG-08, D-02)
   // ---------------------------------------------------------------------------
   /**
-   * Descarga el anexo vía el endpoint local, que retransmite el streaming
-   * mediado por document-service (GET /api/v1/documents/{document_id}/anexos/{file_id}/download).
+   * Descarga el anexo en streaming mediado por document-service
+   * (GET /api/v1/documents/{document_id}/anexos/{file_id}/download).
    * Necesita el `documentId` del RADICADO dueño del anexo (no el expediente):
    * document-service aplica el no-read-up contra el nivel_seguridad del radicado.
-   * El endpoint local /expedientes/[id]/api/download/[documentId]/[fileId] lee
-   * la cookie httpOnly en el servidor.
    * @param {string} documentId - radicado_id dueño del anexo
    * @param {string} fileId
    * @param {string} filename
    */
   async function handleDownloadAnexo(documentId, fileId, filename) {
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/download/${documentId}/${fileId}`);
+      const res = await fetch(`/api/v1/documents/${documentId}/anexos/${fileId}/download`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw err;
@@ -776,8 +772,7 @@
   async function handleDownloadXml() {
     xmlDownloading = true;
     try {
-      // El endpoint local /expedientes/[id]/api/indice-xml lee la cookie httpOnly.
-      const res = await fetch(`/expedientes/${expediente.id}/api/indice-xml`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/indice.xml`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw err;
@@ -860,8 +855,8 @@
   // ---------------------------------------------------------------------------
   // `expediente.radicados[]` (archive-service) NO trae los anexos embebidos —
   // solo tracking_number/added_at/radicado_id. Los anexos viven en
-  // document-service; se piden UNO A UNO por radicado, al expandirlo, vía el
-  // proxy local /expedientes/[id]/api/anexos/[documentId] (D-05). Perezoso en
+  // document-service; se piden UNO A UNO por radicado, al expandirlo
+  // (GET /api/v1/documents/{document_id}/anexos). Perezoso en
   // vez de eager: un expediente puede tener decenas de radicados y no todos
   // se van a inspeccionar — pedir los anexos de todos al abrir la vista sería
   // N llamadas normalmente descartadas.
@@ -882,7 +877,7 @@
       [documentId]: { status: "loading", items: [], errorMsg: null },
     };
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/anexos/${documentId}`);
+      const res = await fetch(`/api/v1/documents/${documentId}/anexos`);
       if (res.status === 404) {
         anexosState = {
           ...anexosState,

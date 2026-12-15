@@ -11,9 +11,9 @@
  * WorkflowBoard.test.js — Tablero de distribución (T-Fase1, RF-FLU-03).
  *
  * Cubre lo que más importa de esta pantalla:
- *  - Fetch inicial a /bandeja/api/inbox (con `box` cuando se elige una pestaña).
+ *  - Fetch inicial a /api/v1/workflows/inbox (con `box` cuando se elige una pestaña).
  *  - EL BUG QUE QUEREMOS IMPOSIBILITAR: "Completar" llama a
- *    /bandeja/api/steps/{step.id}/complete — NUNCA con el radicado_id.
+ *    /api/v1/workflows/{step.id}/complete — NUNCA con el radicado_id.
  *  - "Marcar en trámite" (equivalente de teclado del arrastre) llama al
  *    endpoint de transacciones con el radicado_id, tipo_tx=marcar_leido.
  *  - El arrastre de una tarjeta de Pendientes soltada en "En trámite" dispara
@@ -87,6 +87,14 @@ function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
 
+/** `/workflows/inbox|pending`: lista sin envoltorio y el total en `X-Total-Count`. */
+function listResponse(items, total = items.length) {
+  return new Response(JSON.stringify(items), {
+    status: 200,
+    headers: { "X-Total-Count": String(total) },
+  });
+}
+
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
@@ -96,9 +104,9 @@ afterEach(() => {
 });
 
 describe("WorkflowBoard — carga inicial", () => {
-  it("consulta /bandeja/api/inbox y renderiza la tarjeta en la columna Pendientes", async () => {
+  it("consulta /api/v1/workflows/inbox y renderiza la tarjeta en la columna Pendientes", async () => {
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
     ]);
 
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
@@ -106,13 +114,11 @@ describe("WorkflowBoard — carga inicial", () => {
     await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
     expect(screen.getByRole("heading", { name: /pendientes/i })).toBeTruthy();
     const calls = globalThis.fetch.mock.calls.map(([u]) => u.toString());
-    expect(calls.some((u) => u.startsWith("/bandeja/api/inbox?"))).toBe(true);
+    expect(calls.some((u) => u.startsWith("/api/v1/workflows/inbox?"))).toBe(true);
   });
 
   it("al elegir la pestaña Entrada, agrega box=entrada a la consulta", async () => {
-    globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [], total: 0 })],
-    ]);
+    globalThis.fetch = mockFetchRouter([["/api/v1/workflows/inbox", () => listResponse([], 0)]]);
 
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
@@ -125,17 +131,15 @@ describe("WorkflowBoard — carga inicial", () => {
     });
   });
 
-  it("fuente 'pending' consulta /bandeja/api/pending, no /inbox", async () => {
-    globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/pending", () => jsonResponse({ items: [], total: 0 })],
-    ]);
+  it("fuente 'pending' consulta /api/v1/workflows/pending, no /inbox", async () => {
+    globalThis.fetch = mockFetchRouter([["/api/v1/workflows/pending", () => listResponse([], 0)]]);
 
     render(WorkflowBoard, { props: { source: "pending", dependencias: [] } });
 
     await waitFor(() => {
       const calls = globalThis.fetch.mock.calls.map(([u]) => u.toString());
-      expect(calls.some((u) => u.startsWith("/bandeja/api/pending"))).toBe(true);
-      expect(calls.some((u) => u.startsWith("/bandeja/api/inbox"))).toBe(false);
+      expect(calls.some((u) => u.startsWith("/api/v1/workflows/pending"))).toBe(true);
+      expect(calls.some((u) => u.startsWith("/api/v1/workflows/inbox"))).toBe(false);
     });
     // Sin filtro por tipo: /pending no soporta `box` (bandeja gerencial).
     expect(screen.queryByRole("button", { name: "Entrada" })).toBeNull();
@@ -143,11 +147,11 @@ describe("WorkflowBoard — carga inicial", () => {
 });
 
 describe("WorkflowBoard — Completar usa step_id, nunca radicado_id", () => {
-  it("PATCH /bandeja/api/steps/{step.id}/complete — la URL nunca contiene el radicado_id", async () => {
+  it("PATCH /api/v1/workflows/{step.id}/complete — la URL nunca contiene el radicado_id", async () => {
     const fetchMock = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
       [
-        new RegExp(`/bandeja/api/steps/${STEP_ID}/complete$`),
+        new RegExp(`/api/v1/workflows/${STEP_ID}/complete$`),
         (u, opts) => {
           expect(opts.method).toBe("PATCH");
           return jsonResponse({ ...step(), status: "completed" });
@@ -163,8 +167,8 @@ describe("WorkflowBoard — Completar usa step_id, nunca radicado_id", () => {
 
     await waitFor(() => {
       const calls = fetchMock.mock.calls.map(([u]) => u.toString());
-      expect(calls.some((u) => u.includes(`/steps/${STEP_ID}/complete`))).toBe(true);
-      // Nunca se llama a un endpoint /bandeja/api/{radicado_id}/complete.
+      expect(calls).toContain(`/api/v1/workflows/${STEP_ID}/complete`);
+      // Nunca se llama a /workflows/{radicado_id}/complete.
       expect(calls.some((u) => u.includes(`/${RAD_ID}/complete`))).toBe(false);
     });
   });
@@ -182,8 +186,8 @@ describe("WorkflowBoard — I10 (revisión UX): una acción en vuelo bloquea TOD
     });
 
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step(), step2], total: 2 })],
-      [new RegExp(`/bandeja/api/steps/${STEP_ID}/complete$`), () => completePromise],
+      ["/api/v1/workflows/inbox", () => listResponse([step(), step2], 2)],
+      [new RegExp(`/api/v1/workflows/${STEP_ID}/complete$`), () => completePromise],
     ]);
 
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
@@ -207,9 +211,9 @@ describe("WorkflowBoard — I10 (revisión UX): una acción en vuelo bloquea TOD
 describe("WorkflowBoard — Marcar en trámite (botón y arrastre, misma acción)", () => {
   it("botón 'En trámite' ejecuta la transacción marcar_leido sobre el radicado_id", async () => {
     const fetchMock = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
       [
-        new RegExp(`/bandeja/api/${RAD_ID}/transactions$`),
+        new RegExp(`/api/v1/workflows/${RAD_ID}/transactions$`),
         async (u, opts) => {
           const body = JSON.parse(opts.body);
           expect(body).toEqual({ tipo_tx: "marcar_leido" });
@@ -232,9 +236,9 @@ describe("WorkflowBoard — Marcar en trámite (botón y arrastre, misma acción
 
   it("soltar una tarjeta Pendiente sobre la columna En trámite dispara la misma acción", async () => {
     const fetchMock = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
       [
-        new RegExp(`/bandeja/api/${RAD_ID}/transactions$`),
+        new RegExp(`/api/v1/workflows/${RAD_ID}/transactions$`),
         async (u, opts) => {
           const body = JSON.parse(opts.body);
           expect(body).toEqual({ tipo_tx: "marcar_leido" });
@@ -264,10 +268,7 @@ describe("WorkflowBoard — Marcar en trámite (botón y arrastre, misma acción
 describe("WorkflowBoard — todas las acciones son botones visibles (paridad de teclado)", () => {
   it("cada tarjeta expone Trasladar, Trámite, Completar y Revertir como botones", async () => {
     globalThis.fetch = mockFetchRouter([
-      [
-        "/bandeja/api/inbox",
-        () => jsonResponse({ items: [step({ status: "pending" })], total: 1 }),
-      ],
+      ["/api/v1/workflows/inbox", () => listResponse([step({ status: "pending" })], 1)],
     ]);
 
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
@@ -285,7 +286,7 @@ describe("WorkflowBoard — todas las acciones son botones visibles (paridad de 
 describe("WorkflowBoard — Ver detalle (A3, revisión UX)", () => {
   it("hace burbujear el evento verDetalle con el step al hacer clic en 'Ver detalle'", async () => {
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
     ]);
 
     let detail = null;
@@ -308,7 +309,7 @@ describe("WorkflowBoard — Ver detalle (A3, revisión UX)", () => {
 describe("WorkflowBoard — espejo de RBAC (canTramitar)", () => {
   it("con canTramitar=false, no ofrece Trasladar/Trámite/Completar/Revertir en ninguna tarjeta", async () => {
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
     ]);
 
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [], canTramitar: false } });
@@ -324,7 +325,7 @@ describe("WorkflowBoard — espejo de RBAC (canTramitar)", () => {
 describe("WorkflowBoard — truncamiento sin paginación (A4, revisión UX)", () => {
   it("si total > tarjetas mostradas, avisa en vez de fingir que el tablero está completo", async () => {
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 230 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 230)],
     ]);
 
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
@@ -335,7 +336,7 @@ describe("WorkflowBoard — truncamiento sin paginación (A4, revisión UX)", ()
 
   it("si total === tarjetas mostradas, no muestra el aviso de truncamiento", async () => {
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
     ]);
 
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
@@ -349,10 +350,10 @@ describe("WorkflowBoard — vacío con filtro activo no afirma ausencia general 
   it("con box='entrada' y sin resultados, dice 'ningún radicado de tipo Entrada' y ofrece 'Ver todos'", async () => {
     const fetchMock = mockFetchRouter([
       [
-        "/bandeja/api/inbox",
+        "/api/v1/workflows/inbox",
         (u) => {
           const isEntrada = u.includes("box=entrada");
-          return jsonResponse({ items: isEntrada ? [] : [step()], total: isEntrada ? 0 : 1 });
+          return listResponse(isEntrada ? [] : [step()], isEntrada ? 0 : 1);
         },
       ],
     ]);
@@ -371,9 +372,7 @@ describe("WorkflowBoard — vacío con filtro activo no afirma ausencia general 
   });
 
   it("fuente 'pending' vacía: 'no hay pasos pendientes visibles para tu nivel de acceso'", async () => {
-    globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/pending", () => jsonResponse({ items: [], total: 0 })],
-    ]);
+    globalThis.fetch = mockFetchRouter([["/api/v1/workflows/pending", () => listResponse([], 0)]]);
 
     render(WorkflowBoard, { props: { source: "pending", dependencias: [] } });
 
@@ -388,7 +387,7 @@ describe("WorkflowBoard — vacío con filtro activo no afirma ausencia general 
 describe("WorkflowBoard — hint de arrastre solo con puntero fino (revisión UX Fase 1, #3)", () => {
   it("con tarjetas en Pendientes y En trámite vacío, el hint existe pero en su propio nodo ocultable por CSS (pointer: coarse)", async () => {
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
     ]);
 
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
@@ -409,7 +408,7 @@ describe("WorkflowBoard — tenencia (ADR-028)", () => {
 
   it("paso asignado a un colega de mi dependencia: se ve pero no ofrece ninguna acción de ejecución", async () => {
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [colega()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([colega()], 1)],
     ]);
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
     await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
@@ -421,7 +420,7 @@ describe("WorkflowBoard — tenencia (ADR-028)", () => {
 
   it("paso mío: ofrece Marcar en trámite y las demás acciones", async () => {
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step({ assigned_to: YO })], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step({ assigned_to: YO })], 1)],
     ]);
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
     await waitFor(() => expect(screen.getByRole("button", { name: /^en trámite$/i })).toBeTruthy());
@@ -431,7 +430,7 @@ describe("WorkflowBoard — tenencia (ADR-028)", () => {
   it("sin sesión (usuario desconocido): fail-closed, ninguna acción", async () => {
     clearSession();
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step()], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
     ]);
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
     await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
@@ -439,9 +438,7 @@ describe("WorkflowBoard — tenencia (ADR-028)", () => {
   });
 
   it("arrastre: la tarjeta de un colega no es arrastrable y soltarla no llama al backend", async () => {
-    const f = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [colega()], total: 1 })],
-    ]);
+    const f = mockFetchRouter([["/api/v1/workflows/inbox", () => listResponse([colega()], 1)]]);
     globalThis.fetch = f;
     const { container } = render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
     await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
@@ -458,7 +455,7 @@ describe("WorkflowBoard — tenencia (ADR-028)", () => {
 
   it("arrastre: la tarjeta propia sí es arrastrable", async () => {
     globalThis.fetch = mockFetchRouter([
-      ["/bandeja/api/inbox", () => jsonResponse({ items: [step({ assigned_to: YO })], total: 1 })],
+      ["/api/v1/workflows/inbox", () => listResponse([step({ assigned_to: YO })], 1)],
     ]);
     const { container } = render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
     await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());

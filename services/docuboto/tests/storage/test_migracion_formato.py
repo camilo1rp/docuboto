@@ -376,3 +376,17 @@ async def test_el_convertidor_corre_con_dSAFER() -> None:
     # El hijo NO hereda el entorno del padre, que aquí trae DATABASE_URL,
     # MINIO_SECRET_KEY e INTERNAL_SERVICE_TOKEN.
     assert set(capturado["env"]) == {"PATH"}
+
+
+@pytest.mark.parametrize("perfil", ["1a", "2a", "2u", "3a", ""])
+def test_solo_se_admiten_las_variantes_b_de_pdfa(perfil: str) -> None:
+    """Las `a`/`u` exigen texto etiquetado o Unicode garantizado, y una conversión
+    automática no puede prometerlo. La lista cerrada vivía también en el proxy de la
+    pantalla (ADR-056); la que cuenta es esta."""
+    from pydantic import ValidationError
+
+    from storage.schemas.preservacion import MigrarFormatoRequest
+
+    with pytest.raises(ValidationError):
+        MigrarFormatoRequest(file_id=uuid.uuid4(), perfil=perfil)
+    assert MigrarFormatoRequest(file_id=uuid.uuid4()).perfil == "2b"

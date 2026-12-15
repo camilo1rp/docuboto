@@ -13,7 +13,8 @@
   PublicacionRadicadoDrawer.svelte — Acto de publicación de oficio de UN
   radicado (Ley 1712/2014 art. 12).
 
-  GET/POST /bandeja/api/[id]/publicacion (proxy SSR, D-05).
+  El estado se lee del detalle del radicado (GET /api/v1/documents/{id}) y el
+  acto es POST /api/v1/documents/{id}/publicacion (proxy BFF único, D-05).
 
   Qué NO hace, a propósito: no ofrece publicar un radicado reservado ni uno
   anulado. El backend lo rechaza con un 404 neutro (el mismo que da un radicado
@@ -82,7 +83,7 @@
     loadError = "";
     loading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(radicado.id)}/publicacion`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(radicado.id)}`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         loadError = mensajeError(
@@ -91,7 +92,14 @@
         );
         return;
       }
-      estado = await res.json();
+      const doc = await res.json();
+      estado = {
+        tracking_number: doc.tracking_number ?? "",
+        nivel_seguridad: doc.nivel_seguridad ?? null,
+        status: doc.status ?? "",
+        publicable: Boolean(doc.publicable),
+        publicado_at: doc.publicado_at ?? null,
+      };
     } catch {
       loadError = "No se pudo conectar al servidor para consultar el estado de publicación.";
     } finally {
@@ -111,12 +119,25 @@
     if (!radicado || !canSubmit) return;
     saving = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(radicado.id)}/publicacion`, {
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(radicado.id)}/publicacion`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ publicar, fundamento: fundamento.trim() }),
       });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
+      // El 404 es neutro en el backend (inexistente, sin acceso, reservado o
+      // anulado): se dice igual, sin distinguir cuál.
+      if (res.status === 404) {
+        notifyError(
+          "No fue posible ejecutar el acto: el radicado no existe, no tiene acceso a él, " +
+            "o su estado no lo admite.",
+        );
+        return;
+      }
+      if (res.status === 403) {
+        notifyError("No tiene el permiso necesario para decidir sobre la publicación.");
+        return;
+      }
       if (!res.ok) throw result;
       notifySuccess(
         publicar
@@ -129,16 +150,7 @@
       });
       dispatch("close");
     } catch (err) {
-      if (err?.status === 404) {
-        notifyError(
-          "No fue posible ejecutar el acto: el radicado no existe, no tiene acceso a él, " +
-            "o su estado no lo admite.",
-        );
-      } else if (err?.status === 403) {
-        notifyError("No tiene el permiso necesario para decidir sobre la publicación.");
-      } else {
-        notifyError(mensajeError(err, "No se pudo ejecutar el acto de publicación."));
-      }
+      notifyError(mensajeError(err, "No se pudo ejecutar el acto de publicación."));
     } finally {
       saving = false;
     }

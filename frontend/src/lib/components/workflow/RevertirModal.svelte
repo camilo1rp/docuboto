@@ -11,7 +11,7 @@
 
 <!--
   RevertirModal.svelte — Revierte la última asignación de un radicado
-  (T-Fase1, RF-FLU-08). POST /bandeja/api/[id]/rollback.
+  (T-Fase1, RF-FLU-08). POST /api/v1/workflows/{id}/rollback.
 
   Acción destructiva: exige motivo (obligatorio, 5-500 caracteres) + una
   segunda confirmación explícita (casilla) antes de habilitar el botón. El
@@ -19,11 +19,10 @@
   `ghost` — el color de alerta es siempre para la acción irreversible, nunca
   para la conservadora.
 
-  NOTA DE CONTRATO (verificado contra `workflow-service/app/schemas/workflow.py`
-  y `bandeja/api/[id]/rollback/+server.js`): `POST /workflows/{id}/rollback`
-  EXIGE `{ motivo: string (5..500) }` — el backend lo asienta de forma atómica
-  en `flow_events.comentario` y en `public.audit_log` junto con la mutación.
-  El proxy valida los mismos límites antes de llamar al gateway. El motivo
+  NOTA DE CONTRATO (verificado contra `workflow/schemas/workflow.py`):
+  `POST /workflows/{id}/rollback` EXIGE `{ motivo: string (5..500) }`, contado
+  sin los blancos de los extremos — el backend lo asienta de forma atómica
+  en `flow_events.comentario` y en `public.audit_log` junto con la mutación. El motivo
   que el operador escribe aquí SÍ queda en la traza de auditoría del
   radicado — por eso se le informa explícitamente.
 
@@ -98,24 +97,29 @@
 
     loading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(step.radicado_id)}/rollback`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ motivo: motivo.trim() }),
-      });
-      const result = await res.json();
-      if (!res.ok) throw result;
+      const res = await fetch(
+        `/api/v1/workflows/${encodeURIComponent(step.radicado_id)}/rollback`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ motivo: motivo.trim() }),
+        },
+      );
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const porDefecto =
+          {
+            409: "No se puede revertir este radicado en su estado actual.",
+            422: "El motivo de la reversión no es válido.",
+          }[res.status] ?? "No se pudo revertir la asignación.";
+        notifyError(mensajeError(result, porDefecto));
+        return;
+      }
 
       notifySuccess(`Se revirtió la última asignación de ${step.tracking_number}.`);
       dispatch("success", result);
     } catch (err) {
-      if (err?.status === 409) {
-        notifyError(mensajeError(err, "No se puede revertir este radicado en su estado actual."));
-      } else if (err?.status === 422) {
-        notifyError(mensajeError(err, "El motivo de la reversión no es válido."));
-      } else {
-        notifyError(mensajeError(err, "No se pudo revertir la asignación."));
-      }
+      notifyError(mensajeError(err, "No se pudo revertir la asignación."));
     } finally {
       loading = false;
     }

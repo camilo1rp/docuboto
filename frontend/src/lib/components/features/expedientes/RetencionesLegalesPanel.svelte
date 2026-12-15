@@ -50,7 +50,7 @@
   let loading = true;
   let errorCarga = "";
 
-  $: base = `/expedientes/${encodeURIComponent(expedienteId)}/api/legal-holds`;
+  $: base = `/api/v1/expedientes/${encodeURIComponent(expedienteId)}/legal-holds`;
   $: activos = holds.filter(estaActivo);
   $: valoracion = activos.find(esDeSistema);
 
@@ -61,7 +61,7 @@
       const res = await fetch(base);
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw d;
-      holds = Array.isArray(d) ? d : (d.items ?? []);
+      holds = Array.isArray(d) ? d : [];
     } catch (err) {
       holds = [];
       errorCarga = mensajeError(err, "No se pudieron cargar las retenciones legales.");

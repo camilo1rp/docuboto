@@ -358,9 +358,15 @@ def test_no_quedan_todo_de_funciones_que_ya_existen_en_bandeja_y_radicar() -> No
     radicar = _leer("frontend/src/routes/(app)/radicar/+page.svelte")
     assert "TODO T-08b" not in bandeja
     assert "cuando exista un endpoint de asignación automática de flujo" not in radicar
-    # El hecho que desmiente el TODO: los proxies de esas acciones existen.
-    for accion in ("anulacion", "devolver", "respuesta", "vobo"):
-        assert (_RAIZ / "frontend/src/routes/(app)/bandeja/api/[id]" / accion / "+server.js").is_file()
+    # El hecho que desmiente el TODO: la bandeja llama a la app para esas acciones
+    # (por el proxy BFF único, ADR-056).
+    for ruta in (
+        "/api/v1/documents/${encodeURIComponent(selectedDoc.id)}/anulacion",
+        "/api/v1/workflows/${encodeURIComponent(selectedDoc.id)}/devolver",
+        "/api/v1/documents/${encodeURIComponent(selectedDoc.id)}/respuesta",
+        "/api/v1/workflows/${encodeURIComponent(selectedDoc.id)}/vistos-buenos/decidir",
+    ):
+        assert ruta in bandeja, ruta
 
 
 # --------------------------------------------------------------------------- AREA-14-19

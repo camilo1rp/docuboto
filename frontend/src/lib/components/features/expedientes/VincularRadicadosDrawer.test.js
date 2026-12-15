@@ -103,11 +103,14 @@ describe("VincularRadicadosDrawer — selección persistente entre búsquedas (C
     const batchCall = global.fetch.mock.calls.find((c) =>
       String(c[0]).includes("/radicados/batch"),
     );
+    expect(String(batchCall[0])).toBe("/api/v1/expedientes/exp-1/radicados/batch");
     expect(batchCall).toBeTruthy();
     const body = JSON.parse(batchCall[1].body);
     // Los DOS radicados de la primera búsqueda se vinculan realmente — no se
     // descartan en silencio por ya no estar en `results` tras la 2ª búsqueda.
     expect(body.radicados.map((r) => r.radicado_id).sort()).toEqual(["a", "b"]);
+    // Lo demás (tipología, productora, huella) lo resuelve archive-service.
+    expect(Object.keys(body.radicados[0]).sort()).toEqual(["radicado_id", "tracking_number"]);
   });
 
   it("permite quitar un elemento de la lista revisable de seleccionados", async () => {

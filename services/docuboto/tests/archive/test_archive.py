@@ -82,13 +82,13 @@ from __future__ import annotations
 
 import json
 import uuid
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
 
 import archive.services.archive_service as archive_service_module
-from archive.schemas.archive import ExpedienteCreate, RadicadoLink
+from archive.schemas.archive import ExpedienteCreate, ExpedienteUpdate, RadicadoLink
 from tests.archive.conftest import (
     EXPEDIENTE_ID,
     NOW,
@@ -721,6 +721,22 @@ async def test_update_expediente_status_rechazado_incluso_con_crud_3(
     mock_conn.fetchrow.assert_not_called()
 
 
+@pytest.mark.parametrize("name", ["", "   ", "x" * 501])
+def test_update_expediente_no_deja_el_nombre_vacio_ni_largo(name: str) -> None:
+    """El `UPDATE` hace `COALESCE`: un nombre vacío SÍ sobrescribiría el actual. Antes
+    solo lo impedía el proxy de la pantalla (ADR-056)."""
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        ExpedienteUpdate(name=name)
+
+
+def test_update_expediente_recorta_los_textos() -> None:
+    cambio = ExpedienteUpdate(name="  Contratos 2026  ", description="  vigentes ")
+    assert (cambio.name, cambio.description) == ("Contratos 2026", "vigentes")
+    assert ExpedienteUpdate(description="nuevo").name is None
+
+
 @pytest.mark.asyncio
 async def test_update_expediente_above_clearance_returns_404_not_403(
     client_with_conn: tuple[AsyncClient, AsyncMock],
@@ -873,6 +889,7 @@ async def test_unlink_radicado(
 
     response = await client.delete(
         f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params={"causal": "error de captura"},
         headers=TENANT_HEADERS,
     )
 
@@ -922,6 +939,48 @@ async def test_unlink_radicado_audits_actor_and_causal(
     radicado_excluido = next(a for a in audit_calls if a[5] == "archive.radicado_excluido")
     assert radicado_excluido[3] == str(USER_ID)
     assert "error de captura" in radicado_excluido[8]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("params", [{}, {"causal": ""}, {"causal": "   "}, {"causal": "x" * 501}])
+async def test_unlink_radicado_exige_causal_no_vacia(
+    client_with_conn: tuple[AsyncClient, AsyncMock],
+    params: dict,
+) -> None:
+    """Excluir un radicado sin motivo (o con solo espacios) es 422 antes de leer el
+    expediente: el hueco que deja en el índice tiene que quedar motivado. Antes solo
+    lo exigía el proxy de la pantalla (ADR-056)."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True  # D-08: USUA_PERM_EXPEDIENTE granted
+
+    response = await client.delete(
+        f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params=params,
+        headers=TENANT_HEADERS,
+    )
+
+    assert response.status_code == 422
+    mock_conn.fetchrow.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_unlink_radicado_guarda_la_causal_sin_blancos_de_los_extremos(
+    client_with_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+
+    with patch.object(
+        archive_service_module.ArchiveService, "unlink_radicado", new=AsyncMock(return_value=None)
+    ) as unlink:
+        response = await client.delete(
+            f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+            params={"causal": "  duplicado  "},
+            headers=TENANT_HEADERS,
+        )
+
+    assert response.status_code == 204
+    assert unlink.await_args.kwargs["causal"] == "duplicado"
 
 
 # ---------------------------------------------------------------------------
@@ -1260,6 +1319,7 @@ async def test_unlink_radicado_not_found_redacted_when_caller_cannot_read_classi
 
     response = await client.delete(
         f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params={"causal": "error de captura"},
         headers=TENANT_HEADERS,
     )
 
@@ -1285,6 +1345,7 @@ async def test_unlink_radicado_not_found_conflict_when_caller_can_read_classifie
 
     response = await client.delete(
         f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params={"causal": "error de captura"},
         headers=TENANT_HEADERS,
     )
 
@@ -1462,6 +1523,7 @@ async def test_unlink_radicado_closed_no_mutation_when_caller_cannot_read_classi
 
     response = await client.delete(
         f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params={"causal": "error de captura"},
         headers=TENANT_HEADERS,
     )
 
@@ -1493,6 +1555,7 @@ async def test_unlink_radicado_closed_conflict_when_caller_can_read_classified(
 
     response = await client.delete(
         f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params={"causal": "error de captura"},
         headers=TENANT_HEADERS,
     )
 
@@ -1745,6 +1808,7 @@ async def test_unlink_radicado_wraps_writes_in_a_transaction(
 
     response = await client.delete(
         f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params={"causal": "error de captura"},
         headers=TENANT_HEADERS,
     )
 
@@ -1772,6 +1836,7 @@ async def test_unlink_radicado_not_found_for_reader_opens_tx_then_raises(
 
     response = await client.delete(
         f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params={"causal": "error de captura"},
         headers=TENANT_HEADERS,
     )
 
@@ -1797,6 +1862,7 @@ async def test_unlink_radicado_not_found_for_non_reader_silent_return_within_tx(
 
     response = await client.delete(
         f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params={"causal": "error de captura"},
         headers=TENANT_HEADERS,
     )
 

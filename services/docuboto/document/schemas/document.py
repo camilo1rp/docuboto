@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationInfo,
+    computed_field,
     field_validator,
     model_validator,
 )
@@ -271,6 +272,19 @@ class DocumentResponse(BaseModel):
     ubicacion_dept: str | None = None
     anexos: list[AnexoResponse] = []
 
+    # El cuerpo de Salida/Interno es HTML del editor y la pantalla lo pinta como
+    # tal. Se sanea AL LEER, además de al guardar (`DocumentCreate`): el PATCH,
+    # el lote y la importación escriben `observations` sin pasar por el alta, así
+    # que solo el lado de lectura cubre todos los orígenes. Lo hacía el proxy de
+    # la bandeja; con el BFF único (ADR-056) el navegador recibe esto tal cual.
+    # En Entrada es texto plano: no hay versión HTML que ofrecer.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def observations_html(self) -> str | None:
+        if self.doc_type not in ("S", "I"):
+            return None
+        return sanitize_html(self.observations or "")
+
 
 class DispositionUpdate(BaseModel):
     programa: str | None = Field(default=None, max_length=200)
@@ -318,8 +332,11 @@ class PublicacionRequest(BaseModel):
     AMBOS sentidos: publicar difunde información de la entidad a cualquiera en
     internet y retirarla la deja de difundir, y las dos decisiones tienen que
     poder explicarse ante quien las revise. Un campo obligatorio solo en un
-    sentido invita a usar el otro para deshacer sin dar cuentas.
+    sentido invita a usar el otro para deshacer sin dar cuentas. Se mide sin
+    los blancos de los extremos: un fundamento de solo espacios no explica nada.
     """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     publicar: bool
     fundamento: str = Field(..., min_length=1, max_length=500)
@@ -342,6 +359,10 @@ class DispositionResponse(BaseModel):
 
 
 class ReclassifyRequest(BaseModel):
+    # Los textos se miden sin los blancos de los extremos: un motivo de solo
+    # espacios no motiva nada (lo recortaba el proxy de la bandeja, ADR-056).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     nivel_seguridad: int = Field(..., ge=1, le=3)
     # Ley 1712/2014 art.19 y 28: todo acto de clasificación/reserva debe ser motivado.
     motivo: str = Field(..., min_length=1, max_length=500)
@@ -391,7 +412,13 @@ class ReclassifyResponse(BaseModel):
 
 
 class DueDateRequest(BaseModel):
-    """Fecha o días hábiles, y el motivo. Nunca los dos plazos a la vez."""
+    """Fecha o días hábiles, y el motivo. Nunca los dos plazos a la vez.
+
+    Los 10 caracteres del motivo son de texto: se miden sin los blancos de los
+    extremos (lo recortaba el proxy de la bandeja, ADR-056).
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     motivo: str = Field(..., min_length=10, max_length=500)
     due_date: date | None = None

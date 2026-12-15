@@ -89,11 +89,11 @@ function jsonResponse(body, status = 200) {
 function mockBoardAndDrawerFetch() {
   return vi.fn(async (url) => {
     const u = url.toString();
-    if (u.startsWith("/bandeja/api/inbox")) return jsonResponse({ items: [STEP], total: 1 });
-    if (u === `/bandeja/api/${STEP.radicado_id}`) return jsonResponse(DOC_DETAIL);
+    if (u.startsWith("/api/v1/workflows/inbox")) return jsonResponse([STEP]);
+    if (u === `/api/v1/documents/${STEP.radicado_id}`) return jsonResponse(DOC_DETAIL);
     if (u.startsWith(`/api/v1/documents/${STEP.radicado_id}/anulacion`))
       return jsonResponse({}, 404);
-    if (u === `/bandeja/api/${STEP.radicado_id}/current`) {
+    if (u === `/api/v1/workflows/${STEP.radicado_id}/current`) {
       return jsonResponse({ error: "no_active_step" }, 404);
     }
     throw new Error(`fetch no esperado: ${u}`);
@@ -115,7 +115,7 @@ describe("/bandeja — 'Ver detalle' desde el Tablero abre el cajón (A3, revisi
 
 describe("/bandeja — el contador de la cabecera solo aplica a la vista Lista (A6)", () => {
   it("en Tablero no muestra 'N radicados' (ese total describe GET /documents, no el tablero)", async () => {
-    globalThis.fetch = vi.fn(async () => jsonResponse({ items: [], total: 0 }));
+    globalThis.fetch = vi.fn(async () => jsonResponse([]));
     render(BandejaPage, { props: { data: baseData({ vista: "tablero", total: 7 }) } });
 
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());

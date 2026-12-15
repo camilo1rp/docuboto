@@ -1783,6 +1783,7 @@ async def test_unlink_radicado_repo_already_excluded_is_noop(client_with_conn) -
 
     resp = await client.delete(
         f"/api/v1/expedientes/{EXPEDIENTE_ID}/radicados/{RADICADO_ID}",
+        params={"causal": "error de captura"},
         headers=TENANT_HEADERS,
     )
     assert resp.status_code == 404

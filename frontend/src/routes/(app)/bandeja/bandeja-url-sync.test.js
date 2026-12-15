@@ -65,7 +65,10 @@ afterEach(() => {
 });
 
 function mockDocumentsFetch(total = 45) {
-  globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ documents: [], total })));
+  // GET /api/v1/documents: lista sin envoltorio, total en `X-Total-Count`.
+  globalThis.fetch = vi.fn(
+    async () => new Response(JSON.stringify([]), { headers: { "X-Total-Count": String(total) } }),
+  );
 }
 
 describe("/bandeja — filtros y paginación viajan en la URL (revisión UX Fase 1, #1)", () => {

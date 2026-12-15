@@ -75,15 +75,15 @@ function mockFetch(paso, extra = {}) {
   const fn = vi.fn(async (url, init) => {
     const u = url.toString();
     calls.push({ u, init });
-    if (u === `/bandeja/api/${DOC.id}` && !init) return jr(extra.__doc ?? DOC);
+    if (u === `/api/v1/documents/${DOC.id}` && !init) return jr(extra.__doc ?? DOC);
     if (/^\/api\/v1\/documents\/[^/]+\/anulacion$/.test(u)) return jr({}, 404);
-    if (u === `/bandeja/api/${DOC.id}/current`)
+    if (u === `/api/v1/workflows/${DOC.id}/current`)
       return paso
         ? jr({ id: "s1", radicado_id: DOC.id, ...paso })
         : jr({ error: "no_active_step" }, 404);
     if (u.endsWith("/respuestas") || u.endsWith("/actores")) return jr([]);
     if (typeof extra[u] === "function") return extra[u](init);
-    if (u.startsWith("/bandeja/api")) return jr({ documents: [DOC], total: 1 });
+    if (u.startsWith("/api/v1/documents?")) return jr([DOC]);
     return jr({});
   });
   fn.calls = calls;
@@ -229,11 +229,11 @@ describe("bandeja — actos de trámite por tenencia", () => {
     expect(screen.queryByRole("button", { name: MARCAR })).toBeNull();
   });
 
-  it("Marcar en trámite envía marcar_leido al proxy de transacciones", async () => {
+  it("Marcar en trámite envía marcar_leido a las transacciones del flujo", async () => {
     login();
     const f = mockFetch(
       { status: "pending", assigned_to: YO, to_dept: "Jurídica", to_dept_code: 7 },
-      { [`/bandeja/api/${DOC.id}/transactions`]: () => jr({ ok: true }) },
+      { [`/api/v1/workflows/${DOC.id}/transactions`]: () => jr({ ok: true }) },
     );
     globalThis.fetch = f;
     await abrirDetalle();
@@ -249,7 +249,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
     login();
     const f = mockFetch(
       { status: "in_progress", assigned_to: YO, to_dept: "Jurídica", to_dept_code: 7 },
-      { [`/bandeja/api/${DOC.id}/finalizar`]: () => jr({ id: "s1" }) },
+      { [`/api/v1/workflows/${DOC.id}/finalizar`]: () => jr({ id: "s1" }) },
     );
     globalThis.fetch = f;
     await abrirDetalle();
@@ -323,7 +323,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
   });
 
   describe("sin paso activo: poseedor del último paso completado (R12)", () => {
-    const hist = (steps) => ({ [`/bandeja/api/${DOC.id}/history`]: () => jr({ steps }) });
+    const hist = (steps) => ({ [`/api/v1/workflows/${DOC.id}/history`]: () => jr({ steps }) });
     const paso = (o) => ({
       id: `s9-${o?.step_number ?? 2}`,
       radicado_id: DOC.id,

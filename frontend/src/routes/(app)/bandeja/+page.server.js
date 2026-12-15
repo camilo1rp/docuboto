@@ -16,8 +16,8 @@
  *   - Filtros de fecha y dependencia disponibles en /api/v1/search (T-11)
  *
  * La carga inicial es SSR (page=1, sin filtros). Los cambios de filtro, paginación
- * y acciones de operador (avanzar estado, ver detalle) usan el endpoint local
- * /bandeja/api[/id] que lee la cookie httpOnly en el servidor (D-05, ADR-011).
+ * y acciones de operador (avanzar estado, ver detalle) van a /api/v1/… por el
+ * proxy BFF único, que pone el token de la cookie httpOnly (D-05, ADR-056).
  *
  * `vista` (T-Fase1, tablero de distribución): conmutador resuelto EN SSR por
  * query param — `?vista=tablero` (default) | `lista` | `pendientes`. No hay
@@ -35,13 +35,12 @@
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
 import { API_V1 } from "$lib/utils/config.server.js";
-import { attachSafeBody } from "$lib/server/sanitizeHtml.js";
 import { mensajeError } from "$lib/utils/apiError.js";
 
 const VALID_VISTAS = new Set(["tablero", "lista", "pendientes"]);
 
 // Nota: el token se lee aquí solo para la carga SSR inicial.
-// Las llamadas cliente-side usan /bandeja/api[/id] que leen la cookie en el servidor.
+// Las llamadas cliente-side van por el proxy BFF único, que lee la cookie en el servidor.
 
 /** @param {import('@sveltejs/kit').ServerLoadEvent} event */
 export async function load({ cookies, parent, url, fetch }) {
@@ -80,12 +79,9 @@ export async function load({ cookies, parent, url, fetch }) {
 
     if (res.ok) {
       total = Number(res.headers.get("X-Total-Count") ?? 0);
+      // El cuerpo de Salida/Interno llega saneado en `observations_html` (T-12b):
+      // lo calcula la app al leer, sea cual sea el origen del HTML.
       documents = await res.json();
-      // T-12b — defensa durable en el punto de render: el cuerpo de Salida/Interno es
-      // HTML (editor TipTap). Se sanea AQUÍ (server-side) sea cual sea su origen
-      // (este BFF, asistente MCP, datos legacy) y se expone como `observations_html`
-      // listo para {@html} en el drawer. Cierra la trampa de XSS señalada en la revisión.
-      if (Array.isArray(documents)) documents.forEach(attachSafeBody);
     } else {
       const body = await res.json().catch(() => ({}));
       loadError = mensajeError(body, `Error ${res.status}`);
@@ -149,6 +145,6 @@ export async function load({ cookies, parent, url, fetch }) {
     catalogoReserva,
     // Filtros activos al cargar (para deep-link)
     initialFilters: { docType, status, page },
-    // token y tenant NO se exponen: las llamadas cliente usan /bandeja/api (D-05)
+    // token y tenant NO se exponen: las llamadas cliente van por el BFF (D-05)
   };
 }

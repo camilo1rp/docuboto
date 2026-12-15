@@ -153,6 +153,9 @@ async def test_sin_permiso_admin_es_403_y_no_toca_storage(
     "cuerpo",
     [
         {**_FIJAR, "fundamento": "corto"},
+        # Los mínimos se cuentan sin blancos de los extremos (antes, solo en el proxy).
+        {**_FIJAR, "fundamento": "         x"},
+        {**_FIJAR, "acta_ref": "   "},
         {k: v for k, v in _FIJAR.items() if k != "acta_ref"},
         {k: v for k, v in _FIJAR.items() if k != "motivo_tipo"},
         {**_FIJAR, "motivo_tipo": "capricho"},
@@ -396,3 +399,11 @@ def test_levantar_ddhh_exige_el_acto_de_la_autoridad_explicado() -> None:
         LegalHoldLevantarRequest(motivo_tipo="ddhh_memoria_historica", fundamento="x" * 20, acta_ref="A-2")
     LegalHoldLevantarRequest(motivo_tipo="ddhh_memoria_historica", fundamento="x" * 50, acta_ref="A-2")
     LegalHoldLevantarRequest(motivo_tipo="judicial", fundamento="x" * 10, acta_ref="A-2")
+    with pytest.raises(ValidationError):
+        LegalHoldLevantarRequest(motivo_tipo="judicial", fundamento=" " * 9 + "x", acta_ref="A-2")
+    with pytest.raises(ValidationError):
+        LegalHoldLevantarRequest(
+            motivo_tipo="ddhh_memoria_historica", fundamento="x" * 20 + " " * 40, acta_ref="A-2"
+        )
+    levantar = LegalHoldLevantarRequest(motivo_tipo="judicial", fundamento=" " + "x" * 10, acta_ref=" A-2 ")
+    assert (levantar.fundamento, levantar.acta_ref) == ("x" * 10, "A-2")

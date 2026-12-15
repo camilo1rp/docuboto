@@ -10,8 +10,7 @@
 /**
  * todo-proxy-exige-sesion.test.js — Guardián DERIVADO DEL ÁRBOL (AREA-12-01).
  *
- * `bffProxyGuards.test.js` prueba a mano una muestra de proxies; nada impedía
- * que el siguiente `+server.js` naciera sin el guard de sesión. Este recorre
+ * Nada impide que el siguiente `+server.js` nazca sin el guard de sesión. Este recorre
  * TODOS los `(app)/**\/+server.js`, invoca cada verbo exportado con
  * `locals = {}` (sin sesión) y exige 401 ANTES de tocar red, body ni cookies:
  * `fetch` global y `request.json()/formData()/...` lanzan si se llegan a usar.

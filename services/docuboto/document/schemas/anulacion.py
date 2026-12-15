@@ -14,10 +14,14 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AnulacionSolicitud(BaseModel):
+    # Una causal de solo espacios no es una causal (lo recortaba el proxy de la
+    # bandeja; con el BFF único, ADR-056, se exige aquí).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     causal: str = Field(..., min_length=1, max_length=15)
     motivo: str | None = Field(default=None, max_length=2000)
 

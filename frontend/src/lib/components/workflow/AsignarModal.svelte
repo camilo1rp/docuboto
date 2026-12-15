@@ -11,7 +11,7 @@
 
 <!--
   AsignarModal.svelte — Crea el PRIMER paso de flujo para un radicado que aún
-  no tiene ninguno asignado (T-Fase1, RF-FLU-03). POST /bandeja/api/assign.
+  no tiene ninguno asignado (T-Fase1, RF-FLU-03). POST /api/v1/workflows/assign.
 
   A diferencia de Trasladar/Trámite/Revertir, este modal actúa sobre un
   radicado (documento), no sobre un paso de flujo (que por definición todavía
@@ -80,10 +80,10 @@
     usersLoading = true;
     usersError = "";
     try {
-      const res = await fetch("/bandeja/api/users?size=100");
+      const res = await fetch("/api/v1/auth/users/pickable?size=100");
       const result = await res.json();
       if (res.ok) {
-        users = result.users ?? [];
+        users = Array.isArray(result) ? result : [];
       } else {
         users = [];
         usersError =
@@ -126,6 +126,8 @@
         radicado_id: radicado.id,
         tracking_number: radicado.tracking_number,
         to_dept_code: Number(toDept),
+        // El servidor fija la acción por la ruta; el esquema la exige igual.
+        action: "assign",
       };
       if (radicado.doc_type) payload.doc_type = radicado.doc_type;
       if (assignedTo[0]) payload.assigned_to = assignedTo[0];
@@ -139,7 +141,7 @@
       // al escoger una fecha en un `<input type="date">`.
       if (dueAt) payload.due_at = new Date(`${dueAt}T23:59:59`).toISOString();
 
-      const res = await fetch("/bandeja/api/assign", {
+      const res = await fetch("/api/v1/workflows/assign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

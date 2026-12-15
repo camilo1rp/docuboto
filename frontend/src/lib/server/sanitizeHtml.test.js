@@ -8,7 +8,7 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 import { describe, it, expect } from "vitest";
-import { sanitizeHtml, attachSafeBody, attachSafeCuerpo } from "./sanitizeHtml.js";
+import { sanitizeHtml, attachSafeCuerpo } from "./sanitizeHtml.js";
 
 describe("sanitizeHtml — formato permitido (StarterKit + Link)", () => {
   it("conserva el formato básico", () => {
@@ -144,45 +144,6 @@ describe("sanitizeHtml — neutraliza vectores XSS", () => {
     const out = sanitizeHtml('<meta http-equiv="refresh" content="0;url=https://evil">texto');
     expect(out.toLowerCase()).not.toContain("<meta");
     expect(out).toContain("texto");
-  });
-});
-
-describe("attachSafeBody — observations_html es campo de salida", () => {
-  it("sanea el cuerpo S/I y lo expone como observations_html", () => {
-    const doc = { doc_type: "S", observations: "<p>ok</p><script>x</script>" };
-    attachSafeBody(doc);
-    expect(doc.observations_html).toBe("<p>ok</p>");
-  });
-
-  it("ignora un observations_html inyectado cuando observations es null (S/I)", () => {
-    const doc = {
-      doc_type: "I",
-      observations: null,
-      observations_html: "<img src=x onerror=alert(1)>",
-    };
-    attachSafeBody(doc);
-    // se reescribe desde el saneo (observations null → ""), nunca se acepta el inyectado
-    expect(doc.observations_html).toBe("");
-  });
-
-  it("sobrescribe un observations_html inyectado aunque observations sea válido (S/I)", () => {
-    const doc = {
-      doc_type: "S",
-      observations: "<p>real</p>",
-      observations_html: "<script>evil</script>",
-    };
-    attachSafeBody(doc);
-    expect(doc.observations_html).toBe("<p>real</p>");
-  });
-
-  it("elimina cualquier observations_html en documentos de Entrada", () => {
-    const doc = {
-      doc_type: "E",
-      observations: "nota",
-      observations_html: "<img src=x onerror=alert(1)>",
-    };
-    attachSafeBody(doc);
-    expect("observations_html" in doc).toBe(false);
   });
 });
 

@@ -70,7 +70,7 @@
  * @property {string}              status              — 'registered'|'distributed'|'in_progress'|'closed'
  * @property {number}              pages
  * @property {string|null}         observations
- * @property {string} [observations_html] cuerpo S/I saneado server-side (T-12b)
+ * @property {string|null} [observations_html] cuerpo S/I saneado por la app al leer (T-12b); null en Entrada
  * @property {number|null}          [nivel_seguridad]   nivel de seguridad: 1=Publica 2=Reservada 3=Clasificada (Ley 1712)
  * @property {string|null}         registered_by       — UUID
  * @property {string}              registered_at       — ISO 8601

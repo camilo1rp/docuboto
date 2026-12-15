@@ -648,11 +648,25 @@ async def link_radicados_batch(
 async def unlink_radicado(
     expediente_id: uuid.UUID,
     radicado_id: uuid.UUID,
-    causal: str | None = Query(default=None, max_length=500),
+    causal: str = Query(..., min_length=1, max_length=500),
     tenant_slug: str = Depends(_require_tenant),
     actor: uuid.UUID | None = Depends(_optional_user),
     conn: asyncpg.Connection = Depends(get_db_conn),
 ) -> None:
+    # La causal es obligatoria y se cuenta sin los blancos de los extremos:
+    # excluir un radicado es un acto con consecuencias archivísticas y el hueco
+    # que deja en el índice tiene que quedar motivado. Antes solo lo exigía el
+    # proxy de la pantalla; quien llamaba a la API directamente excluía sin motivo.
+    causal = causal.strip()
+    if not causal:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "error": "causal_requerida",
+                "detail": "El motivo de la exclusión es obligatorio.",
+                "status": 422,
+            },
+        )
     # E15 perfil v3 (RT-15 art. 4.3.2.3): la exclusión es SOFT-DELETE — el
     # vínculo permanece marcado 'excluido' para que el índice muestre el
     # hueco trazable, en vez de un DELETE físico. `actor` (X-User-Id de quien

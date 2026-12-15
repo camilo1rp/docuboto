@@ -14,10 +14,11 @@
 
   Todo el estado de la vista (filtros, página) vive en la URL: los cambios usan
   goto() y re-ejecutan +page.server.js#load (navegación cliente de SvelteKit,
-  sin recarga completa). El listado en sí es SSR-puro; el ÚNICO endpoint
-  proxy bajo /expedientes/api es GET metadata-templates (D-05), usado por el
-  Modal de creación al elegir una serie TRD (T-12 Form Builder, §1 del
-  contrato orfeo-architect) — el access_token nunca sale del servidor.
+  sin recarga completa). El listado en sí es SSR-puro; la ÚNICA llamada del
+  cliente es GET /api/v1/expediente-metadata/templates por el proxy BFF único
+  (D-05, ADR-056), usada por el Modal de creación al elegir una serie TRD (T-12
+  Form Builder, §1 del contrato orfeo-architect) — el access_token nunca sale
+  del servidor.
 
   Filtros soportados por /api/v1/expedientes/search:
     - q (texto libre, opcional; se omite del backend si tiene <2 caracteres)
@@ -192,7 +193,7 @@
 
   // ---------------------------------------------------------------------------
   // Form Builder (T-12): campos dinámicos de la plantilla de metadatos de la
-  // serie TRD elegida. Se traen del proxy GET /expedientes/api/metadata-templates
+  // serie TRD elegida. Se traen de GET /api/v1/expediente-metadata/templates
   // (D-05, contrato §1) al cambiar `createTrdSerieId` — no del `load` SSR:
   // el Modal tiene estado local y un reload SSR a mitad de formulario lo
   // perdería.
@@ -270,7 +271,7 @@
     loadingTemplate = true;
     try {
       const params = new URLSearchParams({ trd_serie_id: createTrdSerieId });
-      const res = await fetch(`/expedientes/api/metadata-templates?${params}`);
+      const res = await fetch(`/api/v1/expediente-metadata/templates?${params}`);
       /** @type {any[]} */
       const templates = await res.json();
       if (!res.ok) throw templates;

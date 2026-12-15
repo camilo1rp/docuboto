@@ -117,11 +117,15 @@ class ExpedienteUpdate(BaseModel):
     expediente sin haberlo hecho (fail-open semántico, peor que el bug
     original). Con `forbid`, cualquier intento de enviar `status` (incluido
     `null`) responde 422 ANTES de tocar la base de datos — oracle-free: no
-    revela si el expediente existe ni su clearance."""
+    revela si el expediente existe ni su clearance.
 
-    model_config = ConfigDict(extra="forbid")
+    Los textos llegan sin los blancos de los extremos, y un `name` presente no
+    puede quedar vacío ni pasar de 500 (el mismo tope que al crear): el `UPDATE`
+    hace `COALESCE`, así que una cadena vacía SÍ sobrescribiría el nombre."""
 
-    name: str | None = None
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=500)
     description: str | None = None
     trd_serie_id: uuid.UUID | None = None
 
@@ -263,8 +267,11 @@ class PublicacionRequest(BaseModel):
     fundamento es obligatorio en AMBOS sentidos: difundir un expediente y dejar
     de difundirlo son dos decisiones que la entidad tiene que poder explicar ante
     quien las revise. Un campo obligatorio solo en un sentido invita a usar el
-    otro para deshacer sin dar cuentas.
+    otro para deshacer sin dar cuentas. Se mide sin los blancos de los extremos:
+    un fundamento de solo espacios no explica nada.
     """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     publicar: bool
     fundamento: str = Field(..., min_length=1, max_length=500)

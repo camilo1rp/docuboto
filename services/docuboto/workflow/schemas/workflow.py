@@ -115,8 +115,11 @@ class RollbackRequest(BaseModel):
     sin efecto (el motivo se perdería en el camino, como pasaba antes de este
     contrato). A diferencia de `AnulacionDecision.observacion` (opcional, señalado
     como debilidad): aquí el invariante "toda reversión declara por qué" se fija
-    donde manda, en el backend.
+    donde manda, en el backend. Los 5 caracteres son de texto: se miden sin los
+    blancos de los extremos (lo recortaba el proxy de la bandeja, ADR-056).
     """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     motivo: str = Field(..., min_length=5, max_length=500)
 
@@ -124,7 +127,9 @@ class RollbackRequest(BaseModel):
 class FinalizarRequest(BaseModel):
     """«Finalizar trámite» (ADR-028): cierra el radicado. El comentario es
     obligatorio —el cierre es irreversible—, mismo rango que el motivo del
-    rollback."""
+    rollback, y como él se mide sin los blancos de los extremos."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     comentario: str = Field(..., min_length=5, max_length=500)
     # Por qué se cierra. Tipificado y OBLIGATORIO: «Finalizar» es el único acto que
@@ -136,6 +141,9 @@ class FinalizarRequest(BaseModel):
 
 
 class DevolucionRequest(BaseModel):
+    # Una causal de solo espacios no es una causal (ADR-056: lo recortaba el proxy).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     to_dept_code: int | None = Field(default=None, ge=1, le=999999)
     #: ALIAS deprecado de `to_dept_code` (ADR-032).
     to_dept: str | None = Field(default=None, min_length=1, max_length=100)
