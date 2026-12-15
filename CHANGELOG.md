@@ -8,6 +8,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `refactor(frontend,document,archive,auth,tenant,workflow,notification,signature,infra)!`: **ADR-056 — un solo proxy BFF: fuera los 276 `+server.js` por endpoint.**
+  *Por qué*: cada endpoint tenía un archivo del frontend que podía divergir de la app: 22.533 líneas que repetían sesión, `fetch` y traducción de errores, y que guardaban reglas (saneamiento del HTML, mínimos recortados, confirmaciones) que la app no hacía. Añadir un endpoint obligaba a escribir otro.
+  *Qué cambia* (siete PR, desde #39):
+  - **Un proxy.** `frontend/src/routes/api/[...ruta]/+server.js` reenvía `/api/v1/…` a la app si el método y la ruta están en `lib/server/rutasBff.generated.js`, que `npm run rutas:bff` genera desde el OpenAPI (`tests/docuboto/test_rutas_bff.py` falla si está desactualizada). Sesión obligatoria salvo en las 12 rutas públicas; errores propios en un solo sitio (502/504); plazos largos por ruta en `PLAZOS_LARGOS` y en el `location` largo del `edge`.
+  - **Las reglas que solo vivían en un proxy pasan a la app**, cada una con su prueba: saneamiento del HTML de documentos, borradores y plantillas (`document/core/html_sanitizer.py`; fuera `sanitizeHtml.js`), recorte antes de contar mínimos, `null` explícito en `PATCH` como `422`, confirmaciones de actos masivos, la forma del código de la consulta pública y `no-store` del CSV de clasificados.
+  - **Guardianes.** `bff.test.js` (públicas exactamente las esperadas, toda ruta no pública sin sesión es 401 sin tocar nada, ningún otro `+server.js`, el `edge` no corta las rutas lentas y frena las altas anónimas) y `bff-llamadas.test.js` (toda llamada `/api/v1/…` del frontend está en la tabla) sustituyen a `todo-proxy-exige-sesion.test.js` y `bffProxyGuards.test.js`.
+  - **`edge`**: límite de tasa de las altas anónimas (`pqrs`, `ventanilla`) también en el host del frontend.
+  *Pruebas*: las de cada proxy se retiran o pasan a la página; las reglas movidas se prueban en `services/docuboto/tests/<dominio>/`.
+  *Impacto*: `!` porque varias rutas de la app rechazan ahora lo que antes solo rechazaba un proxy (detalle por PR en `docs/es/changelog.md` y en «Implementación» del ADR). Sin cambio de esquema. El slug del portal público viaja al navegador.
+
 - `feat(auth,docuboto,shared,frontend,infra,scripts)!`: **ADR-048 — la identidad la emite Docuboto: fuera Keycloak.**
   *Por qué*: un contenedor con JVM y 1 GB sostenía una política de contraseñas, un emisor de tokens y dos clientes muertos, con un realm que había que editar a mano y que en producción ni se importaba. La autorización ya vivía en la base (ADR-013) y el segundo factor en `auth`.
   *Qué cambia*:

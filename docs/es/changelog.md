@@ -18,6 +18,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(frontend,document,archive,infra)`: **ADR-056 (PR 7) — las páginas públicas pasan al proxy BFF único; el ADR queda implementado.**
+  *Por qué*: cerrar ADR-056: las cinco rutas de `(public)` eran los últimos proxies por endpoint, y la ventanilla pública solo tenía límite de tasa en el host del API.
+  *Qué cambia*:
+  - **Consulta, índice de clasificados en CSV y ventanilla** llaman a `/api/v1/public/{entidad}/…`; 5 `+server.js` menos: el único que queda es `routes/api/[...ruta]`, y `bff.test.js` falla si aparece otro, también en `(public)`. El slug del portal llega a las páginas por `(public)/+layout.server.js`.
+  - **El proxy único reenvía `Idempotency-Key`**: sin ella, un reintento de red en la ventanilla gastaba otro consecutivo.
+  - **Reglas a la app**: el código de `GET /public/{tenant}/verify/{code}` son 32 hexadecimales (`400 codigo_invalido`; se aceptan mayúsculas) y el CSV del índice sale con `Cache-Control: no-store`.
+  - **`edge`**: la zona `radicacion` frena también en el host del frontend los `POST` a `/api/v1/public/{entidad}/(pqrs|ventanilla)` (un solo cubo con el del API); fuera el `location /radicacion`. El CSV del índice espera 120 s en el proxy y entra en el `location` largo.
+  - **Limpieza**: fuera `radicadoRef.js`, `parseCodigoDependencia` y tres tipos sin uso; comentarios y documentos que aún describían un proxy por área.
+  - **ADR-056 pasa a Implementado.**
+  *Impacto*: `GET /api/v1/public/{tenant}/verify/{code}` con un código mal formado es `400` (antes `404`). Sin cambio de esquema.
+
 - `refactor(frontend,auth,tenant,document,archive,workflow,notification,infra)`: **ADR-056 (PR 6) — el resto de admin pasa al proxy BFF único; las plantillas se sanean en la app.**
   *Por qué*: terminar de retirar los proxies por endpoint de `(app)` (ADR-056 §1) y que el último saneador del frontend pase a la app.
   *Qué cambia*:

@@ -383,9 +383,11 @@ in a package.
 
 `frontend/` is a SvelteKit app rendered on the server; it acts as a **backend-for-frontend**:
 
-- The browser never calls the API directly. Pages load data in `+page.server.js` /
-  `+layout.server.js`, and the few client-side calls go to SvelteKit `+server.js` endpoints
-  that proxy to the app. CORS is off by default for that reason.
+- The browser never calls the API host directly. Pages load data in `+page.server.js` /
+  `+layout.server.js`, and client-side calls go to `/api/v1/…` on the frontend host, where
+  one proxy (`routes/api/[...ruta]/+server.js`, ADR-056) forwards them to the app if the
+  method and path are on a whitelist generated from the OpenAPI. Session is required
+  unless the route is one of the public ones. CORS is off by default for that reason.
 - Tokens live in httpOnly cookies. `hooks.server.js` refreshes the access token
   transparently, exposes `locals.user`, propagates the client IP, applies security headers,
   and enforces fetch timeouts.

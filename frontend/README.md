@@ -18,12 +18,12 @@ navegador → frontend (SvelteKit SSR, :19300) → api-gateway (:19080) → micr
                          └── OAuth2 + PKCE contra Keycloak (cliente orpyca-frontend)
 ```
 
-**Patrón BFF (Backend-for-Frontend)**: cada ruta autenticada bajo `src/routes/(app)/`
-trae su propia subcarpeta `api/` con endpoints server-side (`+server.js`) que reciben
-la petición del navegador, inyectan el `Authorization: Bearer` desde la cookie httpOnly
-del servidor, y reenvían al `api-gateway` usando la URL **interna** de Docker
-(`INTERNAL_API_URL`, nunca la pública). El navegador **nunca** ve el JWT ni llama
-directo al gateway — ver regla D-05 en `frontend/CLAUDE.md`.
+**Patrón BFF (Backend-for-Frontend), un solo proxy (ADR-056)**: el navegador llama
+`/api/v1/…` en el host del frontend y `src/routes/api/[...ruta]/+server.js` lo reenvía
+a la app por la URL **interna** de Docker, con el `Authorization: Bearer` de la cookie
+httpOnly, si y solo si el método y la ruta están en la lista blanca generada desde el
+OpenAPI (`npm run rutas:bff`). No hay ningún otro `+server.js`: `bff.test.js` lo vigila.
+El navegador **nunca** ve el JWT.
 
 ## Stack (alineado con sgdINTI)
 
@@ -51,14 +51,15 @@ frontend/
 │   │   │   ├── editor/    # TipTap + saneado HTML
 │   │   │   ├── layout/    # navegación, sidebar (espejo RBAC)
 │   │   │   └── ui/        # DataTable, Drawer, Modal, StatusChip, FormField, Button, Loader, Stepper
-│   │   ├── server/        # utilidades server-only (sanitizeHtml, config.server.js)
+│   │   ├── server/        # server-only: el proxy BFF (bff.server.js) y su lista blanca
 │   │   ├── services/      # clientes HTTP hacia el api-gateway
 │   │   ├── stores/        # estado (sesión, tenant, usuario)
 │   │   ├── types/         # tipos/JSDoc compartidos
 │   │   └── utils/         # helpers
 │   ├── routes/
-│   │   ├── (app)/         # rutas autenticadas — cada una con su propia api/ (BFF)
-│   │   ├── (public)/      # login, login/callback, logout
+│   │   ├── (app)/         # rutas autenticadas
+│   │   ├── (public)/      # login, logout, ventanilla, consulta y portal público
+│   │   ├── api/[...ruta]/ # el único proxy BFF (ADR-056)
 │   │   ├── 403/           # acceso denegado
 │   │   └── _kit/          # showcase de componentes UI (solo dev)
 │   └── hooks.server.js    # sesión SSR, guard de autenticación

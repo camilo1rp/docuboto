@@ -155,7 +155,7 @@ almacén externo), con los presupuestos que tenía el api-gateway retirado:
 |---|---|---|
 | `api_ip` | todo lo que entra | 1200/min (`20r/s`) |
 | `login_ip` | `/api/v1/auth/login`, `/refresh` y `/password`, `/oauth/token`, y el `/login` del SSR | 20/min |
-| `radicacion` | altas anónimas: `POST` a ventanilla/PQRS y al formulario público del SSR (`/radicacion`) | 5/min, solo `POST` |
+| `radicacion` | altas anónimas: `POST` a ventanilla/PQRS públicas, en el host del API y en el del frontend (`/api/v1/public/{entidad}/(ventanilla\|pqrs)` por el proxy BFF); un solo cubo para los dos | 5/min, solo `POST` |
 | `cosecha_ip` | OAI-PMH y CMIS públicos | 30/min |
 
 Al pasarse responde `429`. nginx no sabe quién es nadie y una oficina entera detrás de un NAT comparte

@@ -184,7 +184,8 @@ La guarda de sesión de los proxies del frontend se probaba en una muestra elegi
 flags de la cookie del token (`httpOnly`, `sameSite`, `secure`) no los afirmaba ningún test: bastaba cambiar
 uno para que el token pasara a ser legible por JavaScript o viajara entre sitios sin que nada lo notara.
 Ahora un guardián recorre todos los `+server.js` de la zona privada (290 verbos), los invoca sin sesión con
-el body, la red y las cookies bloqueados y exige 401; y un test fija los flags en producción y en desarrollo.
+el body, la red y las cookies bloqueados y exige 401 (desde ADR-056 hay un solo proxy y `bff.test.js` hace la
+misma afirmación sobre cada ruta no pública de su lista blanca); y un test fija los flags en producción y en desarrollo.
 Forzar la URL de un área de `/admin` sin su permiso termina en `/403` (el permiso exigido es el real de cada
 área, y un área sin declarar queda cerrada); es **espejo de interfaz**, el backend sigue re-validando cada
 llamada. **Sin escalada previa**: un proxy sin guarda reenviaba sin token y el gateway respondía 401.
