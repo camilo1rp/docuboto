@@ -148,12 +148,12 @@ server {
         proxy_read_timeout    600s;
     }
 
-    # Altas anónimas por el proxy BFF (ADR-056): la ventanilla y las PQRS públicas
-    # llegan a este host como `/api/v1/public/{entidad}/(ventanilla|pqrs)`. Sin esto
-    # solo las frenaría el cubo general (1200/min por IP). Es el mismo cubo
-    # `radicacion` del host del API; `bff.test.js` comprueba que la regex cubre las
-    # dos rutas de la lista blanca.
-    location ~ ^/api/v1/public/[^/]+/(pqrs|ventanilla)/?$ {
+    # Altas anónimas por el proxy BFF (ADR-056): la ventanilla pública llega a este
+    # host como `/api/v1/public/{entidad}/ventanilla`. Sin esto solo la frenaría el
+    # cubo general (1200/min por IP). Es el mismo cubo `radicacion` del host del API;
+    # `bff.test.js` comprueba que la regex cubre las altas públicas de la lista blanca.
+    # La heredada `/pqrs` no está en la lista blanca: solo entra por el host del API.
+    location ~ ^/api/v1/public/[^/]+/ventanilla/?$ {
         limit_req zone=radicacion burst=3 nodelay;
         limit_req zone=api_ip burst=200 nodelay;
         set $frontend http://frontend:3000;

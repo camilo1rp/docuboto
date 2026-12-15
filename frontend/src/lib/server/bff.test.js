@@ -38,7 +38,6 @@ const PUBLICAS_ESPERADAS = [
   "GET /api/v1/public/{tenant}/ventanilla/reto",
   "GET /api/v1/public/{tenant}/ventanilla/tipos",
   "GET /api/v1/public/{tenant}/verify/{code}",
-  "POST /api/v1/public/{tenant}/pqrs",
   "POST /api/v1/public/{tenant}/ventanilla",
 ];
 
@@ -274,10 +273,7 @@ describe("reenviar", () => {
     // Las páginas públicas radican por el proxy único: sin el cubo `radicacion`
     // aquí, un script radicaría al ritmo del cubo general (1200/min por IP).
     const altas = RUTAS.filter((r) => r.publica && r.metodo === "POST");
-    expect(altas.map((r) => r.ruta).sort()).toEqual([
-      "/api/v1/public/{tenant}/pqrs",
-      "/api/v1/public/{tenant}/ventanilla",
-    ]);
+    expect(altas.map((r) => r.ruta)).toEqual(["/api/v1/public/{tenant}/ventanilla"]);
     for (const r of altas) {
       const bloque = locationsDelFrontend().find(([re]) => re.test(concreta(r.ruta)));
       expect(bloque, r.ruta).toBeDefined();

@@ -26,6 +26,9 @@ Quedan FUERA, aunque la app las publique:
   `httpOnly` (ADR-011). Por el BFF, el token llegaría al JavaScript del navegador.
 - Las que llama un tercero, no una persona: la devolución del operador postal y
   las de cosecha (OAI-PMH, CMIS). Entran por el host del API, no por el frontend.
+- `POST /public/{tenant}/pqrs`: la radicación heredada sigue siendo API pública
+  publicada, pero ninguna pantalla la llama (la del frontend es la ventanilla).
+  Quien la use entra por el host del API.
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ EXCLUIDAS: tuple[tuple[str, str], ...] = (
     (r"^/api/v1/public/postal/callback/", "devolución del operador postal"),
     (r"^/api/v1/public/(archive/)?oai/", "cosecha OAI-PMH"),
     (r"^/api/v1/public/cmis/", "cosecha CMIS"),
+    (r"^/api/v1/public/\{tenant\}/pqrs$", "radicación heredada; ninguna pantalla la llama"),
 )
 
 _METODOS = ("get", "post", "put", "patch", "delete")
