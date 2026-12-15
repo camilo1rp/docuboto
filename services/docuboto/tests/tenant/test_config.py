@@ -154,6 +154,30 @@ async def test_create_holiday(client_conn: tuple[AsyncClient, AsyncMock]) -> Non
 
 
 @pytest.mark.asyncio
+async def test_create_holiday_recorta_y_rechaza_descripcion_de_espacios(
+    client_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    client, conn = client_conn
+    conn.fetchrow.return_value = _holiday()
+    vacia = await client.post(
+        "/api/v1/config/holidays",
+        json={"fecha": "2026-01-01", "descripcion": "   "},
+        headers=_HDRS,
+    )
+    assert vacia.status_code == 422
+    conn.fetchrow.assert_not_awaited()
+
+    ok = await client.post(
+        "/api/v1/config/holidays",
+        json={"fecha": "2026-01-01", "descripcion": "  Año Nuevo  "},
+        headers=_HDRS,
+    )
+    assert ok.status_code == 201
+    assert "Año Nuevo" in conn.fetchrow.await_args.args
+    assert "  Año Nuevo  " not in conn.fetchrow.await_args.args
+
+
+@pytest.mark.asyncio
 async def test_create_holiday_duplicate_409(client_conn: tuple[AsyncClient, AsyncMock]) -> None:
     client, conn = client_conn
     conn.fetchrow.side_effect = asyncpg.UniqueViolationError("dup")

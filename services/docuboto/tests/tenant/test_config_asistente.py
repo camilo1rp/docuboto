@@ -207,9 +207,19 @@ async def test_get_lo_lee_cualquier_autenticado(ctx) -> None:
 
 
 @pytest.mark.asyncio
-async def test_cuerpo_invalido_422(ctx) -> None:
+@pytest.mark.parametrize(
+    "cuerpo",
+    [
+        {"habilitado": "quizá"},
+        # Pydantic en modo laxo convertiría estos a booleano: el esquema es estricto.
+        {"habilitado": "true", "declaracion_transmision": True},
+        {"habilitado": 1, "declaracion_transmision": True},
+        {"habilitado": True, "declaracion_transmision": "true"},
+    ],
+)
+async def test_cuerpo_invalido_422(ctx, cuerpo) -> None:
     client, est, _ = ctx
-    resp = await client.put(URL, json={"habilitado": "quizá"}, headers=_HDRS)
+    resp = await client.put(URL, json=cuerpo, headers=_HDRS)
     assert resp.status_code == 422
     assert est.updates == []
 

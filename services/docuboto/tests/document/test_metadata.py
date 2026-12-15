@@ -145,6 +145,58 @@ async def test_create_element(client_with_conn: tuple[AsyncClient, AsyncMock]) -
     assert body["mapeo_dublin_core"] == "dc:coverage"
 
 
+def test_elemento_recorta_y_rechaza_textos_de_espacios() -> None:
+    """Antes solo el proxy del frontend recortaba (ADR-056)."""
+    from pydantic import ValidationError
+
+    from document.schemas.metadata import MetadataElementCreate, MetadataTemplateCreate
+
+    el = MetadataElementCreate(
+        clave="  area ", etiqueta=" Área ", tipo_dato="text", mapeo_dublin_core="   "
+    )
+    assert (el.clave, el.etiqueta, el.mapeo_dublin_core) == ("area", "Área", None)
+    with pytest.raises(ValidationError):
+        MetadataElementCreate(clave="   ", etiqueta="Área", tipo_dato="text")
+    with pytest.raises(ValidationError):
+        MetadataElementCreate(clave="area", etiqueta="   ", tipo_dato="text")
+    assert MetadataTemplateCreate(tipo_documental=" Factura ", json_schema={}).tipo_documental == (
+        "Factura"
+    )
+    with pytest.raises(ValidationError):
+        MetadataTemplateCreate(tipo_documental="   ", json_schema={})
+
+
+@pytest.mark.asyncio
+async def test_patch_elemento_rechaza_null_en_columnas_no_nulables(
+    client_with_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    """Un `null` explícito llegaba al `UPDATE` y respondía 500; el proxy lo filtraba."""
+    client, mock_conn = client_with_conn
+    for campo in ("etiqueta", "tipo_dato", "orden", "activo"):
+        resp = await client.patch(
+            f"/api/v1/metadata/elements/{uuid.uuid4()}",
+            json={campo: None},
+            headers=TENANT_HEADERS,
+        )
+        assert resp.status_code == 422, campo
+    blanca = await client.patch(
+        f"/api/v1/metadata/elements/{uuid.uuid4()}",
+        json={"etiqueta": "   "},
+        headers=TENANT_HEADERS,
+    )
+    assert blanca.status_code == 422
+    mock_conn.fetchrow.assert_not_awaited()
+
+    # Las anulables sí admiten null («sin longitud», «sin mapeo»).
+    mock_conn.fetchrow.return_value = _element_row(uuid.uuid4())
+    ok = await client.patch(
+        f"/api/v1/metadata/elements/{uuid.uuid4()}",
+        json={"longitud": None, "mapeo_dublin_core": None},
+        headers=TENANT_HEADERS,
+    )
+    assert ok.status_code == 200
+
+
 @pytest.mark.asyncio
 async def test_list_elements(client_with_conn: tuple[AsyncClient, AsyncMock]) -> None:
     client, mock_conn = client_with_conn

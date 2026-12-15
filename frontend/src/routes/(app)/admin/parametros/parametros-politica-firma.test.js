@@ -149,7 +149,7 @@ describe("/admin/parametros — política XAdES", () => {
     await guardar();
     await waitFor(() => expect(f).toHaveBeenCalled());
     const [url, init] = f.mock.calls[0];
-    expect(String(url)).toBe(`/admin/parametros/api/params/${KEY}`);
+    expect(String(url)).toBe(`/api/v1/config/params/${KEY}`);
     expect(JSON.parse(init.body)).toEqual({
       value: "clasificados",
       motivo: "Aún no se enrolaron los certificados.",

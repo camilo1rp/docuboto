@@ -14,7 +14,9 @@ Lo saneaba solo el proxy de la pantalla de borradores; con el BFF único
 la API por otro camino ya guardaba el HTML tal cual. El control vive ahora en
 la puerta del dato: `BorradorCreate`, `BorradorUpdate`, `CombinarResponse` y el
 cuerpo que el servidor combina al crear, con el mismo saneador que el alta de
-documentos (`document.core.html_sanitizer`).
+documentos (`document.core.html_sanitizer`). Lo mismo las plantillas, que
+saneaba el proxy de su pantalla: `PlantillaCreate` al entrar y
+`PlantillaResponse` al leer.
 """
 
 import uuid
@@ -148,3 +150,87 @@ async def test_el_cuerpo_que_combina_el_servidor_tambien_se_sanea(
 
     assert resp.status_code == 201, resp.text
     assert guardado["cuerpo"] == "<p>Cordial saludo</p>"
+
+
+# -- plantillas -------------------------------------------------------------------
+
+
+def test_plantilla_create_sanea_y_recorta() -> None:
+    from document.schemas.borrador import PlantillaCreate
+
+    p = PlantillaCreate(
+        nombre="  Oficio  ",
+        cuerpo='<p onclick="x()">Señor *NOM_R*</p><script>alert(1)</script>',
+        tipo_documental="   ",
+    )
+    assert p.nombre == "Oficio"
+    assert p.cuerpo == "<p>Señor *NOM_R*</p>"
+    # Un tipo hecho de espacios es «sin tipo», como lo dejaba el proxy.
+    assert p.tipo_documental is None
+
+
+@pytest.mark.parametrize("cuerpo", ["<p></p>", "<script>alert(1)</script>", "   "])
+def test_plantilla_sin_contenido_tras_sanear_se_rechaza(cuerpo: str) -> None:
+    from pydantic import ValidationError
+
+    from document.schemas.borrador import PlantillaCreate
+
+    with pytest.raises(ValidationError):
+        PlantillaCreate(nombre="Oficio", cuerpo=cuerpo)
+
+
+def test_plantilla_con_nombre_de_espacios_se_rechaza() -> None:
+    from pydantic import ValidationError
+
+    from document.schemas.borrador import PlantillaCreate
+
+    with pytest.raises(ValidationError):
+        PlantillaCreate(nombre="   ", cuerpo="<p>ok</p>")
+
+
+def test_plantilla_response_sanea_al_leer() -> None:
+    # Una plantilla guardada antes de sanear al entrar, o por otra vía.
+    from document.schemas.borrador import PlantillaResponse
+
+    r = PlantillaResponse(
+        id=uuid.uuid4(),
+        nombre="Oficio",
+        tipo_documental=None,
+        cuerpo='<p>ok</p><img src=x onerror="alert(1)">',
+        activo=True,
+        created_at=datetime.now(tz=UTC),
+    )
+    assert r.cuerpo == "<p>ok</p>"
+
+
+@pytest.mark.asyncio
+async def test_post_plantillas_guarda_el_cuerpo_saneado(client_with_conn, monkeypatch) -> None:
+    from document.repositories.borrador_repository import BorradorRepository
+
+    guardado: dict = {}
+
+    async def _insert(self, datos: dict) -> dict:
+        guardado.update(datos)
+        return {
+            "id": uuid.uuid4(),
+            "created_at": datetime.now(tz=UTC),
+            **{k: v for k, v in datos.items() if k != "creado_por"},
+            "creado_por": None,
+        }
+
+    monkeypatch.setattr(BorradorRepository, "insert_plantilla", _insert)
+    client, _ = client_with_conn
+
+    resp = await client.post(
+        "/api/v1/plantillas",
+        json={
+            "nombre": " Oficio ",
+            "cuerpo": '<p>Texto</p><iframe src="https://evil"></iframe>',
+        },
+        headers=TENANT_HEADERS,
+    )
+
+    assert resp.status_code == 201, resp.text
+    assert guardado["cuerpo"] == "<p>Texto</p>"
+    assert guardado["nombre"] == "Oficio"
+    assert resp.json()["cuerpo"] == "<p>Texto</p>"

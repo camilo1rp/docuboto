@@ -1331,11 +1331,42 @@ async def test_reassign_cascade(
 
     response = await client.post(
         "/api/v1/workflows/reassign/cascade",
-        json={"from_dept_code": 4, "to_assigned_to": str(uuid.uuid4())},
+        json={"from_dept_code": 4, "to_assigned_to": str(uuid.uuid4()), "confirm": "REASIGNAR"},
         headers=TENANT_HEADERS,
     )
     assert response.status_code == 200
     assert response.json()["reassigned"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("confirm", [None, "", "reasignar", "SI", "REASIGNA"])
+async def test_reassign_cascade_exige_la_frase_escrita(
+    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock], confirm: str | None
+) -> None:
+    """La confirmación escrita la exigía solo el proxy del frontend (ADR-056)."""
+    client, mock_conn, _ = client_with_conn
+    body: dict[str, object] = {"from_dept_code": 4, "to_assigned_to": str(uuid.uuid4())}
+    if confirm is not None:
+        body["confirm"] = confirm
+    response = await client.post(
+        "/api/v1/workflows/reassign/cascade", json=body, headers=TENANT_HEADERS
+    )
+    assert response.status_code == 422
+    mock_conn.fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reassign_cascade_admite_la_frase_con_espacios(
+    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
+) -> None:
+    client, mock_conn, _ = client_with_conn
+    mock_conn.fetch.return_value = [make_step_record()]
+    response = await client.post(
+        "/api/v1/workflows/reassign/cascade",
+        json={"from_dept_code": 4, "to_assigned_to": str(uuid.uuid4()), "confirm": " REASIGNAR "},
+        headers=TENANT_HEADERS,
+    )
+    assert response.status_code == 200
 
 
 @pytest.mark.asyncio
@@ -1345,7 +1376,7 @@ async def test_reassign_cascade_requires_source(
     client, _, _ = client_with_conn
     response = await client.post(
         "/api/v1/workflows/reassign/cascade",
-        json={"to_assigned_to": str(uuid.uuid4())},  # sin from_*
+        json={"to_assigned_to": str(uuid.uuid4()), "confirm": "REASIGNAR"},  # sin from_*
         headers=TENANT_HEADERS,
     )
     assert response.status_code == 422
@@ -1364,7 +1395,7 @@ async def test_reassign_cascade_destino_inexistente_422(
 
     response = await client.post(
         "/api/v1/workflows/reassign/cascade",
-        json={"from_dept_code": 4, "to_assigned_to": str(uuid.uuid4())},
+        json={"from_dept_code": 4, "to_assigned_to": str(uuid.uuid4()), "confirm": "REASIGNAR"},
         headers=TENANT_HEADERS,
     )
 
@@ -1388,7 +1419,7 @@ async def test_reassign_cascade_deja_traza_forense_en_audit_log(
 
     response = await client.post(
         "/api/v1/workflows/reassign/cascade",
-        json={"from_dept_code": 4, "to_assigned_to": str(to_assigned_to)},
+        json={"from_dept_code": 4, "to_assigned_to": str(to_assigned_to), "confirm": "REASIGNAR"},
         headers=TENANT_HEADERS,
     )
     assert response.status_code == 200
@@ -1433,7 +1464,7 @@ async def test_reassign_cascade_audit_failure_aborta_la_reasignacion(
     ):
         await client.post(
             "/api/v1/workflows/reassign/cascade",
-            json={"from_dept_code": 4, "to_assigned_to": str(uuid.uuid4())},
+            json={"from_dept_code": 4, "to_assigned_to": str(uuid.uuid4()), "confirm": "REASIGNAR"},
             headers=TENANT_HEADERS,
         )
 
