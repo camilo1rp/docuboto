@@ -191,9 +191,9 @@ export async function load({ cookies, parent, url, fetch }) {
     trdSeries,
     tvdAgrupaciones,
     // token y tenant NO se exponen (D-05) — no hace falta: la única llamada
-    // client-side de esta vista es GET /expedientes/api/metadata-templates
-    // (D-05, lee la cookie httpOnly en el servidor), más la navegación
-    // (goto) y el form action `create`.
+    // client-side de esta vista es GET /api/v1/expediente-metadata/templates
+    // (proxy BFF único, ADR-056), más la navegación (goto) y el form action
+    // `create`.
   };
 }
 

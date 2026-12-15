@@ -98,12 +98,21 @@ export function resolverRuta(metodo, pathname) {
 
 /**
  * Rutas que necesitan más que el plazo por defecto de `fetchTimeout.js` (30 s
- * hasta las cabeceras). Extraer campos espera al proveedor hasta
- * `PLAZO_EXTRACT_S` = 90 s (`knowledge/clients/ppi.py`); con 30 s el proxy
- * cortaba antes y el error real del proveedor no llegaba nunca.
+ * hasta las cabeceras), porque la app trabaja antes de responder:
+ * - extraer campos espera al proveedor hasta `PLAZO_EXTRACT_S` = 90 s
+ *   (`knowledge/clients/ppi.py`);
+ * - migrar formato corre Ghostscript (hasta 120 s) y veraPDF (hasta 60 s);
+ * - el ZIP de exportación se arma entero, con la fijeza de cada anexo, antes de
+ *   enviar cabeceras (`storage/api.py::open_export_zip`; tope de 4 GB).
+ * El `edge` les da el mismo margen en el host del frontend
+ * (`infra/nginx/orpyca.conf.template`); `bff.test.js` lo comprueba.
  * @type {ReadonlyMap<string, number>}
  */
-const PLAZOS_LARGOS = new Map([["POST /api/v1/knowledge/ingesta/extract", 95_000]]);
+export const PLAZOS_LARGOS = new Map([
+  ["POST /api/v1/knowledge/ingesta/extract", 95_000],
+  ["POST /api/v1/preservacion/migrar-formato", 185_000],
+  ["GET /api/v1/expedientes/{expediente_id}/export.zip", 600_000],
+]);
 
 /**
  * @param {number} status

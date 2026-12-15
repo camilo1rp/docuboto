@@ -13,7 +13,7 @@
   PublicacionExpedienteDrawer.svelte — Acto de publicación de oficio del
   EXPEDIENTE (Ley 1712/2014 art. 12).
 
-  POST /expedientes/[id]/api/publicacion (proxy SSR, D-05).
+  POST /api/v1/expedientes/{id}/publicacion (proxy BFF único, D-05, ADR-056).
 
   Diferencias deliberadas con el gemelo del radicado
   (`PublicacionRadicadoDrawer`), que no se unificaron porque los objetos no son
@@ -79,12 +79,28 @@
     if (!expediente || !canSubmit) return;
     saving = true;
     try {
-      const res = await fetch(`/expedientes/${encodeURIComponent(expediente.id)}/api/publicacion`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ publicar, fundamento: fundamento.trim() }),
-      });
-      const result = await res.json();
+      const res = await fetch(
+        `/api/v1/expedientes/${encodeURIComponent(expediente.id)}/publicacion`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ publicar, fundamento: fundamento.trim() }),
+        },
+      );
+      const result = await res.json().catch(() => ({}));
+      // No-read-up (RF-SEG-08): el backend da el MISMO 404 para «no existe»,
+      // «supera tu clearance» y «no es de nivel público»; el aviso no los distingue.
+      if (res.status === 404) {
+        notifyError(
+          "No fue posible ejecutar el acto: el expediente no existe, no tiene acceso a él, " +
+            "o su nivel de acceso no lo admite.",
+        );
+        return;
+      }
+      if (res.status === 403) {
+        notifyError("No tiene el permiso necesario para decidir sobre la publicación.");
+        return;
+      }
       if (!res.ok) throw result;
       notifySuccess(
         publicar
@@ -97,16 +113,7 @@
       });
       dispatch("close");
     } catch (err) {
-      if (err?.status === 404) {
-        notifyError(
-          "No fue posible ejecutar el acto: el expediente no existe, no tiene acceso a él, " +
-            "o su nivel de acceso no lo admite.",
-        );
-      } else if (err?.status === 403) {
-        notifyError("No tiene el permiso necesario para decidir sobre la publicación.");
-      } else {
-        notifyError(mensajeError(err, "No se pudo ejecutar el acto de publicación."));
-      }
+      notifyError(mensajeError(err, "No se pudo ejecutar el acto de publicación."));
     } finally {
       saving = false;
     }

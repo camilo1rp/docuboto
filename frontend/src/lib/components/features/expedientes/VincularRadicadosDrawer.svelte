@@ -29,7 +29,9 @@
   El flujo prioriza el caso normal: seleccionar VARIOS resultados y
   vincularlos de una vez (POST .../radicados/batch). Con una sola selección
   usa el endpoint singular (POST .../radicados) — mismo resultado, sin forzar
-  un lote de 1 al backend.
+  un lote de 1 al backend. Cada ítem lleva solo `radicado_id` y
+  `tracking_number`: tipología, dependencia productora, formato y huella los
+  resuelve archive-service del propio radicado (`RadicadoLink`).
 
   Props:
     open         boolean  — controla la visibilidad (bindable vía on:close)
@@ -87,7 +89,7 @@
 
   // Fuente de verdad de la selección — sobrevive a re-búsquedas y a cambios
   // de página (ver comentario del componente arriba).
-  /** @type {Map<string, {radicado_id: string, tracking_number: string, tipologia: string|null}>} */
+  /** @type {Map<string, {radicado_id: string, tracking_number: string}>} */
   let selectedMap = new Map();
   $: selectedList = [...selectedMap.values()];
   // Lo que le pasamos a DataTable: solo los ids de la página actual que ya
@@ -108,15 +110,7 @@
     const next = new Map(selectedMap);
     for (const row of results) {
       if (nowSelected.has(row.id)) {
-        // La tipología se captura AQUÍ, del resultado de búsqueda, porque es
-        // el único momento en que está a mano: archive-service no lee la tabla
-        // de radicados, así que el <tipologia> del índice electrónico solo
-        // puede llegar aportado por quien vincula (E15 perfil v4, RT-15).
-        next.set(row.id, {
-          radicado_id: row.id,
-          tracking_number: row.tracking_number,
-          tipologia: row.doc_class ?? null,
-        });
+        next.set(row.id, { radicado_id: row.id, tracking_number: row.tracking_number });
       } else {
         next.delete(row.id);
       }
@@ -192,16 +186,12 @@
     if (selectedList.length === 0) return;
     linking = true;
     try {
-      const items = selectedList.map((r) => ({
-        radicado_id: r.radicado_id,
-        tracking_number: r.tracking_number,
-        tipologia: r.tipologia,
-      }));
+      const items = selectedList;
 
       let res;
       let data;
       if (items.length === 1) {
-        res = await fetch(`/expedientes/${expedienteId}/api/radicados`, {
+        res = await fetch(`/api/v1/expedientes/${expedienteId}/radicados`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(items[0]),
@@ -210,7 +200,7 @@
         if (!res.ok) throw data;
         notifySuccess(`Radicado ${items[0].tracking_number} vinculado al expediente.`);
       } else {
-        res = await fetch(`/expedientes/${expedienteId}/api/radicados/batch`, {
+        res = await fetch(`/api/v1/expedientes/${expedienteId}/radicados/batch`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ radicados: items }),

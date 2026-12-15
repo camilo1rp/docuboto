@@ -37,8 +37,6 @@
   import { mensajeError } from "$lib/utils/apiError.js";
 
   export let radicadoId = "";
-  /** Base del proxy, por si otra pantalla lo reutiliza. */
-  export let basePath = "/bandeja/api";
 
   const TAMANO = 20;
 
@@ -61,7 +59,9 @@
     cargando = true;
     error = "";
     try {
-      const res = await fetch(`${basePath}/${radicadoId}/historial-acceso?size=${TAMANO}`);
+      const res = await fetch(
+        `/api/v1/documents/${encodeURIComponent(radicadoId)}/historial-acceso?size=${TAMANO}`,
+      );
       const cuerpo = await res.json();
       if (!res.ok) throw cuerpo;
       entradas = Array.isArray(cuerpo) ? cuerpo : [];

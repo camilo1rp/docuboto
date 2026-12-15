@@ -13,9 +13,8 @@
  * catálogo de dependencias activas para el origen "por dependencia".
  *
  * Reutiliza `GET /auth/users/pickable` (D-10: gateado con PERM_RADI en
- * auth-service, proyección mínima id+username), el mismo endpoint que
- * `/bandeja/api/users` usa para la cadena de visto bueno — no se toca ese
- * archivo (fuera de alcance), este `load` llama al gateway directamente.
+ * auth-service, proyección mínima id+username), el mismo endpoint que la
+ * bandeja usa para la cadena de visto bueno; este `load` lo llama directamente.
  *
  * `GET /dependencias?activo=true` es el mismo endpoint que ya usa
  * `bandeja/+page.server.js` para su selector de dependencias — antes esta

@@ -14,11 +14,21 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class CadenaCreate(BaseModel):
     revisores: list[uuid.UUID] = Field(..., min_length=1, max_length=20)
+
+    @field_validator("revisores")
+    @classmethod
+    def _sin_repetidos(cls, revisores: list[uuid.UUID]) -> list[uuid.UUID]:
+        # Una misma persona en dos turnos haría pasar por dos revisiones lo que
+        # solo revisó una. Lo rechazaba el proxy de la bandeja; con el BFF único
+        # (ADR-056) se exige aquí, para cualquier llamante.
+        if len(set(revisores)) != len(revisores):
+            raise ValueError("Hay revisores repetidos en la cadena.")
+        return revisores
 
 
 class VoBoDecision(BaseModel):

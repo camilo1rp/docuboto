@@ -11,7 +11,7 @@
 
 <!--
   TrasladarModal.svelte — Traslada el paso activo de un radicado a otra
-  dependencia (T-Fase1, RF-FLU-03). POST /bandeja/api/transfer.
+  dependencia (T-Fase1, RF-FLU-03). POST /api/v1/workflows/transfer.
 
   La dependencia viaja por CÓDIGO (`to_dept_code`, ADR-032): el selector tiene
   el código como valor y el nombre como etiqueta. El origen NO se envía: el
@@ -76,15 +76,15 @@
     loadUsers();
   }
 
-  /** Carga perezosa del universo de usuarios asignables (D-05 — proxy SSR). */
+  /** Carga perezosa del universo de usuarios asignables (GET /auth/users/pickable). */
   async function loadUsers() {
     usersLoading = true;
     usersError = "";
     try {
-      const res = await fetch("/bandeja/api/users?size=100");
+      const res = await fetch("/api/v1/auth/users/pickable?size=100");
       const result = await res.json();
       if (res.ok) {
-        users = result.users ?? [];
+        users = Array.isArray(result) ? result : [];
       } else {
         users = [];
         usersError =
@@ -126,6 +126,8 @@
         radicado_id: step.radicado_id,
         tracking_number: step.tracking_number,
         to_dept_code: Number(toDept),
+        // El servidor fija la acción por la ruta; el esquema la exige igual.
+        action: "transfer",
       };
       if (assignedTo[0]) payload.assigned_to = assignedTo[0];
       if (notes.trim()) payload.notes = notes.trim();
@@ -137,7 +139,7 @@
       // completo elegido.
       if (dueAt) payload.due_at = new Date(`${dueAt}T23:59:59`).toISOString();
 
-      const res = await fetch("/bandeja/api/transfer", {
+      const res = await fetch("/api/v1/workflows/transfer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

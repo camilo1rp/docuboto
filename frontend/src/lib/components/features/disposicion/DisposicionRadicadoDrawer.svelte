@@ -13,7 +13,10 @@
   DisposicionRadicadoDrawer.svelte — Ver/editar la disposición final (TRD)
   de UN radicado (RF-MET-08, Fase 4 cierre desfase API↔UI).
 
-  GET/PATCH /bandeja/api/[id]/disposition (proxy SSR, D-05).
+  GET/PATCH /api/v1/documents/{id}/disposition (proxy BFF único, D-05).
+
+  Eliminar (o marcar para eliminación) exige un fundamento: el backend lo pide
+  (Ley 594/2000 art. 24) y queda en la traza de auditoría.
 
   Nota honesta (verificada contra el backend, NO inventada): un radicado
   individual no tiene un vínculo directo a una serie TRD — `doc_class` es
@@ -69,9 +72,10 @@
   let confirmado = false;
   let marcadoEliminacion = false;
   let destructiveAck = false;
+  let fundamento = "";
 
   $: isDestructive = accion === "eliminar" || marcadoEliminacion;
-  $: canSave = !isDestructive || destructiveAck;
+  $: canSave = !isDestructive || (destructiveAck && fundamento.trim().length > 0);
 
   $: if (open && radicado) loadDisposition();
 
@@ -82,6 +86,7 @@
     confirmado = false;
     marcadoEliminacion = false;
     destructiveAck = false;
+    fundamento = "";
     loadError = "";
   }
 
@@ -90,7 +95,7 @@
     resetForm();
     loading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(radicado.id)}/disposition`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(radicado.id)}/disposition`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         loadError = mensajeError(body, `Error ${res.status} al cargar la disposición.`);
@@ -118,7 +123,7 @@
     if (!radicado || saving || !canSave) return;
     saving = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(radicado.id)}/disposition`, {
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(radicado.id)}/disposition`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -127,21 +132,30 @@
           accion: accion || null,
           confirmado,
           marcado_eliminacion: marcadoEliminacion,
+          ...(isDestructive ? { fundamento: fundamento.trim() } : {}),
         }),
       });
-      const result = await res.json();
-      if (!res.ok) throw result;
+      const result = await res.json().catch(() => ({}));
+      if (res.status === 404) {
+        notifyError("No fue posible guardar: el radicado no existe o no tiene acceso a él.");
+        return;
+      }
+      if (!res.ok) {
+        notifyError(
+          mensajeError(
+            result,
+            res.status === 422
+              ? "Los datos de disposición no son válidos."
+              : "No se pudo guardar la disposición.",
+          ),
+        );
+        return;
+      }
       notifySuccess(`Disposición actualizada para ${radicado.tracking_number}.`);
       dispatch("saved", result.disposition ?? {});
       dispatch("close");
     } catch (err) {
-      if (err?.status === 404) {
-        notifyError("No fue posible guardar: el radicado no existe o no tiene acceso a él.");
-      } else if (err?.status === 422) {
-        notifyError(mensajeError(err, "Los datos de disposición no son válidos."));
-      } else {
-        notifyError(mensajeError(err, "No se pudo guardar la disposición."));
-      }
+      notifyError(mensajeError(err, "No se pudo guardar la disposición."));
     } finally {
       saving = false;
     }
@@ -215,6 +229,15 @@
               ocurre aquí, pero esta marca es el primer paso del proceso.
             </span>
           </p>
+          <FormField
+            id="disp-fundamento"
+            label="Fundamento de la eliminación"
+            type="textarea"
+            bind:value={fundamento}
+            required
+            maxlength={500}
+            hint="Queda en la traza de auditoría (Ley 594/2000 art. 24)."
+          />
           <label class="disp-check disp-check--danger">
             <input type="checkbox" bind:checked={destructiveAck} />
             <span>Entiendo que esta decisión puede ser irreversible y la confirmo.</span>

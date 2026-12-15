@@ -15,8 +15,7 @@
  * Gate real: USUA_PERM_EXPEDIENTE (backend). Respuesta `application/zip`.
  *
  * CUIDADO — descarga binaria: se retransmite `res.body` (ReadableStream) SIN
- * materializar el ZIP completo en memoria (mismo patrón que
- * expedientes/[id]/api/export/+server.js). El nombre de archivo lo decide el
+ * materializar el ZIP completo en memoria. El nombre de archivo lo decide el
  * backend vía Content-Disposition; se sanea aquí antes de reenviarlo. También
  * se reenvían los contadores X-Export-Count/X-Export-Excluded como headers
  * propios (`X-OrpycaMCP-*`) para que el cliente los lea sin parsear el ZIP.
