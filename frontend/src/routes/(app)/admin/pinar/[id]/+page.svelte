@@ -93,7 +93,7 @@
     actionLoading = true;
     instrumentoError = "";
     try {
-      const res = await fetch(`/admin/pinar/api/planes/${plan.id}/instrumentos`, {
+      const res = await fetch(`/api/v1/pinar/planes/${plan.id}/instrumentos`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -118,7 +118,7 @@
 
   async function quitarInstrumento(instrumento) {
     try {
-      const res = await fetch(`/admin/pinar/api/planes/${plan.id}/instrumentos/${instrumento.id}`, {
+      const res = await fetch(`/api/v1/pinar/planes/${plan.id}/instrumentos/${instrumento.id}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -203,15 +203,15 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Tablero: refresco bajo demanda (proxy dedicado) sin recargar toda la vista
+  // Tablero: refresco bajo demanda sin recargar toda la vista
   // ---------------------------------------------------------------------------
   let tableroRefreshing = false;
 
   async function refrescarTablero() {
     tableroRefreshing = true;
     try {
-      const res = await fetch(`/admin/pinar/api/planes/${plan.id}/tablero`);
-      const result = await res.json();
+      const res = await fetch(`/api/v1/pinar/planes/${plan.id}/tablero`);
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) throw result;
       tablero = { data: result, error: null };
     } catch (err) {
@@ -243,12 +243,12 @@
     if (!fActoAdministrativo.trim()) return;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/pinar/api/planes/${plan.id}/aprobar`, {
+      const res = await fetch(`/api/v1/pinar/planes/${plan.id}/aprobar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ acto_administrativo: fActoAdministrativo.trim() }),
       });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) throw result;
       notifySuccess(
         `Plan PINAR v${plan.version} aprobado. El contenido estructural queda congelado.`,
@@ -268,8 +268,8 @@
   async function handleEjecutar() {
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/pinar/api/planes/${plan.id}/ejecutar`, { method: "POST" });
-      const result = await res.json();
+      const res = await fetch(`/api/v1/pinar/planes/${plan.id}/ejecutar`, { method: "POST" });
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) throw result;
       notifySuccess(`Plan PINAR v${plan.version} pasó a ejecución.`);
       showEjecutarModal = false;
@@ -286,8 +286,8 @@
   async function handleCerrar() {
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/pinar/api/planes/${plan.id}/cerrar`, { method: "POST" });
-      const result = await res.json();
+      const res = await fetch(`/api/v1/pinar/planes/${plan.id}/cerrar`, { method: "POST" });
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) throw result;
       notifySuccess(`Plan PINAR v${plan.version} cerrado.`);
       showCerrarModal = false;

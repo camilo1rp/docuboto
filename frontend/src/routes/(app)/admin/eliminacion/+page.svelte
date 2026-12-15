@@ -131,7 +131,7 @@
     enviando = true;
     errorAccion = "";
     try {
-      const res = await fetch(`/admin/eliminacion/api/${detalle.id}/ejecutar`, {
+      const res = await fetch(`/api/v1/eliminacion/lotes/${detalle.id}/ejecutar`, {
         method: "POST",
       });
       const body = await res.json().catch(() => ({}));
@@ -155,7 +155,7 @@
   async function firmarActa() {
     enviando = true;
     try {
-      const res = await fetch(`/admin/eliminacion/api/${detalle.id}/acta/firmar`, {
+      const res = await fetch(`/api/v1/eliminacion/lotes/${detalle.id}/acta/firmar`, {
         method: "POST",
       });
       const body = await res.json().catch(() => ({}));
@@ -175,11 +175,11 @@
     }
   }
 
-  async function enviar(ruta, cuerpo, exito) {
+  async function enviar(url, cuerpo, exito) {
     enviando = true;
     errorAccion = "";
     try {
-      const res = await fetch(`/admin/eliminacion/api/${detalle.id}/${ruta}`, {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(cuerpo),
@@ -572,7 +572,11 @@
       loading={enviando}
       disabled={!fPublicadoHasta || fPublicadoHasta <= HOY}
       on:click={() =>
-        enviar("publicar", { publicado_hasta: fPublicadoHasta }, "Inventario publicado.")}
+        enviar(
+          `/api/v1/eliminacion/lotes/${detalle.id}/publicar`,
+          { publicado_hasta: fPublicadoHasta },
+          "Inventario publicado.",
+        )}
     >
       Publicar
     </Button>
@@ -622,7 +626,7 @@
       disabled={fActa.trim().length < 3 || fActo.trim().length < 3 || !fFechaAval}
       on:click={() =>
         enviar(
-          "avalar",
+          `/api/v1/eliminacion/lotes/${detalle.id}/avalar`,
           { acta_comite: fActa, fecha_aval: fFechaAval, acto_administrativo: fActo },
           "Aval del Comité registrado.",
         )}
@@ -668,7 +672,7 @@
       disabled={fMetodo.trim().length < 10}
       on:click={() =>
         enviar(
-          "acta",
+          `/api/v1/eliminacion/lotes/${detalle.id}/acta`,
           { metodo_borrado: fMetodo, observaciones: fObsActa || undefined },
           "Acta de eliminación generada.",
         )}
@@ -770,7 +774,12 @@
       variant="danger"
       loading={enviando}
       disabled={fMotivo.trim().length < 10}
-      on:click={() => enviar("anular", { motivo: fMotivo }, "Lote retirado.")}
+      on:click={() =>
+        enviar(
+          `/api/v1/eliminacion/lotes/${detalle.id}/anular`,
+          { motivo: fMotivo },
+          "Lote retirado.",
+        )}
     >
       Retirar el lote
     </Button>

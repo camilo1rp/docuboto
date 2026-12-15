@@ -314,7 +314,9 @@ _DISPOSITION = Literal["CT", "E", "S", "M", "eliminate", "conserve", "digitize",
 # C-4/C6 (ADR-040): los esquemas de ESCRITURA del instrumento rechazan lo que no
 # conocen. Un cliente viejo que mande `retention_years`/`total_retention` recibe
 # 422 `extra_forbidden`, no un silencio que le haga creer que fijó una retención.
-_ESCRITURA_ESTRICTA = ConfigDict(extra="forbid")
+# Los textos llegan sin los blancos de los extremos: un código o un nombre hecho
+# de espacios no cumple el mínimo (antes lo recortaba solo el proxy de la pantalla).
+_ESCRITURA_ESTRICTA = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 # Tope razonable de dependencias productoras por serie (T4: la misma serie en
 # varias oficinas). Defensa contra una lista desbocada, no una regla de negocio.
@@ -381,11 +383,13 @@ class TrdSerieUpdate(BaseModel):
 
     model_config = _ESCRITURA_ESTRICTA
 
-    name: str | None = None
+    # El UPDATE hace `COALESCE`: un nombre vacío SÍ sobrescribiría el actual, y
+    # una disposición fuera de la lista cerrada quedaría escrita tal cual.
+    name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     archivo_gestion_years: int | None = Field(default=None, ge=0)
     archivo_central_years: int | None = Field(default=None, ge=0)
-    disposition: str | None = None
+    disposition: _DISPOSITION | None = None
     dependencias_productoras: list[int] | None = None
 
     @field_validator("dependencias_productoras")
@@ -426,7 +430,10 @@ class TrdSerieAprobar(BaseModel):
     `fecha_aprobacion_comite` existía en el modelo desde la 037 pero ningún
     camino de código la escribía. Ambos campos son obligatorios: una
     aprobación sin acta ni fecha es la misma afirmación no verificada que
-    este proyecto rechaza en la convalidación (RF-FIR-15)."""
+    este proyecto rechaza en la convalidación (RF-FIR-15). Un acta hecha de
+    espacios no identifica nada: los textos llegan recortados."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     acta_comite: str = Field(..., min_length=1)
     fecha_aprobacion_comite: date
@@ -439,7 +446,9 @@ class TrdSerieDevolver(BaseModel):
     observaciones para ajustes -- paso ORDINARIO del procedimiento (Ac. AGN
     001/2024), no una excepción. `motivo` es obligatorio: sin él, el asiento
     `archive.trd_version_devuelta` no explicaría por qué un instrumento
-    aprobado volvió a edición."""
+    aprobado volvió a edición. Se mide sin los blancos de los extremos."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     motivo: str = Field(..., min_length=1)
 
@@ -452,7 +461,10 @@ class TrdSerieRegistrarRusd(BaseModel):
     en que el sistema los aceptaba era `POST .../convalidar`, y luego el
     `PATCH` queda cerrado para cualquier estado que no sea `borrador`
     (append-only, D1). Al menos un campo debe venir; ambos quedan opcionales
-    entre sí porque el RUSD y la publicación no siempre llegan juntos."""
+    entre sí porque el RUSD y la publicación no siempre llegan juntos. Un
+    radicado hecho de espacios no es un radicado: llega recortado."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     rusd_radicado: str | None = Field(default=None, min_length=1)
     fecha_publicacion: date | None = None
@@ -473,12 +485,15 @@ class TrdSerieConvalidar(BaseModel):
     Postgres. `rusd_radicado`/`fecha_publicacion` quedan opcionales: el
     registro RUSD (Ac. AGN 001/2024, que compila el 004/2019) puede llegar
     después de la convalidación del Consejo -- ver `TrdSerieRegistrarRusd`
-    para el camino que lo captura cuando llega tarde (hallazgo #4)."""
+    para el camino que lo captura cuando llega tarde (hallazgo #4). Los
+    textos del acto llegan recortados: espacios no son un acto ni una instancia."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     acto_administrativo: str = Field(..., min_length=1)
     fecha_convalidacion: date
     instancia_convalidante: str = Field(..., min_length=1)
-    rusd_radicado: str | None = None
+    rusd_radicado: str | None = Field(default=None, min_length=1)
     fecha_publicacion: date | None = None
     # C-4/A1: SOLO en la ratificación de una versión `migrada` (backfill sin productora): captura
     # de un dato preexistente, una sola vez, en la misma transacción y antes del gate. En el
@@ -489,6 +504,17 @@ class TrdSerieConvalidar(BaseModel):
     @classmethod
     def _check_productoras(cls, value: list[int] | None) -> list[int] | None:
         return _validate_productoras(value)
+
+
+def _validar_orden_fechas_extremas(inicial: date | None, final: date | None) -> None:
+    """Espejo de `trd_series_tvd_forma_check` cuando el cuerpo trae las dos fechas:
+    un 422 legible en vez del 23514 crudo de Postgres. Si solo viene una, la otra
+    sale de la fila y el CHECK de la base es quien decide."""
+    if inicial is not None and final is not None and final < inicial:
+        raise ValueError(
+            "fecha_extrema_final debe ser >= fecha_extrema_inicial "
+            "(trd_series_tvd_forma_check, ADR-026)"
+        )
 
 
 class TvdAgrupacionCreate(BaseModel):
@@ -521,11 +547,7 @@ class TvdAgrupacionCreate(BaseModel):
 
     @model_validator(mode="after")
     def _fechas_extremas_coherentes(self) -> TvdAgrupacionCreate:
-        if self.fecha_extrema_final < self.fecha_extrema_inicial:
-            raise ValueError(
-                "fecha_extrema_final debe ser >= fecha_extrema_inicial "
-                "(trd_series_tvd_forma_check, ADR-026)"
-            )
+        _validar_orden_fechas_extremas(self.fecha_extrema_inicial, self.fecha_extrema_final)
         return self
 
 
@@ -536,14 +558,19 @@ class TvdAgrupacionUpdate(BaseModel):
 
     model_config = _ESCRITURA_ESTRICTA
 
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     archivo_central_years: int | None = Field(default=None, ge=0)
-    disposition: str | None = None
+    disposition: _DISPOSITION | None = None
     fondo_nombre: str | None = Field(default=None, min_length=1)
     fecha_extrema_inicial: date | None = None
     fecha_extrema_final: date | None = None
     justificacion_valoracion: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _fechas_extremas_coherentes(self) -> TvdAgrupacionUpdate:
+        _validar_orden_fechas_extremas(self.fecha_extrema_inicial, self.fecha_extrema_final)
+        return self
 
 
 class TvdAgrupacionVersionCreate(BaseModel):
@@ -563,6 +590,11 @@ class TvdAgrupacionVersionCreate(BaseModel):
     fecha_extrema_inicial: date | None = None
     fecha_extrema_final: date | None = None
     justificacion_valoracion: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _fechas_extremas_coherentes(self) -> TvdAgrupacionVersionCreate:
+        _validar_orden_fechas_extremas(self.fecha_extrema_inicial, self.fecha_extrema_final)
+        return self
 
 
 class ExpedienteRevisionPendienteResponse(BaseModel):
@@ -588,7 +620,11 @@ class ExpedienteRevisionPendienteResponse(BaseModel):
 
 
 class LoteEliminacionCreate(BaseModel):
-    """`POST /api/v1/eliminacion/lotes` (RF-TRD-07). Propone un lote."""
+    """`POST /api/v1/eliminacion/lotes` (RF-TRD-07). Propone un lote. El código
+    identifica el lote en el acta: su mínimo se cuenta sin los blancos de los
+    extremos (antes lo recortaba solo el proxy de la pantalla)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     codigo: str = Field(min_length=3, max_length=60)
     expediente_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
@@ -697,7 +733,11 @@ class LoteAval(BaseModel):
     migración 047 las exige también en la base, no solo aquí.
 
     El sistema **no decide**: registra que un Comité decidió, y con qué acto.
+    Los mínimos se cuentan sin los blancos de los extremos: tres espacios no
+    identifican un acta (antes lo recortaba solo el proxy de la pantalla).
     """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     acta_comite: str = Field(min_length=3, max_length=200)
     fecha_aval: date
@@ -719,7 +759,10 @@ class LoteAnulacion(BaseModel):
     Retirar un lote del procedimiento. El motivo es obligatorio y de longitud
     mínima porque es la constancia de por qué NO se eliminó -- y si el lote
     llegó a publicarse, esa constancia queda a la vista de quien leyó el
-    inventario y pudo estar esperando la oposición que presentó."""
+    inventario y pudo estar esperando la oposición que presentó. Se mide sin
+    los blancos de los extremos: diez espacios no son un motivo."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     motivo: str = Field(min_length=10, max_length=500)
 
@@ -772,10 +815,20 @@ class ActaEliminacionCreate(BaseModel):
     `metodo_borrado` es **obligatorio y sin valor por defecto**: el acta debe
     decir cómo se destruye (Ac. AGN 001/2024 art. 4.3.2.5), y una frase
     inventada por el sistema sería una afirmación que nadie hizo sobre un acto
-    irreversible. Lo declara quien genera el acta."""
+    irreversible. Lo declara quien genera el acta. Los textos llegan sin los
+    blancos de los extremos (el mínimo de `metodo_borrado` no se cumple con
+    espacios) y unas observaciones vacías son ninguna: el acta queda congelada
+    y un campo en blanco en ella no dice nada."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     metodo_borrado: str = Field(min_length=10, max_length=1000)
     observaciones: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("observaciones")
+    @classmethod
+    def _observaciones_vacias(cls, v: str | None) -> str | None:
+        return v or None
 
 
 class ActaEliminacionResponse(BaseModel):
@@ -869,7 +922,12 @@ class DisposicionDecisionCreate(BaseModel):
     **Lo que NO se acepta del cliente** es tan importante como lo que sí: la
     fecha del vencimiento y el código de disposición NO viajan aquí, salen del
     snapshot congelado en la base. Si viajaran, confirmar una eliminación sería
-    cuestión de mandar la fecha adecuada."""
+    cuestión de mandar la fecha adecuada.
+
+    El motivo llega recortado, y uno vacío es ninguno: al confirmar es opcional
+    y un texto en blanco no remite a nada."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     fase: Literal["gestion", "central"]
     decision: Literal["confirmada", "aplazada"]
@@ -878,6 +936,11 @@ class DisposicionDecisionCreate(BaseModel):
     # regreso no es una decisión, es quitar el expediente de la vista.
     motivo: str | None = Field(default=None, max_length=2000)
     revisar_de_nuevo_el: date | None = None
+
+    @field_validator("motivo")
+    @classmethod
+    def _motivo_vacio(cls, v: str | None) -> str | None:
+        return v or None
 
     @model_validator(mode="after")
     def _aplazar_exige_motivo_y_fecha(self) -> DisposicionDecisionCreate:
@@ -1278,6 +1341,10 @@ class RetentionSchedule(BaseModel):
 
 
 class TipoDocumentalCreate(BaseModel):
+    # Código y nombre de espacios no cumplen el mínimo (antes lo recortaba solo el
+    # proxy de la pantalla).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     code: str = Field(..., min_length=1, max_length=50)
     nombre: str = Field(..., min_length=1)
     trd_serie_id: uuid.UUID | None = None
@@ -1302,7 +1369,10 @@ class TipoDocumentalCreate(BaseModel):
 
 
 class TipoDocumentalUpdate(BaseModel):
-    nombre: str | None = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    # Un nombre vacío dejaría el tipo sin nombre en el catálogo.
+    nombre: str | None = Field(default=None, min_length=1)
     trd_serie_id: uuid.UUID | None = None
     obligatorio: bool | None = None
     metadata_template: str | None = None

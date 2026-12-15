@@ -21,9 +21,14 @@ _PLAN_COLS = (
     "id, version, vigencia_desde, vigencia_hasta, vision, acto_administrativo, "
     "estado, aprobado_por, aprobado_at, created_at"
 )
+# `aspecto_ids`: los aspectos críticos que el proyecto atiende. El diálogo de
+# articulación parte de ellos y `PUT /proyectos/{id}/aspectos` reemplaza la lista
+# entera: sin ellos en la respuesta, guardar tras marcar uno borraba los demás.
 _PROY_COLS = (
     "id, plan_id, objetivo_id, nombre, meta, indicador, responsable, recurso, "
-    "fecha_inicio, fecha_fin, estado, avance_pct"
+    "fecha_inicio, fecha_fin, estado, avance_pct, "
+    "ARRAY(SELECT pa.aspecto_id FROM pinar_proyecto_aspecto pa "
+    "WHERE pa.proyecto_id = pinar_proyecto.id ORDER BY pa.aspecto_id) AS aspecto_ids"
 )
 
 

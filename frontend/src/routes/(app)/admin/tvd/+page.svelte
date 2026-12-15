@@ -31,8 +31,8 @@
   RBAC (espejo real): el backend gatea con USUA_PERM_TRD (ADR-026 reutiliza
   el permiso de TRD a propósito -- misma potestad archivística/Comité).
 
-  D-05 — access_token NUNCA en cliente: todas las escrituras van a
-  /admin/tvd/api/* que leen locals.accessToken.
+  D-05 — access_token NUNCA en cliente: todas las escrituras van por el proxy
+  BFF único (`/api/v1/…`, ADR-056), que pone el token de la sesión.
 
   Append-only fuera de "borrador" (ADR-026, mismo mecanismo que TRD/ADR-025):
   «Editar» solo se ofrece mientras la versión está en borrador -- no se
@@ -210,7 +210,7 @@
     if (!validateCreate()) return;
     actionLoading = true;
     try {
-      const res = await fetch("/admin/tvd/api", {
+      const res = await fetch("/api/v1/tvd", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -270,19 +270,23 @@
 
   async function guardarAgrupacion() {
     if (!editTarget) return;
-    const payload = {
+    // Lo que queda en blanco no se envía: el PATCH deja el valor que tiene.
+    const campos = {
       name: eName.trim(),
-      description: eDescription.trim() || null,
       fondo_nombre: eFondoNombre.trim(),
       fecha_extrema_inicial: eFechaInicial,
       fecha_extrema_final: eFechaFinal,
       justificacion_valoracion: eJustificacion.trim(),
-      ...(eArchivoCentral !== "" ? { archivo_central_years: Number(eArchivoCentral) } : {}),
       disposition: eDisposition,
+    };
+    const payload = {
+      ...Object.fromEntries(Object.entries(campos).filter(([, v]) => v)),
+      description: eDescription.trim() || null,
+      ...(eArchivoCentral !== "" ? { archivo_central_years: Number(eArchivoCentral) } : {}),
     };
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/tvd/api/${editTarget.id}`, {
+      const res = await fetch(`/api/v1/tvd/${encodeURIComponent(editTarget.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -419,7 +423,6 @@
       <InstrumentLifecycleActions
         {item}
         canWrite={canWriteLevel3}
-        basePath="/admin/tvd/api"
         instrumentLabel="TVD"
         on:changed={onLifecycleChanged}
       />
