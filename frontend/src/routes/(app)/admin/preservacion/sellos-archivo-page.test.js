@@ -173,7 +173,7 @@ describe("/admin/preservacion — pestaña Sellos de archivo", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Vencido/ }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     const url = String(globalThis.fetch.mock.calls[0][0]);
-    expect(url).toContain("/admin/preservacion/api/sellos-archivo?");
+    expect(url).toContain("/api/v1/signature/admin/sellos-archivo?");
     expect(url).toContain("situacion=vencido");
     expect(url).toContain("page=1");
   });

@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(frontend,archive,tenant,infra)`: **ADR-056 (PR 5) — PINAR, TRD, TVD, eliminación y preservación pasan al proxy BFF único.**
+  *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban; aquí viven los actos jurídicos de los instrumentos archivísticos.
+  *Qué cambia*:
+  - **Las cinco áreas de admin** llaman a `/api/v1/…`; 55 `+server.js` menos (quedan 63).
+  - **Reglas a la app**: los actos y motivos del circuito de TRD/TVD, la valoración, la selección, la disposición vencida, los lotes de eliminación y el PINAR no cuentan los espacios; `disposition` cerrado en el `PATCH`; nombres que no quedan vacíos; fechas en orden (`422`, no `500`).
+  - **Corregido**: la priorización y la articulación del PINAR no se guardaban nunca; los proyectos traen `aspecto_ids` para no borrar vínculos al guardar.
+  - **Ejecutar un lote de eliminación** espera 600 s en el proxy y en el `edge`.
+  - **`admin-gate-contrato.test.js`** lee también las llamadas de las páginas.
+  *Impacto*: `PUT /pinar/planes/{id}/priorizacion` y `PUT /pinar/proyectos/{id}/aspectos` reciben listas (como siempre declaró la app). Sin cambio de esquema.
+
 - `refactor(frontend,document,workflow,archive)`: **ADR-056 (PR 4) — bandeja y expedientes pasan al proxy BFF único.**
   *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban.
   *Qué cambia*:

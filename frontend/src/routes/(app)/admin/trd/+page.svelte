@@ -24,8 +24,8 @@
   con USUA_PERM_TRD (no USUA_PERM_ADMIN) — se usa ese permiso real para los
   botones de escritura de esta pantalla.
 
-  D-05 — access_token NUNCA en cliente: todas las escrituras van a
-  /admin/trd/api/* que leen locals.accessToken.
+  D-05 — access_token NUNCA en cliente: todas las escrituras van por el proxy
+  BFF único (`/api/v1/…`, ADR-056), que pone el token de la sesión.
 
   Nota: el backend no expone borrado de series (solo alta + PATCH, el código
   es inmutable); la tabla de series no tiene columna de borrado — no es una
@@ -230,13 +230,13 @@
     enviandoLote = true;
     resultadoLote = null;
     try {
-      const res = await fetch("/admin/trd/api/eliminacion/lotes", {
+      const res = await fetch("/api/v1/eliminacion/lotes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          codigo: loteCodigo,
+          codigo: loteCodigo.trim(),
           expediente_ids: seleccionados.map((v) => v.id),
-          observaciones: loteObservaciones || undefined,
+          observaciones: loteObservaciones.trim() || undefined,
         }),
       });
       const cuerpo = await res.json().catch(() => ({}));
@@ -292,14 +292,14 @@
     enviandoDecision = true;
     try {
       const res = await fetch(
-        `/admin/trd/api/disposicion/${encodeURIComponent(decidiendo.id)}/decidir`,
+        `/api/v1/trd/disposicion-vencida/${encodeURIComponent(decidiendo.id)}/decidir`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             fase: decidiendo.fase,
             decision: decisionTipo,
-            motivo: decisionMotivo || undefined,
+            motivo: decisionMotivo.trim() || undefined,
             revisar_de_nuevo_el: decisionTipo === "aplazada" ? decisionFecha : undefined,
           }),
         },
@@ -406,7 +406,7 @@
     if (sFasesError) return;
     actionLoading = true;
     try {
-      const res = await fetch("/admin/trd/api", {
+      const res = await fetch("/api/v1/trd", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -465,11 +465,12 @@
     if (eFasesError) return;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/trd/api/${serieEditTarget.id}`, {
+      const res = await fetch(`/api/v1/trd/${encodeURIComponent(serieEditTarget.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: eName.trim(),
+          // Un nombre en blanco no se envía: deja el que tiene.
+          ...(eName.trim() ? { name: eName.trim() } : {}),
           description: eDescription.trim() || null,
           archivo_gestion_years: Number(eArchivoGestion),
           archivo_central_years: Number(eArchivoCentral),
@@ -560,7 +561,7 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch("/admin/trd/api/tipos", {
+      const res = await fetch("/api/v1/tipos-documentales", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -627,21 +628,25 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/trd/api/tipos/${tipoEditTarget.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nombre: etNombre.trim(),
-          trd_serie_id: etSerieId || null,
-          obligatorio: etObligatorio,
-          admite_ventanilla_publica: etVentanilla,
-          // Solo si cambió: cambiarla (o reactivar un tipo publicable) exige nivel 3.
-          ...(etPublicable !== etPublicableOriginal ? { publicable: etPublicable } : {}),
-          metadata_template: etMetadataTemplate.trim() || null,
-          default_response_days: plazo,
-          activo: etActivo,
-        }),
-      });
+      const res = await fetch(
+        `/api/v1/tipos-documentales/${encodeURIComponent(tipoEditTarget.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            // Un nombre en blanco no se envía: deja el que tiene.
+            ...(etNombre.trim() ? { nombre: etNombre.trim() } : {}),
+            trd_serie_id: etSerieId || null,
+            obligatorio: etObligatorio,
+            admite_ventanilla_publica: etVentanilla,
+            // Solo si cambió: cambiarla (o reactivar un tipo publicable) exige nivel 3.
+            ...(etPublicable !== etPublicableOriginal ? { publicable: etPublicable } : {}),
+            metadata_template: etMetadataTemplate.trim() || null,
+            default_response_days: plazo,
+            activo: etActivo,
+          }),
+        },
+      );
       const resData = await res.json();
       if (!res.ok) {
         notifyError(mensajeError(resData, "No se pudo actualizar el tipo documental."));
@@ -670,7 +675,9 @@
     const tipo = event.detail.item;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/trd/api/tipos/${tipo.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/v1/tipos-documentales/${encodeURIComponent(tipo.id)}`, {
+        method: "DELETE",
+      });
       if (res.status === 204 || res.ok) {
         tipos = tipos.filter((t) => t.id !== tipo.id);
         notifySuccess("Tipo documental eliminado.");
@@ -835,7 +842,6 @@
         <InstrumentLifecycleActions
           {item}
           canWrite={canWriteLevel3}
-          basePath="/admin/trd/api"
           instrumentLabel="TRD"
           {dependencias}
           on:changed={onLifecycleChanged}
@@ -1479,7 +1485,7 @@
     />
   {:else if resultadoLote.error}
     <p role="alert">
-      {resultadoLote.detail?.detail ?? "No se pudo proponer el lote."}
+      {mensajeError(resultadoLote, "No se pudo proponer el lote.")}
     </p>
     {#if resultadoLote.detail?.rechazados?.length}
       <ul class="trd-vencidos__rechazos">

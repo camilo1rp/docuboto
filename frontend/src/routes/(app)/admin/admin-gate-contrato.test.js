@@ -18,7 +18,7 @@
  *
  * Lee `services/*\/<paquete>/routers/*.py` (ver `$lib/guardianes/gatesFastapi.js`) y los
  * `+page.server.js` / `+server.js` de cada área (ver `frontAdminEndpoints.js`); las
- * reglas viven en `contratoAdmin.js`. Patrón de `pinar/pinar-paridad.test.js`.
+ * reglas viven en `contratoAdmin.js`.
  *
  * Si falla: el hallazgo dice qué área y qué ruta. O se corrige el mapa/la pantalla, o
  * el gate (backend), o —solo si es una decisión consciente— se declara en
@@ -151,12 +151,20 @@ function carpetas() {
 function endpointsFront() {
   const out = [];
   for (const area of carpetas()) {
-    const archivos = walk(join(AQUI, area), (f) =>
-      /\/(\+page\.server\.js|\+server\.js|\+layout\.server\.js)$/.test(f),
-    );
+    // Loaders y `+server.js`, y también páginas, módulos y los componentes propios
+    // del área (`lib/components/features/<área>`): con el proxy BFF único (ADR-056)
+    // las llamadas secundarias viven en el navegador (`/api/v1/…`).
+    const fuente = (/** @type {string} */ f) => /\.(svelte|js)$/.test(f) && !/\.test\.js$/.test(f);
+    const componentes = join(AQUI, "../../../lib/components/features", area);
+    const archivos = [
+      ...walk(join(AQUI, area), fuente),
+      ...(existsSync(componentes) ? walk(componentes, fuente) : []),
+    ];
     for (const f of archivos) {
       const esLoad = f.endsWith("+page.server.js");
-      const rel = f.slice(AQUI.length + 1);
+      const rel = f.startsWith(AQUI)
+        ? f.slice(AQUI.length + 1)
+        : f.slice(resolve(AQUI, "../../..").length + 1);
       for (const e of extraerEndpointsFront(readFileSync(f, "utf8"), rel))
         out.push({ ...e, area, tipo: esLoad ? "entrada" : "secundario" });
     }

@@ -12,7 +12,7 @@
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # ── Plan ──────────────────────────────────────────────────────────────────────
 
@@ -33,6 +33,10 @@ class PlanUpdate(BaseModel):
 
 
 class PlanAprobar(BaseModel):
+    # Un acto hecho de espacios no identifica ninguna resolución: se recorta antes
+    # de medir, y queda vacío → 422.
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     acto_administrativo: str = Field(..., min_length=1, max_length=200)
 
 
@@ -55,12 +59,16 @@ class PlanResponse(BaseModel):
 
 
 class AspectoCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     descripcion: str = Field(..., min_length=1)
     riesgo: str | None = None
     orden: int = 0
 
 
 class AspectoUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     descripcion: str | None = Field(None, min_length=1)
     riesgo: str | None = None
     orden: int | None = None
@@ -95,7 +103,9 @@ class PriorizacionSet(BaseModel):
     """Matriz aspecto × eje. Reemplaza por completo la priorización del aspecto."""
 
     aspecto_id: uuid.UUID
-    celdas: list[PriorizacionCelda]
+    # Sin celdas no hay priorización: reemplazar por nada dejaría el aspecto «sin
+    # priorizar» sin que nadie lo haya pedido.
+    celdas: list[PriorizacionCelda] = Field(..., min_length=1)
 
 
 class PriorizacionResult(BaseModel):
@@ -111,11 +121,15 @@ class PriorizacionResult(BaseModel):
 
 
 class ObjetivoCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     descripcion: str = Field(..., min_length=1)
     orden: int = 0
 
 
 class ObjetivoUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     descripcion: str | None = Field(None, min_length=1)
     orden: int | None = None
 
@@ -132,26 +146,40 @@ class ObjetivoResponse(BaseModel):
 # ── Proyectos ─────────────────────────────────────────────────────────────────
 
 
-class ProyectoCreate(BaseModel):
+class _ProyectoFechas(BaseModel):
+    """Las fechas de un proyecto, con el CHECK `pinar_proyecto_check` de la tabla
+    dicho antes de llegar a ella: un fin anterior al inicio es un 422 con su motivo,
+    no un 500 de la base. En un PATCH solo se comparan si vienen las dos; la base
+    cubre el resto."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    fecha_inicio: date | None = None
+    fecha_fin: date | None = None
+
+    @model_validator(mode="after")
+    def _fin_no_antes_del_inicio(self) -> "_ProyectoFechas":
+        if self.fecha_inicio and self.fecha_fin and self.fecha_fin < self.fecha_inicio:
+            raise ValueError("La fecha de fin no puede ser anterior a la de inicio.")
+        return self
+
+
+class ProyectoCreate(_ProyectoFechas):
     objetivo_id: uuid.UUID | None = None
     nombre: str = Field(..., min_length=1, max_length=200)
     meta: str | None = None
     indicador: str | None = None
     responsable: str | None = Field(None, max_length=200)
     recurso: str | None = None
-    fecha_inicio: date | None = None
-    fecha_fin: date | None = None
 
 
-class ProyectoUpdate(BaseModel):
+class ProyectoUpdate(_ProyectoFechas):
     objetivo_id: uuid.UUID | None = None
     nombre: str | None = Field(None, min_length=1, max_length=200)
     meta: str | None = None
     indicador: str | None = None
     responsable: str | None = Field(None, max_length=200)
     recurso: str | None = None
-    fecha_inicio: date | None = None
-    fecha_fin: date | None = None
     estado: str | None = Field(None, pattern="^(planeado|en_curso|terminado|cancelado)$")
 
 
@@ -170,6 +198,7 @@ class ProyectoResponse(BaseModel):
     fecha_fin: date | None
     estado: str
     avance_pct: int
+    aspecto_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
 # ── Seguimiento (append-only) ─────────────────────────────────────────────────
@@ -197,6 +226,8 @@ class SeguimientoResponse(BaseModel):
 
 
 class InstrumentoRefCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     tipo: str = Field(..., pattern="^(ccd|trd|fuid|plan_preservacion|plan_contingencia)$")
     ref: str = Field(..., min_length=1, max_length=200)
     descripcion: str | None = None

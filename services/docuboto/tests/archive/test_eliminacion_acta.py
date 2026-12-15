@@ -34,6 +34,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from archive.schemas.archive import ActaEliminacionCreate
 from archive.services.eliminacion_acta import construir_acta_xml
 from storage.api import SealInvalidError, SealRequestOutcome
 from tests.archive.conftest import TENANT_HEADERS
@@ -360,6 +361,30 @@ async def test_el_metodo_de_borrado_no_lo_inventa_el_sistema(client_with_conn) -
         f"{BASE}/acta", json={"metodo_borrado": "borrar"}, headers=TENANT_HEADERS
     )
     assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_un_metodo_de_borrado_relleno_de_espacios_no_basta(client_with_conn) -> None:
+    """El mínimo de `metodo_borrado` se cuenta sin los blancos de los extremos.
+    Antes lo recortaba solo el proxy de la pantalla (ADR-056)."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+
+    resp = await client.post(
+        f"{BASE}/acta", json={"metodo_borrado": "   borrar    "}, headers=TENANT_HEADERS
+    )
+
+    assert resp.status_code == 422
+    mock_conn.fetchrow.assert_not_called()
+
+
+@pytest.mark.parametrize(("crudas", "quedan"), [("   ", None), ("", None), (" Ver anexo ", "Ver anexo")])
+def test_el_acta_recorta_sus_textos_y_unas_observaciones_vacias_son_ninguna(
+    crudas: str, quedan: str | None
+) -> None:
+    acta = ActaEliminacionCreate(metodo_borrado=f"  {CUERPO['metodo_borrado']}  ", observaciones=crudas)
+    assert acta.metodo_borrado == CUERPO["metodo_borrado"]
+    assert acta.observaciones == quedan
 
 
 @pytest.mark.asyncio

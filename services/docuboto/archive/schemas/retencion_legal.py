@@ -100,9 +100,11 @@ class LegalHoldLevantado(BaseModel):
 
 
 class ValoracionTvdRequest(BaseModel):
-    """`POST /tvd/{serie_id}/valoracion`: el acto del Comité sobre UNA versión de TVD."""
+    """`POST /tvd/{serie_id}/valoracion`: el acto del Comité sobre UNA versión de TVD. Los
+    mínimos se cuentan sin los blancos de los extremos: espacios no son un acta ni un
+    fundamento (antes lo recortaba solo el proxy de la pantalla)."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     acta_comite: str = Field(..., min_length=1, max_length=255)
     fecha_acta: date
@@ -150,9 +152,10 @@ class ValoracionTvdEstado(BaseModel):
 class SeleccionValoracionRequest(BaseModel):
     """`POST /tvd/{serie_id}/valoracion/expedientes/{expediente_id}/seleccion`: el acto de
     selección (disposición S) sobre UN expediente. `conservar` = entra a la muestra y sigue el
-    camino de CT; `descartar` = se levanta la retención legal y queda elegible para el lote."""
+    camino de CT; `descartar` = se levanta la retención legal y queda elegible para el lote.
+    El fundamento llega recortado: su mínimo no se cumple con espacios."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     accion: Literal["conservar", "descartar"]
     fundamento: str = Field(..., min_length=10, max_length=2000)

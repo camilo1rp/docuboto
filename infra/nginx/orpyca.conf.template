@@ -134,11 +134,12 @@ server {
 
     # Las rutas del proxy BFF que tardan en dar cabeceras (ADR-056): extraer
     # campos (el proveedor tiene 90 s), migrar formato (Ghostscript y veraPDF,
-    # hasta ~180 s) y el ZIP de exportación (se arma entero antes de responder).
+    # hasta ~180 s), el ZIP de exportación (se arma entero antes de responder) y
+    # ejecutar un lote de eliminación (purga hasta 500 expedientes).
     # Con los 60 s de abajo se cortaban aquí aunque el proxy esperara más. Los
     # plazos del proxy están en `PLAZOS_LARGOS` (frontend/src/lib/server/bff.server.js);
     # `bff.test.js` comprueba que esta regex los cubre y que este plazo no es menor.
-    location ~ ^/api/v1/(knowledge/ingesta/extract|preservacion/migrar-formato|expedientes/[^/]+/export\.zip)$ {
+    location ~ ^/api/v1/(knowledge/ingesta/extract|preservacion/migrar-formato|expedientes/[^/]+/export\.zip|eliminacion/lotes/[^/]+/ejecutar)$ {
         limit_req zone=api_ip burst=200 nodelay;
         set $frontend http://frontend:3000;
         proxy_pass $frontend;

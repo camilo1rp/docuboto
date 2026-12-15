@@ -104,6 +104,9 @@ export function resolverRuta(metodo, pathname) {
  * - migrar formato corre Ghostscript (hasta 120 s) y veraPDF (hasta 60 s);
  * - el ZIP de exportación se arma entero, con la fijeza de cada anexo, antes de
  *   enviar cabeceras (`storage/api.py::open_export_zip`; tope de 4 GB).
+ * - ejecutar un lote de eliminación purga hasta 500 expedientes uno tras otro y
+ *   sella sus lápidas antes de responder (`ejecutar_lote_eliminacion`). Cortarlo
+ *   a los 30 s daba un 504 a un acto irreversible que la app seguía ejecutando.
  * El `edge` les da el mismo margen en el host del frontend
  * (`infra/nginx/orpyca.conf.template`); `bff.test.js` lo comprueba.
  * @type {ReadonlyMap<string, number>}
@@ -112,6 +115,7 @@ export const PLAZOS_LARGOS = new Map([
   ["POST /api/v1/knowledge/ingesta/extract", 95_000],
   ["POST /api/v1/preservacion/migrar-formato", 185_000],
   ["GET /api/v1/expedientes/{expediente_id}/export.zip", 600_000],
+  ["POST /api/v1/eliminacion/lotes/{lote_id}/ejecutar", 600_000],
 ]);
 
 /**

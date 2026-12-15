@@ -28,7 +28,7 @@
 
   RBAC: lectura con USUA_PERM_EXPEDIENTE (mismo gate que el backend);
   reintento de sellado con USUA_PERM_EXPEDIENTE + PERM_FIRMA (backend exige
-  AMBOS). D-05: toda escritura va a `/admin/preservacion/api/*`.
+  AMBOS). Las acciones llaman a `/api/v1/…` por el proxy BFF único (ADR-056).
 -->
 <script>
   import { onMount } from "svelte";
@@ -144,10 +144,32 @@
 
   let savingPlan = false;
 
+  /**
+   * Un entero >= 1 o `null`. Se comprueba antes de enviar para decir QUÉ campo
+   * está mal: el backend también lo exige (`ge=1`), pero su 422 de tipo no
+   * nombra el campo en español. Vacío no es «el valor por defecto»: el plan es
+   * una declaración, y una copia que nadie escribió no se declara.
+   * @param {unknown} valor
+   */
+  function enteroPositivo(valor) {
+    const n = Number(valor);
+    return valor !== null && valor !== "" && Number.isInteger(n) && n >= 1 ? n : null;
+  }
+
   async function guardarPlan() {
+    const numCopias = enteroPositivo(planForm.num_copias);
+    const periodicidad = enteroPositivo(planForm.periodicidad_fixity_dias);
+    if (numCopias === null || periodicidad === null) {
+      notifyError(
+        numCopias === null
+          ? "El número de copias debe ser un entero mayor o igual a 1."
+          : "La periodicidad de fixity debe ser un entero de días mayor o igual a 1.",
+      );
+      return;
+    }
     savingPlan = true;
     try {
-      const res = await fetch("/admin/preservacion/api/plan", {
+      const res = await fetch("/api/v1/preservacion/plan", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -159,8 +181,8 @@
             .split(",")
             .map((f) => f.trim())
             .filter(Boolean),
-          num_copias: planForm.num_copias,
-          periodicidad_fixity_dias: planForm.periodicidad_fixity_dias,
+          num_copias: numCopias,
+          periodicidad_fixity_dias: periodicidad,
           politica_migracion: planForm.politica_migracion.trim() || undefined,
           contingencia: planForm.contingencia.trim() || undefined,
         }),
@@ -169,7 +191,7 @@
       if (!res.ok) throw result;
       notifySuccess(`Nueva versión del plan de preservación creada (v${result.version}).`);
       planLocal = result;
-      const vres = await fetch("/admin/preservacion/api/plan/versions");
+      const vres = await fetch("/api/v1/preservacion/plan/versions");
       if (vres.ok) versionsLocal = await vres.json().catch(() => versionsEfectivas);
     } catch (err) {
       notifyError(mensajeError(err, "No se pudo actualizar el plan de preservación."));
@@ -197,7 +219,7 @@
   async function reintentarFirma(expedienteId) {
     firmando = { ...firmando, [expedienteId]: true };
     try {
-      const res = await fetch(`/admin/preservacion/api/indices/${expedienteId}/firmar`, {
+      const res = await fetch(`/api/v1/expedientes/${expedienteId}/indice/firmar`, {
         method: "POST",
       });
       const result = await res.json().catch(() => ({}));
@@ -206,7 +228,7 @@
         return;
       }
       notifySuccess("Reintento de sellado del índice enviado correctamente.");
-      const lres = await fetch("/admin/preservacion/api/indices/pendientes-firma?page=1&size=20");
+      const lres = await fetch("/api/v1/expedientes/indices/pendientes-firma?page=1&size=20");
       if (lres.ok) pendientesFirmaLocal = await lres.json().catch(() => pendientesFirmaEfectivas);
     } catch {
       notifyError("No se pudo conectar con el servidor para reintentar el sellado.");
