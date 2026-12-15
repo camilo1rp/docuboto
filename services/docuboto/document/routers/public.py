@@ -12,8 +12,9 @@ Consulta pública por código de verificación (E13, F2).
 
 Endpoint SIN autenticación: un ciudadano consulta la trazabilidad básica de su
 radicado con un código no adivinable. El tenant viaja en la ruta (no hay JWT del
-que extraerlo); la dependencia `get_public_tenant_conn` valida el slug, sirve a una entidad OPERATIVA o SUSPENDIDA en lectura (las escrituras de la suspendida: 503 `canal_no_disponible`; inexistente o sin aprovisionar: 404 neutro) y fija el search_path
-(ADR-002/012). Solo se expone información NO sensible (sin datos personales ni
+que extraerlo); la dependencia `get_public_tenant_conn` valida el slug, sirve solo a
+una entidad OPERATIVA (inexistente, dada de baja o sin aprovisionar: 404 neutro) y fija
+el search_path (ADR-002/012). Solo se expone información NO sensible (sin datos personales ni
 contenido del documento).
 """
 
@@ -252,12 +253,10 @@ async def politica_de_ventanilla(
 
     Lectura estricta: si la tabla de parámetros no se puede leer es 503
     `politica_no_verificable`, nunca `publicada=false` (error no es «sin política»).
-    La `huella` es del servidor. Se lee DIRECTO de `sgd_param_admin` y no por
-    tenant-service, que veta a la entidad suspendida (ADR-035).
+    La `huella` es del servidor. Se lee DIRECTO de `sgd_param_admin`.
 
-    Es LECTURA (`get_public_tenant_conn`): se sirve con la entidad operativa o
-    suspendida; inexistente, dada de baja o sin aprovisionar responde el 404 neutro
-    (ADR-035). No recibe datos del ciudadano, y el aviso se conoce antes de darlos.
+    Es LECTURA (`get_public_tenant_conn`): inexistente, dada de baja o sin
+    aprovisionar responde el 404 neutro (ADR-035). No recibe datos del ciudadano, y el aviso se conoce antes de darlos.
     """
     # Una entidad operativa sin la tabla de dependencias responde neutro (sin
     # política) y NO 503. El 503 queda para fallos reales de tenant-service.
@@ -306,8 +305,7 @@ async def estado_de_ventanilla(
     """Comprueba, sin radicar, lo que `POST /ventanilla` exige por dentro.
 
     Inexistente, dada de baja o sin aprovisionar: el 404 neutro de las rutas públicas
-    (ADR-035). Suspendida: `503 canal_no_disponible` + `Retry-After` (la ventanilla
-    es una escritura pública y está cerrada; quien consulta merece saberlo).
+    (ADR-035).
     """
     return await VentanillaService(conn, tenant, tenant_client).estado()
 

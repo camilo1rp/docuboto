@@ -18,7 +18,6 @@
 
 import { API_V1, PUBLIC_TENANT } from "$lib/utils/config.server.js";
 import { normalizarContacto } from "$lib/utils/contactoEntidad.js";
-import { codigoError } from "$lib/utils/apiError.js";
 import { cargarPolitica, SIN_POLITICA } from "$lib/utils/politicaVentanilla.js";
 
 /** @param {import('@sveltejs/kit').ServerLoadEvent} event */
@@ -61,20 +60,10 @@ export async function load({ fetch }) {
     ),
     cargarEstado(fetch),
   ]);
-  if (politica.canalSuspendido) {
-    return { tipos: [], habilitada: false, canalSuspendido: true, politica, estado };
-  }
   try {
     const res = await fetch(
       `${API_V1}/public/${encodeURIComponent(PUBLIC_TENANT)}/ventanilla/tipos`,
     );
-    // 503 `canal_no_disponible`: entidad suspendida; recepción cerrada, consulta abierta.
-    if (
-      res.status === 503 &&
-      codigoError(await res.json().catch(() => null)) === "canal_no_disponible"
-    ) {
-      return { tipos: [], habilitada: false, canalSuspendido: true, politica, estado };
-    }
     // 404 `not_found` (ADR-035): entidad inexistente, dada de baja, sin aprovisionar
     // o con slug mal formado, sin distinguirlas. Se declara aparte para decir
     // «no hay ventanilla» y no «la entidad aún no la habilitó».

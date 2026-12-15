@@ -50,25 +50,4 @@ describe("ventanilla con 404 de entidad", () => {
     render(EliminacionPage, { data: { disponible: false, lotes: [], loadError: null } });
     expect(screen.getByText(/no tiene portal público disponible/i)).toBeTruthy();
   });
-
-  it.each([
-    ["plano", { error: "canal_no_disponible" }],
-    ["envuelto", { detail: { error: "canal_no_disponible" } }],
-  ])("/radicacion load: 503 canal_no_disponible (%s) marca canalSuspendido", async (_n, cuerpo) => {
-    const fetch = vi.fn(async () => ({ ok: false, status: 503, json: async () => cuerpo }));
-    const r = await load({ fetch });
-    expect(r.canalSuspendido).toBe(true);
-    expect(r.habilitada).toBe(false);
-    expect(r.sinVentanilla).toBeUndefined();
-  });
-
-  it("/radicacion pinta la rama de recepción suspendida con enlace a /consulta", () => {
-    render(RadicacionPage, {
-      data: { tipos: [], habilitada: false, canalSuspendido: true, politica: {} },
-    });
-    expect(screen.getByRole("status").textContent).toMatch(/suspendida temporalmente la recepción/);
-    expect(screen.getByRole("link", { name: "Consultar mi trámite" }).getAttribute("href")).toBe(
-      "/consulta",
-    );
-  });
 });
