@@ -87,10 +87,10 @@ export async function handle({ event, resolve }) {
     }
   }
 
-  // Todo lo que corra dentro de `resolve` —incluidos los ~40 proxies `+server.js`,
-  // que usan el `fetch` global y por eso `handleFetch` no los alcanza— ve la IP
-  // del cliente en el almacén asíncrono. Envolver aquí, y no en cada proxy, es lo
-  // que evita que el próximo proxy que alguien escriba nazca sin la cabecera.
+  // Todo lo que corra dentro de `resolve` —incluido el proxy BFF único (ADR-056),
+  // que usa el `fetch` global y por eso `handleFetch` no lo alcanza— ve la IP
+  // del cliente en el almacén asíncrono. Envolver aquí, y no en cada llamada, es
+  // lo que evita que la próxima que alguien escriba nazca sin la cabecera.
   let ip = "";
   try {
     ip = event.getClientAddress();

@@ -19,7 +19,7 @@
 import { API_V1, PUBLIC_TENANT } from "$lib/utils/config.server.js";
 import { normalizarContacto } from "$lib/utils/contactoEntidad.js";
 import { codigoError } from "$lib/utils/apiError.js";
-import { cargarPolitica, SIN_POLITICA } from "$lib/server/politicaVentanilla.server.js";
+import { cargarPolitica, SIN_POLITICA } from "$lib/utils/politicaVentanilla.js";
 
 /** @param {import('@sveltejs/kit').ServerLoadEvent} event */
 /**
@@ -54,7 +54,13 @@ export async function load({ fetch }) {
       politica: { ...SIN_POLITICA, verificable: true },
     };
   }
-  const [politica, estado] = await Promise.all([cargarPolitica(fetch), cargarEstado(fetch)]);
+  const [politica, estado] = await Promise.all([
+    cargarPolitica(
+      fetch,
+      `${API_V1}/public/${encodeURIComponent(PUBLIC_TENANT)}/ventanilla/politica`,
+    ),
+    cargarEstado(fetch),
+  ]);
   if (politica.canalSuspendido) {
     return { tipos: [], habilitada: false, canalSuspendido: true, politica, estado };
   }

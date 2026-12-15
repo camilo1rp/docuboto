@@ -57,19 +57,6 @@ export function nombreSiCambio(codigo, instantanea, nombres) {
 }
 
 /**
- * Código de dependencia válido (entero 1..999999, como `ge=1, le=999999` del
- * backend) o `null`. Acepta número o cadena numérica (valor de un `<select>`).
- * @param {unknown} v
- * @returns {number|null}
- */
-export function parseCodigoDependencia(v) {
-  if (typeof v === "string" && !/^\d{1,6}$/.test(v.trim())) return null;
-  if (typeof v !== "string" && typeof v !== "number") return null;
-  const n = Number(v);
-  return Number.isInteger(n) && n >= 1 && n <= 999999 ? n : null;
-}
-
-/**
  * Opciones de un selector de dependencia que NUNCA oculta el valor guardado:
  * las activas, más (si `valores` trae un código fuera de ellas) una opción
  * «(inactiva)» con el nombre del catálogo completo, o «Código N (no figura en

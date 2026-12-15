@@ -34,11 +34,16 @@ import { RUTAS } from "$lib/server/rutasBff.generated.js";
 const PREFIJO = "/api/v1/";
 const API_BASE = API_V1.slice(0, -"/api/v1".length);
 
-/** Cabeceras de la petición del navegador que la app necesita. */
+/**
+ * Cabeceras de la petición del navegador que la app necesita. `idempotency-key`
+ * la genera la ventanilla pública por envío: un reintento de red recibe el MISMO
+ * radicado en vez de gastar otro consecutivo (AREA-02-07).
+ */
 const PIDE = [
   "accept",
   "accept-language",
   "content-type",
+  "idempotency-key",
   "if-none-match",
   "if-modified-since",
   "range",
@@ -118,6 +123,9 @@ export function resolverRuta(metodo, pathname) {
  * - probar una cuenta de correo espera al servidor IMAP (30 s por operación) y
  *   al refresco OAuth (15 s): sin margen, un servidor lento daba un 504 en vez
  *   del `ok: false` legible que la app devuelve.
+ * - el índice público de clasificados en CSV lee TODOS los radicados
+ *   clasificados de la entidad y sus series y lo compone en memoria antes de
+ *   responder (`archive/routers/public_indice.py`): crece con el archivo.
  * El `edge` les da el mismo margen en el host del frontend
  * (`infra/nginx/orpyca.conf.template`); `bff.test.js` lo comprueba.
  * @type {ReadonlyMap<string, number>}
@@ -132,6 +140,7 @@ export const PLAZOS_LARGOS = new Map([
   ["POST /api/v1/import", 600_000],
   ["GET /api/v1/audit/verify", 600_000],
   ["POST /api/v1/email/cuentas/{cuenta_id}/probar", 95_000],
+  ["GET /api/v1/public/archive/indice-clasificados/{tenant}.csv", 120_000],
 ]);
 
 /**

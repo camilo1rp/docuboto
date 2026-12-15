@@ -77,12 +77,13 @@ const svelteKitConfig = {
 
   // ── Content-Security-Policy ───────────────────────────────────────────
   //
-  // No había ninguna. La única barrera contra XSS era `sanitizeHtml.js`,
-  // aplicado en las superficies que hacen `{@html}`: las observaciones del
-  // radicado en el drawer de la bandeja y el cuerpo de los borradores y las
-  // plantillas. Es una lista de permitidos y funciona — pero es una sola
-  // capa, escrita a mano, sobre contenido que puede venir de otra persona
-  // (el remitente de un documento). Un fallo del
+  // No había ninguna. La única barrera contra XSS es el saneador de la app
+  // (`document/core/html_sanitizer.py`; antes `sanitizeHtml.js` en el frontend,
+  // retirado con ADR-056), del que salen las superficies que hacen `{@html}`:
+  // las observaciones del radicado en el drawer de la bandeja y el cuerpo de
+  // los borradores y las plantillas. Es una lista de permitidos y funciona —
+  // pero es una sola capa, escrita a mano, sobre contenido que puede venir de
+  // otra persona (el remitente de un documento). Un fallo del
   // saneador es ejecución de guion con la sesión del funcionario, y las
   // cookies son `httpOnly` pero el guion no las necesita: puede pedirle al
   // gateway lo que quiera desde el propio navegador.

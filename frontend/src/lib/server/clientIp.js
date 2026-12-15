@@ -18,11 +18,11 @@
  * ataque frustrado: son 429 generalizados en una mañana normal de ventanilla.
  * Y la IP que acaba en el `audit_log` es la del contenedor, no la de nadie.
  *
- * **Por qué aquí y no en cada proxy.** Los ~40 `+server.js` usan el `fetch`
- * global, no el `event.fetch` de SvelteKit, así que `handleFetch` no los
- * intercepta. Añadir la cabecera archivo por archivo sería una lista que hay que
- * recordar — y la lista que hay que recordar es la que se olvida: el proxy nuevo
- * que alguien escriba dentro de seis meses nacería sin ella, en silencio.
+ * **Por qué aquí y no en cada llamada.** El proxy BFF único (ADR-056) usa el
+ * `fetch` global, no el `event.fetch` de SvelteKit, así que `handleFetch` no lo
+ * intercepta. Añadir la cabecera llamada por llamada sería una lista que hay que
+ * recordar — y la lista que hay que recordar es la que se olvida: la llamada
+ * nueva que alguien escriba dentro de seis meses nacería sin ella, en silencio.
  *
  * Se resuelve envolviendo `fetch` **una vez**, con la IP guardada en un
  * `AsyncLocalStorage` por petición. Es la herramienta de Node para contexto

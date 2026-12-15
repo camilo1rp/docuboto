@@ -25,8 +25,8 @@
   Diez pantallas casi idénticas (listar + crear/editar en Modal + borrar con
   confirmación + estados por faceta + gate de permiso) son deuda garantizada
   si se copian una a una. Este componente NO decide de dónde vienen los datos
-  (cada página sigue teniendo su propio `+page.server.js`/proxy `api/+server.js`
-  con el allowlist campo a campo, D-05) — solo gobierna el ESQUELETO visual e
+  (cada página carga con su `+page.server.js` y escribe por el proxy único
+  `/api/v1/…`, ADR-056) — solo gobierna el ESQUELETO visual e
   interactivo. La lógica de negocio (payloads, validación, llamadas fetch)
   vive en la página que lo consume.
 

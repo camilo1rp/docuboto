@@ -33,6 +33,7 @@
   import { normalizarContacto } from "$lib/utils/contactoEntidad.js";
   import { urlHttpSegura } from "$lib/utils/urlSegura.js";
   import { codigoError, mensajeError } from "$lib/utils/apiError.js";
+  import { cargarPolitica } from "$lib/utils/politicaVentanilla.js";
 
   /** @type {import('./$types').PageData} */
   export let data;
@@ -209,8 +210,12 @@
   async function recargarPolitica() {
     aceptaTratamiento = false;
     try {
-      const res = await fetch("/radicacion/api/politica");
-      if (res.ok) politica = await res.json();
+      const vigente = await cargarPolitica(
+        fetch,
+        `/api/v1/public/${encodeURIComponent(data.tenantPortal)}/ventanilla/politica`,
+      );
+      // Si no se pudo leer, se conserva la versión mostrada: el servidor la volverá a verificar.
+      if (vigente.verificable) politica = vigente;
     } catch {
       /* se conserva la versión mostrada; el servidor volverá a verificarla */
     }
@@ -292,11 +297,14 @@
       const firma =
         JSON.stringify(sinReto) +
         Array.from(archivos ?? [], (a) => `${a.name}:${a.size}:${a.lastModified}`).join("|");
-      const res = await fetch("/radicacion/api", {
-        method: "POST",
-        body: cuerpo,
-        headers: { "Idempotency-Key": claveParaEnvio(firma) },
-      });
+      const res = await fetch(
+        `/api/v1/public/${encodeURIComponent(data.tenantPortal)}/ventanilla`,
+        {
+          method: "POST",
+          body: cuerpo,
+          headers: { "Idempotency-Key": claveParaEnvio(firma) },
+        },
+      );
       const resultado = await res.json().catch(() => null);
       if (!res.ok) {
         const codigo = codigoError(resultado);
@@ -305,7 +313,12 @@
           contactoVivo = normalizarContacto(resultado?.contacto ?? resultado?.detail?.contacto);
         }
         if (codigo === "politica_desactualizada") await recargarPolitica();
-        error = mensajeError(resultado, "No se pudo radicar en este momento.");
+        // 404 neutro (ADR-035): entidad inexistente, dada de baja o sin aprovisionar,
+        // sin distinguir cuál.
+        error =
+          res.status === 404
+            ? "Esta entidad no tiene ventanilla disponible."
+            : mensajeError(resultado, "No se pudo radicar en este momento.");
         // Un 409 de política o un 422 de anexo QUEMAN el reto en el servidor; nunca se
         // reenvía el mismo. Lo escrito por la persona no se toca.
         if (res.status === 409 || res.status === 422 || RETO_QUEMADO.has(codigo ?? "")) {
@@ -552,7 +565,7 @@
           </p>
           <altcha-widget
             bind:this={widget}
-            challengeurl="/radicacion/api/reto"
+            challengeurl={`/api/v1/public/${encodeURIComponent(data.tenantPortal)}/ventanilla/reto`}
             auto="onfocus"
             name="altcha"
             hidelogo

@@ -24,7 +24,7 @@
   El número de radicado lo asigna el backend. Se muestra al confirmar.
 
   Nota: El cuerpo de Salida/Interno usa el editor rico TipTap (RichEditor, T-12b);
-        el HTML se sanea en el proxy SSR antes de persistir. Las Entradas mantienen
+        la app sanea el HTML al guardar y al leer (html_sanitizer.py). Las Entradas mantienen
         observaciones de texto plano.
 -->
 

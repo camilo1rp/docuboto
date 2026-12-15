@@ -10,10 +10,10 @@
 /**
  * api.js — Tipos JSDoc compartidos para las respuestas del api-gateway.
  *
- * Este módulo es SOLO tipos: no importa nada de runtime ni toca el gateway.
- * Los proxies server-side (+page.server.js, api/+server.js) consumen el
- * gateway directamente a través de config.server.js; este archivo solo
- * describe la forma de los datos que devuelven.
+ * Este módulo es SOLO tipos: no importa nada de runtime ni toca la app.
+ * Las cargas SSR (+page.server.js) llaman a la app con `API_V1` de
+ * config.server.js, y las páginas por el proxy BFF único `/api/v1/…`
+ * (ADR-056); este archivo solo describe la forma de los datos que devuelven.
  *
  * Fuente de verdad: esquemas Pydantic del backend (document-service,
  * archive-service, report endpoints — todos vía api-gateway, ADR-011).
@@ -226,24 +226,14 @@
 
 /**
  * Cuerpo para crear un nuevo envío.
- * `radicado_id` (= document_id) va en la ruta del endpoint, no en el body del gateway.
- * Se usa en el proxy frontend para saber a qué documento asociar el envío.
+ * `radicado_id` (= document_id) va en la ruta del endpoint
+ * (`POST /api/v1/documents/{id}/envios`), no en el cuerpo.
  *
  * @typedef {object} ShipmentCreate
  * @property {string}                          radicado_id    — UUID del documento de salida
  * @property {'4-72'|'servientrega'|'otro'}    operador
  * @property {string|null} [destinatario]
  * @property {string|null} [direccion]
- */
-
-/**
- * Cuerpo para cambiar el estado de un envío.
- * Para registrar una devolución con causal, el campo `descripcion` lleva el prefijo
- * "Causal: <causal> — <nota>" (T-12e). La causal estructurada en catálogo es roadmap backend.
- *
- * @typedef {object} ShipmentStatusUpdate
- * @property {'registrado'|'en_transito'|'entregado'|'devuelto'|'fallido'} estado
- * @property {string|null} [descripcion]
  */
 
 /**
@@ -339,14 +329,6 @@
  * @property {string|null}                           decidido_por   — UUID
  * @property {string|null}                           decidido_at    — ISO 8601 UTC
  * @property {string|null}                           observacion    — de la decisión
- */
-
-/**
- * Cuerpo para firma en lote (`LoteRequest`): un ítem por solicitud, cada uno
- * con su propio segundo factor si lo lleva.
- *
- * @typedef {object} SignatureBatchBody
- * @property {{solicitud_id: string, challenge_id?: string, otp?: string, totp_code?: string}[]} items
  */
 
 /**
@@ -595,16 +577,6 @@
  * @property {string|null} departamento_codigo
  * @property {string|null} pais
  * @property {string} creado_at — ISO 8601 UTC
- */
-
-/**
- * Precedente citado, sin generación (knowledge-service POST /antecedentes, Patrón A).
- *
- * @typedef {object} Antecedente
- * @property {string} source_type
- * @property {string} source_ref
- * @property {string} snippet
- * @property {number} score
  */
 
 // ---------------------------------------------------------------------------

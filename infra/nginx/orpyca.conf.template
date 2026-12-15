@@ -43,8 +43,9 @@ client_max_body_size 512M;
 #
 # - api_ip:     todo lo que entra (1200/min por IP).
 # - login_ip:   login, refresh, cambio de contraseña, /oauth/token y el login del SSR (20/min por IP).
-# - radicacion: altas anónimas — POST a ventanilla/PQRS y al formulario público
-#               del SSR (5/min por IP). Clave vacía = sin límite: solo POST cuenta.
+# - radicacion: altas anónimas — POST a ventanilla/PQRS públicas (5/min por IP), en
+#               el host del API y en el del frontend (por el proxy BFF, ADR-056): un
+#               solo cubo para los dos. Clave vacía = sin límite: solo POST cuenta.
 # - cosecha_ip: OAI-PMH y CMIS públicos, que asientan en la cadena de auditoría
 #               (30/min por IP).
 map $request_method $radicacion_clave {
@@ -125,24 +126,18 @@ server {
         proxy_pass $frontend;
     }
 
-    location /radicacion {
-        limit_req zone=radicacion burst=3 nodelay;
-        limit_req zone=api_ip burst=200 nodelay;
-        set $frontend http://frontend:3000;
-        proxy_pass $frontend;
-    }
-
     # Las rutas del proxy BFF que tardan en dar cabeceras (ADR-056): extraer
     # campos (el proveedor tiene 90 s), migrar formato (Ghostscript y veraPDF,
     # hasta ~180 s), el ZIP de exportación (se arma entero antes de responder) y
     # ejecutar un lote de eliminación (purga hasta 500 expedientes) y reasignar en
     # cascada (todos los pasos activos de una dependencia, sin tope de lote),
-    # exportar e importar paquetes, verificar la cadena de auditoría y probar una
-    # cuenta de correo (espera al servidor IMAP).
+    # exportar e importar paquetes, verificar la cadena de auditoría, probar una
+    # cuenta de correo (espera al servidor IMAP) y el índice público de
+    # clasificados en CSV (se compone entero en memoria antes de responder).
     # Con los 60 s de abajo se cortaban aquí aunque el proxy esperara más. Los
     # plazos del proxy están en `PLAZOS_LARGOS` (frontend/src/lib/server/bff.server.js);
     # `bff.test.js` comprueba que esta regex los cubre y que este plazo no es menor.
-    location ~ ^/api/v1/(knowledge/ingesta/extract|preservacion/migrar-formato|expedientes/[^/]+/export\.zip|eliminacion/lotes/[^/]+/ejecutar|workflows/reassign/cascade|export|import|audit/verify|email/cuentas/[^/]+/probar)$ {
+    location ~ ^/api/v1/(knowledge/ingesta/extract|preservacion/migrar-formato|expedientes/[^/]+/export\.zip|eliminacion/lotes/[^/]+/ejecutar|workflows/reassign/cascade|export|import|audit/verify|email/cuentas/[^/]+/probar|public/archive/indice-clasificados/[^/]+\.csv)$ {
         limit_req zone=api_ip burst=200 nodelay;
         set $frontend http://frontend:3000;
         proxy_pass $frontend;
@@ -151,6 +146,18 @@ server {
         proxy_connect_timeout 5s;
         proxy_send_timeout    60s;
         proxy_read_timeout    600s;
+    }
+
+    # Altas anónimas por el proxy BFF (ADR-056): la ventanilla y las PQRS públicas
+    # llegan a este host como `/api/v1/public/{entidad}/(ventanilla|pqrs)`. Sin esto
+    # solo las frenaría el cubo general (1200/min por IP). Es el mismo cubo
+    # `radicacion` del host del API; `bff.test.js` comprueba que la regex cubre las
+    # dos rutas de la lista blanca.
+    location ~ ^/api/v1/public/[^/]+/(pqrs|ventanilla)/?$ {
+        limit_req zone=radicacion burst=3 nodelay;
+        limit_req zone=api_ip burst=200 nodelay;
+        set $frontend http://frontend:3000;
+        proxy_pass $frontend;
     }
 
     location / {
