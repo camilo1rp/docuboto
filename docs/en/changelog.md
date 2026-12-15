@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `refactor(frontend,document,workflow,archive)`: **ADR-056 (PR 4) — bandeja and expedientes move to the single BFF proxy.**
+  Both screens now call `/api/v1/…`; 53 per-endpoint proxies are gone, and only admin's remain. `DocumentResponse` gains a computed `observations_html` (the Salida/Interno body sanitized on read). Rules that only a proxy enforced moved into the app: reasons and fundamentos can't be padded with spaces (bandeja, workflow actions, publication, legal holds); unlinking a radicado from an expediente requires `causal` (`422 causal_requerida`); an expediente's name can't be blanked; a review chain can't repeat a reviewer. Fixed: disposition "eliminar" always failed because the proxy dropped the required `fundamento`, and five workflow modals branched on an error status that never arrived. Format migration and the expediente ZIP export get longer proxy timeouts, and the edge gives those routes and field extraction 600 s on the frontend host (its general 60 s cut them off). No schema change.
+
 - `refactor(frontend,archive,document,signature)`: **ADR-056 (PR 3) — transferencias, firmas, archivo físico, borradores and radicación move to the single BFF proxy.**
   The five areas now call `/api/v1/…`; 59 per-endpoint proxies are gone. The app now sanitizes the editor's HTML (`document/core/html_sanitizer.py`) for Salida/Interno `observations` and for draft `cuerpo`; before, only two proxies did. A signature-unobtainable `fundamento` no longer counts surrounding spaces, and a signature rejection `motivo` can't be blank. Fixed: batch signing (the page sent `solicitud_ids`, the app wants `items`) and `radicado_padre_id` on draft create. Field extraction gets a 95 s proxy timeout (the provider has 90 s). No schema change.
 

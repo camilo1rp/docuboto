@@ -1193,7 +1193,7 @@ Obtener por UUID. Incluye lista de radicados vinculados. **Control de acceso (RF
 
 #### `PATCH /api/v1/expedientes/{id}`
 
-Actualizar `name`, `description`, `trd_serie_id`, `status`.
+Actualizar `name`, `description`, `trd_serie_id`, `status`. Los textos se recortan; `name`, si viene, no puede quedar vacío (1–500).
 Transiciones válidas: `open → closed → transferred`. No se puede reabrir.
 
 #### `POST /api/v1/expedientes/{id}/radicados`
@@ -1204,9 +1204,9 @@ Vincular radicado al expediente.
 { "radicado_id": "uuid", "tracking_number": "2024-ICETEX-E-000001" }
 ```
 
-#### `DELETE /api/v1/expedientes/{id}/radicados/{radicado_id}` (`?causal=…`)
+#### `DELETE /api/v1/expedientes/{id}/radicados/{radicado_id}` (`?causal=…`, obligatorio)
 
-Excluir (desvincular) radicado. Es **soft-delete** (E15 v3): marca `estado='excluido'` (+ `excluido_at`, `excluido_causal` del query param opcional) — **no** borra la fila; el `orden_documental` no se reutiliza y el índice deja el hueco trazable. `204`. Exige `USUA_PERM_EXPEDIENTE` con `crud≥3` (disposición). `404` si no estaba vinculado.
+Excluir (desvincular) radicado. Es **soft-delete** (E15 v3): marca `estado='excluido'` (+ `excluido_at`, `excluido_causal` del query param **obligatorio**: no vacío sin los espacios de los lados, ≤ 500; si no, `422 causal_requerida`; ADR-056 PR 4) — **no** borra la fila; el `orden_documental` no se reutiliza y el índice deja el hueco trazable. `204`. Exige `USUA_PERM_EXPEDIENTE` con `crud≥3` (disposición). `404` si no estaba vinculado.
 
 ### TRD
 

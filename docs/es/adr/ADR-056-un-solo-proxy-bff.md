@@ -1,6 +1,6 @@
 # ADR-056: Un proxy BFF, no doscientos setenta y seis
 
-**Estado**: **En implementación**. PR 1 (2026-12-14): el proxy único, la lista blanca generada desde el OpenAPI y sus guardianes; las pantallas del archivo sellado son las primeras en usarlo. PR 2 (2026-12-14): perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda (33 proxies menos). PR 3 (2026-12-14): transferencias, firmas, archivo físico, borradores y radicación (59 menos). Las demás áreas pasan en los PR siguientes. Ver «Implementación» al final.
+**Estado**: **En implementación**. PR 1 (2026-12-14): el proxy único, la lista blanca generada desde el OpenAPI y sus guardianes; las pantallas del archivo sellado son las primeras en usarlo. PR 2 (2026-12-14): perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda (33 proxies menos). PR 3 (2026-12-14): transferencias, firmas, archivo físico, borradores y radicación (59 menos). PR 4 (2026-12-14): bandeja y expedientes (53 menos); queda admin. Las demás áreas pasan en los PR siguientes. Ver «Implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-011](ADR-011-frontend-sveltekit-monorepo.md) (SvelteKit SSR; **se conserva**), [ADR-020](ADR-020-sistema-diseno-orpyca-asistente.md) (sistema de diseño), [ADR-047](ADR-047-un-proceso-y-cuatro-contenedores.md), [ADR-048](ADR-048-identidad-emitida-por-docuboto.md), [ADR-051](ADR-051-ppi-reducido-vive-en-la-app.md), [ADR-055](ADR-055-publicacion-publica-de-instrumentos.md)
@@ -110,3 +110,16 @@ Se **ocultan**, no se dejan apuntando a un 404. «Buscar» y «antecedentes» po
 - **Defectos que el cambio destapó y quedan corregidos:** la firma en lote mandaba `{solicitud_ids}` y la app pide `{items:[{solicitud_id}]}` (no funcionaba); la lista blanca del proxy de borradores tiraba `radicado_padre_id`.
 - **Plazo propio para extraer campos.** El proxy único espera 95 s las cabeceras de `POST /knowledge/ingesta/extract` (el proveedor tiene 90 s, `PLAZO_EXTRACT_S`); el resto sigue con los 30 s de `fetchTimeout.js`.
 - **Pendiente.** Las plantillas (`PlantillaCreate`, `plantillas/importar`) aún las sanea solo el proxy de `admin/plantillas`: pasan a la app con el lote de admin. `sanitizeHtml.js` del frontend reescapa el `&` de un `href` en cada guardado (`&amp;` → `&amp;amp;`); el saneador de la app no lo hace.
+
+### PR 4 — bandeja y expedientes
+
+- **Pasan al proxy único** las dos pantallas de trabajo: 53 `+server.js` fuera (30 de bandeja, 23 de expedientes). En `(app)` quedan 118, todos de admin; fuera de `(app)`, los 5 de las páginas públicas. También `HojaRuta`, `WorkflowBoard`, los modales de trámite (`Asignar`, `Trasladar`, `Transaccion`, `Revertir`, `FinalizarTramite`), `HistorialAcceso`, los cajones de disposición y publicación, `EditarMetadatosModal`, `RetencionesLegalesPanel` y `VincularRadicadosDrawer`.
+- **Reglas que solo vivían en un proxy, a la app:**
+  - **El cuerpo se sanea también al leer.** `DocumentResponse.observations_html` (calculado) devuelve el HTML de Salida/Interno pasado por `html_sanitizer.py`; antes lo calculaba el proxy de la bandeja, y el `PATCH`, el lote y la importación guardan sin sanear.
+  - **Motivos sin relleno de espacios** (`str_strip_whitespace`): reclasificar, corregir el vencimiento (10), publicar, solicitar la anulación, revertir, finalizar (5) y devolver; en expedientes, el fundamento de publicación y el fundamento (10) y el acta de una retención legal.
+  - **Desvincular un radicado de un expediente exige `causal`** (`422 causal_requerida`): la desvinculación queda en el índice como hueco trazable y debe motivarse.
+  - **El nombre de un expediente no puede quedar vacío** (el `UPDATE` con `COALESCE` lo sobrescribía con `""`).
+  - **Una cadena de visto bueno no repite revisor** (`CadenaCreate`; la base no lo impide).
+- **Defectos que el cambio destapó y quedan corregidos:** la disposición «eliminar» o «marcar para eliminación» fallaba siempre con `422`, porque la lista blanca del proxy tiraba el `fundamento` que la app exige (el cajón pide ahora el fundamento en esa rama); y cinco modales ramificaban por un `err.status` que nunca venía: ahora usan `res.status`.
+- **Rutas lentas.** El proxy único espera 185 s a `POST /preservacion/migrar-formato` (Ghostscript y veraPDF) y 600 s a `GET /expedientes/{id}/export.zip` (el ZIP se arma entero antes de responder), además de los 95 s de extraer campos. El `edge` les da 600 s en el host del frontend: con los 60 s generales las cortaba aunque el proxy esperara más (ya le pasaba a extraer campos desde el PR 3). `bff.test.js` comprueba que la regex del `edge` cubre esas rutas y que su plazo no es menor.
+- **Se retira `bffProxyGuards.test.js`**: solo muestreaba proxies de bandeja y expedientes. `todo-proxy-exige-sesion.test.js` sigue sobre los de admin.

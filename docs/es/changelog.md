@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(frontend,document,workflow,archive)`: **ADR-056 (PR 4) — bandeja y expedientes pasan al proxy BFF único.**
+  *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban.
+  *Qué cambia*:
+  - **Bandeja y expedientes** llaman a `/api/v1/…`; 53 `+server.js` menos (quedan los de admin).
+  - **`DocumentResponse.observations_html`**: el cuerpo de Salida/Interno saneado al leer.
+  - **Reglas a la app**: motivos y fundamentos sin relleno de espacios en bandeja, trámites, publicación y retenciones legales; desvincular un radicado exige `causal`; el nombre de un expediente no queda vacío; una cadena de visto bueno no repite revisor.
+  - **Corregido**: la disposición «eliminar» (el proxy tiraba el `fundamento` obligatorio) y los mensajes de error de cinco modales de trámite.
+  - **Rutas lentas**: migrar formato y el ZIP de exportación esperan más en el proxy, y el `edge` da 600 s a esas rutas y a extraer campos en el host del frontend.
+  *Impacto*: `DELETE /expedientes/{id}/radicados/{rid}` sin `causal` es `422`. Sin cambio de esquema.
+
 - `refactor(frontend,archive,document,signature)`: **ADR-056 (PR 3) — transferencias, firmas, archivo físico, borradores y radicación pasan al proxy BFF único.**
   *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban.
   *Qué cambia*:
