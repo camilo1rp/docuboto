@@ -1025,6 +1025,7 @@ class ArchiveRepository:
         fecha_extrema_inicial: date | None,
         fecha_extrema_final: date | None,
         justificacion_valoracion: str | None,
+        clear_description: bool = False,
     ) -> TrdSerie | None:
         """`PATCH /api/v1/tvd/{id}` (ADR-026): gemela de `update_trd_serie`,
         campos propios de TVD además de los compartidos. Igual que la TRD,
@@ -1046,6 +1047,8 @@ class ArchiveRepository:
             _add("name", name)
         if description is not None:
             _add("description", description)
+        elif clear_description:
+            assignments.append("description = NULL")
         if archivo_central_years is not None:
             _add("archivo_central_years", archivo_central_years)
         if disposition is not None:
@@ -1182,6 +1185,7 @@ class ArchiveRepository:
         disposition: str | None,
         archivo_gestion_years: int | None = None,
         archivo_central_years: int | None = None,
+        clear_description: bool = False,
     ) -> TrdSerie | None:
         """Edición EN SITIO. Solo llamable por el servicio sobre una fila en
         `borrador` (ADR-025 D1).
@@ -1205,6 +1209,8 @@ class ArchiveRepository:
             assignments.append(f"description = ${idx}")
             params.append(description)
             idx += 1
+        elif clear_description:
+            assignments.append("description = NULL")
         if archivo_gestion_years is not None:
             assignments.append(f"archivo_gestion_years = ${idx}")
             params.append(archivo_gestion_years)
