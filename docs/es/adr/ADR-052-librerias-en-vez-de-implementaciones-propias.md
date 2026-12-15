@@ -83,3 +83,24 @@ Se añade una prueba de arquitectura que falla si aparece una dependencia declar
 - **Cada sustitución mueve pruebas.** Las pruebas existentes se escribieron contra el comportamiento propio; algunas codifican decisiones legítimas (el consumo del paso de tiempo, el mensaje de error en español) y hay que conservarlas al cambiar de librería.
 - **El orden importa**: hacer la sustitución antes de la fusión multiplicaría el conflicto. Va al final, por piezas, después de que la topología esté quieta.
 - **Riesgo declarado**: cambiar `tsa.py` u `ocsp.py` toca la cadena de firma, que es lo que un tercero verifica. Cada cambio de esa zona exige pasar la batería contra DSS antes de mezclar.
+
+## Plan de implementación
+
+Censo al empezar (2026-12-15), contra la tabla del contexto: las migraciones ya tienen **un** runner (`services/docuboto/migrations/runner.py`, ADR-053) y el enrutado, el límite de tasa y la caché del gateway se fueron con él (ADR-047). `bagit` ya no está declarado. `argon2-cffi` sí se usa (`auth/core/passwords.py`, ADR-048). `pypdf` no tiene ninguna importación de producción: lo usa una sola prueba (`tests/storage/test_render_documento.py`) para leer el texto del PDF renderizado. Siguen escritos a mano TOTP (`auth/core/totp.py`), TSA (`signature/core/tsa.py`), OCSP (`signature/core/ocsp.py`), IMAP (`document/clients/imap_adaptador.py`), las métricas (`shared/orpycamcp_common/metricas.py` y `docuboto/routers/metrics.py`), el dead-letter (`shared/orpycamcp_common/deadletter.py` y `docuboto/core/dead_letter.py`) y las tablas de bytes mágicos. `services/docuboto/requirements.txt` declara 23 dependencias con `>=`, y su `requirements.lock` se compiló contra un archivo de restricciones temporal que no está en el árbol, así que no se puede regenerar igual.
+
+Un PR por pieza, de menor a mayor riesgo. Cada uno conserva las pruebas que codifican decisiones (mensajes de error en español, consumo del paso de tiempo, la regla de no etiquetar métricas por entidad ni usuario) y entra con la dependencia nueva ya fijada.
+
+1. **Guardián y fijaciones exactas (§4).** Una prueba de arquitectura falla si un `requirements*.txt` declara algo sin `==`, si una dependencia de producción no se importa en producción o una de pruebas no se importa en las pruebas, si el `.txt` y el `.lock` discrepan, o si el `.lock` cita un archivo fuera del árbol. `requirements.txt` pasa a `==`, y `requirements.lock` es el archivo de restricciones de la imagen: con él se instala también `shared/` (en la imagen y en `test-unit-shared`). La imagen de guiones y la plantilla de servicio fijan exacto, en las versiones del lock. `pypdf` pasa al bloque de pruebas. No hay dependencias de producción sin uso que retirar.
+2. **`filetype`** para el tipo por bytes mágicos: las tablas de `document/core/anexos_publicos.py` y la detección de PDF de `storage/services/pdfa_ingest_service.py` y `storage_service.py`. Se conserva que el tipo se decide por el contenido y nunca por el `mime_type` declarado.
+3. **`prometheus_client`** para el exportador (`shared/orpycamcp_common/metricas.py`, `docuboto/routers/metrics.py`). Se conserva la regla de no etiquetar por entidad ni por usuario, con su guardián (`shared/tests/test_metricas_frontera.py`).
+4. **`pyotp`** para el RFC 6238 de `auth/core/totp.py`. Se conservan el cifrado del secreto en reposo (`orpycamcp_common.kek`) y el consumo del paso de tiempo (un código no vale dos veces).
+5. **`imap-tools`** para la lectura IMAP de `document/clients/imap_adaptador.py`. Se conservan el tiempo de espera del socket y la marca de fecha del servidor. El envío sigue con `aiosmtplib`.
+6. **Una sola función de conservación** en el paquete compartido. `archive/services/retention_math.py` ya reúne el lado de archivo (ADR-050); falta verificar y absorber las copias que queden, empezando por la validación de `retain_until` de storage.
+7. **Dead-letter sobre las tablas de ADR-049.** Se reduce a uno el par `shared/orpycamcp_common/deadletter.py` y `docuboto/core/dead_letter.py`. El sobre y su firma se conservan.
+8. **`bagit`**, solo si el camino de exportación del AIP lo necesita (ADR-023 lo difiere). Si no, este PR no existe.
+9. **TSA con `rfc3161ng`** (`signature/core/tsa.py`), en un PR propio.
+10. **OCSP con `certvalidator`** (`signature/core/ocsp.py`), en un PR propio.
+
+Los PR 9 y 10 tocan la cadena de firma, que es lo que verifica un tercero. Ninguno se fusiona sin pasar antes la batería contra **EU DSS**: `tests/signature/test_dss_smoke.py` con `DSS_URL` apuntando a un DSS 6.x en marcha, con el sello y el OCSP del perfil LT/LTA incluidos (ADR-034). Esa batería no corre en CI.
+
+Fuera de esta tanda (§3): la capa de perfil XAdES. Alembic sigue descartado.
