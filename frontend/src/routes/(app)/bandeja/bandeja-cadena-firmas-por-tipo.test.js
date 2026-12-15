@@ -81,9 +81,10 @@ function jsonResponse(body, status = 200) {
 function mockDrawerFetch(detalle) {
   globalThis.fetch = vi.fn(async (url) => {
     const u = url.toString();
-    if (u === `/bandeja/api/${ID}`) return jsonResponse(detalle);
+    if (u === `/api/v1/documents/${ID}`) return jsonResponse(detalle);
     if (u.startsWith(`/api/v1/documents/${ID}/anulacion`)) return jsonResponse({}, 404);
-    if (u === `/bandeja/api/${ID}/current`) return jsonResponse({ error: "no_active_step" }, 404);
+    if (u === `/api/v1/workflows/${ID}/current`)
+      return jsonResponse({ error: "no_active_step" }, 404);
     // El modal solo pide su catálogo cuando se abre; aquí no se abre.
     return jsonResponse({}, 404);
   });
@@ -115,12 +116,20 @@ async function abrirCajon(d) {
   await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
 }
 
+/**
+ * El asunto sale en la fila de la lista Y en el cajón: con dos apariciones el
+ * cajón ya pintó el detalle, y solo entonces la ausencia del botón dice algo.
+ */
+async function esperarDetalle() {
+  await waitFor(() => expect(screen.getAllByText("Asunto de prueba")).toHaveLength(2));
+}
+
 describe("bandeja — la cadena de firmas depende del TIPO y del permiso", () => {
   it("una ENTRADA no ofrece abrir cadena, aun teniendo los dos permisos", async () => {
     entrar(["PERM_RADI", "PERM_FIRMA"]);
     await abrirCajon(data("E"));
 
-    await waitFor(() => expect(screen.getByText("Asunto de prueba")).toBeTruthy());
+    await esperarDetalle();
     expect(screen.queryByRole("button", { name: BOTON })).toBeNull();
   });
 
@@ -145,7 +154,7 @@ describe("bandeja — la cadena de firmas depende del TIPO y del permiso", () =>
     entrar(["PERM_RADI"]);
     await abrirCajon(data("S"));
 
-    await waitFor(() => expect(screen.getByText("Asunto de prueba")).toBeTruthy());
+    await esperarDetalle();
     expect(screen.queryByRole("button", { name: BOTON })).toBeNull();
   });
 
@@ -153,7 +162,7 @@ describe("bandeja — la cadena de firmas depende del TIPO y del permiso", () =>
     entrar(["PERM_RADI", "PERM_FIRMA"]);
     await abrirCajon(data("S", "anulado"));
 
-    await waitFor(() => expect(screen.getByText("Asunto de prueba")).toBeTruthy());
+    await esperarDetalle();
     expect(screen.queryByRole("button", { name: BOTON })).toBeNull();
   });
 });

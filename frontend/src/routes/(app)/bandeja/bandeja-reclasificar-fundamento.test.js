@@ -94,14 +94,17 @@ beforeEach(() => {
     permission_levels: { PERM_RECLASIFICAR: 3, PERM_RADI: 3 },
   });
   globalThis.fetch = vi.fn(async (url, init) => {
-    if (init?.method === "POST") {
-      enviados.push({ url: String(url), body: JSON.parse(init.body) });
+    if (init?.method === "PATCH" || init?.method === "POST") {
+      enviados.push({ url: String(url), method: init.method, body: JSON.parse(init.body) });
       return new Response(JSON.stringify({ ...DOC, nivel_seguridad: 2 }), { status: 200 });
     }
-    if (String(url).includes(`/bandeja/api/${DOC.id}`)) {
+    if (String(url) === `/api/v1/documents/${DOC.id}`) {
       return new Response(JSON.stringify(DOC), { status: 200 });
     }
-    return new Response(JSON.stringify({ documents: [DOC], total: 1 }), { status: 200 });
+    if (String(url).startsWith("/api/v1/documents?")) {
+      return new Response(JSON.stringify([DOC]), { status: 200 });
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
   });
 });
 
@@ -173,6 +176,9 @@ describe("/bandeja — reclasificar exige el fundamento jurídico", () => {
     await fireEvent.click(screen.getByRole("button", { name: /confirmar reclasificación/i }));
 
     await waitFor(() => expect(enviados.length).toBe(1));
+    // Subir de nivel es un PATCH directo sobre el radicado.
+    expect(enviados[0].url).toBe(`/api/v1/documents/${DOC.id}/security-level`);
+    expect(enviados[0].method).toBe("PATCH");
     expect(enviados[0].body.fundamento_juridico).toBe("Ley 1712/2014, art. 18 literal a");
     expect(enviados[0].body.nivel_seguridad).toBe(2);
   });

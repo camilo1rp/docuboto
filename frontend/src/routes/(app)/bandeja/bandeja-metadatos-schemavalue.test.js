@@ -56,13 +56,12 @@ const json = (b, status = 200) => new Response(JSON.stringify(b), { status });
 async function abrir(detalle) {
   globalThis.fetch = vi.fn(async (url) => {
     const u = url.toString();
-    if (u === `/bandeja/api/${ID}`) return json(detalle);
-    if (u.startsWith("/bandeja/api/metadata-template"))
-      return json([plantillaMetadatos(PLANTILLA)]);
-    if (u === `/bandeja/api/${ID}/current`) return json({ error: "no_active_step" }, 404);
+    if (u === `/api/v1/documents/${ID}`) return json(detalle);
+    if (u.startsWith("/api/v1/metadata/templates")) return json([plantillaMetadatos(PLANTILLA)]);
+    if (u === `/api/v1/workflows/${ID}/current`) return json({ error: "no_active_step" }, 404);
     if (/^\/api\/v1\/documents\/[^/]+\/anulacion$/.test(u)) return json({}, 404);
     if (u.endsWith("/actores") || u.endsWith("/respuestas")) return json([]);
-    return json({ items: [], total: 0 });
+    return json([]);
   });
   render(BandejaPage, {
     props: {

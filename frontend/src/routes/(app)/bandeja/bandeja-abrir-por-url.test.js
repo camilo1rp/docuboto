@@ -18,7 +18,7 @@
  * El `aria-label` del enlace decía «Ver radicado X en la bandeja», así que el
  * enlace anunciaba una cosa y hacía otra.
  *
- * El detalle se pide a `/bandeja/api/{id}`, que resuelve cualquier radicado y
+ * El detalle se pide a `/api/v1/documents/{id}`, que resuelve cualquier radicado y
  * aplica sus propias reglas de acceso — por eso funciona aunque el radicado no
  * esté en la lista cargada.
  */
@@ -59,10 +59,10 @@ function espiarFetch(detalle) {
   const pedidas = [];
   globalThis.fetch = vi.fn(async (url) => {
     pedidas.push(String(url));
-    if (String(url).includes(`/bandeja/api/${ID}`) && !String(url).includes("/current")) {
+    if (String(url) === `/api/v1/documents/${ID}`) {
       return new Response(JSON.stringify(detalle), { status: 200 });
     }
-    return new Response(JSON.stringify({ documents: [], total: 0 }), { status: 200 });
+    return new Response(JSON.stringify([]), { status: 200 });
   });
   return pedidas;
 }
@@ -93,7 +93,7 @@ describe("/bandeja?radicado= — el enlace lleva REALMENTE al radicado", () => {
 
     await waitFor(() =>
       expect(
-        pedidas.some((u) => u.includes(`/bandeja/api/${ID}`)),
+        pedidas.some((u) => u.includes(`/api/v1/documents/${ID}`)),
         `no se pidió el detalle; se pidió: ${pedidas.join(", ")}`,
       ).toBe(true),
     );
@@ -139,17 +139,17 @@ describe("/bandeja?radicado= — el enlace lleva REALMENTE al radicado", () => {
     globalThis.fetch = vi.fn(async (url) => {
       const u = String(url);
       pedidas.push(u);
-      if (u.includes(`/bandeja/api/${ID}`) && !u.includes("/current")) {
+      if (u === `/api/v1/documents/${ID}`) {
         return new Response(JSON.stringify({ id: ID, tracking_number: "2026-DEMO-E-000001" }), {
           status: 200,
         });
       }
-      if (u.includes(`/bandeja/api/${OTRO}`) && !u.includes("/current")) {
+      if (u === `/api/v1/documents/${OTRO}`) {
         return new Response(JSON.stringify({ id: OTRO, tracking_number: "2026-DEMO-E-000014" }), {
           status: 200,
         });
       }
-      return new Response(JSON.stringify({ documents: [], total: 0 }), { status: 200 });
+      return new Response(JSON.stringify([]), { status: 200 });
     });
 
     const { findAllByText } = render(BandejaPage, { props: { data: baseData() } });

@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 function mockInboxFetch() {
-  globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ items: [], total: 0 })));
+  globalThis.fetch = vi.fn(async () => new Response(JSON.stringify([])));
 }
 
 describe("/bandeja — conmutador de vista (?vista=)", () => {
@@ -77,7 +77,7 @@ describe("/bandeja — conmutador de vista (?vista=)", () => {
 
     expect(screen.getByRole("search", { name: /filtrar radicados/i })).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalledWith(
-      expect.stringContaining("/bandeja/api/inbox"),
+      expect.stringContaining("/api/v1/workflows/inbox"),
       expect.anything(),
     );
   });

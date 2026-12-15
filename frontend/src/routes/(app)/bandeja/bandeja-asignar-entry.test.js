@@ -14,7 +14,7 @@
  *  - El botón "Asignar a flujo" vive en el cajón de detalle de la vista Lista,
  *    con el radicado ya en contexto (no un modal suelto con UUID a mano).
  *  - Solo se ofrece cuando el radicado NO tiene un paso activo
- *    (GET /bandeja/api/[id]/current → 404 no_active_step).
+ *    (GET /api/v1/workflows/{id}/current → 404 no_active_step).
  *  - Si YA tiene un paso activo (200), no se ofrece "Asignar" — no hay una
  *    segunda vía distinta a Trasladar (Tablero) para el mismo radicado.
  *  - Está gateado por PERM_TRAMITAR (espejo de RBAC del backend).
@@ -90,10 +90,10 @@ function loginConTramitar() {
 function mockDrawerFetch({ currentStatus, doc = { ...DOC, registered_by: "int-1" }, steps = [] }) {
   return vi.fn(async (url) => {
     const u = url.toString();
-    if (u === `/bandeja/api/${DOC.id}`) return jsonResponse(doc);
-    if (u === `/bandeja/api/${DOC.id}/history`) return jsonResponse({ steps });
+    if (u === `/api/v1/documents/${DOC.id}`) return jsonResponse(doc);
+    if (u === `/api/v1/workflows/${DOC.id}/history`) return jsonResponse({ steps });
     if (u.startsWith(`/api/v1/documents/${DOC.id}/anulacion`)) return jsonResponse({}, 404);
-    if (u === `/bandeja/api/${DOC.id}/current`) {
+    if (u === `/api/v1/workflows/${DOC.id}/current`) {
       return currentStatus === 200
         ? jsonResponse({ id: "step-1", radicado_id: DOC.id, to_dept: "Jurídica" }, 200)
         : jsonResponse({ error: "no_active_step" }, 404);
@@ -127,7 +127,7 @@ describe("/bandeja — punto de entrada de Asignar (vista Lista, cajón de detal
       expect(screen.getByRole("heading", { level: 3, name: DOC.tracking_number })).toBeTruthy(),
     );
     await waitFor(() =>
-      expect(globalThis.fetch).toHaveBeenCalledWith(`/bandeja/api/${DOC.id}/current`),
+      expect(globalThis.fetch).toHaveBeenCalledWith(`/api/v1/workflows/${DOC.id}/current`),
     );
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("button", { name: /asignar a flujo/i })).toBeNull();
@@ -145,7 +145,7 @@ describe("/bandeja — punto de entrada de Asignar (vista Lista, cajón de detal
       expect(screen.getByRole("heading", { level: 3, name: DOC.tracking_number })).toBeTruthy(),
     );
     await waitFor(() =>
-      expect(globalThis.fetch).toHaveBeenCalledWith(`/bandeja/api/${DOC.id}/history`),
+      expect(globalThis.fetch).toHaveBeenCalledWith(`/api/v1/workflows/${DOC.id}/history`),
     );
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("button", { name: /asignar a flujo/i })).toBeNull();
@@ -162,7 +162,7 @@ describe("/bandeja — punto de entrada de Asignar (vista Lista, cajón de detal
     });
     await fireEvent.click(screen.getByRole("button", { name: /ver detalle/i }));
     await waitFor(() =>
-      expect(globalThis.fetch).toHaveBeenCalledWith(`/bandeja/api/${DOC.id}/history`),
+      expect(globalThis.fetch).toHaveBeenCalledWith(`/api/v1/workflows/${DOC.id}/history`),
     );
     expect(screen.queryByRole("button", { name: /asignar a flujo/i })).toBeNull();
   });
@@ -199,7 +199,7 @@ describe("/bandeja — punto de entrada de Asignar (vista Lista, cajón de detal
 
 describe("/bandeja — regresión: las tres vistas siguen montando", () => {
   function mockInboxFetch() {
-    return vi.fn(async () => jsonResponse({ items: [], total: 0 }));
+    return vi.fn(async () => jsonResponse([]));
   }
 
   it("vista='tablero' monta el WorkflowBoard sin error (tablero vacío → EmptyState)", async () => {

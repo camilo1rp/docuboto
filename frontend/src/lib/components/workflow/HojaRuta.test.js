@@ -91,6 +91,13 @@ describe("HojaRuta", () => {
 
       // Número de radicado en fuente monoespaciada.
       expect(screen.getByText("2026-ICETEX-E-000001")).toHaveClass("tracking-number");
+
+      // Las tres lecturas van a la app por el proxy BFF único (ADR-056).
+      expect(globalThis.fetch.mock.calls.map(([u]) => String(u)).sort()).toEqual([
+        `/api/v1/workflows/${RAD_ID}/current`,
+        `/api/v1/workflows/${RAD_ID}/events`,
+        `/api/v1/workflows/${RAD_ID}/history`,
+      ]);
     } finally {
       globalThis.fetch = originalFetch;
     }

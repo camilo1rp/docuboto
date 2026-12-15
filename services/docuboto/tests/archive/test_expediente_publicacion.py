@@ -137,13 +137,17 @@ async def test_el_fundamento_es_obligatorio_en_ambos_sentidos(
     client, mock_conn = client_with_conn
     mock_conn.fetchval.return_value = True
 
+    # Solo espacios tampoco es un fundamento: antes solo lo rechazaba el proxy de la
+    # pantalla (ADR-056).
     for publicar in (True, False):
-        resp = await client.post(
-            f"/api/v1/expedientes/{EXP_ID}/publicacion",
-            json={"publicar": publicar, "fundamento": ""},
-            headers=TENANT_HEADERS,
-        )
-        assert resp.status_code == 422, f"sin fundamento debería rechazar (publicar={publicar})"
+        for fundamento in ("", "   ", "x" * 501):
+            resp = await client.post(
+                f"/api/v1/expedientes/{EXP_ID}/publicacion",
+                json={"publicar": publicar, "fundamento": fundamento},
+                headers=TENANT_HEADERS,
+            )
+            assert resp.status_code == 422, f"fundamento {fundamento!r} (publicar={publicar})"
+    mock_conn.fetchrow.assert_not_called()
 
 
 @pytest.mark.asyncio

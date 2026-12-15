@@ -170,7 +170,10 @@ describe("PublicacionRadicadoDrawer", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Publicar/ }));
 
     await waitFor(() => expect(cambios.length).toBe(1));
+    // El estado sale del detalle del radicado; el acto, de su ruta propia.
+    expect(llamadas[0].url).toBe(`/api/v1/documents/${RADICADO.id}`);
     const post = llamadas.find((c) => c.opts?.method === "POST");
+    expect(post.url).toBe(`/api/v1/documents/${RADICADO.id}/publicacion`);
     expect(JSON.parse(post.opts.body)).toEqual({
       publicar: true,
       fundamento: "Numeral 4.2 del esquema",
@@ -184,7 +187,7 @@ describe("409 tipo_documental_no_publicable (C-4)", () => {
     globalThis.fetch = vi.fn(async (url, opts) => {
       if (opts?.method === "POST") {
         return new Response(
-          JSON.stringify({ error: "tipo_documental_no_publicable", status: 409 }),
+          JSON.stringify({ detail: { error: "tipo_documental_no_publicable", status: 409 } }),
           { status: 409 },
         );
       }

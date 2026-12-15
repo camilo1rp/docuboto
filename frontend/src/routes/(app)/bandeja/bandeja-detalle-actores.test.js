@@ -99,20 +99,20 @@ function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
 
-/** Mock del cajón completo; `actores` es lo que devuelve el proxy de actores. */
+/** Mock del cajón completo; `actores` es lo que devuelve la app. */
 function mockDrawer(actores) {
   const llamadas = [];
   globalThis.fetch = vi.fn(async (url) => {
     const u = url.toString();
     llamadas.push(u);
-    if (u === `/bandeja/api/${RADICADO_ID}`) return jsonResponse(DOC);
-    if (u === `/bandeja/api/${RADICADO_ID}/actores`) return jsonResponse(actores);
-    if (u === `/bandeja/api/${RADICADO_ID}/respuestas`) return jsonResponse([]);
-    if (u === `/bandeja/api/${RADICADO_ID}/current`) {
+    if (u === `/api/v1/documents/${RADICADO_ID}`) return jsonResponse(DOC);
+    if (u === `/api/v1/terceros/radicado/${RADICADO_ID}/actores`) return jsonResponse(actores);
+    if (u === `/api/v1/documents/${RADICADO_ID}/respuestas`) return jsonResponse([]);
+    if (u === `/api/v1/workflows/${RADICADO_ID}/current`) {
       return jsonResponse({ error: "no_active_step" }, 404);
     }
     if (u.startsWith(`/api/v1/documents/${RADICADO_ID}/anulacion`)) return jsonResponse({}, 404);
-    return jsonResponse({ items: [], total: 0 });
+    return jsonResponse([]);
   });
   return llamadas;
 }
@@ -154,10 +154,11 @@ describe("/bandeja — el detalle enseña los actores congelados del radicado", 
     await abrirCajon();
 
     await waitFor(() => expect(screen.getByText("Ana Restrepo")).toBeTruthy());
-    expect(llamadas).toContain(`/bandeja/api/${RADICADO_ID}/actores`);
+    expect(llamadas).toContain(`/api/v1/terceros/radicado/${RADICADO_ID}/actores`);
     // Ir a `/terceros/{tercero_id}` respondería «dónde vive hoy esa persona»,
     // que no es lo que el detalle de un radicado afirma.
-    expect(llamadas.some((u) => u.includes("/terceros/"))).toBe(false);
+    const aTerceros = llamadas.filter((u) => u.includes("/terceros/"));
+    expect(aTerceros).toEqual([`/api/v1/terceros/radicado/${RADICADO_ID}/actores`]);
   });
 
   it("control positivo: sin actores no inventa secciones ni rompe el cajón", async () => {

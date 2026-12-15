@@ -16,10 +16,13 @@
  * afirmación que `todo-proxy-exige-sesion.test.js` hace sobre los proxies por
  * endpoint, ahora sobre la tabla.
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { describe, it, expect, vi, afterEach } from "vitest";
 
 import { RUTAS } from "./rutasBff.generated.js";
-import { reenviar, resolverRuta } from "./bff.server.js";
+import { PLAZOS_LARGOS, reenviar, resolverRuta } from "./bff.server.js";
 
 /** Las rutas públicas que el BFF reenvía. Cambiar esto es una decisión, no un ajuste. */
 const PUBLICAS_ESPERADAS = [
@@ -222,6 +225,23 @@ describe("reenviar", () => {
     expect(inits[0].signal).toBeInstanceOf(AbortSignal);
     expect(inits[0].signal.aborted).toBe(false);
     expect(inits[1].signal).toBeUndefined();
+  });
+
+  it("toda ruta con plazo largo existe en la tabla y el edge no la corta antes", () => {
+    const nginx = readFileSync(
+      fileURLToPath(new URL("../../../../infra/nginx/orpyca.conf.template", import.meta.url)),
+      "utf8",
+    );
+    const bloque = nginx.match(/location ~ (\^\/api\/v1\/\S+) \{([^}]*)\}/);
+    expect(bloque).not.toBeNull();
+    const regex = new RegExp(bloque[1]);
+    const lectura = Number(bloque[2].match(/proxy_read_timeout\s+(\d+)s;/)[1]);
+    for (const [clave, ms] of PLAZOS_LARGOS) {
+      const [metodo, ruta] = clave.split(" ");
+      expect(resolverRuta(metodo, concreta(ruta)), clave).not.toBeNull();
+      expect(regex.test(concreta(ruta)), clave).toBe(true);
+      expect(lectura * 1000, clave).toBeGreaterThanOrEqual(ms);
+    }
   });
 
   it("el error de la app pasa con su código y su sobre", async () => {
