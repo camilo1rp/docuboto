@@ -19,15 +19,15 @@
  *     panel de clearance del drawer de detalle
  *
  * El estado del grupo —miembros, permisos concedidos y clearance vigente— lo
- * carga el DRAWER al abrirse (`/admin/grupos/api/[id]/{members,permissions,
+ * carga el DRAWER al abrirse (`/api/v1/auth/groups/{id}/{members,permissions,
  * clearance}`), no este `load`: son tres consultas por grupo y la lista puede
  * traer decenas. Durante un tiempo esta pantalla administró a ciegas y este
  * mismo comentario afirmaba que el backend no exponía esas lecturas; sí las
  * exponía (espejos de lectura en `rbac.py` y `clearance.py`), y la frase falsa
  * es lo que mantuvo el hueco abierto. Verificar antes de declarar un límite.
  *
- * El access_token NO se expone — las escrituras van a /admin/grupos/api/*
- * (D-05), que leen locals.accessToken.
+ * El access_token NO se expone: el navegador llama `/api/v1/…` y el proxy único
+ * (ADR-056) le pone el token de la cookie (D-05).
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";

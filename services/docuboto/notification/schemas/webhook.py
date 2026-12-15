@@ -12,16 +12,32 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from docuboto.config import notification as settings
 from notification.core.webhook_security import validate_webhook_target
 
 
 class WebhookCreate(BaseModel):
+    # Recortar, descartar tipos de evento vacíos y tratar un secreto en blanco
+    # como «sin secreto» lo hacía solo el proxy de la pantalla (ADR-056). Por la
+    # API, `secret: ""` se cifraba y cada entrega se firmaba con una clave vacía:
+    # una firma que cualquiera puede calcular, presentada como autenticación.
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     url: HttpUrl
     event_types: list[str] = Field(default_factory=list)  # vacío = todos
     secret: str | None = Field(default=None, max_length=255)
+
+    @field_validator("event_types")
+    @classmethod
+    def _sin_tipos_vacios(cls, value: list[str]) -> list[str]:
+        return [t for t in value if t]
+
+    @field_validator("secret")
+    @classmethod
+    def _secreto_en_blanco_es_ninguno(cls, value: str | None) -> str | None:
+        return value or None
 
     @field_validator("url")
     @classmethod

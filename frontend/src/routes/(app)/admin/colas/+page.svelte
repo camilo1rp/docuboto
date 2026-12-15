@@ -83,7 +83,9 @@
     params.set("size", String(pageSize));
 
     try {
-      const res = await fetch(`/admin/colas/api/${selectedService}?${params}`);
+      const res = await fetch(
+        `/api/v1/admin/deadletter/${encodeURIComponent(selectedService)}/?${params}`,
+      );
       const body = await res.json().catch(() => []);
       if (res.ok) {
         items = Array.isArray(body) ? body : [];
@@ -142,7 +144,7 @@
     detail = null;
     try {
       const res = await fetch(
-        `/admin/colas/api/${selectedService}/${encodeURIComponent(row.event_id)}`,
+        `/api/v1/admin/deadletter/${encodeURIComponent(selectedService)}/${encodeURIComponent(row.event_id)}`,
       );
       const body = await res.json().catch(() => ({}));
       if (res.ok) {
@@ -175,7 +177,7 @@
     replaying = true;
     try {
       const res = await fetch(
-        `/admin/colas/api/${selectedService}/${encodeURIComponent(replayTarget.event_id)}/replay`,
+        `/api/v1/admin/deadletter/${encodeURIComponent(selectedService)}/${encodeURIComponent(replayTarget.event_id)}/replay`,
         { method: "POST" },
       );
       const body = await res.json().catch(() => ({}));
@@ -218,7 +220,7 @@
     discarding = true;
     try {
       const res = await fetch(
-        `/admin/colas/api/${selectedService}/${encodeURIComponent(discardTarget.event_id)}/discard`,
+        `/api/v1/admin/deadletter/${encodeURIComponent(selectedService)}/${encodeURIComponent(discardTarget.event_id)}/discard`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

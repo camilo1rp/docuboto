@@ -11,7 +11,7 @@
  * admin/colas/+page.server.js — Carga SSR de la primera página de la cola de
  * errores (dead-letter, ADR-021 Fase 5) del servicio por defecto
  * ("workflow"), estado "pending". El selector de servicio/estado del cliente
- * refetch contra `admin/colas/api/[service]` (D-05).
+ * refetch contra `/api/v1/admin/deadletter/{grupo}/` por el proxy BFF (ADR-056).
  *
  * PERM_DLQ_ADMIN (NO USUA_PERM_ADMIN) es el gate real de la consola única
  * `docuboto/routers/admin_deadletter.py` (ADR-049 §4).

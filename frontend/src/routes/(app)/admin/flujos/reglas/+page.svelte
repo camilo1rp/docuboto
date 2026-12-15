@@ -33,8 +33,10 @@
   siempre re-valida y responde 403 si el permiso falta, independientemente de
   lo que esta pantalla decida mostrar u ocultar.
 
-  D-05 — access_token NUNCA en cliente: todas las escrituras van a
-  /admin/flujos/reglas/api[/id].
+  D-05 — access_token NUNCA en cliente: todas las escrituras van por el
+  proxy único (ADR-056) a `/api/v1/workflow/rules[/id]`. El valor de cada
+  condición se convierte aquí al tipo que espera el motor
+  (`buildConditionsPayload`); la app recorta el nombre y rechaza los `null`.
 -->
 <script>
   import { onMount, tick } from "svelte";
@@ -46,6 +48,7 @@
     opcionesOperador,
     operadorPermitido,
     tipoValor,
+    buildConditionsPayload,
     FIELD_VALUES,
     OP_VALUES,
   } from "$lib/utils/workflowRuleConditions.js";
@@ -259,7 +262,8 @@
       description: fDescription.trim() || null,
       is_active: fIsActive,
       priority: Number(fPriority),
-      conditions: fConditions.map(({ field, op, value }) => ({ field, op, value })),
+      // `saveRule` ya validó cada fila: aquí solo se convierte el valor.
+      conditions: buildConditionsPayload(fConditions),
       match_mode: fMatchMode,
       assign_to_dept_code: Number(fAssignToDept),
       assign_notes: fAssignNotes.trim() || null,
@@ -267,12 +271,16 @@
 
     actionLoading = true;
     try {
-      const url = editingId ? `/admin/flujos/reglas/api/${editingId}` : "/admin/flujos/reglas/api";
-      const res = await fetch(url, {
-        method: editingId ? "PATCH" : "POST",
+      const init = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-      });
+      };
+      const res = editingId
+        ? await fetch(`/api/v1/workflow/rules/${encodeURIComponent(editingId)}`, {
+            ...init,
+            method: "PATCH",
+          })
+        : await fetch("/api/v1/workflow/rules", { ...init, method: "POST" });
       const resData = await res.json();
       if (!res.ok) {
         notifyError(mensajeError(resData, "No se pudo guardar la regla."));
@@ -295,7 +303,7 @@
 
   /**
    * Valida el formulario y, si todo está en orden, guarda. Antes de este
-   * cambio, `buildConditionsPayload` (server-side) descartaba en silencio
+   * cambio, `buildConditionsPayload` (entonces en el proxy) descartaba en silencio
    * cualquier fila incompleta o fuera de catálogo — un administrador podía
    * creer que guardó 3 condiciones y en realidad guardó 2, o incluso 0 (lo
    * que hace que la regla case CUALQUIER radicado). Ahora:
@@ -389,7 +397,9 @@
     if (!deletingRule) return;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/flujos/reglas/api/${deletingRule.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/v1/workflow/rules/${encodeURIComponent(deletingRule.id)}`, {
+        method: "DELETE",
+      });
       if (res.status === 204 || res.ok) {
         reglas = reglas.filter((r) => r.id !== deletingRule.id);
         notifySuccess("Regla eliminada.");

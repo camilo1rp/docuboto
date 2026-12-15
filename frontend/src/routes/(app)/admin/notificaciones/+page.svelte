@@ -66,9 +66,7 @@
     historyLoading = true;
     historyError = "";
     try {
-      const res = await fetch(
-        `/admin/notificaciones/api/historial?limit=${data.historyLimit ?? 50}`,
-      );
+      const res = await fetch(`/api/v1/notifications/history?limit=${data.historyLimit ?? 50}`);
       const body = await res.json().catch(() => []);
       if (res.ok) {
         history = Array.isArray(body) ? body : [];
@@ -137,7 +135,7 @@
 
     creating = true;
     try {
-      const res = await fetch("/admin/notificaciones/api/webhooks", {
+      const res = await fetch("/api/v1/webhooks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -149,7 +147,7 @@
           secret: fSecret.trim() || undefined,
         }),
       });
-      const resData = await res.json();
+      const resData = await res.json().catch(() => ({}));
       if (!res.ok) {
         notifyError(mensajeError(resData, "No se pudo crear el webhook."));
         return;
@@ -177,7 +175,7 @@
     if (!deletingWebhook) return;
     deleting = true;
     try {
-      const res = await fetch(`/admin/notificaciones/api/webhooks/${deletingWebhook.id}`, {
+      const res = await fetch(`/api/v1/webhooks/${encodeURIComponent(deletingWebhook.id)}`, {
         method: "DELETE",
       });
       if (res.status === 204 || res.ok) {

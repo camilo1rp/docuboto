@@ -22,8 +22,9 @@
  *    OTRO usuario sin que ese usuario lo sepa de antemano —
  *    `admin/seguridad/claves/+page.svelte`.
  *
- * Compartidas entre la pantalla (habilita el botón) y su proxy
- * (segunda barrera server-side — el cliente es potencialmente hostil, D-05).
+ * Son una barrera de la pantalla (habilita el botón), no un control de acceso:
+ * la app no las pide y el gate real es el permiso (USUA_PERM_ADMIN) o el
+ * segundo factor del titular.
  */
 
 export const REENROLL_CONFIRM_PHRASE = "REENROLAR";

@@ -81,11 +81,14 @@
     }
 
     try {
-      const res = await fetch(`/admin/correo/api/cuentas/${cuentaId}/oauth/canjear`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, state }),
-      });
+      const res = await fetch(
+        `/api/v1/email/cuentas/${encodeURIComponent(cuentaId)}/oauth/canjear`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code, state }),
+        },
+      );
       if (res.status === 204) {
         estado = "hecho";
         notifySuccess("Acceso al buzón autorizado.");

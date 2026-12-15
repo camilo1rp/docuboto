@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 _OPS = Literal["eq", "ne", "contains", "not_contains", "in", "gt", "lt", "gte", "lte", "regex"]
 _FIELDS = Literal[
@@ -36,7 +36,16 @@ class RuleCondition(BaseModel):
     value: Any
 
 
+def _sin_vacio(valor: str | None) -> str | None:
+    """Una descripción o nota en blanco es «sin descripción», no la cadena vacía."""
+    return valor or None
+
+
 class WorkflowRuleCreate(BaseModel):
+    # El nombre se recorta antes de contar el mínimo (antes solo lo hacía el
+    # proxy del frontend, ADR-056).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     name: str = Field(..., min_length=1, max_length=200)
     description: str | None = None
     is_active: bool = True
@@ -58,6 +67,8 @@ class WorkflowRuleCreate(BaseModel):
     assign_to_dept: str | None = Field(default=None, min_length=1, max_length=200)
     assign_notes: str | None = None
 
+    _blancos = field_validator("description", "assign_notes")(_sin_vacio)
+
     @model_validator(mode="after")
     def _destino_obligatorio(self) -> "WorkflowRuleCreate":
         if self.assign_to_dept_code is None and self.assign_to_dept is None:
@@ -65,8 +76,15 @@ class WorkflowRuleCreate(BaseModel):
         return self
 
 
+#: Columnas que un ``PATCH`` puede omitir pero no vaciar: un ``null`` explícito
+#: llegaría al ``UPDATE`` de una columna ``NOT NULL``.
+_NO_NULABLES = ("name", "is_active", "priority", "conditions", "match_mode")
+
+
 class WorkflowRuleUpdate(BaseModel):
-    name: str | None = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str | None = Field(None, min_length=1, max_length=200)
     description: str | None = None
     is_active: bool | None = None
     priority: int | None = Field(None, ge=1, le=999)
@@ -80,6 +98,15 @@ class WorkflowRuleUpdate(BaseModel):
     assign_to_dept_code: int | None = Field(default=None, ge=1, le=999999)
     assign_to_dept: str | None = None
     assign_notes: str | None = None
+
+    _blancos = field_validator("description", "assign_notes")(_sin_vacio)
+
+    @model_validator(mode="after")
+    def _sin_null_en_no_nulables(self) -> "WorkflowRuleUpdate":
+        nulos = [c for c in _NO_NULABLES if c in self.model_fields_set and getattr(self, c) is None]
+        if nulos:
+            raise ValueError(f"No admiten null: {', '.join(nulos)}")
+        return self
 
 
 class WorkflowRuleResponse(BaseModel):

@@ -25,8 +25,8 @@
   de simulación para `POST /workflows/reassign/cascade` (se verificó
   `app/routers/workflow.py` y `app/services/workflow_service.py` — no
   existe). La vista previa de esta pantalla reutiliza `GET /workflows/pending`
-  (mismo predicado WHERE que usa la reasignación real, ver
-  `api/preview/+server.js`), pero ese endpoint filtra ADEMÁS por el
+  (mismo predicado WHERE que usa la reasignación real, ver `fetchPreview`):
+  se pide `size=1` y se lee el total de `X-Total-Count`. Ese endpoint filtra ADEMÁS por el
   clearance del llamante (RF-SEG-08 no-read-up) — un paso clasificado por
   encima del clearance del administrador que hace la consulta no se cuenta
   en la vista previa, pero SÍ se reasignaría al ejecutar. El número se
@@ -38,9 +38,14 @@
   require_permission("USUA_PERM_ADMIN"))]` en `reassign/cascade` — a
   diferencia de las reglas de enrutamiento, este endpoint SÍ está gateado).
 
-  D-05 — access_token NUNCA en cliente: la ejecución va a
-  /admin/flujos/reasignacion/api; la vista previa a
-  /admin/flujos/reasignacion/api/preview.
+  D-05 — access_token NUNCA en cliente: la ejecución y la vista previa van
+  por el proxy único (ADR-056) a `/api/v1/workflows/reassign/cascade` y
+  `/api/v1/workflows/pending`. La frase de confirmación la exige también la
+  app (`CascadeReassignRequest.confirm`).
+
+  RUTA LENTA: la cascada mueve paso a paso, con su evento y su asiento, todos
+  los pasos activos del origen antes de responder; con una dependencia grande
+  puede pasar del plazo por defecto del proxy (30 s).
 -->
 <script>
   import { onMount, tick } from "svelte";
@@ -118,18 +123,20 @@
     previewLoading = true;
     previewError = "";
     try {
-      const params = new URLSearchParams();
+      // No interesan las filas, solo el total: `size=1` y `X-Total-Count`.
+      const params = new URLSearchParams({ size: "1" });
       if (originType === "usuario") params.set("assigned_to", fromUserIds[0]);
       else params.set("dept_code", fromDept);
 
-      const res = await fetch(`/admin/flujos/reasignacion/api/preview?${params}`);
-      const resData = await res.json();
+      const res = await fetch(`/api/v1/workflows/pending?${params}`);
       if (!res.ok) {
+        const resData = await res.json().catch(() => ({}));
         previewError = mensajeError(resData, "No se pudo estimar el impacto.");
         previewCount = null;
         return;
       }
-      previewCount = resData.count;
+      const total = Number(res.headers.get("X-Total-Count") ?? "0");
+      previewCount = Number.isFinite(total) ? total : 0;
       previewedFor = `${originType}:${originValue ?? ""}`;
     } catch {
       previewError = "No se pudo conectar al servidor.";
@@ -152,7 +159,7 @@
       if (originType === "usuario") payload.from_assigned_to = fromUserIds[0];
       else payload.from_dept_code = Number(fromDept);
 
-      const res = await fetch("/admin/flujos/reasignacion/api", {
+      const res = await fetch("/api/v1/workflows/reassign/cascade", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

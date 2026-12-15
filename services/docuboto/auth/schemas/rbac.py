@@ -11,7 +11,12 @@
 
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _texto_o_nulo(v: str | None) -> str | None:
+    """Un texto opcional que llega en blanco se guarda como ausente, no como `""`."""
+    return v or None
 
 
 class UserCreate(BaseModel):
@@ -21,6 +26,15 @@ class UserCreate(BaseModel):
     #: que un administrador se la fije con `PUT /users/{id}/password`.
     password: str | None = Field(default=None, max_length=1024)
     is_root: bool = False
+
+    # Sin `str_strip_whitespace` para todo el modelo: los espacios de una
+    # contraseña son parte de ella. Solo se recortan el nombre y el correo.
+    @field_validator("username", "email", mode="before")
+    @classmethod
+    def _recortar(cls, v: object) -> object:
+        return v.strip() if isinstance(v, str) else v
+
+    _email_o_nulo = field_validator("email")(_texto_o_nulo)
 
 
 class PasswordSet(BaseModel):
@@ -43,16 +57,24 @@ class UserPickItem(BaseModel):
 
 
 class GroupCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     name: str = Field(..., min_length=1, max_length=120)
     description: str | None = None
+
+    _description_o_nulo = field_validator("description")(_texto_o_nulo)
 
 
 class GroupUpdate(BaseModel):
     """PATCH parcial de un grupo: solo se tocan los campos enviados (enviar
     `description: null` la borra)."""
 
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     name: str | None = Field(None, min_length=1, max_length=120)
     description: str | None = None
+
+    _description_o_nulo = field_validator("description")(_texto_o_nulo)
 
 
 class GroupResponse(BaseModel):

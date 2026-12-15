@@ -147,7 +147,7 @@
    * datos).
    *
    * La combinación la hace el SERVIDOR, no esta función. Antes se sembraba el
-   * editor con `found.cuerpo_html` —la plantilla literal, con sus `*NOM_R*`
+   * editor con `found.cuerpo` —la plantilla literal, con sus `*NOM_R*`
    * dentro— y se enviaba tal cual al crear: como el `cuerpo` llegaba lleno, la
    * rama que combina en el backend no se ejecutaba nunca. El marcador acababa
    * impreso en el oficio que recibe el ciudadano.
@@ -172,7 +172,7 @@
       fCuerpo = data.cuerpo ?? "";
       combinacionFaltantes = Array.isArray(data.faltantes) ? data.faltantes : [];
     } catch (err) {
-      fCuerpo = found?.cuerpo_html ?? "";
+      fCuerpo = found?.cuerpo ?? "";
       combinacionError =
         "No se pudieron combinar los campos: el texto se cargó SIN resolver. " +
         "Revise los marcadores antes de radicar.";
