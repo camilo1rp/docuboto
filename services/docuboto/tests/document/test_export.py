@@ -221,3 +221,19 @@ async def test_export_too_large_raises() -> None:
 def test_schema_is_valid_jsonschema() -> None:
     """El esquema publicado es un JSON Schema draft 2020-12 válido."""
     Draft202012Validator.check_schema(RADICADO_SCHEMA)
+
+
+def test_export_request_recorta_el_comentario_antes_de_contar() -> None:
+    """El comentario se recorta en la app (ADR-056: lo hacía solo el proxy de la
+    pantalla). Sin el recorte, 500 caracteres con espacios alrededor daban 422 y
+    uno hecho de espacios quedaba en el manifiesto."""
+    from pydantic import ValidationError
+
+    from document.routers.export import ExportRequest
+
+    assert ExportRequest(comentario="  " + "x" * 500 + "  ").comentario == "x" * 500
+    assert ExportRequest(comentario="   ").comentario == ""
+    with pytest.raises(ValidationError):
+        ExportRequest(comentario="x" * 501)
+    with pytest.raises(ValidationError):
+        ExportRequest(doc_type="X")

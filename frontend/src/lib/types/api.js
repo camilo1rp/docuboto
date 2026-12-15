@@ -169,7 +169,6 @@
  * @property {string|null}                      dest_dept
  * @property {number|null} [dest_dept_code]     código de la dependencia destino (ADR-032)
  * @property {string|null}                      cuerpo
- * @property {string} [cuerpo_html]             cuerpo saneado server-side (T-12c)
  * @property {string|null}                      plantilla_id
  * @property {'borrador'|'aprobado'|'radicado'} estado
  * @property {string|null}                      radicado_id
@@ -185,7 +184,6 @@
  * @property {string}      nombre
  * @property {string|null} tipo_documental
  * @property {string}      cuerpo
- * @property {string} [cuerpo_html]       cuerpo saneado server-side (T-12c)
  * @property {boolean}     activo
  * @property {string}      created_at
  */

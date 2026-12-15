@@ -24,7 +24,7 @@ const PAGINA = readFileSync("src/routes/(app)/borradores/+page.svelte", "utf-8")
 describe("la pantalla de borradores no combina en el navegador", () => {
   it("pide el cuerpo combinado al servidor al elegir plantilla", () => {
     // Este es EL test del incremento. Mientras la página sembrara el editor con
-    // `found.cuerpo_html` y enviara ese texto al crear, el `cuerpo` llegaba
+    // `found.cuerpo` y enviara ese texto al crear, el `cuerpo` llegaba
     // lleno al backend y la rama que combina no se ejecutaba nunca: el
     // `*NOM_R*` acababa impreso en el oficio del ciudadano.
     expect(PAGINA).toMatch(/fetch\(`\/api\/v1\/plantillas\/\$\{fPlantillaId\}\/combinar`/);

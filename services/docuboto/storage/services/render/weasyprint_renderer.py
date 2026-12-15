@@ -104,8 +104,8 @@ def _sin_red_fetcher() -> Any:
     oficio bastaba para hacerle peticiones a servicios internos o al servicio de
     metadatos de la nube, y para incrustar un fichero local en el PDF oficial.
 
-    El cuerpo venía saneado, sí, pero **en otro proceso**: ese saneamiento vive
-    en el proxy de SvelteKit (`frontend/src/lib/server/sanitizeHtml.js`), y el
+    El cuerpo venía saneado, sí, pero **en otro proceso**: ese saneamiento vivía
+    en el proxy de SvelteKit (el `sanitizeHtml.js` que ya no existe), y el
     gateway enruta `PATCH /api/v1/borradores/{id}` directo a document-service,
     que acepta el campo `cuerpo` sin tocarlo. Quien llama a la API no pasa por
     el navegador. Es lo mismo que ya dejó escrito `borrador_service.py` sobre la

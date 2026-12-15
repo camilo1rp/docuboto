@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class FlowStepCreate(BaseModel):
@@ -157,12 +157,30 @@ class DevolucionRequest(BaseModel):
         return self
 
 
+#: Frase que confirma una reasignación en cascada; la pantalla la muestra igual
+#: (`frontend/src/lib/utils/reassignConfirm.js`).
+REASSIGN_CONFIRM_PHRASE = "REASIGNAR"
+
+
 class CascadeReassignRequest(BaseModel):
     from_assigned_to: uuid.UUID | None = None
     from_dept_code: int | None = Field(default=None, ge=1, le=999999)
     #: ALIAS deprecado de `from_dept_code` (ADR-032).
     from_dept: str | None = None
     to_assigned_to: uuid.UUID
+    #: Acto masivo e irreversible: quien lo pide TECLEA esta frase (RF-FLU-08).
+    #: Antes la exigía solo el proxy del frontend (ADR-056); un cliente que
+    #: llamara a la app directamente se la saltaba.
+    confirm: str
+
+    @field_validator("confirm")
+    @classmethod
+    def _confirmacion_escrita(cls, valor: str) -> str:
+        if valor.strip() != REASSIGN_CONFIRM_PHRASE:
+            raise ValueError(
+                f'Escriba "{REASSIGN_CONFIRM_PHRASE}" para confirmar la reasignación masiva'
+            )
+        return REASSIGN_CONFIRM_PHRASE
 
     @model_validator(mode="after")
     def _at_least_one_source(self) -> CascadeReassignRequest:

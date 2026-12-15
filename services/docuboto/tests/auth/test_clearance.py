@@ -121,6 +121,21 @@ async def test_set_group_clearance(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("nivel", [0, 4, None, "alto", 2.5])
+async def test_set_group_clearance_nivel_invalido_422(client: AsyncClient, nivel: object) -> None:
+    # Antes lo filtraba también el proxy de /admin/grupos; ahora solo la app (ADR-056).
+    conn = AsyncMock()
+    _override(conn, _caller(admin=True))
+    resp = await client.put(
+        f"/api/v1/auth/groups/{uuid.uuid4()}/clearance",
+        json={"max_level": nivel},
+        headers=TENANT_HEADERS,
+    )
+    assert resp.status_code == 422
+    conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_get_group_clearance(client: AsyncClient) -> None:
     group_id = uuid.uuid4()
     conn = AsyncMock()

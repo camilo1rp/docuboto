@@ -81,8 +81,6 @@ const EXCEPCIONES = /** @type {Record<string, string>} */ ({
     "Parámetros del tenant: tenant-service/config.py lectura abierta (la UI de radicación consulta límites y plazos); PUT/PATCH sí exigen USUA_PERM_ADMIN.",
   "parametros GET /config/asistente":
     "Bandera del asistente por entidad (ADR-037): tenant-service/config.py lectura abierta a todo el tenant (el diseño la clasifica como catálogo; la UI de cada persona ya la recibe por /auth/me); el PUT exige USUA_PERM_ADMIN>=3.",
-  "parametros GET /config/params/{}":
-    "Un parámetro del tenant: misma lectura abierta que la lista, tenant-service/config.py.",
   "parametros GET /config/holidays":
     "Festivos del tenant: tenant-service/config.py lectura abierta (los usa el cálculo de plazos); alta/baja sí exigen USUA_PERM_ADMIN.",
   "parametros GET /business-days/calculate":

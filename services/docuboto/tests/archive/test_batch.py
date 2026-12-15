@@ -684,3 +684,25 @@ async def test_process_batch_expedientes_item_failure_marks_failed_outside_tx() 
     assert len(audit_calls) == 1
     payload = json.loads(audit_calls[0][8])
     assert payload["id"] == str(exp_ids[0])
+
+
+@pytest.mark.asyncio
+async def test_create_batch_expedientes_nombre_de_espacios_422(client_with_conn) -> None:
+    """El nombre se recorta antes de contar `min_length` (ADR-056: lo hacía solo el
+    proxy de la pantalla). Sin el recorte, un expediente llamado «   » entraba."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+    resp = await client.post(
+        "/api/v1/batch/expedientes",
+        json={"expedientes": [{"name": "   "}]},
+        headers=TENANT_HEADERS,
+    )
+    assert resp.status_code == 422
+
+
+def test_batch_expediente_create_recorta_nombre_y_descripcion() -> None:
+    from archive.schemas.batch import BatchExpedienteCreate
+
+    exp = BatchExpedienteCreate(name="  Contratos 2026  ", description="  Serie  ")
+    assert exp.name == "Contratos 2026"
+    assert exp.description == "Serie"

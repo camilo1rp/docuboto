@@ -84,7 +84,7 @@ describe("/admin/parametros — tarjeta de la capa de conocimiento", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/admin/parametros/api/asistente");
+    expect(url).toBe("/api/v1/config/asistente");
     expect(init.method).toBe("PUT");
     expect(JSON.parse(init.body)).toEqual({
       habilitado: true,

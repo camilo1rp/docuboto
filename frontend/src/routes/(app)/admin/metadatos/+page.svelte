@@ -163,7 +163,7 @@
 
     actionLoading = true;
     try {
-      const res = await fetch("/admin/metadatos/api/expediente-templates", {
+      const res = await fetch("/api/v1/expediente-metadata/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -221,7 +221,7 @@
 
     actionLoading = true;
     try {
-      const res = await fetch("/admin/metadatos/api/document-templates", {
+      const res = await fetch("/api/v1/metadata/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -295,7 +295,7 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch("/admin/metadatos/api/elements", {
+      const res = await fetch("/api/v1/metadata/elements", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -340,9 +340,15 @@
 
   async function guardarElemento() {
     if (!elEditTarget) return;
+    // La app rechaza una etiqueta vacía (422); antes el proxy la descartaba y
+    // dejaba la anterior sin decirlo.
+    if (!eeEtiqueta.trim()) {
+      notifyError("La etiqueta es obligatoria.");
+      return;
+    }
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/metadatos/api/elements/${elEditTarget.id}`, {
+      const res = await fetch(`/api/v1/metadata/elements/${encodeURIComponent(elEditTarget.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -373,7 +379,9 @@
     const el = event.detail.item;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/metadatos/api/elements/${el.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/v1/metadata/elements/${encodeURIComponent(el.id)}`, {
+        method: "DELETE",
+      });
       if (res.status === 204 || res.ok) {
         elements = elements.filter((e) => e.id !== el.id);
         notifySuccess("Elemento de metadato eliminado.");

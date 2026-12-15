@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(frontend,auth,tenant,document,archive,workflow,notification,infra)`: **ADR-056 (PR 6) — el resto de admin pasa al proxy BFF único; las plantillas se sanean en la app.**
+  *Por qué*: terminar de retirar los proxies por endpoint de `(app)` (ADR-056 §1) y que el último saneador del frontend pase a la app.
+  *Qué cambia*:
+  - **Dieciséis áreas de admin** llaman a `/api/v1/…`; 63 `+server.js` menos: `(app)` ya no tiene ninguno y `bff.test.js` lo vigila. Se retira `todo-proxy-exige-sesion.test.js`.
+  - **Plantillas**: `PlantillaCreate` sanea y recorta, `PlantillaResponse` sanea al leer; fuera `sanitizeHtml.js`.
+  - **Reglas a la app**: recorte antes de contar mínimos en doce áreas; `null` explícito en columnas `NOT NULL` de los `PATCH` es `422`, no `500`; carga masiva con `doc_type` cerrado y sin `dest_dept`; `secret` de webhook en blanco es `null`; booleanos estrictos en el asistente; la reasignación en cascada exige `confirm: "REASIGNAR"`.
+  - **Corregido**: el ámbito de una causal no se podía fijar desde la pantalla; webhooks firmados con clave vacía; ítems de carga masiva inválidos que fallaban después; un `PATCH` de dependencia con `null` daba `500`; la etiqueta en blanco de un metadato se ignoraba; el motivo del asistente (1000 en pantalla, 500 en la app); un `PUT` válido de inteligencia bloqueado.
+  - **Rutas lentas**: reasignación en cascada, exportar, importar y verificar la auditoría esperan 600 s; probar una cuenta de correo, 95 s; en el proxy y en el `edge`.
+  *Impacto*: `POST /workflows/reassign/cascade` sin `confirm` es `422`; `POST /batch/documents` ya no acepta `dest_dept` ni un `doc_type` fuera de `E`/`S`/`I`; una plantilla sin contenido tras sanear es `422`. Sin cambio de esquema.
+
 - `refactor(frontend,archive,tenant,infra)`: **ADR-056 (PR 5) — PINAR, TRD, TVD, eliminación y preservación pasan al proxy BFF único.**
   *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban; aquí viven los actos jurídicos de los instrumentos archivísticos.
   *Qué cambia*:

@@ -22,8 +22,8 @@
  *     servicios: urd_usuaroldep.depe_id es un INTEGER suelto (comentario en
  *     la migración: "código de dependencia (tenant-service)").
  *
- * El access_token NO se expone — las escrituras van a /admin/usuarios/api/*
- * (D-05), que leen locals.accessToken.
+ * El access_token NO se expone: el navegador llama `/api/v1/…` y el proxy único
+ * (ADR-056) le pone el token de la cookie (D-05).
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";

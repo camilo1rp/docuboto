@@ -13,9 +13,9 @@
  * `_FIELDS`/`_OPS` + `app/services/rules_engine.py`) y coerción de sus
  * condiciones crudas del formulario al tipo que espera el backend.
  *
- * Fuente única compartida entre `/admin/flujos/reglas/+page.svelte` (render
- * de las filas de condición) y sus proxies `api/+server.js`/`api/[id]/+server.js`
- * (allowlist server-side: NUNCA se reenvía la fila del cliente tal cual).
+ * Lo usa `/admin/flujos/reglas/+page.svelte` para pintar las filas de
+ * condición y para convertir su valor antes de enviarlo a la app (ADR-056: ya
+ * no hay proxy propio; `field` y `op` los valida `RuleCondition` en la app).
  *
  * El modelo real de una condición es `{field, op, value}` — `field` y `op`
  * son enums cerrados (Literal en el backend); `value` es `Any` en el schema,
@@ -158,14 +158,12 @@ export function coerceConditionValue(op, rawValue, field) {
 }
 
 /**
- * Allowlist + coerción de una lista de condiciones crudas del formulario (o
- * del body de un cliente potencialmente malicioso) a la forma exacta que
- * espera `WorkflowRuleCreate.conditions` — SOLO `{field, op, value}`, y solo
- * si `field`/`op` pertenecen a los enums cerrados del backend. Filas
+ * Coerción de una lista de condiciones crudas del formulario a la forma exacta
+ * que espera `WorkflowRuleCreate.conditions` — SOLO `{field, op, value}`, y
+ * solo si `field`/`op` pertenecen a los enums cerrados del backend. Filas
  * incompletas o con field/op fuera de catálogo se descartan en silencio.
  *
- * IMPORTANTE: esta función es la última barrera server-side (anti
- * mass-assignment), no el lugar donde avisar al usuario — para cuando la
+ * IMPORTANTE: no es el lugar donde avisar al usuario — para cuando la
  * descarta ya es tarde para pedirle que corrija. `saveRule` en
  * `/admin/flujos/reglas/+page.svelte` valida cada fila ANTES de llegar aquí
  * y bloquea el envío si alguna tiene `field`/`op` fuera de catálogo o

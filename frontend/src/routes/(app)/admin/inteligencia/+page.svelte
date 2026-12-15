@@ -158,13 +158,13 @@
       /** @type {{provider: string, transmission_statement?: string}} */
       const payload = { provider: borrador };
       if (borrador === "ppi") payload.transmission_statement = declaracion.trim();
-      const puesto = await pedir("/admin/inteligencia/api", "PUT", payload);
+      const puesto = await pedir("/api/v1/config/intelligence", "PUT", payload);
       if (!puesto.ok) {
         notifyError(textoError(puesto.body, "No se pudo cambiar el proveedor."));
         return;
       }
       if (retirar) {
-        const baja = await pedir("/admin/inteligencia/api/retiro", "POST", null);
+        const baja = await pedir("/api/v1/config/intelligence/withdraw", "POST", null);
         if (!baja.ok) {
           notifyError(
             "El proveedor quedó en el índice local, pero el borrado no fue aceptado. " +
@@ -193,7 +193,7 @@
   async function guardarMeta() {
     saving = true;
     try {
-      const puesto = await pedir("/admin/inteligencia/api", "PUT", { send_metadata: meta });
+      const puesto = await pedir("/api/v1/config/intelligence", "PUT", { send_metadata: meta });
       if (!puesto.ok) {
         notifyError(textoError(puesto.body, "No se pudo cambiar el envío de metadatos."));
         return;
@@ -224,7 +224,7 @@
       /** @type {{level: number, enabled: boolean, statement?: string}} */
       const payload = { level: nivel, enabled };
       if (enabled) payload.statement = (declaraciones[nivel] ?? "").trim();
-      const puesto = await pedir("/admin/inteligencia/api/niveles", "PUT", payload);
+      const puesto = await pedir("/api/v1/config/intelligence/levels", "PUT", payload);
       if (!puesto.ok) {
         notifyError(textoError(puesto.body, "No se pudo cambiar el nivel."));
         return;
@@ -255,7 +255,7 @@
   async function retirar() {
     saving = true;
     try {
-      const baja = await pedir("/admin/inteligencia/api/retiro", "POST", null);
+      const baja = await pedir("/api/v1/config/intelligence/withdraw", "POST", null);
       if (!baja.ok) {
         notifyError(textoError(baja.body, "El proveedor no aceptó el borrado."));
         return;

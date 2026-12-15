@@ -12,9 +12,10 @@
  *
  * La lista blanca es una lista de SEGURIDAD: se prueba que toda ruta no pública
  * exige sesión antes de tocar nada, y que las públicas son EXACTAMENTE las
- * esperadas (una marcada pública por error expone datos sin sesión). Es la misma
- * afirmación que `todo-proxy-exige-sesion.test.js` hace sobre los proxies por
- * endpoint, ahora sobre la tabla.
+ * esperadas (una marcada pública por error expone datos sin sesión). Es la
+ * afirmación que hacía `todo-proxy-exige-sesion.test.js` sobre los proxies por
+ * endpoint, ahora sobre la tabla; aquel guardián se retiró cuando el último
+ * proxy de `(app)` desapareció, y aquí se vigila que no vuelva ninguno.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -67,6 +68,18 @@ function evento(metodo, ruta, o = {}) {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("(app) no tiene proxies propios", () => {
+  it("ningún +server.js bajo (app): todo va por /api/v1 y su lista blanca", () => {
+    // Un proxy por endpoint es una segunda puerta: sus reglas no las ve la app
+    // ni las prueba su suite, y su guard de sesión no lo vigila ya nadie.
+    // `(app)` en un glob es un grupo, no el nombre de la carpeta: se filtra aparte.
+    const proxies = Object.keys(import.meta.glob("../../routes/**/+server.js")).filter((r) =>
+      r.includes("/(app)/"),
+    );
+    expect(proxies).toEqual([]);
+  });
+});
 
 describe("la lista blanca", () => {
   it("las rutas públicas son exactamente las esperadas", () => {

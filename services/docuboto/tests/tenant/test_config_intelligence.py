@@ -423,3 +423,17 @@ async def test_inventario_ilegible_no_dice_cero(ctx) -> None:
     resp = await client.get(f"{URL}/inventory", headers=_HDRS)
     assert resp.status_code == 503
     assert resp.json()["detail"]["error"] == "inventario_no_disponible"
+
+
+def test_la_declaracion_se_recorta_antes_de_contar_los_4000() -> None:
+    """ADR-056: lo hacía solo el proxy de la pantalla. 4000 caracteres con espacios
+    alrededor son una declaración válida, no un 422."""
+    from pydantic import ValidationError
+
+    from tenant.schemas.config import IntelligenceLevelUpdate, IntelligenceUpdate
+
+    texto = "  " + "x" * 4000 + "  "
+    assert IntelligenceUpdate(provider="ppi", transmission_statement=texto).transmission_statement == "x" * 4000
+    assert IntelligenceLevelUpdate(level=2, enabled=True, statement=texto).statement == "x" * 4000
+    with pytest.raises(ValidationError):
+        IntelligenceLevelUpdate(level=1, enabled=True)

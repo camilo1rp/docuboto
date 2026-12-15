@@ -17,9 +17,8 @@
  *      del formulario de creación de borrador.
  *   3. GET /api/v1/tipos-documentales?activo=true — catálogo para el modal de radicar.
  *
- * El `cuerpo` de un borrador llega ya saneado: la app lo sanea al guardarlo
- * (`document.core.rich_html`). El de cada plantilla se SANEA aquí con
- * `attachSafeCuerpo` (D-05, T-12c); la vista usa su `cuerpo_html`.
+ * El `cuerpo` de un borrador y el de cada plantilla llegan ya saneados: la app
+ * los sanea al guardarlos y al leerlos (`document.core.html_sanitizer`).
  *
  * El access_token NO se expone en $page.data — las llamadas cliente van a
  * /api/v1/… por el proxy BFF único (ADR-056, D-05).
@@ -27,7 +26,6 @@
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
 import { API_V1 } from "$lib/utils/config.server.js";
-import { attachSafeCuerpo } from "$lib/server/sanitizeHtml.js";
 import { mensajeError } from "$lib/utils/apiError.js";
 
 /** @param {import('@sveltejs/kit').ServerLoadEvent} event */
@@ -78,10 +76,7 @@ export async function load({ cookies, parent, url, fetch }) {
 
   if (plantillasRes.status === "fulfilled" && plantillasRes.value.ok) {
     const raw = await plantillasRes.value.json().catch(() => []);
-    if (Array.isArray(raw)) {
-      raw.forEach(attachSafeCuerpo);
-      plantillas = raw;
-    }
+    if (Array.isArray(raw)) plantillas = raw;
   }
 
   // Catálogo de dependencias activas: el destino se elige y se envía por CÓDIGO

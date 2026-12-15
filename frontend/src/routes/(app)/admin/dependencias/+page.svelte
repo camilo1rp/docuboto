@@ -59,8 +59,8 @@
     treeLoading = true;
     try {
       const [treeRes, flatRes] = await Promise.all([
-        fetch("/admin/dependencias/api/tree"),
-        fetch("/admin/dependencias/api"),
+        fetch("/api/v1/dependencias/tree"),
+        fetch("/api/v1/dependencias"),
       ]);
       if (treeRes.ok) tree = await treeRes.json();
       else {
@@ -151,7 +151,7 @@
   async function aplicarPatch(id, payload) {
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/dependencias/api/${id}`, {
+      const res = await fetch(`/api/v1/dependencias/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -175,7 +175,7 @@
   async function crearDependencia(payload) {
     actionLoading = true;
     try {
-      const res = await fetch("/admin/dependencias/api", {
+      const res = await fetch("/api/v1/dependencias", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

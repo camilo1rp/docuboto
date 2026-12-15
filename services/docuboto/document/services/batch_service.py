@@ -295,7 +295,7 @@ class BatchService:
                     # sin request, así que se lee del MISMO schema del tenant en
                     # vez de saltar a tenant-service. Una inexistente o inactiva
                     # hace fallar el ítem ANTES de gastar el consecutivo.
-                    dest_dept = doc_data.dest_dept
+                    dest_dept: str | None = None
                     origin_dept: str | None = None
                     if doc_data.dest_dept_code is not None:
                         dest_dept = await self._nombre_dependencia(doc_data.dest_dept_code)

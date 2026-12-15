@@ -15,10 +15,11 @@ llamaba a `POST /api/v1/documents` sin pasar por esa pantalla —la API, el MCP,
 que vive en el cliente no es un control; aquí lo aplica la app a todo alta.
 
 Allowlist estricta sobre el conjunto CERRADO que produce TipTap StarterKit +
-Link, con el mismo criterio que el saneador del frontend (`sanitizeHtml.js`,
-que queda solo para las plantillas mientras pasan a la app). Además de en las
-altas, `DocumentResponse.observations_html` sanea al leer, así que un cuerpo
-escrito por cualquier otra vía tampoco llega a pintarse sin sanear:
+Link. Es el único saneador: el del frontend desapareció cuando las plantillas,
+lo último que saneaba, pasaron a sanearse aquí (ADR-056). Además de en las
+altas, `DocumentResponse.observations_html` y `PlantillaResponse.cuerpo` sanean
+al leer, así que un cuerpo escrito por cualquier otra vía tampoco llega a
+pintarse sin sanear:
 
 - Una etiqueta fuera de la lista se descarta y su texto se conserva, escapado.
 - Ningún atributo sobrevive salvo un `href` validado en `<a>` (http, https,

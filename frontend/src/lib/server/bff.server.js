@@ -107,6 +107,17 @@ export function resolverRuta(metodo, pathname) {
  * - ejecutar un lote de eliminación purga hasta 500 expedientes uno tras otro y
  *   sella sus lápidas antes de responder (`ejecutar_lote_eliminacion`). Cortarlo
  *   a los 30 s daba un 504 a un acto irreversible que la app seguía ejecutando.
+ * - reasignar en cascada mueve TODOS los pasos activos de una dependencia en una
+ *   transacción, con un evento y un asiento de auditoría por radicado, sin tope
+ *   de lote (`WorkflowService.reassign_cascade`).
+ * - exportar arma el ZIP entero en memoria antes de responder; importar lee un
+ *   paquete de hasta 512 MiB (la app se da 300 s) y verifica la fijeza de cada
+ *   fichero antes de responder (`document/routers/export.py`, `import_`).
+ * - verificar la auditoría recalcula la cadena de hash ENTERA del tenant, que
+ *   crece con cada acto (`auth/routers/audit.py::verify_audit_chain`).
+ * - probar una cuenta de correo espera al servidor IMAP (30 s por operación) y
+ *   al refresco OAuth (15 s): sin margen, un servidor lento daba un 504 en vez
+ *   del `ok: false` legible que la app devuelve.
  * El `edge` les da el mismo margen en el host del frontend
  * (`infra/nginx/orpyca.conf.template`); `bff.test.js` lo comprueba.
  * @type {ReadonlyMap<string, number>}
@@ -116,6 +127,11 @@ export const PLAZOS_LARGOS = new Map([
   ["POST /api/v1/preservacion/migrar-formato", 185_000],
   ["GET /api/v1/expedientes/{expediente_id}/export.zip", 600_000],
   ["POST /api/v1/eliminacion/lotes/{lote_id}/ejecutar", 600_000],
+  ["POST /api/v1/workflows/reassign/cascade", 600_000],
+  ["POST /api/v1/export", 600_000],
+  ["POST /api/v1/import", 600_000],
+  ["GET /api/v1/audit/verify", 600_000],
+  ["POST /api/v1/email/cuentas/{cuenta_id}/probar", 95_000],
 ]);
 
 /**

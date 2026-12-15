@@ -13,7 +13,7 @@
   RichEditor.svelte — Editor de texto enriquecido para cuerpos de Salida/borradores (T-12b).
 
   Basado en TipTap (StarterKit v3 + Link), mono-usuario (sin Yjs). Produce HTML que el
-  servidor SANEA antes de persistir (`$lib/server/sanitizeHtml.js`, D-05) — el HTML de
+  servidor SANEA antes de persistir (`document.core.html_sanitizer`) — el HTML de
   este componente NO es de fiar por sí solo.
 
   TipTap es una `optionalDependency`: se carga con import dinámico DENTRO de onMount

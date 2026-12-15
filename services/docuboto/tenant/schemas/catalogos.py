@@ -12,7 +12,7 @@
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Ámbito = a qué acto pertenece una causal. Solo `causales` lo tiene (ver
 # CON_AMBITO en el repositorio); en el resto de catálogos viaja como None.
@@ -26,6 +26,10 @@ Ambito = Literal[
 
 
 class CatalogoItemCreate(BaseModel):
+    # Código y nombre se recortan antes de contar el mínimo: uno hecho de
+    # espacios no identifica nada (antes solo lo hacía el proxy, ADR-056).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     codigo: str = Field(..., min_length=1, max_length=10)
     nombre: str = Field(..., min_length=1, max_length=100)
     activo: bool = True
@@ -33,9 +37,21 @@ class CatalogoItemCreate(BaseModel):
 
 
 class CatalogoItemUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     nombre: str | None = Field(None, min_length=1, max_length=100)
     activo: bool | None = None
     ambito: Ambito | None = None
+
+    @model_validator(mode="after")
+    def _sin_null(self) -> "CatalogoItemUpdate":
+        # Las tres columnas son `NOT NULL`: se pueden omitir en un `PATCH`, pero un
+        # `null` explícito llegaría al `UPDATE` como un 500.
+        nulos = [c for c in ("nombre", "activo", "ambito") if c in self.model_fields_set
+                 and getattr(self, c) is None]
+        if nulos:
+            raise ValueError(f"No admiten null: {', '.join(nulos)}")
+        return self
 
 
 class CatalogoItemResponse(BaseModel):

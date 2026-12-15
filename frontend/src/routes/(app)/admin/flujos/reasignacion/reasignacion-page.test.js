@@ -125,7 +125,7 @@ describe("/admin/flujos/reasignacion — con USUA_PERM_ADMIN", () => {
   it("origen + destino distintos + confirmación exacta: habilita el botón y ejecuta con el payload esperado", async () => {
     const fetchMock = vi.fn(async (input) => {
       const u = String(input);
-      if (u.startsWith("/admin/flujos/reasignacion/api")) {
+      if (u === "/api/v1/workflows/reassign/cascade") {
         return new Response(JSON.stringify({ reassigned: 4 }), { status: 200 });
       }
       throw new Error(`fetch no esperado: ${u}`);
@@ -157,6 +157,27 @@ describe("/admin/flujos/reasignacion — con USUA_PERM_ADMIN", () => {
 
     // A12 — el resultado recibe el foco (no se pierde tras la acción irreversible).
     await waitFor(() => expect(screen.getByText(/se reasignaron 4/i)).toBe(document.activeElement));
+  });
+
+  it("vista previa: pide UNA fila de la bandeja del origen y muestra el total de X-Total-Count", async () => {
+    const fetchMock = vi.fn(async (input) => {
+      const u = String(input);
+      if (u.startsWith("/api/v1/workflows/pending?")) {
+        return new Response("[]", { status: 200, headers: { "X-Total-Count": "37" } });
+      }
+      throw new Error(`fetch no esperado: ${u}`);
+    });
+    globalThis.fetch = fetchMock;
+
+    render(ReasignacionPage, { props: { data: { users: USERS, loadError: null } } });
+    await fireEvent.click(screen.getAllByRole("button", { name: /agregar a ana/i })[0]);
+    await fireEvent.click(screen.getByRole("button", { name: /estimar/i }));
+
+    await waitFor(() => expect(screen.getByText("37")).toBeTruthy());
+    const params = new URL(String(fetchMock.mock.calls[0][0]), "http://x").searchParams;
+    expect(params.get("size")).toBe("1");
+    expect(params.get("assigned_to")).toBe(USERS[0].id);
+    expect(params.has("dept_code")).toBe(false);
   });
 
   it("botón deshabilitado: explica qué requisito falta (sin origen/destino/confirmación)", () => {

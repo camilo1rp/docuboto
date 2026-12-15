@@ -560,3 +560,46 @@ class TestLaTareaDeFondoNoUsaLaConexionDelRequest:
         assert any("la conexión se cerró a media escritura" in e for e in escrituras), (
             "el motivo del fallo tiene que llegar al job, no solo al log"
         )
+
+
+# ---------------------------------------------------------------------------
+# Forma de cada ítem: las reglas que antes solo aplicaba el proxy de la pantalla
+# (ADR-056). Por la API, un ítem con tipo «X» o asunto de espacios entraba al
+# lote y fallaba al procesarse.
+# ---------------------------------------------------------------------------
+
+
+def _item(**extra) -> dict:
+    return {"doc_type": "E", "subject": "Asunto", "doc_class": "Petición", "dest_dept_code": 1, **extra}
+
+
+@pytest.mark.parametrize("cambio", [{"doc_type": "X"}, {"subject": "   "}, {"subject": ""}])
+def test_batch_document_create_rechaza_tipo_desconocido_y_asunto_vacio(cambio) -> None:
+    from pydantic import ValidationError
+
+    from document.schemas.batch import BatchDocumentCreate
+
+    with pytest.raises(ValidationError):
+        BatchDocumentCreate(**_item(**cambio))
+
+
+def test_batch_document_create_recorta_y_no_acepta_el_nombre_de_dependencia() -> None:
+    from document.schemas.batch import BatchDocumentCreate
+
+    doc = BatchDocumentCreate(**_item(subject="  Oficio  ", sender_name="  Ana  ", dest_dept="Jurídica"))
+    assert doc.subject == "Oficio"
+    assert doc.sender_name == "Ana"
+    # ADR-032: la dependencia viaja por código; el nombre libre se ignora.
+    assert not hasattr(doc, "dest_dept")
+
+
+@pytest.mark.asyncio
+async def test_create_batch_documents_tipo_desconocido_422(client_with_conn) -> None:
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True  # con PERM_RADI: lo que corta es el cuerpo
+    resp = await client.post(
+        "/api/v1/batch/documents",
+        json={"documents": [_item(doc_type="X")]},
+        headers=TENANT_HEADERS,
+    )
+    assert resp.status_code == 422

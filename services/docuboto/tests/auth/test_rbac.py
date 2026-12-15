@@ -905,3 +905,102 @@ async def test_list_permissions_includes_root_for_root_caller(client: AsyncClien
     assert resp.status_code == 200
     nombres = [p["nombre"] for p in resp.json()]
     assert "USUA_PERM_ROOT" in nombres
+
+
+# --- reglas que antes solo aplicaba el proxy de admin (ADR-056 PR 6) --------
+
+
+@pytest.mark.asyncio
+async def test_create_user_recorta_nombre_y_correo_y_no_toca_la_contrasena(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_audit(monkeypatch)
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {
+        "id": uuid.uuid4(),
+        "username": "JPEREZ",
+        "email": None,
+        "is_root": False,
+        "is_active": True,
+    }
+    _override_conn(conn)
+
+    resp = await client.post(
+        "/api/v1/auth/users",
+        # `is_active`/`id` no son del esquema: no llegan al INSERT.
+        json={"username": "  jperez ", "email": "   ", "is_active": False, "id": "x"},
+        headers={**TENANT_HEADERS, "X-User-Id": str(_ADMIN_CALLER.user_id)},
+    )
+    assert resp.status_code == 201
+    insert = conn.fetchrow.await_args_list[0].args
+    assert insert[1:] == ("JPEREZ", None, False)
+
+
+@pytest.mark.asyncio
+async def test_create_user_nombre_en_blanco_422(client: AsyncClient) -> None:
+    conn = AsyncMock()
+    _override_conn(conn)
+    resp = await client.post(
+        "/api/v1/auth/users", json={"username": "   "}, headers=TENANT_HEADERS
+    )
+    assert resp.status_code == 422
+    conn.fetchrow.assert_not_awaited()
+
+
+def test_user_create_conserva_los_espacios_de_la_contrasena() -> None:
+    from auth.schemas.rbac import UserCreate
+
+    assert UserCreate(username="a", password="  clave  ").password == "  clave  "
+
+
+@pytest.mark.asyncio
+async def test_create_group_recorta_y_descripcion_en_blanco_es_nula(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_audit(monkeypatch)
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"id": uuid.uuid4(), "name": "ADMINS", "description": None}
+    _override_conn(conn)
+
+    resp = await client.post(
+        "/api/v1/auth/groups",
+        json={"name": "  ADMINS ", "description": "   "},
+        headers={**TENANT_HEADERS, "X-User-Id": str(_ADMIN_CALLER.user_id)},
+    )
+    assert resp.status_code == 201
+    assert conn.fetchrow.await_args_list[0].args[1:] == ("ADMINS", None)
+
+
+@pytest.mark.asyncio
+async def test_create_group_nombre_en_blanco_422(client: AsyncClient) -> None:
+    conn = AsyncMock()
+    _override_conn(conn)
+    resp = await client.post(
+        "/api/v1/auth/groups", json={"name": "   "}, headers=TENANT_HEADERS
+    )
+    assert resp.status_code == 422
+    conn.fetchrow.assert_not_awaited()
+
+
+def test_group_update_recorta_y_descripcion_en_blanco_es_nula() -> None:
+    from auth.schemas.rbac import GroupUpdate
+
+    p = GroupUpdate(name=" G ", description="  ")
+    assert (p.name, p.description) == ("G", None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("crud", [None, "", 6, -1, 2.5])
+async def test_set_group_permission_crud_invalido_422(
+    client: AsyncClient, crud: object
+) -> None:
+    conn = AsyncMock()
+    _override_conn(conn)
+    resp = await client.put(
+        f"/api/v1/auth/groups/{uuid.uuid4()}/permissions/{uuid.uuid4()}",
+        json={"crud": crud},
+        headers=TENANT_HEADERS,
+    )
+    assert resp.status_code == 422
+    conn.execute.assert_not_awaited()
+    conn.fetchrow.assert_not_awaited()

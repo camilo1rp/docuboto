@@ -120,7 +120,7 @@ describe("/admin/interoperabilidad — carga masiva de documentos: el panel de p
   it("tras crear el lote, el panel de progreso muestra el estado devuelto por el sondeo", async () => {
     globalThis.fetch = vi.fn(async (url) => {
       const href = String(url);
-      if (href.includes("/lotes/documentos/")) {
+      if (href.endsWith(`/api/v1/batch/documents/${JOB_ID}/status`)) {
         return new Response(
           JSON.stringify({
             status: "processing",
@@ -132,7 +132,7 @@ describe("/admin/interoperabilidad — carga masiva de documentos: el panel de p
           { status: 200 },
         );
       }
-      if (href.endsWith("/lotes/documentos")) {
+      if (href.endsWith("/api/v1/batch/documents")) {
         return new Response(
           JSON.stringify({ job_id: JOB_ID, job_type: "documents", status: "pending" }),
           {
@@ -198,13 +198,13 @@ describe("/admin/interoperabilidad — lote con errores: procesar los faltantes"
     globalThis.fetch = vi.fn(async (url, init) => {
       const href = String(url);
       llamadas.push({ href, method: init?.method ?? "GET" });
-      if (href.endsWith("/reprocesar")) {
+      if (href.endsWith(`/api/v1/batch/documents/${JOB_ID}/reprocesar`)) {
         return new Response(
           JSON.stringify({ job_id: JOB_ID, status: "pending", items_a_procesar: 2 }),
           { status: 202 },
         );
       }
-      if (href.includes("/lotes/documentos/")) {
+      if (href.endsWith("/status")) {
         return new Response(JSON.stringify(estado), { status: 200 });
       }
       return new Response(JSON.stringify({ job_id: JOB_ID }), { status: 202 });
@@ -246,9 +246,7 @@ describe("/admin/interoperabilidad — lote con errores: procesar los faltantes"
     // Tras el 202 se reinicia el sondeo: hay una consulta de estado posterior.
     const iPost = llamadas.findIndex((c) => c.href.endsWith("/reprocesar"));
     await waitFor(() =>
-      expect(llamadas.slice(iPost + 1).some((c) => c.href.includes("/lotes/documentos/"))).toBe(
-        true,
-      ),
+      expect(llamadas.slice(iPost + 1).some((c) => c.href.endsWith("/status"))).toBe(true),
     );
   });
 
@@ -264,5 +262,68 @@ describe("/admin/interoperabilidad — lote con errores: procesar los faltantes"
     await crearLote(conErrores({ reprocesable: false }));
     await waitFor(() => expect(screen.getByText(/El lote terminó con errores/i)).toBeTruthy());
     expect(screen.queryByRole("button", { name: /Procesar los faltantes/i })).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Exportar por el proxy BFF (ADR-056): la página lee los contadores con los
+// nombres de la app (`X-Export-*`, el proxy propio los renombraba) y el nombre
+// del ZIP de su `Content-Disposition`.
+// ---------------------------------------------------------------------------
+describe("/admin/interoperabilidad — exportar", () => {
+  beforeEach(() => {
+    clearSession();
+    initSession(sessionWith({ permissions: ["USUA_PERM_EXPEDIENTE"] }));
+    URL.createObjectURL = vi.fn(() => "blob:zip");
+    URL.revokeObjectURL = vi.fn();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("pide POST /api/v1/export con el filtro y muestra los contadores de la app", async () => {
+    const llamadas = [];
+    globalThis.fetch = vi.fn(async (url, init) => {
+      llamadas.push({ href: String(url), init });
+      return new Response(new Blob(["PK"]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/zip",
+          "Content-Disposition": 'attachment; filename="orpyca-export-1.zip"',
+          "X-Export-Count": "7",
+          "X-Export-Excluded": "2",
+        },
+      });
+    });
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    render(InteroperabilidadPage);
+    await fireEvent.input(screen.getByLabelText(/^Comentario/i), {
+      target: { value: "  Traslado  " },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /Exportar y descargar ZIP/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/7 radicado\(s\) exportado\(s\), 2/i)).toBeTruthy(),
+    );
+    expect(llamadas[0].href).toBe("/api/v1/export");
+    expect(llamadas[0].init.method).toBe("POST");
+    expect(JSON.parse(llamadas[0].init.body)).toEqual({ comentario: "Traslado" });
+    expect(clic).toHaveBeenCalled();
+  });
+
+  it("un error de la app se muestra con su mensaje", async () => {
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: "export_demasiado_grande",
+            detail: "Los anexos exceden el tope de bytes; acote con year/doc_type.",
+            status: 422,
+          }),
+          { status: 422 },
+        ),
+    );
+    render(InteroperabilidadPage);
+    await fireEvent.click(screen.getByRole("button", { name: /Exportar y descargar ZIP/i }));
+    await waitFor(() => expect(screen.getByText(/exceden el tope de bytes/i)).toBeTruthy());
   });
 });

@@ -95,6 +95,6 @@ export async function load({ cookies, parent, fetch }) {
     dependencias,
     loadError,
     // token y tenant NO se exponen: la ejecución del cliente usa
-    // /admin/flujos/reasignacion/api* (D-05).
+    // el proxy único `/api/v1/workflows/...` (ADR-056).
   };
 }

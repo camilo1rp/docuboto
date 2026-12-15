@@ -61,11 +61,11 @@ function backend({ cola = [provisional()], total, conciliar = respuesta(200, { o
   const llamadas = [];
   const f = vi.fn(async (url, init) => {
     llamadas.push([String(url), init]);
-    if (String(url).includes("accion=por_conciliar")) {
+    if (String(url).includes("/terceros/por-conciliar")) {
       return respuesta(200, cola, total ?? cola.length);
     }
-    if (String(url).includes("accion=conciliar")) return conciliar;
-    if (String(url).includes("accion=buscar")) {
+    if (String(url).endsWith("/conciliar")) return conciliar;
+    if (String(url).startsWith("/api/v1/terceros?")) {
       return respuesta(200, [
         {
           id: DESTINO,
@@ -101,7 +101,7 @@ describe("Fichas por conciliar — gate", () => {
     render(Pagina, { data: datos });
     expect(await screen.findByRole("heading", { name: /Fichas por conciliar/ })).toBeTruthy();
     expect(await screen.findByText("Ana Ruiz")).toBeTruthy();
-    expect(f.mock.calls[0][0]).toBe("/admin/terceros/api?accion=por_conciliar&page=1&size=20");
+    expect(f.mock.calls[0][0]).toBe("/api/v1/terceros/por-conciliar?page=1&size=20");
   });
 
   it.each([[1], [2], [undefined]])(
@@ -112,7 +112,7 @@ describe("Fichas por conciliar — gate", () => {
       render(Pagina, { data: datos });
       await Promise.resolve();
       expect(screen.queryByRole("heading", { name: /Fichas por conciliar/ })).toBeNull();
-      expect(f.mock.calls.some(([u]) => String(u).includes("por_conciliar"))).toBe(false);
+      expect(f.mock.calls.some(([u]) => String(u).includes("por-conciliar"))).toBe(false);
     },
   );
 });
@@ -176,7 +176,7 @@ describe("Fichas por conciliar — acciones", () => {
   }
 
   function cuerpoConciliar(llamadas) {
-    const l = llamadas.find(([u]) => u.includes("accion=conciliar"));
+    const l = llamadas.find(([u]) => u.endsWith("/conciliar"));
     return l ? JSON.parse(l[1].body) : null;
   }
 
@@ -240,8 +240,8 @@ describe("Fichas por conciliar — acciones", () => {
       medio_verificacion: "presencial_documento",
       motivo: null,
     });
-    const llamada = llamadas.find(([u]) => u.includes("accion=conciliar"));
-    expect(llamada[0]).toBe(`/admin/terceros/api?accion=conciliar&id=${ID}`);
+    const llamada = llamadas.find(([u]) => u.endsWith("/conciliar"));
+    expect(llamada[0]).toBe(`/api/v1/terceros/${ID}/conciliar`);
   });
 
   it("con medio «Otro» el motivo es obligatorio (≥ 10) y aparece el aviso de auditoría", async () => {
@@ -347,11 +347,11 @@ describe("Fichas por conciliar — acciones", () => {
   it("tras conciliar recarga la cola", async () => {
     const { f } = backend({ cola: [provisional({ candidata: null })] });
     const dialogo = await abrir(/Confirmar como ficha nueva/);
-    const antes = f.mock.calls.filter(([u]) => String(u).includes("por_conciliar")).length;
+    const antes = f.mock.calls.filter(([u]) => String(u).includes("por-conciliar")).length;
     await elegirMedio(dialogo);
     await fireEvent.click(botonFinal(dialogo, /Confirmar como ficha nueva/));
     await waitFor(() =>
-      expect(f.mock.calls.filter(([u]) => String(u).includes("por_conciliar")).length).toBe(
+      expect(f.mock.calls.filter(([u]) => String(u).includes("por-conciliar")).length).toBe(
         antes + 1,
       ),
     );
@@ -397,5 +397,33 @@ describe("Fichas por conciliar — acciones", () => {
     await within(dialogo).findByRole("alert");
     expect(within(dialogo).queryByTestId("destino-elegido")).toBeNull();
     expect(botonFinal(dialogo, /Vincular a la ficha existente/)).toBeDisabled();
+  });
+});
+
+describe("Fusión de duplicados", () => {
+  it("consolida por el proxy único: superviviente en la ruta, absorbida en el cuerpo y nada más", async () => {
+    initSession(sesion());
+    const { llamadas } = backend();
+    const vive = { id: ID, nombre: "Ana Ruiz" };
+    const muere = { id: DESTINO, nombre: "Ana Ruíz" };
+    render(Pagina, {
+      props: {
+        data: {
+          ...datos,
+          duplicados: [{ eje: "documento", clave: "1020", fichas: [vive, muere] }],
+        },
+      },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /Consolidar en la primera/ }));
+    const dialogo = await screen.findByRole("dialog");
+    await fireEvent.input(within(dialogo).getByLabelText(/Escribe «fusionar»/), {
+      target: { value: "fusionar" },
+    });
+    await fireEvent.click(within(dialogo).getByRole("button", { name: "Consolidar" }));
+    await waitFor(() => expect(llamadas.some(([u]) => u.endsWith("/fusionar"))).toBe(true));
+    const [url, init] = llamadas.find(([u]) => u.endsWith("/fusionar"));
+    expect(url).toBe(`/api/v1/terceros/${ID}/fusionar`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ absorbe_id: DESTINO });
   });
 });
