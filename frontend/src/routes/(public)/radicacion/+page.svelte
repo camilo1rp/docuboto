@@ -209,16 +209,12 @@
   /** 409 politica_desactualizada: traer la versión vigente y pedir aceptar de nuevo. */
   async function recargarPolitica() {
     aceptaTratamiento = false;
-    try {
-      const vigente = await cargarPolitica(
-        fetch,
-        `/api/v1/public/${encodeURIComponent(data.tenantPortal)}/ventanilla/politica`,
-      );
-      // Si no se pudo leer, se conserva la versión mostrada: el servidor la volverá a verificar.
-      if (vigente.verificable) politica = vigente;
-    } catch {
-      /* se conserva la versión mostrada; el servidor volverá a verificarla */
-    }
+    const vigente = await cargarPolitica(
+      fetch,
+      `/api/v1/public/${encodeURIComponent(data.tenantPortal)}/ventanilla/politica`,
+    );
+    // Si no se pudo leer, se conserva la versión mostrada: el servidor la volverá a verificar.
+    if (vigente.verificable) politica = vigente;
   }
 
   async function radicar() {

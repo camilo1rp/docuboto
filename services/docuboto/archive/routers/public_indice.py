@@ -87,8 +87,7 @@ async def indice_csv(
         content=buf.getvalue(),
         media_type="text/csv",
         # `no-store`: es la foto del índice en este momento y una copia cacheada
-        # seguiría publicando una clasificación ya levantada. Antes solo la ponía el
-        # proxy de `/indice-clasificados/csv` (ADR-056).
+        # seguiría publicando una clasificación ya levantada.
         headers={
             "Content-Disposition": "attachment; filename=indice-clasificados.csv",
             "Cache-Control": "no-store",

@@ -160,8 +160,7 @@ async def verify_radicado(
 ) -> PublicVerifyResponse:
     # El código lo genera el sistema: 32 hexadecimales en minúscula (la columna
     # nace de `gen_random_uuid()` sin guiones). Cualquier otra forma es un error de
-    # tecleo y se dice así, con un 400 que no consulta nada; antes solo lo decía el
-    # proxy de `/consulta` (ADR-056). Las mayúsculas se aceptan: es el mismo código.
+    # tecleo: 400, sin buscar el radicado. Las mayúsculas se aceptan: es el mismo código.
     if not CODIGO_VERIFICACION_RE.fullmatch(code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

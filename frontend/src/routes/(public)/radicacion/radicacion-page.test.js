@@ -89,7 +89,6 @@ describe("/radicacion — ventanilla en línea", () => {
     await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
 
     const [url, init] = f.mock.calls[0];
-    // Por el proxy único (ADR-056), a la ruta pública de la entidad del portal.
     expect(url).toBe("/api/v1/public/demo/ventanilla");
     expect(init.headers["Idempotency-Key"]).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
     const enviado = JSON.parse(init.body.get("datos"));

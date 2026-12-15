@@ -116,8 +116,7 @@ async def test_verify_not_found(client_with_conn) -> None:
     ["inexistente", "a" * 31, "a" * 33, "g" * 32, "bde8e66d-bee9-49b8-87f9-04033bb1fc4c"],
 )
 async def test_verify_codigo_mal_formado_es_400_sin_consultar(client_with_conn, codigo) -> None:
-    """La forma del código se comprueba en la app, no solo en el proxy de `/consulta`
-    (ADR-056): llamando a la API, un código mal tecleado no llega a la base."""
+    """Un código mal tecleado es 400 y no llega a la base."""
     client, mock_conn = client_with_conn
 
     resp = await client.get(f"/api/v1/public/demo/verify/{codigo}")
