@@ -1,6 +1,6 @@
 # ADR-056: Un proxy BFF, no doscientos setenta y seis
 
-**Estado**: **En implementación**. PR 1 (2026-12-14): el proxy único, la lista blanca generada desde el OpenAPI y sus guardianes; las pantallas del archivo sellado son las primeras en usarlo. PR 2 (2026-12-14): perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda (33 proxies menos). PR 3 (2026-12-14): transferencias, firmas, archivo físico, borradores y radicación (59 menos). PR 4 (2026-12-14): bandeja y expedientes (53 menos). PR 5 (2026-12-15): los instrumentos archivísticos de admin —PINAR, TRD, TVD, eliminación y preservación— (55 menos); queda el resto de admin. Las demás áreas pasan en los PR siguientes. Ver «Implementación» al final.
+**Estado**: **En implementación**. PR 1 (2026-12-14): el proxy único, la lista blanca generada desde el OpenAPI y sus guardianes; las pantallas del archivo sellado son las primeras en usarlo. PR 2 (2026-12-14): perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda (33 proxies menos). PR 3 (2026-12-14): transferencias, firmas, archivo físico, borradores y radicación (59 menos). PR 4 (2026-12-14): bandeja y expedientes (53 menos). PR 5 (2026-12-15): los instrumentos archivísticos de admin —PINAR, TRD, TVD, eliminación y preservación— (55 menos). PR 6 (2026-12-15): el resto de admin (63 menos): `(app)` ya no tiene ningún proxy propio y `sanitizeHtml.js` desaparece. Queda un PR de cierre para las cinco rutas de las páginas públicas. Ver «Implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-011](ADR-011-frontend-sveltekit-monorepo.md) (SvelteKit SSR; **se conserva**), [ADR-020](ADR-020-sistema-diseno-orpyca-asistente.md) (sistema de diseño), [ADR-047](ADR-047-un-proceso-y-cuatro-contenedores.md), [ADR-048](ADR-048-identidad-emitida-por-docuboto.md), [ADR-051](ADR-051-ppi-reducido-vive-en-la-app.md), [ADR-055](ADR-055-publicacion-publica-de-instrumentos.md)
@@ -136,3 +136,26 @@ Se **ocultan**, no se dejan apuntando a un 404. «Buscar» y «antecedentes» po
 - **Defectos que el cambio destapó y quedan corregidos:** guardar la priorización del PINAR y la articulación de un proyecto con sus aspectos fallaba siempre con `422` (el proxy mandaba un objeto donde la app pide una lista). Arreglado eso, el diálogo de articulación habría borrado los vínculos existentes al guardar, porque la respuesta del proyecto no los traía: ahora trae `aspecto_ids`. El plan de preservación ya no guarda en silencio los valores por defecto cuando el número de copias o la periodicidad quedan en blanco: la página lo dice.
 - **Ruta lenta:** ejecutar un lote de eliminación (hasta 500 expedientes purgados y sus lápidas selladas antes de responder) espera 600 s en el proxy y en el `edge`. Con 30 s el usuario veía un `504` en un acto irreversible que la app seguía ejecutando.
 - **El guardián del contrato de admin lee también las páginas.** `admin-gate-contrato.test.js` solo leía loaders y `+server.js`: con cada lote migrado perdía de vista las llamadas que pasaron al navegador. Ahora lee las páginas, los módulos y `lib/components/features/<área>`, sin los comentarios, y entiende el método de un ayudante (`enviar(url, …)`) o pasado como argumento.
+
+### PR 6 — el resto de admin
+
+- **Pasan al proxy único** grupos, usuarios, dependencias, claves de firma, auditoría, interoperabilidad, correo, notificaciones, inteligencia, colas, parámetros, metadatos, flujos (reglas y reasignación), catálogos, terceros y plantillas: 63 `+server.js` fuera. En `(app)` no queda ninguno, y `bff.test.js` falla si vuelve a aparecer uno. Se retira `todo-proxy-exige-sesion.test.js`: su censo quedó vacío, y la misma afirmación (toda ruta no pública exige sesión) la hace `bff.test.js` sobre la tabla.
+- **Las plantillas se sanean en la app.** `PlantillaCreate` sanea el cuerpo con `document.core.html_sanitizer` (el mismo de borradores y documentos) y rechaza el que se queda sin contenido; `PlantillaResponse` sanea también al leer. Con eso se borra `sanitizeHtml.js`, el último saneador del frontend, y su `attachSafeCuerpo`: la vista usa `cuerpo` tal como llega. De paso desaparece su defecto conocido: re-escapaba el `&amp;` del `href` de un enlace en cada guardado.
+- **Reglas que solo vivían en un proxy, a la app** (cada una con su prueba):
+  - recortar antes de contar mínimos (`str_strip_whitespace`): grupos, usuarios (no la contraseña), dependencias y sus mapeos de nombre, festivos, metadatos, reglas de flujo, catálogos, ítems de carga masiva de documentos y expedientes, comentario de exportación, webhooks e inteligencia;
+  - los `PATCH` de dependencias, catálogos, elementos de metadatos y reglas rechazan un `null` explícito en columnas `NOT NULL` (`422` en vez del `500` del `UPDATE`);
+  - el `doc_type` de un ítem de carga masiva es la lista cerrada `E`/`S`/`I` y su asunto no queda vacío; el campo libre `dest_dept` se retira (ADR-032);
+  - un `secret` de webhook en blanco es «sin secreto»;
+  - los booleanos del asistente son estrictos;
+  - la reasignación en cascada exige `confirm: "REASIGNAR"`.
+- **Frases de confirmación.** La de la reasignación en cascada pasa a la app porque es un acto masivo e irreversible sobre una dependencia entera. La de revocar la clave de firma de otro usuario («REVOCAR») se queda en la pantalla, como «REENROLAR» en el perfil (PR 2): `signingKeyConfirm.js` las define como barreras de la pantalla, y el control real es el permiso administrativo.
+- **Defectos que el cambio destapó y quedan corregidos:**
+  - el proxy de catálogos descartaba `ambito`: el ámbito de una causal no se podía fijar ni cambiar desde la pantalla;
+  - un `secret: ""` llamando a la API se cifraba, y cada entrega se firmaba con una clave vacía;
+  - un ítem de carga masiva con un tipo inventado o un asunto de espacios entraba al lote y fallaba al procesarse;
+  - el `PATCH` de una dependencia con `{"sigla": null}` daba `500`;
+  - editar un elemento de metadatos con la etiqueta en blanco se ignoraba en silencio;
+  - el motivo del asistente admitía 1000 caracteres en la pantalla y 500 en la app;
+  - el proxy de inteligencia bloqueaba con `400` un `PUT` válido que solo volvía a declarar la transmisión.
+- **Rutas lentas:** la reasignación en cascada, exportar, importar y verificar la cadena de auditoría esperan 600 s; probar una cuenta de correo, 95 s. Las cinco están en `PLAZOS_LARGOS` y en el `location` largo del `edge`.
+- **Pendiente para el PR de cierre.** Las cinco rutas de las páginas públicas (`consulta`, `indice-clasificados/csv` y las tres de `radicacion`), el límite de tasa del `edge` para pqrs y ventanilla públicas en el host del frontend, y el estado de este ADR.
