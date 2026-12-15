@@ -33,6 +33,7 @@ import asyncpg
 from orpycamcp_common import audit
 
 from tenant.repositories.pinar_repository import PinarRepository
+from tenant.schemas.pinar import FECHAS_INVERTIDAS, MSG_FECHAS_INVERTIDAS, fechas_en_orden
 
 # El contenido se CONGELA al aprobar (acto administrativo): tras 'aprobado' no se
 # edita la estructura, solo su seguimiento. Preserva la correspondencia acto↔contenido
@@ -54,6 +55,24 @@ class PinarConflict(Exception):
         self.error = error
         self.detail = detail
         super().__init__(detail)
+
+
+class PinarInvalid(Exception):
+    """Un cuerpo válido por sí solo que, sumado a lo guardado, rompe una regla (422)."""
+
+    def __init__(self, error: str, detail: str) -> None:
+        self.error = error
+        self.detail = detail
+        super().__init__(detail)
+
+
+def _assert_fechas_en_orden(
+    guardado: asyncpg.Record, fields: dict[str, Any], inicio: str, fin: str
+) -> None:
+    """Un PATCH con una sola de las dos fechas se compara con la otra, la guardada:
+    el schema solo ve el cuerpo, y sin esto el CHECK de la tabla salía como un 500."""
+    if not fechas_en_orden(fields.get(inicio, guardado[inicio]), fields.get(fin, guardado[fin])):
+        raise PinarInvalid(FECHAS_INVERTIDAS, MSG_FECHAS_INVERTIDAS)
 
 
 class PinarService:
@@ -141,6 +160,7 @@ class PinarService:
                 "plan_no_borrador",
                 "La visión/vigencia solo se edita en estado 'borrador'.",
             )
+        _assert_fechas_en_orden(plan, fields, "vigencia_desde", "vigencia_hasta")
         async with self._conn.transaction():
             updated = await self._repo.update_plan_fields(plan_id, fields)
             await self._audit_log(
@@ -438,6 +458,7 @@ class PinarService:
     ) -> asyncpg.Record:
         proyecto, plan = await self._proyecto_plan(proyecto_id)
         self._assert_editable(plan)
+        _assert_fechas_en_orden(proyecto, fields, "fecha_inicio", "fecha_fin")
         async with self._conn.transaction():
             row = await self._repo.update_proyecto(proyecto_id, fields)
             await self._domain(

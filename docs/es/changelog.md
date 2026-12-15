@@ -223,6 +223,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Fixed
 
+- `fix(archive,tenant,document,frontend,infra)!`: **Limpieza tras ADR-056: lo que quedó anotado durante la migración al proxy único.**
+  *Por qué*: siete arreglos y restos pequeños que los PR de ADR-056 dejaron fuera a propósito para no mezclar alcance.
+  *Qué cambia*:
+  - **TRD/TVD: la descripción se puede borrar.** El formulario mandaba `description: null` al vaciarla, pero el `UPDATE` dinámico ignoraba los `None` y la descripción vieja se quedaba. `PATCH /trd/{id}` y `PATCH /tvd/{id}` distinguen «no enviada» de «enviada vacía» (`model_fields_set`): `null` o un texto en blanco ponen la columna a `NULL`, el asiento guarda el antes, y fuera de `borrador` es `409 trd_version_inmutable` como cualquier cambio de contenido.
+  - **PINAR: fechas en orden.** `vigencia_hasta` antes de `vigencia_desde` en el plan es `422` en el esquema (antes, el `CHECK` `pinar_plan_check` salía como `500`). Un `PATCH` del plan o de un proyecto con una sola fecha se compara con la guardada: `422 fechas_invertidas`.
+  - **Desclasificación: `confirmado: true` en la app.** `POST /desclasificaciones/{id}/aprobar` exige `{confirmado: true}` (booleano estricto); antes solo lo exigía el proxy del frontend, retirado en ADR-056 PR 2, y un cliente del API aprobaba sin cuerpo. La pantalla lo manda tras su confirmación escalonada.
+  - **Fuera las ramas de `canal_no_disponible`.** Desde ADR-047 no hay entidad suspendida y las rutas públicas de la ventanilla no responden ese código: fuera `canalSuspendido` de `politicaVentanilla.js`, de la carga y la página de `/radicacion` y sus pruebas, y los docstrings de `document/routers/public.py` que aún lo describían.
+  - **`POST /public/{tenant}/pqrs` fuera del proxy del frontend.** Ninguna pantalla la llama; sigue en la app porque es API pública documentada. `rutas_bff.py` la excluye, y el `location` de altas anónimas del host del frontend en `edge` queda solo para la ventanilla.
+  - **Fuera `ProposalCard.svelte` y `marked`.** La tarjeta mostraba las propuestas firmadas del gate de escritura que retiró ADR-051; nadie la importaba, ni a `marked`.
+  - **`frontend/README.md` al día**: un proceso y cuatro contenedores (ADR-047), identidad de la app (ADR-048), el proxy único y cómo se genera su lista blanca (ADR-056).
+  *Impacto*: `!` porque `POST /desclasificaciones/{id}/aprobar` sin `{confirmado: true}` es `422` y `POST /public/{tenant}/pqrs` ya no responde en el host del frontend (sí en el del API). Sin cambio de esquema.
+
 - `fix(ci,shared,knowledge,document,archive,storage,auth,signature,workflow,mcp,frontend)`: **La CI de GitHub Actions en verde sobre `main`.**
   *Por qué*: la primera corrida de `ci.yml` en `main` salió roja, casi toda por deuda que la CI de GitLab nunca vio: lint (ruff y mypy) en ocho servicios, guardianes de `shared/` rotos y pruebas unitarias que no se habían corrido desde que el llamante sale del JWT (9c4e2613).
   *Qué cambia*:

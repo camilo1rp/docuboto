@@ -264,7 +264,6 @@ export const RUTAS = Object.freeze([
   { metodo: "GET", ruta: "/api/v1/public/archive/indice-clasificados/{tenant}", publica: true },
   { metodo: "GET", ruta: "/api/v1/public/archive/indice-clasificados/{tenant}.csv", publica: true },
   { metodo: "GET", ruta: "/api/v1/public/signature/{tenant}/{firma_id}", publica: true },
-  { metodo: "POST", ruta: "/api/v1/public/{tenant}/pqrs", publica: true },
   { metodo: "POST", ruta: "/api/v1/public/{tenant}/ventanilla", publica: true },
   { metodo: "GET", ruta: "/api/v1/public/{tenant}/ventanilla/estado", publica: true },
   { metodo: "GET", ruta: "/api/v1/public/{tenant}/ventanilla/politica", publica: true },

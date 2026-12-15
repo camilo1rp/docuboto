@@ -38,7 +38,7 @@ def get_tenant_client() -> ModuleType:
 
 def _no_encontrado() -> HTTPException:
     """404 NEUTRO de las rutas públicas: el mismo cuerpo exacto para una entidad
-    inexistente, suspendida o aún sin aprovisionar (no es un oráculo de existencia)."""
+    inexistente, dada de baja o aún sin aprovisionar (no es un oráculo de existencia)."""
     return HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
         detail={"error": "not_found", "detail": "No encontrado", "status": 404},

@@ -106,6 +106,19 @@ _ACTA_ELIMINACION_RETENCION_ANIOS = 100
 _SERVICE = "archive-service"
 
 
+def _campos_enviados(
+    payload: TrdSerieUpdate | TvdAgrupacionUpdate, fields: tuple[str, ...]
+) -> dict[str, Any]:
+    """Los campos sustantivos que trae el PATCH. `None` es «no enviado», salvo en
+    `description`: es la única que se puede vaciar, y un `null` explícito la borra."""
+    return {
+        field: getattr(payload, field)
+        for field in fields
+        if getattr(payload, field) is not None
+        or (field == "description" and field in payload.model_fields_set)
+    }
+
+
 class SoporteCitadoNoAvaladoError(Exception):
     """Un expediente del lote tiene una constancia de firma inobtenible vigente que cita uno de sus
     anexos y el lote no trae la baja de soporte avalada (C14, ADR-043). El expediente no se toca."""
@@ -3188,9 +3201,8 @@ class ArchiveService:
         # La dependencia productora es contenido de la versión: como el resto de lo
         # sustantivo, solo se edita en sitio en `borrador`.
         cambia_productoras = payload.dependencias_productoras is not None
-        has_substantive_change = cambia_productoras or any(
-            getattr(payload, field) is not None for field in self._TRD_SUBSTANTIVE_FIELDS
-        )
+        enviados = _campos_enviados(payload, self._TRD_SUBSTANTIVE_FIELDS)
+        has_substantive_change = cambia_productoras or bool(enviados)
         if existing.estado != "borrador" and has_substantive_change:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -3236,6 +3248,7 @@ class ArchiveService:
                     archivo_gestion_years=payload.archivo_gestion_years,
                     archivo_central_years=payload.archivo_central_years,
                     disposition=payload.disposition,
+                    clear_description="description" in enviados and payload.description is None,
                 )
             except asyncpg.CheckViolationError as exc:
                 if "trd_series_retencion_minima_check" in str(exc):
@@ -3252,10 +3265,7 @@ class ArchiveService:
             # campo enviado con el mismo valor que ya tenía no es un cambio
             # auditable.
             changes: dict[str, dict[str, Any]] = {}
-            for field in self._TRD_SUBSTANTIVE_FIELDS:
-                sent = getattr(payload, field)
-                if sent is None:
-                    continue
+            for field, sent in enviados.items():
                 before = getattr(existing, field)
                 if sent != before:
                     changes[field] = {"before": before, "after": sent}
@@ -4210,10 +4220,8 @@ class ArchiveService:
             "fecha_extrema_final",
             "justificacion_valoracion",
         )
-        has_substantive_change = any(
-            getattr(payload, field) is not None for field in substantive_fields
-        )
-        if existing.estado != "borrador" and has_substantive_change:
+        enviados = _campos_enviados(payload, substantive_fields)
+        if existing.estado != "borrador" and enviados:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={
@@ -4239,12 +4247,10 @@ class ArchiveService:
                 fecha_extrema_inicial=payload.fecha_extrema_inicial,
                 fecha_extrema_final=payload.fecha_extrema_final,
                 justificacion_valoracion=payload.justificacion_valoracion,
+                clear_description="description" in enviados and payload.description is None,
             )
             changes: dict[str, dict[str, Any]] = {}
-            for field in substantive_fields:
-                sent = getattr(payload, field)
-                if sent is None:
-                    continue
+            for field, sent in enviados.items():
                 before = getattr(existing, field)
                 if sent != before:
                     changes[field] = {

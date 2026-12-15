@@ -32,6 +32,7 @@ from document.core.causales_reserva import CAUSALES, NIVEL_DOBLE_FIRMA, PLAZO_MA
 from document.schemas.desclasificacion import (
     CausalesReservaResponse,
     CausalReserva,
+    DesclasificacionAprobacion,
     DesclasificacionAprobada,
     DesclasificacionPendiente,
     DesclasificacionRechazo,
@@ -134,12 +135,14 @@ async def cola_desclasificaciones(
 )
 async def aprobar_desclasificacion(
     solicitud_id: uuid.UUID,
+    payload: DesclasificacionAprobacion,
     request: Request,
     conn: asyncpg.Connection = Depends(get_tenant_conn),
 ) -> DesclasificacionAprobada:
     """200 = el nivel ya bajó (misma transacción: nivel, 2 asientos y evento
-    `reclassified`). 404 neutro si no la alcanza; 409: `separacion_de_funciones`,
-    `solicitud_caducada`, `solicitud_ya_resuelta`, `nivel_cambio`."""
+    `reclassified`). 422 sin `confirmado: true`. 404 neutro si no la alcanza; 409:
+    `separacion_de_funciones`, `solicitud_caducada`, `solicitud_ya_resuelta`,
+    `nivel_cambio`."""
     return await _servicio(request, conn).aprobar(solicitud_id, _actor(request))
 
 

@@ -28,6 +28,7 @@ def test_las_rutas_que_entregan_tokens_no_pasan_por_el_bff() -> None:
             "/api/v1/public/postal/callback/{tenant_slug}": {"post": {}},
             "/api/v1/public/oai/{tenant}": {"get": {}},
             "/api/v1/public/{tenant}/ventanilla": {"post": {}},
+            "/api/v1/public/{tenant}/pqrs": {"post": {}},
             "/ppi/v1/{slug}/content": {"post": {}},
         }
     }

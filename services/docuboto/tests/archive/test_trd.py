@@ -513,3 +513,83 @@ async def test_serie_con_codigo_duplicado_es_409_y_no_500(client_with_conn) -> N
     cuerpo = resp.json()["detail"]
     assert cuerpo["error"] == "conflict"
     assert "DEM-100" in cuerpo["detail"], "el mensaje tiene que decir QUÉ código chocó"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vacia", [None, "", "   "])
+async def test_patch_trd_serie_borrador_vacia_la_descripcion(client_with_conn, vacia) -> None:
+    """Vaciar la descripción en el formulario manda `null` (o un texto en blanco):
+    el UPDATE la pone a NULL y el asiento guarda el antes. Antes el `null` se
+    ignoraba y la descripción vieja se quedaba."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+    serie_id = uuid.uuid4()
+    existing = make_trd_serie_record(serie_id=serie_id, code="100", estado="borrador")
+    updated = make_trd_serie_record(
+        serie_id=serie_id, code="100", estado="borrador", description=None
+    )
+    mock_conn.fetchrow.side_effect = [existing, updated]
+
+    resp = await client.patch(
+        f"/api/v1/trd/{serie_id}", json={"description": vacia}, headers=TENANT_HEADERS
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["description"] is None
+    update_call = next(
+        c for c in mock_conn.fetchrow.call_args_list if "UPDATE trd_series" in c.args[0]
+    )
+    assert "description = NULL" in update_call.args[0]
+    audit = next(
+        c.args
+        for c in mock_conn.execute.call_args_list
+        if isinstance(c.args[0], str) and "INSERT INTO public.audit_log" in c.args[0]
+    )
+    assert json.loads(audit[8])["changes"] == {
+        "description": {"before": "Series contractuales", "after": None}
+    }
+
+
+@pytest.mark.asyncio
+async def test_patch_trd_serie_sin_description_no_la_toca(client_with_conn) -> None:
+    """Omitir `description` sigue siendo «dejarla como está»: solo el `null`
+    explícito la borra."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+    serie_id = uuid.uuid4()
+    existing = make_trd_serie_record(serie_id=serie_id, code="100", estado="borrador")
+    updated = make_trd_serie_record(
+        serie_id=serie_id, code="100", name="Otro", estado="borrador"
+    )
+    mock_conn.fetchrow.side_effect = [existing, updated]
+
+    resp = await client.patch(
+        f"/api/v1/trd/{serie_id}", json={"name": "Otro"}, headers=TENANT_HEADERS
+    )
+
+    assert resp.status_code == 200, resp.text
+    update_call = next(
+        c for c in mock_conn.fetchrow.call_args_list if "UPDATE trd_series" in c.args[0]
+    )
+    assert "description" not in update_call.args[0]
+
+
+@pytest.mark.asyncio
+async def test_patch_trd_serie_vaciar_descripcion_fuera_de_borrador_es_409(
+    client_with_conn,
+) -> None:
+    """Borrar la descripción también es cambiar el contenido de la versión: fuera
+    de `borrador` responde 409 como cualquier otro cambio sustantivo."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+    serie_id = uuid.uuid4()
+    mock_conn.fetchrow.return_value = make_trd_serie_record(
+        serie_id=serie_id, code="100", estado="convalidada"
+    )
+
+    resp = await client.patch(
+        f"/api/v1/trd/{serie_id}", json={"description": None}, headers=TENANT_HEADERS
+    )
+
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["error"] == "trd_version_inmutable"

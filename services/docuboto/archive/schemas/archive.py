@@ -335,6 +335,13 @@ def _validate_productoras(value: list[int] | None) -> list[int] | None:
     return value
 
 
+def _descripcion_vacia_es_null(value: str | None) -> str | None:
+    """En el PATCH, `description` vacía o `null` BORRA la descripción (la columna
+    admite NULL): se normaliza a `None` y el servicio la distingue de «no enviada»
+    por `model_fields_set`. Sin esto, el `UPDATE` dinámico ignoraba el `null`."""
+    return value or None
+
+
 class TrdSerieCreate(BaseModel):
     """`POST /api/v1/trd`. La retención son DOS fases OBLIGATORIAS (C-4/C6): sin
     default, porque un 0 silencioso es retención cero. `retention_years` /
@@ -396,6 +403,11 @@ class TrdSerieUpdate(BaseModel):
     @classmethod
     def _check_productoras(cls, value: list[int] | None) -> list[int] | None:
         return _validate_productoras(value)
+
+    @field_validator("description")
+    @classmethod
+    def _description_vacia(cls, value: str | None) -> str | None:
+        return _descripcion_vacia_es_null(value)
 
 
 class TrdSerieVersionCreate(BaseModel):
@@ -566,6 +578,11 @@ class TvdAgrupacionUpdate(BaseModel):
     fecha_extrema_inicial: date | None = None
     fecha_extrema_final: date | None = None
     justificacion_valoracion: str | None = Field(default=None, min_length=1)
+
+    @field_validator("description")
+    @classmethod
+    def _description_vacia(cls, value: str | None) -> str | None:
+        return _descripcion_vacia_es_null(value)
 
     @model_validator(mode="after")
     def _fechas_extremas_coherentes(self) -> TvdAgrupacionUpdate:

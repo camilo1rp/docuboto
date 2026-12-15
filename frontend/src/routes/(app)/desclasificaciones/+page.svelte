@@ -123,10 +123,12 @@
     if (!fila || aprobando || !confirmada) return;
     aprobando = true;
     try {
-      // Sin cuerpo: el backend no admite nada más que la decisión. La confirmación
-      // escalonada de arriba (`confirmada`) es la que impide aprobar de un clic.
+      // La confirmación escalonada de arriba (`confirmada`) es la que impide aprobar
+      // de un clic; `confirmado: true` es lo que el backend exige para ejecutarlo.
       const res = await fetch(`/api/v1/desclasificaciones/${encodeURIComponent(fila.id)}/aprobar`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmado: true }),
       });
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw result;

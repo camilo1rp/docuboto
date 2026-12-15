@@ -18,7 +18,7 @@ estados / editabilidad, la extracción del actor y el mapeo excepción→HTTP.
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import asyncpg
@@ -456,6 +456,72 @@ async def test_proyecto_con_fin_antes_del_inicio_es_422(
     assert resp.status_code == 422
     assert "anterior a la de inicio" in resp.text
     conn.fetchrow.assert_not_called()
+    assert resp.json()["detail"][0]["msg"] == (
+        "Value error, La fecha de fin no puede ser anterior a la de inicio."
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("metodo", ["post", "patch"])
+async def test_plan_con_vigencia_invertida_es_422(
+    client_conn: tuple[AsyncClient, AsyncMock], metodo: str
+) -> None:
+    """La vigencia del plan tiene el mismo CHECK (`pinar_plan_check`): 422 con código,
+    sin tocar la base."""
+    client, conn = client_conn
+    ruta = "/api/v1/pinar/planes" if metodo == "post" else f"/api/v1/pinar/planes/{uuid.uuid4()}"
+    resp = await getattr(client, metodo)(
+        ruta,
+        json={"vigencia_desde": "2027-01-01", "vigencia_hasta": "2026-12-31"},
+        headers=_HDRS,
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"][0]["msg"] == (
+        "Value error, La fecha de fin no puede ser anterior a la de inicio."
+    )
+    conn.fetchrow.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_plan_patch_con_una_fecha_se_compara_con_la_guardada(
+    client_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    """Solo `vigencia_hasta` en el cuerpo, antes de la `vigencia_desde` guardada: el
+    schema no la ve, el servicio sí (antes salía el CHECK de la tabla como 500)."""
+    client, conn = client_conn
+    plan = _plan_row()
+    plan["vigencia_desde"] = date(2027, 1, 1)
+    conn.fetchrow.return_value = plan
+    resp = await client.patch(
+        f"/api/v1/pinar/planes/{plan['id']}",
+        json={"vigencia_hasta": "2026-12-31"},
+        headers=_HDRS,
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "fechas_invertidas"
+    conn.fetchrow.assert_called_once()  # solo la lectura del plan, ningún UPDATE
+
+
+@pytest.mark.asyncio
+async def test_proyecto_patch_con_una_fecha_se_compara_con_la_guardada(
+    client_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    client, conn = client_conn
+    pid = uuid.uuid4()
+    prid = uuid.uuid4()
+    proy = {
+        "id": prid, "plan_id": pid, "objetivo_id": None, "nombre": "p", "meta": None,
+        "indicador": None, "responsable": None, "recurso": None,
+        "fecha_inicio": date(2026, 6, 1), "fecha_fin": None, "estado": "planeado",
+        "avance_pct": 0,
+    }
+    conn.fetchrow.side_effect = [proy, _plan_row(estado="borrador", plan_id=pid)]
+    resp = await client.patch(
+        f"/api/v1/pinar/proyectos/{prid}", json={"fecha_fin": "2026-05-31"}, headers=_HDRS
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "fechas_invertidas"
+    assert conn.fetchrow.call_count == 2  # proyecto + plan, ningún UPDATE
 
 
 @pytest.mark.asyncio

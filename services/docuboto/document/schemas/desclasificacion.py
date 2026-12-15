@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
 from document.core.causales_reserva import (
     PLAZO_MAX_MESES,
@@ -62,6 +62,22 @@ class DesclasificacionRequest(BaseModel):
                 "fundamento_juridico es obligatorio si el destino es nivel 2 (reservada)"
             )
         return self
+
+
+class DesclasificacionAprobacion(BaseModel):
+    """Aprobar baja el nivel en la misma transacción y la información deja de estar
+    protegida: es irreversible en la práctica. El cliente declara `confirmado: true`
+    para que un POST suelto no ejecute el acto. Lo exigía el proxy del frontend; con
+    el BFF único (ADR-056) se exige aquí."""
+
+    confirmado: StrictBool = Field(default=False, validate_default=True)
+
+    @field_validator("confirmado")
+    @classmethod
+    def _confirmado_expresamente(cls, valor: bool) -> bool:
+        if valor is not True:
+            raise ValueError("Aprobar es irreversible: confirme la aprobación expresamente.")
+        return valor
 
 
 class DesclasificacionRechazo(BaseModel):
