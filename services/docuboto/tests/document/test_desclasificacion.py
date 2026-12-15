@@ -185,6 +185,44 @@ async def test_solicitar_exige_crud_3(client_with_eventos) -> None:
 # Aprobar — aprobar EJECUTA
 # ---------------------------------------------------------------------------
 
+_CONFIRMADO = {"confirmado": True}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cuerpo", [None, {}, {"confirmado": False}, {"confirmado": "true"}])
+async def test_aprobar_sin_confirmado_true_es_422_y_no_toca_nada(
+    client_with_eventos, cuerpo
+) -> None:
+    """Aprobar es irreversible: sin `confirmado: true` (booleano, no el texto) no se
+    ejecuta. Lo exigía solo el proxy del frontend; un cliente del API se lo saltaba."""
+    client, conn, eventos = client_with_eventos
+    conn.fetchval.side_effect = [1, DOC_ID]
+    conn.fetchrow.side_effect = [_clearance(3), _ctx(3)]
+
+    kw = {} if cuerpo is None else {"json": cuerpo}
+    resp = await client.post(f"{_RUTA_COLA}/{SOL_ID}/aprobar", headers=TENANT_HEADERS, **kw)
+
+    assert resp.status_code == 422, resp.text
+    assert not _sql(conn, "UPDATE reclasificacion_solicitudes")
+    assert not _acciones(conn) and len(eventos) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cuerpo", [{}, {"confirmado": False}])
+async def test_aprobar_sin_confirmar_dice_por_que(client_with_eventos, cuerpo) -> None:
+    client, conn, eventos = client_with_eventos
+    conn.fetchval.side_effect = [1, DOC_ID]
+    conn.fetchrow.side_effect = [_clearance(3), _ctx(3)]
+
+    resp = await client.post(
+        f"{_RUTA_COLA}/{SOL_ID}/aprobar", json=cuerpo, headers=TENANT_HEADERS
+    )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"][0]["msg"] == (
+        "Value error, Aprobar es irreversible: confirme la aprobación expresamente."
+    )
+
 
 @pytest.mark.asyncio
 async def test_aprobar_baja_el_nivel_asienta_dos_veces_y_encola_un_evento(client_with_eventos) -> None:
@@ -196,7 +234,9 @@ async def test_aprobar_baja_el_nivel_asienta_dos_veces_y_encola_un_evento(client
         _fila(estado="aprobada", estado_efectivo="aprobada", resuelto_por=YO, resuelto_at=AHORA),
     ]
 
-    resp = await client.post(f"{_RUTA_COLA}/{SOL_ID}/aprobar", headers=TENANT_HEADERS)
+    resp = await client.post(
+        f"{_RUTA_COLA}/{SOL_ID}/aprobar", json=_CONFIRMADO, headers=TENANT_HEADERS
+    )
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["nivel_seguridad"] == 1
@@ -227,7 +267,9 @@ async def test_aprobar_la_propia_es_409_separacion_de_funciones(client_with_even
         _fila(solicitado_por=YO, nivel_actual=3, vencida=False),  # diagnóstico
     ]
 
-    resp = await client.post(f"{_RUTA_COLA}/{SOL_ID}/aprobar", headers=TENANT_HEADERS)
+    resp = await client.post(
+        f"{_RUTA_COLA}/{SOL_ID}/aprobar", json=_CONFIRMADO, headers=TENANT_HEADERS
+    )
 
     assert resp.status_code == 409
     assert resp.json()["detail"]["error"] == "separacion_de_funciones"
@@ -254,7 +296,9 @@ async def test_aprobar_sin_efecto_explica_por_que(client_with_eventos, diag, cod
         _clearance(3), _ctx(3), None, _fila(nivel_actual=3, **diag),
     ]
 
-    resp = await client.post(f"{_RUTA_COLA}/{SOL_ID}/aprobar", headers=TENANT_HEADERS)
+    resp = await client.post(
+        f"{_RUTA_COLA}/{SOL_ID}/aprobar", json=_CONFIRMADO, headers=TENANT_HEADERS
+    )
 
     assert resp.status_code == 409
     assert resp.json()["detail"]["error"] == codigo
@@ -267,7 +311,9 @@ async def test_aprobar_con_clearance_2_es_404_y_no_toca_la_solicitud(client_with
     conn.fetchval.side_effect = [1, DOC_ID]
     conn.fetchrow.side_effect = [_clearance(2), None]  # el radicado (nivel 3) no sale
 
-    resp = await client.post(f"{_RUTA_COLA}/{SOL_ID}/aprobar", headers=TENANT_HEADERS)
+    resp = await client.post(
+        f"{_RUTA_COLA}/{SOL_ID}/aprobar", json=_CONFIRMADO, headers=TENANT_HEADERS
+    )
 
     assert resp.status_code == 404 and resp.json()["detail"]["error"] == "solicitud_not_found"
     assert not _sql(conn, "UPDATE reclasificacion_solicitudes")
@@ -279,7 +325,9 @@ async def test_aprobar_solicitud_inexistente_es_el_mismo_404(client_with_eventos
     conn.fetchval.side_effect = [1, None]
     conn.fetchrow.side_effect = [_clearance(3)]
 
-    resp = await client.post(f"{_RUTA_COLA}/{SOL_ID}/aprobar", headers=TENANT_HEADERS)
+    resp = await client.post(
+        f"{_RUTA_COLA}/{SOL_ID}/aprobar", json=_CONFIRMADO, headers=TENANT_HEADERS
+    )
 
     assert resp.status_code == 404 and resp.json()["detail"]["error"] == "solicitud_not_found"
 
@@ -294,7 +342,9 @@ async def test_si_la_bajada_no_aplica_se_revierte_todo(client_with_eventos) -> N
     ]
     conn.execute.return_value = "UPDATE 0"  # el nivel esperado ya no es el de la fila
 
-    resp = await client.post(f"{_RUTA_COLA}/{SOL_ID}/aprobar", headers=TENANT_HEADERS)
+    resp = await client.post(
+        f"{_RUTA_COLA}/{SOL_ID}/aprobar", json=_CONFIRMADO, headers=TENANT_HEADERS
+    )
 
     assert resp.status_code == 409 and resp.json()["detail"]["error"] == "nivel_cambio"
     assert not _acciones(conn) and not _outbox(eventos, conn) and len(eventos) == 0
@@ -309,7 +359,11 @@ async def test_aprobar_y_la_cola_exigen_crud_4(client_with_eventos) -> None:
                          ("get", _RUTA_COLA)):
         conn.fetchval.reset_mock()
         conn.fetchval.return_value = None
-        kw = {"json": {"resolucion_motivo": "no procede la desclasificación"}} if "rechazar" in ruta else {}
+        kw = (
+            {"json": {"resolucion_motivo": "no procede la desclasificación"}} if "rechazar" in ruta
+            else {"json": _CONFIRMADO} if "aprobar" in ruta
+            else {}
+        )
         await getattr(client, metodo)(ruta, headers=TENANT_HEADERS, **kw)
         primera = conn.fetchval.await_args_list[0]
         assert "PERM_RECLASIFICAR" in primera.args and 4 in primera.args, ruta
