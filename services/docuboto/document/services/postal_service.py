@@ -16,7 +16,6 @@ gestiona el estado de entrega con una máquina de estados, conservando el histor
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import uuid
@@ -53,10 +52,8 @@ logger = logging.getLogger(__name__)
 
 _SERVICE = "document-service"
 _STREAM = "orpycamcp.document.events"
-#: Tope del cuerpo que se guarda en la cola de diferidos (CHECK de `tenant/260_postal_shipment.sql`).
-_MAX_CUERPO_DIFERIDO = 65536
-#: Espacio del advisory lock que serializa el conteo del tope de la cola por tenant.
-_ESPACIO_LOCK_COLA_POSTAL = 0x50434351  # "PCCQ"
+#: Tope del cuerpo del callback (64 KiB).
+_MAX_CUERPO = 65536
 
 _VALID = {
     "registrado": {"en_transito", "fallido"},
@@ -120,14 +117,6 @@ def _acuse_ya_referenciado() -> HTTPException:
             ),
             "status": 409,
         },
-    )
-
-
-def _no_encontrado_neutro() -> HTTPException:
-    """El mismo cuerpo que `app.core.database._no_encontrado` (rutas públicas, ADR-035)."""
-    return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail={"error": "not_found", "detail": "No encontrado", "status": 404},
     )
 
 
@@ -534,21 +523,13 @@ class PostalService:
         raw_body: bytes,
         signature_header: str | None,
         tenant_slug: str,
-        *,
-        suspendida: bool,
     ) -> PostalCallbackPayload:
-        """Pasos 1-3 del callback: parseo estructural, HMAC fail-closed y esquema.
-
-        Con la entidad suspendida lo no autenticado (cuerpo ilegible, operador sin
-        credencial, firma mala) es el 404 neutro: un anónimo no averigua el estado.
-        """
+        """Pasos 1-3 del callback: parseo estructural, HMAC fail-closed y esquema."""
         # 1) Parseo estructural (para enrutar al secreto del operador). NO se
         #    confía en el cuerpo hasta verificar el HMAC sobre los bytes crudos.
         try:
             data = json.loads(raw_body)
         except (json.JSONDecodeError, UnicodeDecodeError):
-            if suspendida:
-                raise _no_encontrado_neutro()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={"error": "cuerpo_invalido", "detail": "JSON inválido", "status": 400},
@@ -568,8 +549,6 @@ class PostalService:
         #    ranuras (rotación, AREA-09-10) se prueban las vigentes sin cortocircuito.
         valid = verify_any(secretos or ["\x00unconfigured"], raw_body, signature_header)
         if not secretos or not valid:
-            if suspendida:
-                raise _no_encontrado_neutro()
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail={"error": "firma_invalida", "detail": "HMAC inválido", "status": 401},
@@ -616,8 +595,6 @@ class PostalService:
         raw_body: bytes,
         signature_header: str | None,
         tenant_slug: str,
-        *,
-        suspendida: bool = False,
     ) -> CallbackResult:
         """Webhook ENTRANTE del operador (E20 F5): autentica por HMAC, deduplica y
         aplica la transición como acto de SISTEMA (nunca un usuario).
@@ -626,89 +603,19 @@ class PostalService:
         401; estado del operador no mapeable → 422; guía desconocida → 404. La
         idempotencia (dedup por `(operador, event_id)`) + la transición + el
         asiento + el evento son atómicos: el evento es una fila de la misma tx (ADR-049).
-
-        `suspendida` (ADR-035, B10): la entidad existe pero está suspendida. La firma se
-        verifica igual y ANTES de cualquier efecto: cuerpo ilegible, operador sin
-        credencial o firma mala => el 404 neutro (un anónimo no averigua el estado);
-        firma válida => el cuerpo se ENCOLA (`diferir`) y se responde `deferred`
-        (202); el barrido lo aplica al reactivarse la entidad.
         """
         self._slug = tenant_slug
-        payload = await self._autenticar(raw_body, signature_header, tenant_slug, suspendida=suspendida)
-        # Mismo tope con la entidad activa y con la suspendida (B10 SEG #8): lo que se acepta
-        # hoy no puede perderse mañana por ser demasiado grande para la cola. Va DESPUÉS del
-        # HMAC, así que un anónimo no lo usa de oráculo.
-        if len(raw_body) > _MAX_CUERPO_DIFERIDO:
+        payload = await self._autenticar(raw_body, signature_header, tenant_slug)
+        # Va DESPUÉS del HMAC, así que un anónimo no lo usa de oráculo.
+        if len(raw_body) > _MAX_CUERPO:
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail={"error": "cuerpo_demasiado_grande", "detail": "Cuerpo excesivo", "status": 413},
             )
-        if suspendida:
-            return await self.diferir(payload, raw_body, signature_header or "")
         result = await self.aplicar_autenticado(
             payload, actor=f"postal:{payload.operador}", ocurrido_at=None, diferido_id=None
         )
         return result
-
-    async def diferir(
-        self, payload: PostalCallbackPayload, raw_body: bytes, signature_header: str
-    ) -> CallbackResult:
-        """Encola un callback AUTENTICADO recibido con la entidad suspendida.
-
-        Se guarda el cuerpo tal como llegó y se asienta la recepción en la misma tx
-        (la verificación del HMAC queda como evidencia: al drenar no se repite). Un
-        `event_id` ya encolado recibe el mismo 202 sin segundo asiento.
-        """
-        interno, shipment = await self._resolver(payload)
-        _validar_ocurrido(payload.ocurrido_at, shipment, datetime.now(UTC))
-        sha = hashlib.sha256(raw_body).hexdigest()
-        async with self._conn.transaction():
-            # El tope se cuenta bajo un lock por tenant (liberado al cerrar la tx): sin él,
-            # inserciones concurrentes en READ COMMITTED lo superaban en tantas como hubiera
-            # en vuelo (B10 SEG #8).
-            await self._conn.execute(
-                "SELECT pg_advisory_xact_lock($1::int, hashtext(current_schema()))",
-                _ESPACIO_LOCK_COLA_POSTAL,
-            )
-            diferido_id = await self._repo.insert_diferido(
-                operador=payload.operador,
-                event_id=payload.event_id,
-                guia=payload.guia,
-                cuerpo=raw_body,
-                cuerpo_sha256=sha,
-                firma_hmac=signature_header,
-                estado_interno=interno,
-            )
-            if diferido_id is not None:
-                if await self._repo.contar_diferidos_pendientes() > settings.postal_diferidos_max:
-                    # Contrapresión: la cola de este tenant está llena. El rollback
-                    # deshace la inserción; el operador reintenta más tarde.
-                    raise HTTPException(
-                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                        headers={"Retry-After": "3600"},
-                        detail={
-                            "error": "canal_no_disponible",
-                            "detail": "La entidad está suspendida; reintente más tarde.",
-                            "status": 503,
-                        },
-                    )
-                await audit.append(
-                    self._conn,
-                    tenant_slug=self._slug or "",
-                    service=_SERVICE,
-                    action="document.envio_callback_diferido",
-                    object_type="postal_shipment",
-                    object_ref=payload.guia,
-                    actor=f"postal:{payload.operador}",
-                    payload={
-                        "event_id": payload.event_id,
-                        "estado_operador": payload.estado_operador,
-                        "cuerpo_sha256": sha,
-                        "recibido_at": datetime.now(UTC).isoformat(),
-                    },
-                    canal=audit.CANAL_PETICION,
-                )
-        return CallbackResult(status="deferred", shipment_id=shipment["id"], estado=shipment["estado"])
 
     async def aplicar_autenticado(
         self,

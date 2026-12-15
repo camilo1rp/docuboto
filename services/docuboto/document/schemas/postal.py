@@ -131,11 +131,9 @@ class PostalCallbackPayload(BaseModel):
 class CallbackResult(BaseModel):
     """Resultado del callback. `duplicate` = ya procesado (idempotente); `applied`
     = transición aplicada; `recorded_no_change` = notificación registrada sin
-    cambiar el estado (misma etiqueta o transición no válida sobre un terminal);
-    `deferred` = la entidad está suspendida: la firma es válida y el cuerpo quedó en
-    cola (HTTP 202) para aplicarse al reactivarse (B10, ADR-035 §7)."""
+    cambiar el estado (misma etiqueta o transición no válida sobre un terminal)."""
 
-    status: Literal["applied", "duplicate", "recorded_no_change", "deferred"]
+    status: Literal["applied", "duplicate", "recorded_no_change"]
     shipment_id: uuid.UUID | None = None
     estado: str | None = None
 

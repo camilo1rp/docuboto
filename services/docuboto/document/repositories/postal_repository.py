@@ -360,41 +360,9 @@ class PostalRepository:
         )
 
     # ------------------------------------------------------------------
-    # B10 (ADR-035 §7) — cola de callbacks recibidos con la entidad suspendida
+    # B10 (ADR-035 §7) — cola de callbacks recibidos con la entidad suspendida.
+    # Desde ADR-047 no entra nada nuevo; solo se drena lo que quedara en cola.
     # ------------------------------------------------------------------
-    async def insert_diferido(
-        self,
-        *,
-        operador: str,
-        event_id: str,
-        guia: str,
-        cuerpo: bytes,
-        cuerpo_sha256: str,
-        firma_hmac: str,
-        estado_interno: str,
-    ) -> uuid.UUID | None:
-        """Encola el cuerpo firmado; None si `(operador, event_id)` ya estaba en cola."""
-        return await self._conn.fetchval(
-            "INSERT INTO postal_callback_diferido "
-            "(operador, event_id, guia, cuerpo, cuerpo_sha256, firma_hmac, estado_interno) "
-            "VALUES ($1, $2, $3, $4, $5, $6, $7) "
-            "ON CONFLICT (operador, event_id) DO NOTHING RETURNING id",
-            operador,
-            event_id,
-            guia,
-            cuerpo,
-            cuerpo_sha256,
-            firma_hmac,
-            estado_interno,
-        )
-
-    async def contar_diferidos_pendientes(self) -> int:
-        return int(
-            await self._conn.fetchval(
-                "SELECT count(*) FROM postal_callback_diferido WHERE estado = 'pendiente'"
-            )
-        )
-
     async def siguiente_diferido(self) -> asyncpg.Record | None:
         """El pendiente más antiguo, bloqueado. El ORDEN importa (una máquina de estados)."""
         return await self._conn.fetchrow(
