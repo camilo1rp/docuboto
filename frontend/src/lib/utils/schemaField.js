@@ -352,7 +352,7 @@ export function formatearValorSchema(schema, valor, profundidad = 0) {
  * backend reserva otra clave, se añade aquí y en ningún otro sitio.
  * @type {Record<string, {label: string, code?: boolean}>}
  */
-export const METADATA_RESERVADA = {
+const METADATA_RESERVADA = {
   from_borrador: { label: "Borrador de origen", code: true },
   canal: { label: "Canal de ingreso" },
   consentimiento: { label: "Consentimiento" },

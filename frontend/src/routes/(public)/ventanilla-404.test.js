@@ -18,8 +18,6 @@ vi.mock("$lib/utils/config.server.js", () => ({
 
 const { load } = await import("./radicacion/+page.server.js");
 const { load: loadElim } = await import("./eliminacion/+page.server.js");
-const { GET: consultaGet } = await import("./consulta/api/+server.js");
-const { POST: radicarPost } = await import("./radicacion/api/+server.js");
 const { default: RadicacionPage } = await import("./radicacion/+page.svelte");
 const { default: EliminacionPage } = await import("./eliminacion/+page.svelte");
 
@@ -51,40 +49,6 @@ describe("ventanilla con 404 de entidad", () => {
   it("/eliminacion pinta el mismo texto", () => {
     render(EliminacionPage, { data: { disponible: false, lotes: [], loadError: null } });
     expect(screen.getByText(/no tiene portal público disponible/i)).toBeTruthy();
-  });
-
-  it("POST /radicacion/api traduce el 404 a un texto único", async () => {
-    const fetch = vi.fn(async () => r404());
-    const res = await radicarPost({
-      request: { formData: async () => new FormData(), headers: new Headers() },
-      fetch,
-    });
-    expect(res.status).toBe(404);
-    expect((await res.json()).detail).toMatch(/no tiene ventanilla disponible/i);
-  });
-
-  it("GET /consulta/api: el 404 sigue neutro", async () => {
-    const fetch = vi.fn(async () => r404());
-    const res = await consultaGet({
-      url: new URL(`http://x/consulta/api?codigo=${"a".repeat(32)}`),
-      fetch,
-    });
-    expect(res.status).toBe(404);
-    expect((await res.json()).detail).not.toMatch(/ventanilla/i);
-  });
-
-  it("POST /radicacion/api: 503 canal_no_disponible (entidad suspendida) tiene mensaje propio", async () => {
-    const fetch = vi.fn(async () => ({
-      ok: false,
-      status: 503,
-      json: async () => ({ detail: { error: "canal_no_disponible", detail: "x" } }),
-    }));
-    const res = await radicarPost({
-      request: { formData: async () => new FormData(), headers: new Headers() },
-      fetch,
-    });
-    expect(res.status).toBe(503);
-    expect((await res.json()).detail).toMatch(/suspendida temporalmente la recepción/i);
   });
 
   it.each([

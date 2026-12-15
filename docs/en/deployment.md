@@ -156,7 +156,7 @@ external store), with the budgets the retired api-gateway had:
 |---|---|---|
 | `api_ip` | everything | 1200/min (`20r/s`) |
 | `login_ip` | `/api/v1/auth/login`, `/refresh` and `/password`, `/oauth/token`, and the SSR's `/login` | 20/min |
-| `radicacion` | anonymous filings: `POST` to the window/PQRS and to the SSR's public form (`/radicacion`) | 5/min, `POST` only |
+| `radicacion` | anonymous filings: `POST` to the public window/PQRS, on the API host and on the frontend host (`/api/v1/public/{entity}/(ventanilla\|pqrs)` through the BFF proxy); one bucket for both | 5/min, `POST` only |
 | `cosecha_ip` | public OAI-PMH and CMIS | 30/min |
 
 Over the limit, nginx answers `429`. nginx doesn't know who anyone is, and a whole office behind a

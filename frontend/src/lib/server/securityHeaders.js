@@ -22,7 +22,7 @@
  * Cerrar sesión no lo arregla: el HTML ya está en el disco del navegador y el
  * historial sobrevive al logout.
  *
- * Se aplica al HTML y al JSON de los ~190 proxies, que es exactamente el
+ * Se aplica al HTML y al JSON del proxy BFF único, que es exactamente el
  * material de negocio. Los estáticos versionados (`_app/immutable/…`) no pasan
  * por aquí —`adapter-node` los sirve antes del handler— y además quedan fuera
  * por tipo de contenido: su caché larga es correcta y no se toca.

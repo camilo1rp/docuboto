@@ -42,9 +42,9 @@ ENV PORT=3000
 # Tamaño máximo del cuerpo que acepta el servidor SSR (adapter-node).
 #
 # El default de adapter-node es 524288 — **512 KB**— y se aplica a TODA petición
-# antes de llegar al handler. Como las subidas de anexos pasan por el SSR
-# (`radicar/api/storage`, y la importación interoperable, `POST /api/v1/import`
-# por el proxy BFF), ese default rechazaba con 413
+# antes de llegar al handler. Como las subidas de anexos pasan por el SSR (el
+# proxy BFF único, ADR-056: los anexos de radicar y de la ventanilla pública y la
+# importación interoperable, `POST /api/v1/import`), ese default rechazaba con 413
 # cualquier PDF escaneado real: el usuario veía «Error al subir el archivo» sin
 # más pista, y E11 INT-05 era inservible. La variable no aparecía en ningún sitio
 # del repositorio, así que el límite estaba activo en todos los entornos.

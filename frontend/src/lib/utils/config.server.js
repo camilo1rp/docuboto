@@ -56,6 +56,8 @@ export const API_V1 = `${INTERNAL_API_BASE}/api/v1`;
 // viajar al navegador, y el `$env/dynamic/private` de entonces **excluía** esas variables. Con
 // el nombre anterior la variable existía en el contenedor y llegaba aquí como
 // `undefined`, así que las pantallas públicas se declaraban «no habilitadas»
-// con la configuración puesta — un fallo mudo. El slug no se necesita en el
-// cliente: el proxy lo usa server-side, y así no se expone nada de más.
+// con la configuración puesta — un fallo mudo. Desde ADR-056 el slug SÍ viaja al
+// navegador (lo entrega `routes/(public)/+layout.server.js`): las páginas públicas
+// llaman `/api/v1/public/{slug}/…` por el proxy único. No es un secreto: es el
+// identificador público de esas rutas, el mismo que sirve el host del API.
 export const PUBLIC_TENANT = PORTAL_TENANT_SLUG;

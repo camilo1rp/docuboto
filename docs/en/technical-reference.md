@@ -421,7 +421,7 @@ Permissions: `PERM_CONOCIMIENTO` plus the tenant's `asistente_habilitado` flag (
 
 ### frontend
 
-SvelteKit 2 on Svelte 4 with Bulma, server-rendered, acting as backend-for-frontend: 124 `.svelte` files, 49 `+page.server.js` loaders and 270 `+server.js` proxy endpoints to the gateway.
+SvelteKit 2 on Svelte 4 with Bulma, server-rendered, acting as backend-for-frontend: 124 `.svelte` files, 49 `+page.server.js` loaders and one BFF proxy (`routes/api/[...ruta]/+server.js`, ADR-056) with a whitelist generated from the OpenAPI.
 
 | Area | Screens (`src/routes`) |
 | --- | --- |
@@ -633,7 +633,7 @@ Priority below is a suggested starting point from this review, not a decision; l
 | Bloque C residue: reserve term does not expire automatically; `GET /trd/cuadro` has no `require_permission`; rolling renewal ignores S series marked `conservar`; `agotada` hold row cannot be reactivated | document, archive | Known compliance edge cases | Work the roadmap list (`docs/es/roadmap.md` L120–128) as a batch | Medium | Open |
 | Postal operator connector is a stub (deterministic tracking, no status query) | document | Shipments cannot be tracked with real carriers | Implement 4-72 / Servientrega providers behind `postal_provider` | Medium | Open |
 | Export/import are synchronous and in memory (export cap 5,000 radicados; import 20,000 entries / 256 MiB) | document | Large institutions hit 422s | Background job + streaming ZIP | Medium | Open |
-| Signing chains can only be created from the UI on a draft; radicado, expediente and document chains have a proxy no view calls | frontend | Built capability users cannot reach | Add entry points on radicado and expediente screens | Medium | Open |
+| Signing chains can only be created from the UI on a draft; radicado, expediente and document chains have API routes no view calls | frontend | Built capability users cannot reach | Add entry points on radicado and expediente screens | Medium | Open |
 | Frontend stack: Svelte 4 (Svelte 5 current), ESLint 8 (EOL), Bulma 0.9, ALTCHA 3.x needed for PBKDF2 v2 | frontend | Upgrade cost grows with the 70k-line UI | Plan a Svelte 5 migration, starting with shared `ui/` components | Medium | Open |
 | Fork rename: about 7,000 `orpycamcp`/`orpyca` occurrences (package, DB, realm, streams, metrics); URNs inside signed/sealed artifacts cannot change; dev credentials still `orpycamcp_dev` | All | Branding confusion; default credentials leak into new environments | Keep internal prefixes; rename only user-visible branding and change all default credentials | Low | Open |
 | Duplicated `oai_service.py` in archive and document; inconsistent event name `documento.contenido_cambiado` | archive, document | Small drift risks | Extract shared OAI helpers; alias the event name | Low | Open |
@@ -680,7 +680,7 @@ Start every estimate by naming the owning service and the guard tests the change
 - [ ] Read endpoints apply clearance in the SQL `WHERE`, not in Python.
 - [ ] Audit the action through `orpycamcp_common.audit`.
 - [ ] Spanish error messages in the standard error body.
-- [ ] Frontend `+server.js` proxy that requires a session, plus the screen.
+- [ ] Regenerate the BFF whitelist (`npm run rutas:bff`; CI fails if it is stale), plus the screen.
 - [ ] Update `docs/es/api.md`.
 
 **New permission**

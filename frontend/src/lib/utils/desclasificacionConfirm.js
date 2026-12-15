@@ -17,8 +17,9 @@
  *   1. declarar que se revisó el radicado (la pantalla ofrece el enlace);
  *   2. teclear el NÚMERO DEL RADICADO que se va a desclasificar.
  * El segundo obliga a mirar CUÁL radicado es y evita aprobar la fila equivocada
- * de una cola. Solo si ambos se cumplen se habilita el botón final; el proxy
- * exige además `confirmado: true` (segunda barrera: el cliente es hostil).
+ * de una cola. Solo si ambos se cumplen se habilita el botón final. Es una barrera
+ * de la pantalla, como «REVOCAR» o «REENROLAR»: el control real es el permiso de
+ * quien aprueba (el `confirmado: true` que exigía el proxy se fue con él, ADR-056).
  */
 
 /**

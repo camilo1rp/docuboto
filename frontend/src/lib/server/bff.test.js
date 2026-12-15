@@ -15,7 +15,8 @@
  * esperadas (una marcada pública por error expone datos sin sesión). Es la
  * afirmación que hacía `todo-proxy-exige-sesion.test.js` sobre los proxies por
  * endpoint, ahora sobre la tabla; aquel guardián se retiró cuando el último
- * proxy de `(app)` desapareció, y aquí se vigila que no vuelva ninguno.
+ * proxy de `(app)` desapareció, y aquí se vigila que no vuelva ninguno, ni en
+ * `(app)` ni en las páginas públicas de `(public)`.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -69,15 +70,30 @@ function evento(metodo, ruta, o = {}) {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("(app) no tiene proxies propios", () => {
-  it("ningún +server.js bajo (app): todo va por /api/v1 y su lista blanca", () => {
+/** El `edge` de producción, que también decide plazos y límites de este host. */
+const NGINX = readFileSync(
+  fileURLToPath(new URL("../../../../infra/nginx/orpyca.conf.template", import.meta.url)),
+  "utf8",
+);
+
+/** Los `location ~ ^/api/v1/…` del host del frontend: `[regex, cuerpo]`. */
+function locationsDelFrontend() {
+  const servidor = NGINX.split(/^server \{/m).find((b) =>
+    /server_name \$\{FRONTEND_HOSTNAME\};/.test(b),
+  );
+  return [...servidor.matchAll(/location ~ (\^\/api\/v1\/\S+) \{([^}]*)\}/g)].map((m) => [
+    new RegExp(m[1]),
+    m[2],
+  ]);
+}
+
+describe("ningún proxy propio fuera de /api/[...ruta]", () => {
+  it("el único +server.js es el proxy único: ni en (app) ni en (public)", () => {
     // Un proxy por endpoint es una segunda puerta: sus reglas no las ve la app
-    // ni las prueba su suite, y su guard de sesión no lo vigila ya nadie.
-    // `(app)` en un glob es un grupo, no el nombre de la carpeta: se filtra aparte.
-    const proxies = Object.keys(import.meta.glob("../../routes/**/+server.js")).filter((r) =>
-      r.includes("/(app)/"),
-    );
-    expect(proxies).toEqual([]);
+    // ni las prueba su suite, y su guard de sesión no lo vigila ya nadie. Los
+    // grupos `(app)` y `(public)` no son carpetas para el glob: se mira la ruta.
+    const proxies = Object.keys(import.meta.glob("../../routes/**/+server.js"));
+    expect(proxies).toEqual(["../../routes/api/[...ruta]/+server.js"]);
   });
 });
 
@@ -241,20 +257,51 @@ describe("reenviar", () => {
   });
 
   it("toda ruta con plazo largo existe en la tabla y el edge no la corta antes", () => {
-    const nginx = readFileSync(
-      fileURLToPath(new URL("../../../../infra/nginx/orpyca.conf.template", import.meta.url)),
-      "utf8",
-    );
-    const bloque = nginx.match(/location ~ (\^\/api\/v1\/\S+) \{([^}]*)\}/);
-    expect(bloque).not.toBeNull();
-    const regex = new RegExp(bloque[1]);
-    const lectura = Number(bloque[2].match(/proxy_read_timeout\s+(\d+)s;/)[1]);
     for (const [clave, ms] of PLAZOS_LARGOS) {
       const [metodo, ruta] = clave.split(" ");
       expect(resolverRuta(metodo, concreta(ruta)), clave).not.toBeNull();
-      expect(regex.test(concreta(ruta)), clave).toBe(true);
-      expect(lectura * 1000, clave).toBeGreaterThanOrEqual(ms);
+      // nginx se queda con el PRIMER `location ~` que case, así que es ese el que
+      // tiene que dar el plazo.
+      const bloque = locationsDelFrontend().find(([re]) => re.test(concreta(ruta)));
+      expect(bloque, clave).toBeDefined();
+      const lectura = bloque[1].match(/proxy_read_timeout\s+(\d+)s;/);
+      expect(lectura, clave).not.toBeNull();
+      expect(Number(lectura[1]) * 1000, clave).toBeGreaterThanOrEqual(ms);
     }
+  });
+
+  it("el edge frena las altas anónimas también en el host del frontend", () => {
+    // Las páginas públicas radican por el proxy único: sin el cubo `radicacion`
+    // aquí, un script radicaría al ritmo del cubo general (1200/min por IP).
+    const altas = RUTAS.filter((r) => r.publica && r.metodo === "POST");
+    expect(altas.map((r) => r.ruta).sort()).toEqual([
+      "/api/v1/public/{tenant}/pqrs",
+      "/api/v1/public/{tenant}/ventanilla",
+    ]);
+    for (const r of altas) {
+      const bloque = locationsDelFrontend().find(([re]) => re.test(concreta(r.ruta)));
+      expect(bloque, r.ruta).toBeDefined();
+      expect(bloque[1], r.ruta).toMatch(/limit_req zone=radicacion\b/);
+    }
+  });
+
+  it("la Idempotency-Key de la ventanilla pública llega a la app", async () => {
+    // Sin ella, un reintento de red gastaría otro consecutivo (AREA-02-07).
+    let init;
+    globalThis.fetch = vi.fn(async (_u, i) => {
+      init = i;
+      return new Response("{}", { status: 201 });
+    });
+    await reenviar(
+      /** @type {any} */ (
+        evento("POST", "/api/v1/public/icetex/ventanilla", {
+          body: "x",
+          headers: { "content-type": "multipart/form-data; boundary=b", "idempotency-key": "k-1" },
+        })
+      ),
+    );
+    expect(init.headers["idempotency-key"]).toBe("k-1");
+    expect(init.headers.authorization).toBeUndefined();
   });
 
   it("el error de la app pasa con su código y su sobre", async () => {

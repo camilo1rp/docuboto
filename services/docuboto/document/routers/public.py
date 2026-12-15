@@ -17,6 +17,7 @@ que extraerlo); la dependencia `get_public_tenant_conn` valida el slug, sirve a 
 contenido del documento).
 """
 
+import re
 from typing import Any
 
 import asyncpg
@@ -53,6 +54,8 @@ from document.services.document_service import DocumentService, InvalidTenantErr
 from document.services.ventanilla_service import VentanillaService
 
 router = APIRouter(prefix="/api/v1/public", tags=["public"])
+
+CODIGO_VERIFICACION_RE = re.compile(r"[0-9a-fA-F]{32}")
 
 
 def _clave_idempotencia(valor: str | None) -> str | None:
@@ -155,6 +158,22 @@ async def verify_radicado(
     code: str,
     conn: asyncpg.Connection = Depends(get_public_tenant_conn),
 ) -> PublicVerifyResponse:
+    # El código lo genera el sistema: 32 hexadecimales en minúscula (la columna
+    # nace de `gen_random_uuid()` sin guiones). Cualquier otra forma es un error de
+    # tecleo: 400, sin buscar el radicado. Las mayúsculas se aceptan: es el mismo código.
+    if not CODIGO_VERIFICACION_RE.fullmatch(code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "error": "codigo_invalido",
+                "detail": (
+                    "El código de verificación tiene 32 caracteres entre 0-9 y a-f. "
+                    "Revíselo: es el que le entregamos al radicar."
+                ),
+                "status": 400,
+            },
+        )
+    code = code.lower()
     # NO-READ-UP EN UNA SUPERFICIE ANÓNIMA (RF-SEG-08).
     #
     # `verification_code` lo tiene **todo** radicado: la columna nace

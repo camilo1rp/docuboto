@@ -8,17 +8,15 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /**
- * /radicacion/api/politica — política vigente de la entidad, sin sesión.
- * Se usa al recibir 409 `politica_desactualizada`: recarga la política para que
- * quien radica vea la versión nueva y vuelva a autorizar.
+ * La entidad del portal público, para las páginas de `(public)`.
+ *
+ * Desde ADR-056 esas páginas llaman `/api/v1/public/{tenant}/…` por el proxy BFF
+ * único, así que el navegador necesita el slug. Sale de la configuración de
+ * despliegue (`PORTAL_TENANT_SLUG`), nunca de la URL. `null` si no está puesta:
+ * cada página se declara entonces no habilitada, sin llamar a nada.
  */
-
-import { json } from "@sveltejs/kit";
 import { PUBLIC_TENANT } from "$lib/utils/config.server.js";
-import { cargarPolitica } from "$lib/server/politicaVentanilla.server.js";
 
-/** @type {import('./$types').RequestHandler} */
-export async function GET({ fetch }) {
-  if (!PUBLIC_TENANT) return json({ publicada: false, verificable: true }, { status: 503 });
-  return json(await cargarPolitica(fetch));
+export function load() {
+  return { tenantPortal: PUBLIC_TENANT || null };
 }
