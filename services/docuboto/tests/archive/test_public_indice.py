@@ -190,6 +190,9 @@ async def test_csv_lleva_el_mismo_contenido_y_neutraliza_formulas(client_with_co
     with p1, p2, p3:
         resp = await client.get(RUTA + ".csv")
     assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/csv")
+    # Antes solo lo ponía el proxy de `/indice-clasificados/csv` (ADR-056).
+    assert resp.headers["cache-control"] == "no-store"
+    assert resp.headers["content-disposition"] == "attachment; filename=indice-clasificados.csv"
     lineas = resp.text.strip().splitlines()
     assert lineas[0].split(",") == list(IndiceSeriePublico.model_fields)
     assert "'=HYPERLINK" in lineas[1] and ",=HYPERLINK" not in lineas[1]

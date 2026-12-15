@@ -36,6 +36,7 @@ import Pagina from "./+page.svelte";
 import { PAYLOAD, emitir, pintar } from "./altchaTestUtil.js";
 
 const datos = {
+  tenantPortal: "demo",
   tipos: [{ code: "DP-GEN", nombre: "Derecho de petición" }],
   habilitada: true,
   politica: { publicada: true, verificable: true, version: "2026-03", url: "" },
@@ -77,7 +78,8 @@ describe("/radicacion — ALTCHA: estructura y accesibilidad", () => {
     expect(grupo).not.toBeNull();
     expect(grupo.querySelector("legend")).toHaveTextContent("Verificación automática");
     expect(grupo).toHaveTextContent(/No tiene que resolver nada/i);
-    expect(widget.getAttribute("challengeurl")).toBe("/radicacion/api/reto");
+    // Por el proxy único (ADR-056): el reto lo firma la app y pasa tal cual.
+    expect(widget.getAttribute("challengeurl")).toBe("/api/v1/public/demo/ventanilla/reto");
     expect(widget.getAttribute("auto")).toBe("onfocus");
     expect(grupo.getAttribute("aria-describedby")).toBe("altcha-ayuda");
     // El estado se anuncia en una región viva.

@@ -28,6 +28,7 @@ vi.mock("altcha/i18n/es-419", () => ({}));
 vi.mock("altcha/worker?worker", () => ({ default: class {} }));
 
 const datos = {
+  tenantPortal: "demo",
   tipos: [{ code: "DP-GEN", nombre: "Derecho de petición" }],
   habilitada: true,
   politica: {
@@ -88,7 +89,8 @@ describe("/radicacion — ventanilla en línea", () => {
     await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
 
     const [url, init] = f.mock.calls[0];
-    expect(url).toBe("/radicacion/api");
+    // Por el proxy único (ADR-056), a la ruta pública de la entidad del portal.
+    expect(url).toBe("/api/v1/public/demo/ventanilla");
     expect(init.headers["Idempotency-Key"]).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
     const enviado = JSON.parse(init.body.get("datos"));
     expect(enviado.acepta_tratamiento).toBe(true);
@@ -144,7 +146,7 @@ describe("/radicacion — ventanilla en línea", () => {
 
   it("409 politica_desactualizada recarga la política y pide autorizar de nuevo", async () => {
     const f = vi.fn(async (url) =>
-      url === "/radicacion/api/politica"
+      url === "/api/v1/public/demo/ventanilla/politica"
         ? {
             ok: true,
             json: async () => ({ publicada: true, verificable: true, version: "2026-09", url: "" }),
@@ -164,6 +166,26 @@ describe("/radicacion — ventanilla en línea", () => {
     expect(await screen.findByText(/versión 2026-09/)).toBeTruthy();
     expect(screen.getByLabelText(/Autorizo a la entidad/i).checked).toBe(false);
     expect(await screen.findByRole("alert")).toHaveTextContent(/cambió/i);
+  });
+
+  it("un 404 al radicar dice que la entidad no tiene ventanilla, sin distinguir por qué", async () => {
+    // 404 neutro (ADR-035): entidad inexistente, dada de baja o sin aprovisionar.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        json: async () => ({
+          detail: { error: "not_found", detail: "No encontrado", status: 404 },
+        }),
+      }),
+    );
+    const w = await pintar(Pagina, datos);
+    emitir(w);
+    llenar();
+    await fireEvent.click(screen.getByLabelText(/Autorizo a la entidad/i));
+    await fireEvent.submit(document.querySelector("form"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no tiene ventanilla disponible/i);
   });
 
   it("una URL de política con esquema peligroso no genera enlace", () => {

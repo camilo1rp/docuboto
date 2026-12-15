@@ -25,6 +25,7 @@ vi.mock("altcha/worker?worker", () => ({ default: class {} }));
 import Pagina from "./+page.svelte";
 
 const datos = {
+  tenantPortal: "demo",
   tipos: [{ code: "DP-GEN", nombre: "Derecho de petición" }],
   habilitada: true,
   politica: { publicada: true, verificable: true, version: "2026-03", url: "" },
