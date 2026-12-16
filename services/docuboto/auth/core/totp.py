@@ -9,9 +9,18 @@
 
 """
 TOTP (RFC 6238) — segundo factor para la firma personal (E06), elevando el
-OTP-correo del Inc.2. Implementado con la stdlib (``hmac``/``hashlib``), NO
-``pyotp`` — coherente con ``auth/core/otp.py`` (signature-service) y con el
-sellado RFC 3161 hecho a mano en el mismo servicio.
+OTP-correo del Inc.2. El código HOTP y el paso de tiempo los calcula ``pyotp``
+(ADR-052); lo que queda aquí es lo propio: el cifrado del secreto, el consumo
+del paso de tiempo y la clasificación de cada intento.
+
+Se usa ``TOTP.timecode`` + ``generate_otp`` y NO ``TOTP.verify(valid_window=…)``:
+``verify`` solo dice sí o no, y esconde QUÉ paso de la ventana coincidió, que es
+justo lo que hay que consumir para que un código no valga dos veces.
+
+El ``otpauth://`` se sigue construyendo aquí: el de ``pyotp`` omite
+``algorithm``/``digits``/``period`` cuando valen lo de siempre y codifica la
+etiqueta y los espacios de otra forma, y el URI se mantiene idéntico byte a byte
+al que ya se entregaba.
 
 INVARIANTE RECTOR: el secreto se cifra en reposo con AESGCM
 (``cryptography.hazmat``, NO Fernet — AESGCM permite Additional Authenticated
@@ -30,11 +39,11 @@ import base64
 import hashlib
 import hmac
 import secrets
-import struct
 import time
 import urllib.parse
 from dataclasses import dataclass
 
+import pyotp
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 SECRET_LENGTH = 20  # 160 bit, RFC 6238 §5.1 recommendation for HMAC-SHA1
@@ -86,22 +95,26 @@ def build_otpauth_uri(
 
 
 # ---------------------------------------------------------------------------
-# HOTP/TOTP core (RFC 4226 / RFC 6238) — stdlib only
+# HOTP/TOTP core (RFC 4226 / RFC 6238) — pyotp
 # ---------------------------------------------------------------------------
+
+
+def _totp(secret: bytes, *, digits: int = DIGITS, period: int = PERIOD_SECONDS) -> pyotp.TOTP:
+    """El generador de ``pyotp`` para este secreto: HMAC-SHA1, ``digits``, ``period``."""
+    return pyotp.TOTP(base32_encode(secret), digits=digits, digest=hashlib.sha1, interval=period)
 
 
 def _hotp(secret: bytes, counter: int, digits: int = DIGITS) -> str:
     """RFC 4226 HOTP value for a given counter (here, a TOTP timestep)."""
-    msg = struct.pack(">Q", counter)
-    digest = hmac.new(secret, msg, hashlib.sha1).digest()
-    offset = digest[-1] & 0x0F
-    truncated = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
-    code_int = truncated % (10**digits)
-    return str(code_int).zfill(digits)
+    return _totp(secret, digits=digits).generate_otp(counter)
 
 
 def current_timestep(period: int = PERIOD_SECONDS, now: float | None = None) -> int:
-    """T = floor(unix_time / period) (RFC 6238 §4)."""
+    """T = floor(unix_time / period) (RFC 6238 §4).
+
+    Es la misma cuenta que ``pyotp.TOTP.timecode`` (una prueba lo comprueba),
+    para quien necesita el paso sin tener un secreto a mano.
+    """
     t = now if now is not None else time.time()
     return int(t // period)
 
@@ -157,10 +170,11 @@ def classify_totp_attempt(
     Constant-time comparison per candidate (``hmac.compare_digest``) — same
     discipline as ``signature-service/auth/core/otp.py::verify_otp``.
     """
-    t0 = current_timestep(period, now)
+    totp = _totp(secret, digits=digits, period=period)
+    t0 = totp.timecode(now if now is not None else time.time())
     for delta in range(-skew, skew + 1):
         tm = t0 + delta
-        if hmac.compare_digest(_hotp(secret, tm, digits), code):
+        if hmac.compare_digest(totp.generate_otp(tm), code):
             if tm > last_timestep:
                 return TotpAttempt("valid", tm)
             return TotpAttempt("replay", tm)

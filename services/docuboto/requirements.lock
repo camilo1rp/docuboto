@@ -133,6 +133,8 @@ pygments==2.21.0
     # via pytest
 pyjwt==2.15.0
     # via -r services/docuboto/requirements.txt
+pyotp==2.12.5
+    # via -r services/docuboto/requirements.txt
 pypdf==6.21.4
     # via -r services/docuboto/requirements.txt
 pyphen==0.18.1
