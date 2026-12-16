@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from orpycamcp_common import kek as _kek
+from orpycamcp_common.retencion import MAX_ANIOS_RETENCION
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -523,7 +524,8 @@ class StorageSettings(CommonSettings):
     preservation_min_retention_days: int = 365
     # Techo de cordura: una fecha de retención absurdamente lejana suele ser un bug
     # del llamador (unidades mal convertidas), no una decisión TRD deliberada.
-    preservation_max_retention_years: int = 100
+    # Por omisión, el mismo techo que archivo aplica al total de la TRD.
+    preservation_max_retention_years: int = MAX_ANIOS_RETENCION
 
     # Réplica de cada blob al almacén de objetos de la entidad (ADR-050, nivel
     # nube — réplica). Bucket versionado `orpycamcp-{slug}-blobs`, clave = sha256.

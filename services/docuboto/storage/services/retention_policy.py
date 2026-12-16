@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from orpycamcp_common.retencion import sumar_anios
+
 from docuboto.config import storage as settings
 
 
@@ -29,12 +31,7 @@ def validate_retain_until(retain_until: datetime) -> None:
         raise InvalidRetentionError("retain_until debe ser una fecha futura")
     # Años CALENDARIO, igual que `RetentionMixin`: con 365 días por año, la retención
     # máxima legítima (p. ej. el acta de eliminación, 100 años) caía fuera por los bisiestos.
-    anios = settings.preservation_max_retention_years
-    try:
-        max_dt = now.replace(year=now.year + anios)
-    except ValueError:  # 29 de febrero
-        max_dt = now.replace(month=2, day=28, year=now.year + anios)
-    max_dt += timedelta(days=1)
+    max_dt = sumar_anios(now, settings.preservation_max_retention_years) + timedelta(days=1)
     if retain_until > max_dt:
         raise InvalidRetentionError(
             f"retain_until excede el máximo configurado "

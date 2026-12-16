@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(archive,storage,shared)`: **ADR-052 (PR 4) — la retención suma años en una sola función.**
+  *Por qué*: sumar años de calendario a una fecha (con el 29 de febrero al 28) estaba escrito cinco veces entre archivo y storage, y el techo de 100 años en cuatro sitios. ADR-052 pide una sola función en el paquete compartido.
+  *Qué cambia*:
+  - **`orpycamcp_common.retencion`**: `sumar_anios(fecha, anios)` (fecha o `datetime`, conserva hora y zona) y las cotas `MIN_ANIOS_RETENCION` (1) y `MAX_ANIOS_RETENCION` (100).
+  - **Las cinco copias la llaman**: `base_retencion` (`archive/services/retention_math.py`), `_add_years` (borrada de `archive/services/archive_service.py`), `validate_retain_until` (`storage/services/retention_policy.py`) y las dos `resolve_retain_until` de `storage/schemas/preservacion.py`. Las copias no discrepaban: ningún resultado, código de error ni mensaje cambia.
+  - **Las cotas**: `total_trd_years`, los dos `retencion_anios` (`ge`/`le`) y el valor por omisión de `PRESERVATION_MAX_RETENTION_YEARS` usan las constantes.
+  - **Anotado y sin cambiar**: archivo acota el total de la TRD a la constante, no al techo configurable de storage; si una entidad lo baja, storage rechaza lo que archivo le envía.
+  *Pruebas*: `shared/tests/test_una_sola_aritmetica_de_retencion.py`: el guardián (falla si aparece otra suma de años, `replace(year=x.year + n)` o `timedelta(days=365 * n)`, fuera de `retencion.py`; con control positivo) y `sumar_anios` (bisiesto en medio, 29 de febrero, 100 años, hora y zona). Las pruebas de archivo y storage siguen sin cambios.
+  *Impacto*: sin cambio de API ni de esquema.
+
 - `refactor(auth)`: **ADR-052 (PR 3) — el TOTP lo calcula `pyotp`; plan de ADR-052 revisado.**
   *Por qué*: el HOTP de RFC 4226 y el paso de tiempo de RFC 6238 estaban escritos a mano en `auth/core/totp.py`. Y al evaluar las sustituciones que quedaban, cuatro no compensaban.
   *Qué cambia*:
