@@ -17,8 +17,6 @@ Mutaciones verificadas al entregar:
 - quitar el `_encolar_estado` de `update_estado` → cae `test_la_devolucion_manual_encola_el_evento_en_la_misma_tx`;
 - mover el `_encolar_estado` del callback fuera del `async with transaction()` → cae
   `test_el_callback_encola_dentro_de_la_tx`.
-La atomicidad contra Postgres real (fallo de `audit.append` → sin fila) está en
-`tests/integration/test_b10_postal_diferido_sql.py`.
 """
 
 import uuid
