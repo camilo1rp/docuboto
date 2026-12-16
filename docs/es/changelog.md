@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(auth)`: **ADR-052 (PR 3) — el TOTP lo calcula `pyotp`; plan de ADR-052 revisado.**
+  *Por qué*: el HOTP de RFC 4226 y el paso de tiempo de RFC 6238 estaban escritos a mano en `auth/core/totp.py`. Y al evaluar las sustituciones que quedaban, cuatro no compensaban.
+  *Qué cambia*:
+  - **`auth/core/totp.py`**: `_hotp` y la clasificación de intentos usan `pyotp` (`TOTP.timecode` y `generate_otp`). No `TOTP.verify()`: su ventana solo dice sí o no y esconde el paso que coincidió, que es el que hay que consumir. Siguen igual HMAC-SHA1, 6 dígitos, 30 s, secreto de 20 bytes, el cifrado AES-GCM con su AAD, el consumo del paso y `classify_totp_attempt` (`valid`/`replay`/`invalid`).
+  - **El `otpauth://` se sigue construyendo a mano** y sale idéntico byte a byte: el de `pyotp` omite `algorithm`/`digits`/`period`, deja el `:` sin codificar y escribe los espacios como `%20`.
+  - **`pyotp==2.12.5`** fijada en `requirements.txt` y en el lock (sin dependencias propias).
+  - **Plan revisado de ADR-052** (regla del §1): fuera `prometheus_client` (solo cambiaría `render`, ~27 líneas), `bagit` (no queda BagIt a mano), `rfc3161ng` (cliente sin versión desde 2020, con `pyasn1`, `requests` y `python-dateutil`, para ~92 líneas de las ~960 de `tsa.py`, que sobre todo emite) y `certvalidator` (de 2016, solo valida; `ocsp.py` construye respuestas con `cryptography`, y no era transitiva de `signxml`). Quedan la función de conservación, el dead-letter e `imap-tools` tras un sondeo. La batería de EU DSS deja de ser puerta de ADR-052. Las consecuencias pasan de ~12.000 líneas a unos cientos.
+  *Pruebas*: `tests/auth/test_totp.py` añade el sexto vector del apéndice B de RFC 6238, los seis por `classify_totp_attempt` (válido una vez y repetición después), `current_timestep` igual al `timecode` de `pyotp`, y un `otpauth://` fijo comparado byte a byte. Las pruebas que ya había se conservan.
+  *Impacto*: sin cambio de API ni de esquema; los enrolamientos existentes siguen valiendo.
+
 - `refactor(document)`: **ADR-052 (PR 2) — el tipo de los anexos de la ventanilla lo reconoce `filetype`.**
   *Por qué*: `tipo_por_contenido()` llevaba su propia tabla de firmas para cuatro formatos, que es lo que hace una librería mantenida (ADR-052 §2).
   *Qué cambia*:

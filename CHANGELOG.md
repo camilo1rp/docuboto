@@ -8,15 +8,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
-- `refactor(docuboto,document,shared,infra,ci,scripts)`: **ADR-052 — lo estándar con una librería: guardián de dependencias, fijaciones exactas y `filetype` (PR 1–2 de 10).**
+- `refactor(docuboto,document,auth,shared,infra,ci,scripts)`: **ADR-052 — lo estándar con una librería: guardián de dependencias, fijaciones exactas, `filetype` y `pyotp` (PR 1–3 de 6).**
   *Por qué*: `requirements.txt` declaraba 23 dependencias con `>=`, `pypdf` figuraba como dependencia de producción sin ninguna importación de producción, y el lock no se podía regenerar desde el árbol. ADR-052 §4 pide un guardián antes de empezar a sustituir piezas propias por librerías.
   *Qué cambia*:
   - `shared/tests/test_dependencias_fijadas_y_usadas.py`: solo `==` en los requirements y en los `pip install` de los Dockerfiles; `.txt` y `.lock` iguales; el `.lock` sin rutas de fuera del árbol; cada dependencia de producción importada en producción y cada una de pruebas en las pruebas (exentas, con evidencia comprobada: `python-multipart`, `uvicorn`, `pytest-timeout`).
   - `services/docuboto/requirements.txt` a `==`; el lock, regenerado con las mismas 74 versiones, es el archivo de restricciones de la imagen y con él se instala `shared/` (imagen `app` y `test-unit-shared`). Imagen de guiones y plantilla de servicio, fijadas a las versiones del lock.
   - `pypdf` pasa al bloque de pruebas.
   - **PR 2**: el tipo de los anexos de la ventanilla pública lo reconoce `filetype` (solo los reconocedores de PDF, JPEG, PNG y TIFF); fuera la tabla `_FIRMAS`. Sigue saliendo del contenido, con el mismo rechazo en español. `looks_like_pdf()` de storage se queda a mano por el §1: busca `%PDF-` en el primer KiB y `filetype` solo al principio.
-  - Plan de implementación en ADR-052: `filetype`, `prometheus_client`, `pyotp`, `imap-tools`, una función de conservación, dead-letter sobre ADR-049, `bagit` si hace falta, y al final TSA (`rfc3161ng`) y OCSP (`certvalidator`) con la batería de EU DSS como puerta.
-  *Pruebas*: el guardián nuevo, con controles positivos; `test_reglas_de_dependencias.py` sigue igual; `tests/document/test_anexos_publicos.py` y un `.docx` con nombre y tipo de PDF rechazado en `test_ventanilla.py`.
+  - **PR 3**: el código TOTP y su paso de tiempo los calcula `pyotp` (`timecode` y `generate_otp`, no `verify()`, para saber qué paso se consume). El cifrado del secreto, el consumo del paso y la clasificación se quedan; el `otpauth://` se sigue construyendo a mano y sale idéntico byte a byte.
+  - Plan de implementación en ADR-052, revisado en el PR 3 por la regla del §1: fuera `prometheus_client`, `bagit`, `rfc3161ng` y `certvalidator`; quedan la función de conservación, el dead-letter e `imap-tools` tras un sondeo. Sin TSA ni OCSP, la batería de EU DSS deja de ser puerta de ADR-052.
+  *Pruebas*: el guardián nuevo, con controles positivos; `test_reglas_de_dependencias.py` sigue igual; `tests/document/test_anexos_publicos.py` y un `.docx` con nombre y tipo de PDF rechazado en `test_ventanilla.py`; en `test_totp.py`, los vectores de RFC 6238 por `classify_totp_attempt` y un `otpauth://` fijo byte a byte.
   *Impacto*: ninguna versión de la imagen `app` cambia; la de guiones pasa a `asyncpg==0.31.0`. Sin cambio de esquema.
 
 - `refactor(frontend,document,archive,auth,tenant,workflow,notification,signature,infra)!`: **ADR-056 — un solo proxy BFF: fuera los 276 `+server.js` por endpoint.**
