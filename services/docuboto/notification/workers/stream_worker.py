@@ -32,8 +32,10 @@ from __future__ import annotations
 import logging
 from functools import partial
 
+from orpycamcp_common import deadletter
+
 from docuboto.config import notification as settings
-from docuboto.core import bus, dead_letter
+from docuboto.core import bus
 from notification.core.constants import DLQ_GROUP
 from notification.jobs import retention
 from notification.services.event_consumer import process_document_event, process_event
@@ -66,7 +68,7 @@ async def _handle(data: dict[str, str]) -> None:
 
 
 #: El `on_dead_letter` del bus: la escritura única del aparcamiento (ADR-049 §4).
-_persist_dead_letter = partial(dead_letter.persistir, group=GROUP, service=_SERVICE)
+_persist_dead_letter = partial(deadletter.persistir, group=GROUP, service=_SERVICE)
 
 
 async def _mantenimiento_diario() -> None:
@@ -74,7 +76,7 @@ async def _mantenimiento_diario() -> None:
 
     La caducidad de los eventos del bus y la de los dead-letters terminales no
     viven aquí: las hace el barrido para todas las entidades y todos los grupos
-    (`events.purgar`, `dead_letter.purgar_terminales`).
+    (`events.purgar`, `deadletter.purgar_terminales`).
     """
     await retention.run_once()
 

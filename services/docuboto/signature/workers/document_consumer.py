@@ -29,10 +29,10 @@ from __future__ import annotations
 import logging
 from functools import partial
 
-from orpycamcp_common import events
+from orpycamcp_common import deadletter, events
 from orpycamcp_common.database import acquire_tenant
 
-from docuboto.core import bus, dead_letter
+from docuboto.core import bus
 from signature.core.constants import DLQ_GROUP
 from signature.repositories.cadena_repository import CadenaRepository
 from signature.services import invalidacion
@@ -247,7 +247,7 @@ async def replay(
 
 
 #: El `on_dead_letter` del bus: la escritura única del aparcamiento (ADR-049 §4).
-_persist_dead_letter = partial(dead_letter.persistir, group=GROUP, service=_SERVICE)
+_persist_dead_letter = partial(deadletter.persistir, group=GROUP, service=_SERVICE)
 
 
 async def run() -> None:

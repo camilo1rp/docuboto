@@ -21,7 +21,7 @@ Una pasada por TODOS los tenants activos que, por cada uno:
 3. retira los lotes completados sin errores más antiguos que la retención;
 4. purga los eventos del bus ya confirmados y más viejos que su retención
    (`events.purgar`, ADR-049) y los dead-letters ya resueltos o descartados
-   (`dead_letter.purgar_terminales`, ADR-049 §4);
+   (`deadletter.purgar_terminales`, ADR-049 §4);
 5. aplica los callbacks postales que quedaron en cola con la entidad suspendida
    (antes de ADR-047; desde entonces no se encola ninguno).
 
@@ -39,13 +39,12 @@ from typing import Any
 
 import asyncpg
 from fastapi import HTTPException
-from orpycamcp_common import audit, events
+from orpycamcp_common import audit, deadletter, events
 from orpycamcp_common.database import acquire_tenant, get_pool
 from orpycamcp_common.request_log import canal_de_fondo
 from pydantic import ValidationError
 
 from docuboto.config import document as settings
-from docuboto.core import dead_letter
 from document.repositories.postal_repository import PostalRepository
 from document.schemas.postal import PostalCallbackPayload
 from document.services.batch_service import BatchService
@@ -262,7 +261,7 @@ async def barrer_tenant(slug: str) -> dict[str, int]:
         except Exception:
             logger.exception("barrido: purga de eventos falló en tenant=%s", slug)
         try:
-            resumen["dead_letters_purgados"] = await dead_letter.purgar_terminales(
+            resumen["dead_letters_purgados"] = await deadletter.purgar_terminales(
                 conn, slug, dias=settings.deadletter_retencion_dias
             )
         except asyncpg.UndefinedTableError:
