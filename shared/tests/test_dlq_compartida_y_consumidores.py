@@ -85,7 +85,7 @@ def _on_conflict_de_la_dlq(texto: str) -> list[str]:
     return hallazgos
 
 
-_REPOSITORIO = SERVICIOS / "docuboto" / "docuboto" / "core" / "dead_letter.py"
+_REPOSITORIO = RAIZ / "shared" / "orpycamcp_common" / "deadletter.py"
 
 
 def test_todo_on_conflict_de_la_dlq_incluye_el_grupo() -> None:

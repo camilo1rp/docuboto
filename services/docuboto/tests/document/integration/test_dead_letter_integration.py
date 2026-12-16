@@ -29,11 +29,10 @@ from contextlib import asynccontextmanager
 
 import asyncpg
 import pytest
+from orpycamcp_common import deadletter
 from orpycamcp_common.database import tenant_schema
-from orpycamcp_common.deadletter import RadicadosAusenteError
+from orpycamcp_common.deadletter import DeadLetterRepository, RadicadosAusenteError
 
-from docuboto.core import dead_letter
-from docuboto.core.dead_letter import DeadLetterRepository
 from tests.workflow.integration.conftest import insert_radicado, set_security_level
 
 pytestmark = pytest.mark.integration
@@ -166,7 +165,7 @@ async def test_persistir_del_worker_deja_un_asiento_por_grupo_y_no_repite(
     async def _acquire(_slug: str):
         yield conn
 
-    monkeypatch.setattr(dead_letter, "acquire_tenant", _acquire)
+    monkeypatch.setattr(deadletter, "acquire_tenant", _acquire)
     eid = f"evt-{uuid.uuid4().hex[:8]}"
     sobre = {
         "event_id": eid,
@@ -396,9 +395,9 @@ async def test_una_entidad_no_ve_ni_muta_ni_purga_la_dlq_de_otra(two_tenant_ctx,
         "UPDATE evento_dead_letter SET resolved_at = now() - interval '400 days' WHERE event_id = $1",
         eid,
     )
-    assert await dead_letter.purgar_terminales(conn, a, dias=30) == 0
+    assert await deadletter.purgar_terminales(conn, a, dias=30) == 0
     assert await conn.fetchval("SELECT count(*) FROM evento_dead_letter WHERE event_id = $1", eid) == 1
-    assert await dead_letter.purgar_terminales(conn, b, dias=30) == 1
+    assert await deadletter.purgar_terminales(conn, b, dias=30) == 1
 
 
 # ── Retención ─────────────────────────────────────────────────────────────────
@@ -424,7 +423,7 @@ async def test_la_purga_sin_grupo_retira_lo_terminal_viejo_de_todos_y_nunca_lo_p
         "UPDATE evento_dead_letter SET resolved_at = now() WHERE event_id = $1", reciente
     )
 
-    assert await dead_letter.purgar_terminales(conn, slug, dias=90) == len(GRUPOS) + 1
+    assert await deadletter.purgar_terminales(conn, slug, dias=90) == len(GRUPOS) + 1
     quedan = {r["event_id"] for r in await conn.fetch("SELECT event_id FROM evento_dead_letter")}
     assert quedan == {reciente, pendiente_viejo}
 
@@ -433,4 +432,4 @@ async def test_la_purga_sin_grupo_retira_lo_terminal_viejo_de_todos_y_nunca_lo_p
 async def test_la_purga_rechaza_una_ventana_absurda(tenant_ctx) -> None:
     slug, conn = await _en(tenant_ctx)
     with pytest.raises(ValueError):
-        await dead_letter.purgar_terminales(conn, slug, dias=0)
+        await deadletter.purgar_terminales(conn, slug, dias=0)

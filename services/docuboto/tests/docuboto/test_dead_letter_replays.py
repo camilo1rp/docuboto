@@ -19,8 +19,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from orpycamcp_common.deadletter import ReplayFallido
 
-from docuboto.core.dead_letter import ReplayFallido
 from notification.services import replay as notification_replay
 from notification.workers.stream_worker import DOCUMENT_STREAM, WORKFLOW_STREAM
 from signature.workers import document_consumer as signature_consumer

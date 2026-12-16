@@ -44,7 +44,7 @@ def _fases_inertes(monkeypatch) -> AsyncMock:
     monkeypatch.setattr(barrido.BatchService, "purgar_lotes_antiguos", AsyncMock(return_value=0))
     monkeypatch.setattr(barrido, "drenar_callbacks_diferidos", AsyncMock(return_value=0))
     monkeypatch.setattr(barrido.events, "purgar", AsyncMock(return_value=0))
-    monkeypatch.setattr(barrido.dead_letter, "purgar_terminales", AsyncMock(return_value=0))
+    monkeypatch.setattr(barrido.deadletter, "purgar_terminales", AsyncMock(return_value=0))
     return conn
 
 
@@ -91,7 +91,7 @@ async def test_la_pasada_recorre_cada_entidad(monkeypatch) -> None:
 async def test_la_fase_4_purga_los_dead_letters_terminales_y_lo_informa(monkeypatch) -> None:
     conn = _fases_inertes(monkeypatch)
     purgar = AsyncMock(return_value=3)
-    monkeypatch.setattr(barrido.dead_letter, "purgar_terminales", purgar)
+    monkeypatch.setattr(barrido.deadletter, "purgar_terminales", purgar)
     monkeypatch.setattr(barrido.settings, "deadletter_retencion_dias", 45)
 
     resumen = await barrido.barrer_tenant("demo")
@@ -104,7 +104,7 @@ async def test_la_fase_4_purga_los_dead_letters_terminales_y_lo_informa(monkeypa
 async def test_un_fallo_de_la_purga_de_dead_letters_no_frena_el_resto(monkeypatch) -> None:
     _fases_inertes(monkeypatch)
     monkeypatch.setattr(
-        barrido.dead_letter, "purgar_terminales", AsyncMock(side_effect=RuntimeError("x"))
+        barrido.deadletter, "purgar_terminales", AsyncMock(side_effect=RuntimeError("x"))
     )
     drenar = AsyncMock(return_value=1)
     monkeypatch.setattr(barrido, "drenar_callbacks_diferidos", drenar)

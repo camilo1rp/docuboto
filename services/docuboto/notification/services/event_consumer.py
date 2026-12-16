@@ -14,7 +14,7 @@ Both handlers implement the insert-then-send idempotency pattern (ADR-021 Fase 3
   1. Parse the canonical envelope.
   2. Resolve event_id + tenant_slug; raise ValueError if either is absent — the
      delivery stays pending and the reclaim sweep routes it to dead-letter
-     (`dead_letter.persistir` handles the no-tenant_slug case).
+     (`deadletter.persistir` handles the no-tenant_slug case).
   3. Claim event_id in ``notification_processed_events`` via an atomic INSERT.
      • BD failure propagates (not caught) → A-1 no-ack → pending → reclaim sweep.
   4. If already claimed (ON CONFLICT) → return silently (dedup skip, not loss).

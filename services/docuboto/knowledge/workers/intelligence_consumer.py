@@ -24,12 +24,12 @@ import logging
 from functools import partial
 from typing import Any
 
-from orpycamcp_common import events
+from orpycamcp_common import deadletter, events
 from orpycamcp_common.database import acquire_tenant, get_pool
 from orpycamcp_common.tenant import slug_valido
 
 from docuboto.config import knowledge as settings
-from docuboto.core import bus, dead_letter
+from docuboto.core import bus
 from knowledge.core import paso
 from knowledge.core.conexion import asegurar
 from knowledge.core.consumidor import CONOCIDOS, atender, cargar_pagina
@@ -102,7 +102,7 @@ async def _reconciliar(cliente: Any) -> None:
 
 
 #: El `on_dead_letter` del bus: la escritura única del aparcamiento (ADR-049 §4).
-_persist_dead_letter = partial(dead_letter.persistir, group=GROUP, service=_SERVICE)
+_persist_dead_letter = partial(deadletter.persistir, group=GROUP, service=_SERVICE)
 
 
 async def _periodico(cliente: Any) -> None:

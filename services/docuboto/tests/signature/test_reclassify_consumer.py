@@ -14,7 +14,7 @@ Cubre:
   2. _handle() del document_consumer — consumidor del bus de eventos con
      acquire_tenant y _audit patcheados.
   3. run() — se engancha al bus con su handler y su dead-letter. La escritura del
-     aparcamiento es la única (`docuboto.core.dead_letter.persistir`) y se prueba en
+     aparcamiento es la única (`orpycamcp_common.deadletter.persistir`) y se prueba en
      `tests/docuboto/test_dead_letter_persistir.py`.
 
 Patrón de mock:

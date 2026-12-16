@@ -23,8 +23,8 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import HTTPException, status
+from orpycamcp_common.deadletter import ReplayFallido
 
-from docuboto.core.dead_letter import ReplayFallido
 from notification.repositories.processed_events_repository import ProcessedEventsRepository
 from notification.services.buzones import resolver_buzon
 from notification.services.event_consumer import (

@@ -37,10 +37,10 @@ from orpycamcp_common import audit
 from orpycamcp_common.clearance import get_actor
 from orpycamcp_common.clearance import require_actor_permission as require_permission
 from orpycamcp_common.database import get_tenant_conn
+from orpycamcp_common.deadletter import DeadLetterRepository, ReplayFallido
 from orpycamcp_common.rbac import resolve_caller_clearance
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from docuboto.core.dead_letter import DeadLetterRepository, ReplayFallido
 from knowledge.workers.intelligence_consumer import GROUP as GRUPO_INTELIGENCIA
 from notification.core.constants import DLQ_GROUP as GRUPO_NOTIFICATION
 from notification.services import replay as notification_replay

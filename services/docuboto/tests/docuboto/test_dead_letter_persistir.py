@@ -7,7 +7,7 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""La escritura única del aparcamiento (`dead_letter.persistir`, ADR-049 §4).
+"""La escritura única del aparcamiento (`deadletter.persistir`, ADR-049 §4).
 
 Fila + asiento en una transacción, idempotente por grupo; sin entidad válida,
 asiento bajo SYSTEM_TENANT y vuelta normal; un error transitorio se propaga para
@@ -22,8 +22,7 @@ from functools import partial
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
-from docuboto.core import dead_letter
+from orpycamcp_common import deadletter
 
 pytestmark = pytest.mark.asyncio
 
@@ -66,16 +65,16 @@ def entorno(monkeypatch: pytest.MonkeyPatch):
 
     insertar = AsyncMock(return_value={"event_id": "e-1"})
     asiento = AsyncMock()
-    monkeypatch.setattr(dead_letter, "acquire_tenant", _tenant)
-    monkeypatch.setattr(dead_letter, "get_pool", lambda: _Pool())
-    monkeypatch.setattr(dead_letter.DeadLetterRepository, "insert_if_new", insertar)
-    monkeypatch.setattr(dead_letter.audit, "append", asiento)
+    monkeypatch.setattr(deadletter, "acquire_tenant", _tenant)
+    monkeypatch.setattr(deadletter, "get_pool", lambda: _Pool())
+    monkeypatch.setattr(deadletter.DeadLetterRepository, "insert_if_new", insertar)
+    monkeypatch.setattr(deadletter.audit, "append", asiento)
     return conn, usados, insertar, asiento
 
 
 async def test_fila_y_asiento_en_la_misma_transaccion(entorno) -> None:
     conn, usados, insertar, asiento = entorno
-    await dead_letter.persistir(_sobre(), META, group="workflow-service", service="workflow-service")
+    await deadletter.persistir(_sobre(), META, group="workflow-service", service="workflow-service")
 
     assert usados["tenant"] == ["demo"]
     conn.transaction.assert_called_once()
@@ -92,21 +91,21 @@ async def test_fila_y_asiento_en_la_misma_transaccion(entorno) -> None:
 async def test_el_grupo_cae_al_del_consumidor_si_el_meta_no_lo_trae(entorno) -> None:
     _, _, insertar, _ = entorno
     meta = {k: v for k, v in META.items() if k != "dead_letter_group"}
-    await dead_letter.persistir(_sobre(), meta, group="signature-service", service="s")
+    await deadletter.persistir(_sobre(), meta, group="signature-service", service="s")
     assert insertar.await_args.kwargs["origin_group"] == "signature-service"
 
 
 async def test_si_ya_estaba_no_repite_el_asiento(entorno) -> None:
     _, _, insertar, asiento = entorno
     insertar.return_value = None
-    await dead_letter.persistir(_sobre(), META, group="workflow-service", service="w")
+    await deadletter.persistir(_sobre(), META, group="workflow-service", service="w")
     asiento.assert_not_awaited()
 
 
 @pytest.mark.parametrize("tenant", [None, "", "No Válido!"])
 async def test_sin_entidad_valida_se_asienta_en_sistema_y_vuelve(entorno, tenant) -> None:
     _, usados, insertar, asiento = entorno
-    await dead_letter.persistir(_sobre(tenant), META, group="signature-service", service="s")
+    await deadletter.persistir(_sobre(tenant), META, group="signature-service", service="s")
     insertar.assert_not_awaited()
     assert usados["tenant"] == [] and usados["pool"] == [True]
     assert asiento.await_args.kwargs["tenant_slug"] is None
@@ -116,14 +115,14 @@ async def test_un_error_transitorio_se_propaga(entorno) -> None:
     _, _, insertar, _ = entorno
     insertar.side_effect = ConnectionError("base caída")
     with pytest.raises(ConnectionError):
-        await dead_letter.persistir(_sobre(), META, group="workflow-service", service="w")
+        await deadletter.persistir(_sobre(), META, group="workflow-service", service="w")
 
 
 async def test_sin_entidad_y_con_la_base_caida_tambien_se_propaga(entorno) -> None:
     _, _, _, asiento = entorno
     asiento.side_effect = ConnectionError("base caída")
     with pytest.raises(ConnectionError):
-        await dead_letter.persistir(_sobre(None), META, group="workflow-service", service="w")
+        await deadletter.persistir(_sobre(None), META, group="workflow-service", service="w")
 
 
 @pytest.mark.parametrize(
@@ -140,5 +139,5 @@ async def test_cada_consumidor_aparca_con_su_grupo_y_servicio(modulo, grupo, ser
 
     persist = importlib.import_module(modulo)._persist_dead_letter
     assert isinstance(persist, partial)
-    assert persist.func is dead_letter.persistir
+    assert persist.func is deadletter.persistir
     assert persist.keywords == {"group": grupo, "service": servicio}
