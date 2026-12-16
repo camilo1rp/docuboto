@@ -9,10 +9,11 @@
 
 """Métricas operativas mínimas en formato de texto de Prometheus 0.0.4 (C18, ADR-041).
 
-Exportador PROPIO, sin ``prometheus_client``: todo lo que se publica son
-*gauges* de estado leídos de la base con caché, no contadores en proceso; el
-registro por defecto de la librería empuja a emitir 0 donde queremos ausencia, y
-añadirla serían seis dependencias nuevas para pintar nueve líneas.
+Exportador PROPIO, sin ``prometheus_client`` (ADR-052, regla del §1): todo lo
+que se publica son *gauges* de estado leídos de la base con caché, no contadores
+en proceso, y el registro por defecto de la librería empuja a emitir 0 donde
+queremos ausencia. La librería solo sustituiría :func:`render`; el registro
+cerrado, la ausencia y la caché son política de este módulo.
 
 Tres reglas que este módulo hace cumplir (no son convención):
 
