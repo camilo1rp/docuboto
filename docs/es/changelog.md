@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(docuboto,shared,document,notification,signature,workflow,knowledge)`: **ADR-052 (PR 5) — el dead-letter en un solo módulo.**
+  *Por qué*: el dead-letter vivía en dos módulos, `orpycamcp_common/deadletter.py` (el gate de clearance en el `WHERE`, la métrica y el 503) y `docuboto/core/dead_letter.py` (el repositorio, la escritura del aparcamiento y la retención). El segundo solo envolvía las lecturas del primero.
+  *Qué cambia*:
+  - **Un módulo, `orpycamcp_common/deadletter.py`**: `DeadLetterRepository`, `persistir`, `purgar_terminales` y `ReplayFallido` pasan allí; `docuboto/core/dead_letter.py` se borra. Todo lo que usan (`audit`, `database`, `tenant`) ya estaba en `shared/`.
+  - **Las lecturas con gate** (`list_visible`, `get_visible`) son ahora métodos del repositorio, su único llamante. El SQL, el gate y el 503 de `radicados` ausente no cambian.
+  - **Llamantes**: la consola (`docuboto/routers/admin_deadletter.py`), el barrido (`deadletter.purgar_terminales`), el reproceso de notificación y las pruebas importan el módulo compartido.
+  - **54 líneas menos** (589 → 535). Los dos módulos no se contradecían; ningún estado, código de error, mensaje ni respuesta de la consola cambia. El sobre y su firma (`events.py`) no se tocan.
+  *Pruebas*: las del dead-letter siguen iguales, con el import nuevo. Los guardianes de `shared/tests` apuntan al módulo compartido, y el que solo admite `transition_status` y `purge_terminal` como mutaciones de `evento_dead_letter` recorre también `shared/orpycamcp_common/`.
+  *Impacto*: sin cambio de API ni de esquema.
+
 - `refactor(archive,storage,shared)`: **ADR-052 (PR 4) — la retención suma años en una sola función.**
   *Por qué*: sumar años de calendario a una fecha (con el 29 de febrero al 28) estaba escrito cinco veces entre archivo y storage, y el techo de 100 años en cuatro sitios. ADR-052 pide una sola función en el paquete compartido.
   *Qué cambia*:

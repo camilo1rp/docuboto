@@ -178,7 +178,7 @@ Installed into every image. Anything security-sensitive that more than one servi
 
 ### docuboto (the process)
 
-The composition root in `services/docuboto/docuboto/`: `main.py` (`create_app`, the one definition of middleware and handlers), `config.py` (`CommonSettings` plus one `Settings` class per domain), `core/lifespan.py` (pool, every background loop in a `BackgroundTasks` group, heavy work behind `heavy_slot()`), `core/security.py`, `core/bus.py` (the event-bus consumer loop), `core/dead_letter.py` (the one dead-letter repository, parking write and retention), `routers/health.py`, `routers/metrics.py` and `routers/admin_deadletter.py` (the dead-letter console for the four consumer groups).
+The composition root in `services/docuboto/docuboto/`: `main.py` (`create_app`, the one definition of middleware and handlers), `config.py` (`CommonSettings` plus one `Settings` class per domain), `core/lifespan.py` (pool, every background loop in a `BackgroundTasks` group, heavy work behind `heavy_slot()`), `core/security.py`, `core/bus.py` (the event-bus consumer loop; the dead-letter repository, parking write and retention live in `shared/orpycamcp_common/deadletter.py`), `routers/health.py`, `routers/metrics.py` and `routers/admin_deadletter.py` (the dead-letter console for the four consumer groups).
 
 **Middleware chain, outermost first**:
 
