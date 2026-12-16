@@ -8,6 +8,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `refactor(docuboto,shared,infra,ci,scripts)`: **ADR-052 — lo estándar con una librería: guardián de dependencias y fijaciones exactas (PR 1 de 10).**
+  *Por qué*: `requirements.txt` declaraba 23 dependencias con `>=`, `pypdf` figuraba como dependencia de producción sin ninguna importación de producción, y el lock no se podía regenerar desde el árbol. ADR-052 §4 pide un guardián antes de empezar a sustituir piezas propias por librerías.
+  *Qué cambia*:
+  - `shared/tests/test_dependencias_fijadas_y_usadas.py`: solo `==` en los requirements y en los `pip install` de los Dockerfiles; `.txt` y `.lock` iguales; el `.lock` sin rutas de fuera del árbol; cada dependencia de producción importada en producción y cada una de pruebas en las pruebas (exentas, con evidencia comprobada: `python-multipart`, `uvicorn`, `pytest-timeout`).
+  - `services/docuboto/requirements.txt` a `==`; el lock, regenerado con las mismas 74 versiones, es el archivo de restricciones de la imagen y con él se instala `shared/` (imagen `app` y `test-unit-shared`). Imagen de guiones y plantilla de servicio, fijadas a las versiones del lock.
+  - `pypdf` pasa al bloque de pruebas.
+  - Plan de implementación en ADR-052: `filetype`, `prometheus_client`, `pyotp`, `imap-tools`, una función de conservación, dead-letter sobre ADR-049, `bagit` si hace falta, y al final TSA (`rfc3161ng`) y OCSP (`certvalidator`) con la batería de EU DSS como puerta.
+  *Pruebas*: el guardián nuevo, con controles positivos; `test_reglas_de_dependencias.py` sigue igual.
+  *Impacto*: ninguna versión de la imagen `app` cambia; la de guiones pasa a `asyncpg==0.31.0`. Sin cambio de esquema.
+
 - `refactor(frontend,document,archive,auth,tenant,workflow,notification,signature,infra)!`: **ADR-056 — un solo proxy BFF: fuera los 276 `+server.js` por endpoint.**
   *Por qué*: cada endpoint tenía un archivo del frontend que podía divergir de la app: 22.533 líneas que repetían sesión, `fetch` y traducción de errores, y que guardaban reglas (saneamiento del HTML, mínimos recortados, confirmaciones) que la app no hacía. Añadir un endpoint obligaba a escribir otro.
   *Qué cambia* (siete PR, desde #39):

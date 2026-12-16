@@ -71,11 +71,14 @@ RUN apt-get update \
 
 COPY --from=verapdf-builder /opt/verapdf /opt/verapdf
 
-COPY shared /shared
-RUN pip install --no-cache-dir /shared
-
+# El lock es el archivo de restricciones de la imagen (ADR-052 §4): `shared/`
+# declara rangos, como toda librería, y se instala DENTRO de él. Sin `-c`, pip
+# resolvía `asyncpg` y `starlette` a la última versión y el lock los cambiaba
+# después.
 COPY services/docuboto/requirements.lock ./
-RUN pip install --no-cache-dir -r requirements.lock
+COPY shared /shared
+RUN pip install --no-cache-dir -c requirements.lock /shared \
+    && pip install --no-cache-dir -r requirements.lock
 
 COPY services/docuboto/docuboto /app/docuboto
 COPY services/docuboto/auth /app/auth
