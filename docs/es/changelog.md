@@ -18,6 +18,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(document,frontend)`: **fuera el camino de diferido del callback postal, inalcanzable desde ADR-047.**
+  *Por qué*: `apply_operator_callback` solo encolaba un callback (y respondía `503 canal_no_disponible` «La entidad está suspendida») con `suspendida=True`, y nada lo pasa desde que ADR-047 retiró el estado suspendido. Lo señaló la limpieza de ADR-056 (#46).
+  *Qué cambia*:
+  - Fuera `suspendida`, `diferir()`, el 404 neutro de la entidad suspendida, la rama `deferred`/202 del router, `insert_diferido`, `contar_diferidos_pendientes` y `POSTAL_DIFERIDOS_MAX`. El tope de 64 KiB del cuerpo se conserva.
+  - **Se conserva el drenaje** (`barrido.drenar_callbacks_diferidos`) y la tabla `postal_callback_diferido`: aplican lo que hubiera quedado en cola antes de ADR-047. Retirarlos exige una migración, una vez confirmado que la cola está vacía en cada instalación.
+  - Frontend: fuera `puedeAceptarSugerencia` y `NIVEL_CONOCIMIENTO_ACEPTAR`, que solo usaba su propia prueba.
+  *Impacto*: ninguno visible: `CallbackResult.status` ya no anuncia `deferred`, que no se emitía. Sin cambio de esquema.
+
 - `refactor(docuboto,shared,infra,ci,scripts)`: **ADR-052 (PR 1) — el guardián de dependencias y las fijaciones exactas; plan de implementación en el ADR.**
   *Por qué*: `requirements.txt` declaraba 23 dependencias con `>=`, `pypdf` figuraba como dependencia de producción y solo lo usa una prueba, y el `requirements.lock` se había compilado contra un archivo de restricciones temporal que no está en el árbol. Nada de eso fallaba.
   *Qué cambia*:

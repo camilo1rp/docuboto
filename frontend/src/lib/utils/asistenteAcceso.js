@@ -25,7 +25,6 @@ import { codigoError, mensajeError } from "$lib/utils/apiError.js";
 
 export const PERM_CONOCIMIENTO = "PERM_CONOCIMIENTO";
 export const NIVEL_CONOCIMIENTO_CONSULTAR = 1;
-export const NIVEL_CONOCIMIENTO_ACEPTAR = 2;
 
 /** Pestañas de /busqueda que llaman al servicio de conocimiento. */
 export const TABS_CONOCIMIENTO = ["semantica", "antecedentes"];
@@ -47,11 +46,6 @@ export function puedeUsarConocimiento(user, minimo = NIVEL_CONOCIMIENTO_CONSULTA
   // ROOT tiene el permiso por definición (el backend lo exime del nivel).
   if ((user?.permission_levels?.USUA_PERM_ROOT ?? 0) > 0) return true;
   return (user?.permission_levels?.[PERM_CONOCIMIENTO] ?? 0) >= minimo;
-}
-
-/** Aceptar una sugerencia exige nivel 2 (editar), no solo consultar. */
-export function puedeAceptarSugerencia(user) {
-  return puedeUsarConocimiento(user, NIVEL_CONOCIMIENTO_ACEPTAR);
 }
 
 /**

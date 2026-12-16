@@ -22,7 +22,8 @@ Una pasada por TODOS los tenants activos que, por cada uno:
 4. purga los eventos del bus ya confirmados y más viejos que su retención
    (`events.purgar`, ADR-049) y los dead-letters ya resueltos o descartados
    (`dead_letter.purgar_terminales`, ADR-049 §4);
-5. aplica los callbacks postales que llegaron con la entidad suspendida.
+5. aplica los callbacks postales que quedaron en cola con la entidad suspendida
+   (antes de ADR-047; desde entonces no se encola ninguno).
 
 Un fallo en un tenant (o en una fase) se registra y no frena a los demás; la
 siguiente pasada lo reintenta. Corre al arrancar (tras un breve retraso) y cada

@@ -186,7 +186,6 @@ async def tracking(
 async def postal_callback(
     tenant_slug: str,
     request: Request,
-    response: Response,
 ) -> CallbackResult:
     """Callback del operador (4-72/Servientrega). Bajo `/api/v1/public/` → el
     gateway NO exige JWT; la autenticación es HMAC per-tenant/per-operador
@@ -203,6 +202,4 @@ async def postal_callback(
     async with public_tenant_conn(pool, tenant_slug) as conn:
         svc = PostalService(conn, tenant_slug=tenant_slug)
         resultado = await svc.apply_operator_callback(raw, signature, tenant_slug)
-    if resultado.status == "deferred":
-        response.status_code = status.HTTP_202_ACCEPTED
     return resultado
