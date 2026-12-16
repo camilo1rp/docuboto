@@ -79,7 +79,8 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: shared/pyproject.toml
-      - run: pip install --quiet ./shared pytest pytest-asyncio pyyaml packaging cryptography fastapi httpx
+      # Las versiones de la imagen: el lock es el archivo de restricciones (ADR-052 §4).
+      - run: pip install --quiet -c services/docuboto/requirements.lock ./shared pytest pytest-asyncio pyyaml packaging cryptography fastapi httpx
       - run: pytest tests/ -q --tb=short
         working-directory: shared
 

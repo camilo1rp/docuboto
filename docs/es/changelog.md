@@ -26,6 +26,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   - Frontend: fuera `puedeAceptarSugerencia` y `NIVEL_CONOCIMIENTO_ACEPTAR`, que solo usaba su propia prueba.
   *Impacto*: ninguno visible: `CallbackResult.status` ya no anuncia `deferred`, que no se emitía. Sin cambio de esquema.
 
+- `refactor(docuboto,shared,infra,ci,scripts)`: **ADR-052 (PR 1) — el guardián de dependencias y las fijaciones exactas; plan de implementación en el ADR.**
+  *Por qué*: `requirements.txt` declaraba 23 dependencias con `>=`, `pypdf` figuraba como dependencia de producción y solo lo usa una prueba, y el `requirements.lock` se había compilado contra un archivo de restricciones temporal que no está en el árbol. Nada de eso fallaba.
+  *Qué cambia*:
+  - **Guardián (ADR-052 §4)**: `shared/tests/test_dependencias_fijadas_y_usadas.py` falla si un `requirements*.txt` declara algo sin `==`, si un `pip install` de un Dockerfile usa un rango, si el `.txt` y el `.lock` discrepan, si el `.lock` cita un archivo de fuera del árbol, o si una dependencia de producción no se importa en producción (o una de pruebas en las pruebas). Las tres que se usan sin `import` (`python-multipart`, `uvicorn`, `pytest-timeout`) están exentas con la evidencia de su uso, que también se comprueba.
+  - **Fijaciones exactas**: `services/docuboto/requirements.txt` pasa a `==` en las versiones que ya tenía el lock, y el lock se regenera desde el árbol (las mismas 74 versiones). El lock es el archivo de restricciones de la imagen: `shared/` se instala con `-c requirements.lock` en `infra/Dockerfile.app` y en `test-unit-shared` (antes pip resolvía `asyncpg` y `starlette` a la última versión). La imagen de guiones y la plantilla de servicio fijan exacto, en las versiones del lock.
+  - **`pypdf`** pasa al bloque de pruebas. `argon2-cffi` se queda: lo importa `auth/core/passwords.py`.
+  - **Plan**: «Plan de implementación» en ADR-052, diez PR de menor a mayor riesgo; TSA y OCSP al final, cada uno con la batería de EU DSS como puerta.
+  *Impacto*: la imagen de guiones pasa de `asyncpg<0.31` a `asyncpg==0.31.0`, la versión de la app. Ninguna versión de la imagen `app` cambia. Sin cambio de esquema.
+
 - `refactor(frontend,document,archive,infra)`: **ADR-056 (PR 7) — las páginas públicas pasan al proxy BFF único; el ADR queda implementado.**
   *Por qué*: cerrar ADR-056: las cinco rutas de `(public)` eran los últimos proxies por endpoint, y la ventanilla pública solo tenía límite de tasa en el host del API.
   *Qué cambia*:

@@ -31,11 +31,12 @@
 FROM python:3.11-slim
 
 # Sin `requirements.lock` propio: son tres dependencias directas de una
-# herramienta de desarrollo, no de un servicio desplegable. Fijar las MAYORES
-# evita la sorpresa de una incompatible sin imponer un lockfile más que
-# mantener. Si algún día esto crece, lo que toca es el lock, no más pines.
+# herramienta de desarrollo, no de un servicio desplegable. Se fijan exactas y
+# en las MISMAS versiones que `services/docuboto/requirements.lock` (ADR-052 §4;
+# el guardián `test_dependencias_fijadas_y_usadas.py` lo comprueba): el contexto
+# de construcción es `scripts/` y no alcanza el lock para usarlo con `-c`.
 # `argon2-cffi`: la siembra crea a sus personas con contraseña (ADR-048).
-RUN pip install --no-cache-dir "httpx>=0.27,<0.29" "asyncpg>=0.29,<0.31" "argon2-cffi>=23.1,<26"
+RUN pip install --no-cache-dir "httpx==0.28.1" "asyncpg==0.31.0" "argon2-cffi==23.1.0"
 
 WORKDIR /repo
 
