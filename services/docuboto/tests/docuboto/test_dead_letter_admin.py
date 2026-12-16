@@ -27,9 +27,9 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from orpycamcp_common.database import get_tenant_conn
+from orpycamcp_common.deadletter import DeadLetterRepository, ReplayFallido
 from orpycamcp_common.usuario import instalar_inyector
 
-from docuboto.core.dead_letter import DeadLetterRepository, ReplayFallido
 from docuboto.main import create_app
 from docuboto.routers import admin_deadletter as consola
 

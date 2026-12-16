@@ -71,7 +71,7 @@ async def test_una_fase_que_falla_no_impide_las_siguientes(monkeypatch) -> None:
     monkeypatch.setattr(barrido.BatchService, "purgar_lotes_antiguos", retira)
     monkeypatch.setattr(barrido, "drenar_callbacks_diferidos", AsyncMock(return_value=0))
     monkeypatch.setattr(barrido.events, "purgar", AsyncMock(return_value=0))
-    monkeypatch.setattr(barrido.dead_letter, "purgar_terminales", AsyncMock(return_value=0))
+    monkeypatch.setattr(barrido.deadletter, "purgar_terminales", AsyncMock(return_value=0))
     blobs = AsyncMock(return_value=3)
     monkeypatch.setattr(barrido.storage_api, "purge_unreferenced_blobs", blobs)
     r = await barrido.barrer_tenant("demo")

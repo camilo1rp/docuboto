@@ -19,8 +19,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-
-from docuboto.core import dead_letter
+from orpycamcp_common import deadletter
 
 pytestmark = pytest.mark.asyncio
 
@@ -28,7 +27,7 @@ pytestmark = pytest.mark.asyncio
 async def test_purgar_terminales_cubre_todos_los_grupos() -> None:
     conn = AsyncMock()
     conn.execute.return_value = "DELETE 4"
-    assert await dead_letter.purgar_terminales(conn, "demo", dias=90) == 4
+    assert await deadletter.purgar_terminales(conn, "demo", dias=90) == 4
     sql, tenant, grupo, dias = conn.execute.await_args.args
     assert "status IN ('resolved', 'discarded')" in sql
     assert (tenant, grupo, dias) == ("demo", None, 90)
@@ -37,7 +36,7 @@ async def test_purgar_terminales_cubre_todos_los_grupos() -> None:
 async def test_un_grupo_concreto_sigue_pudiendo_acotarse() -> None:
     conn = AsyncMock()
     conn.execute.return_value = "DELETE 1"
-    repo = dead_letter.DeadLetterRepository(conn)
+    repo = deadletter.DeadLetterRepository(conn)
     assert await repo.purge_terminal(30, "demo", "workflow-service") == 1
     assert conn.execute.await_args.args[2] == "workflow-service"
 
@@ -46,5 +45,5 @@ async def test_un_grupo_concreto_sigue_pudiendo_acotarse() -> None:
 async def test_una_retencion_absurda_no_purga_nada(dias) -> None:
     conn = AsyncMock()
     with pytest.raises(ValueError):
-        await dead_letter.purgar_terminales(conn, "demo", dias=dias)
+        await deadletter.purgar_terminales(conn, "demo", dias=dias)
     conn.execute.assert_not_awaited()

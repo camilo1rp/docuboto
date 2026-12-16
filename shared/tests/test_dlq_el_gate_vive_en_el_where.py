@@ -11,8 +11,9 @@
 
 Cuatro servicios copiaban `_extract_ref`/`resolve_deadletter_level[s]` y filtraban en
 Python sobre un tope de 1000 candidatas. Estos guardianes impiden que la copia vuelva.
-Desde ADR-049 §4 hay un solo repositorio (`docuboto/core/dead_letter.py`) y una sola
-consola (`docuboto/routers/admin_deadletter.py`) para los cuatro grupos.
+Desde ADR-049 §4 hay un solo repositorio y una sola consola
+(`docuboto/routers/admin_deadletter.py`) para los cuatro grupos; desde ADR-052, el
+repositorio y el gate viven en el mismo módulo (`orpycamcp_common/deadletter.py`).
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ RAIZ = Path(__file__).resolve().parents[2]
 SERVICIOS = RAIZ / "services"
 DLQ = ("workflow-service", "signature-service", "notification-service", "knowledge-service")
 APP = SERVICIOS / "docuboto"
-REPOSITORIO = APP / "docuboto" / "core" / "dead_letter.py"
+REPOSITORIO = RAIZ / "shared" / "orpycamcp_common" / "deadletter.py"
 CONSOLA = APP / "docuboto" / "routers" / "admin_deadletter.py"
 
 pytestmark = pytest.mark.skipif(
@@ -54,7 +55,8 @@ def test_ninguna_copia_del_filtro_en_python(svc: str) -> None:
 
 def test_el_repositorio_usa_la_fuente_unica() -> None:
     texto = REPOSITORIO.read_text()
-    assert "from orpycamcp_common import audit, deadletter" in texto
+    # El repositorio y el gate son el mismo módulo: toda lectura pasa por el constructor.
+    assert "class DeadLetterRepository" in texto and "def visible_deadletter_sql" in texto
     # Ninguna lectura de una fila de la DLQ por id se hace sin pasar por el gate.
     assert not re.search(r"FROM evento_dead_letter\s+WHERE\s+event_id", texto)
 
@@ -105,9 +107,14 @@ def _mutaciones_fuera_de_lista(fuente: str) -> list[str]:
     return sorted(set(hallazgos))
 
 
-@pytest.mark.parametrize("svc", (*DLQ, "docuboto"))
+@pytest.mark.parametrize("svc", (*DLQ, "docuboto", "shared"))
 def test_solo_transition_status_y_purge_mutan_la_dlq(svc: str) -> None:
-    raiz = APP / "docuboto" if svc == "docuboto" else (paquete_de(SERVICIOS / svc) or SERVICIOS / svc)
+    if svc == "shared":
+        raiz = REPOSITORIO.parent  # donde vive el repositorio (ADR-052)
+    elif svc == "docuboto":
+        raiz = APP / "docuboto"
+    else:
+        raiz = paquete_de(SERVICIOS / svc) or SERVICIOS / svc
     for fuente in raiz.rglob("*.py"):
         fuera = _mutaciones_fuera_de_lista(fuente.read_text())
         assert not fuera, (

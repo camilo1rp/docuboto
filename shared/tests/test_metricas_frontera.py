@@ -85,12 +85,12 @@ def test_las_senales_son_las_admitidas() -> None:
 
 
 def test_la_senal_dlq_cubre_a_los_que_escriben_la_dlq() -> None:
-    """Escribe la DLQ todo worker cuyo `on_dead_letter` es `dead_letter.persistir` (ADR-049 §4);
+    """Escribe la DLQ todo worker cuyo `on_dead_letter` es `deadletter.persistir` (ADR-049 §4, ADR-052);
     la métrica tiene que importar el grupo de cada uno."""
     escriben = {
         p.parts[-3]
         for p in glob_src(SERVICIOS, "*/app/workers/*.py")
-        if "dead_letter.persistir" in p.read_text(encoding="utf-8")
+        if "deadletter.persistir" in p.read_text(encoding="utf-8")
     }
     assert len(escriben) >= 4, f"censo de la DLQ vacío o incompleto: {sorted(escriben)}"
     texto = METRICS.read_text(encoding="utf-8")
