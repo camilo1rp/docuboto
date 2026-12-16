@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `refactor(document)`: **ADR-052 (PR 2) — el tipo de los anexos de la ventanilla lo reconoce `filetype`.**
+  *Por qué*: `tipo_por_contenido()` llevaba su propia tabla de firmas para cuatro formatos, que es lo que hace una librería mantenida (ADR-052 §2).
+  *Qué cambia*:
+  - **`document/core/anexos_publicos.py`**: fuera `_FIRMAS` y `CABECERA`; `filetype.match()` con solo los reconocedores de PDF, JPEG, PNG y TIFF (con `filetype.guess()`, un PNG animado saldría como `image/apng` y se rechazaría). Sigue igual: el tipo sale del contenido y no del nombre ni del `Content-Type`, el MIME que se guarda es el detectado, y lo demás es `422 anexo_rechazado` con el mismo mensaje.
+  - **Diferencias aceptadas**: el PDF se reconoce por `%PDF` (antes `%PDF-`), también tras un BOM UTF-8; el PNG por 4 bytes (antes 8); el TIFF exige 10 bytes y rechaza el CR2 de Canon.
+  - **`looks_like_pdf()` de storage se queda a mano** (excepción por el §1, anotada en el ADR): busca `%PDF-` en el primer KiB (ISO 32000, anexo H) y `filetype` solo mira el principio; cambiarlo dejaría que un PDF con prefijo se saltara otra vez la validación PDF/A (AREA-08-02).
+  - **`filetype==1.2.0`** fijada en `requirements.txt` y en el lock.
+  *Pruebas*: `tests/document/test_anexos_publicos.py` (los cuatro formatos, el PNG animado, y EXE, DOCX, GIF, HTML, PDF con prefijo y vacío rechazados con el mensaje en español) y, en `test_ventanilla.py`, un `.docx` con nombre y tipo de PDF que no se radica.
+  *Impacto*: sin cambio de API ni de esquema.
+
 - `refactor(document,frontend)`: **fuera el camino de diferido del callback postal, inalcanzable desde ADR-047.**
   *Por qué*: `apply_operator_callback` solo encolaba un callback (y respondía `503 canal_no_disponible` «La entidad está suspendida») con `suspendida=True`, y nada lo pasa desde que ADR-047 retiró el estado suspendido. Lo señaló la limpieza de ADR-056 (#46).
   *Qué cambia*:

@@ -62,6 +62,8 @@ defusedxml==0.7.1
     # via odfpy
 fastapi==0.141.1
     # via -r services/docuboto/requirements.txt
+filetype==1.2.0
+    # via -r services/docuboto/requirements.txt
 fonttools==4.64.0
     # via weasyprint
 frozenlist==1.8.0
