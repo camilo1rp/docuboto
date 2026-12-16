@@ -13,16 +13,20 @@ artefactos de la transferencia (`TransferenciaService._resolve_seal_retention_ac
 ADR-050.
 
 Extraído para que la MISMA regla de cordura (suma de las dos fases de la TRD,
-acotada a ``[1, 100]`` años -- defensa en profundidad, espejo del piso/techo
-que `storage-service.app.services.retention_policy.validate_retain_until` ya
+acotada a ``[MIN_ANIOS_RETENCION, MAX_ANIOS_RETENCION]`` años -- defensa en
+profundidad, espejo del piso/techo que `storage/services/retention_policy.py` ya
 aplica del otro lado del cableado) no diverja entre los cuatro sitios que la
-necesitan (sello del cierre y de la transferencia, y su renovación)."""
+necesitan (sello del cierre y de la transferencia, y su renovación). La suma de
+años de calendario y las dos cotas viven en `orpycamcp_common.retencion`, que
+comparte con storage (ADR-052)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
+
+from orpycamcp_common.retencion import MAX_ANIOS_RETENCION, MIN_ANIOS_RETENCION, sumar_anios
 
 from docuboto.core.local_time import local_today
 
@@ -42,7 +46,7 @@ def total_trd_years(
         # no tiene esa fase.
         return None
     total = (archivo_gestion_years or 0) + archivo_central_years
-    return total if 1 <= total <= 100 else None
+    return total if MIN_ANIOS_RETENCION <= total <= MAX_ANIOS_RETENCION else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,12 +104,7 @@ def base_retencion(
         # llamador pospone con backoff y alguien corrige la fecha.
         return None
     minimo = hoy + timedelta(days=margen_dias)
-    try:
-        natural = fecha_extrema_final.replace(year=fecha_extrema_final.year + total_years)
-    except ValueError:
-        natural = fecha_extrema_final.replace(
-            month=2, day=28, year=fecha_extrema_final.year + total_years
-        )
+    natural = sumar_anios(fecha_extrema_final, total_years)
     if natural >= minimo:
         return fecha_extrema_final
     return RetencionDiferida()

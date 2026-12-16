@@ -16,6 +16,7 @@ import uuid
 from datetime import UTC, date, datetime, time
 from typing import Any, Literal
 
+from orpycamcp_common.retencion import MAX_ANIOS_RETENCION, MIN_ANIOS_RETENCION, sumar_anios
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 _TIPO = Literal[
@@ -167,7 +168,7 @@ class RetentionMixin(BaseModel):
         return data
 
     retain_until: datetime | None = None
-    retencion_anios: int | None = Field(default=None, ge=1, le=100)
+    retencion_anios: int | None = Field(default=None, ge=MIN_ANIOS_RETENCION, le=MAX_ANIOS_RETENCION)
     fecha_inicio: date | None = None
     retencion_diferida: Literal["valoracion_pendiente"] | None = None
 
@@ -217,13 +218,7 @@ class RetentionMixin(BaseModel):
             dt = self.retain_until
             return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
         assert self.fecha_inicio is not None and self.retencion_anios is not None
-        start = self.fecha_inicio
-        try:
-            end_date = start.replace(year=start.year + self.retencion_anios)
-        except ValueError:
-            # 29 de febrero + N años que no caen en bisiesto → 28 de febrero
-            # (convención civil estándar para este desbordamiento de fecha).
-            end_date = start.replace(month=2, day=28, year=start.year + self.retencion_anios)
+        end_date = sumar_anios(self.fecha_inicio, self.retencion_anios)
         return datetime.combine(end_date, time.min, tzinfo=UTC)
 
 
@@ -421,7 +416,7 @@ class FijarRetencionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expediente_id: str = Field(..., min_length=1, max_length=255)
-    retencion_anios: int = Field(..., ge=1, le=100)
+    retencion_anios: int = Field(..., ge=MIN_ANIOS_RETENCION, le=MAX_ANIOS_RETENCION)
     fecha_inicio: date
 
     @field_validator("expediente_id")
@@ -430,9 +425,5 @@ class FijarRetencionRequest(BaseModel):
         return canonicalize_expediente_id(value)
 
     def resolve_retain_until(self) -> datetime:
-        start = self.fecha_inicio
-        try:
-            end_date = start.replace(year=start.year + self.retencion_anios)
-        except ValueError:
-            end_date = start.replace(month=2, day=28, year=start.year + self.retencion_anios)
+        end_date = sumar_anios(self.fecha_inicio, self.retencion_anios)
         return datetime.combine(end_date, time.min, tzinfo=UTC)

@@ -21,6 +21,7 @@ import asyncpg
 from fastapi import HTTPException, status
 from orpycamcp_common import audit
 from orpycamcp_common.rbac import CLEARANCE_SIN_RESTRICCION
+from orpycamcp_common.retencion import sumar_anios
 
 from archive.core.constants import SYSTEM_RECONCILER_ID
 from archive.core.disposition import CT_DISPOSITION_CODES
@@ -3083,8 +3084,8 @@ class ArchiveService:
             )
         agest = 0 if base_date_origen == "fecha_extrema_final" else (serie.archivo_gestion_years or 0)
         acentral = serie.archivo_central_years
-        fin_gestion = _add_years(base_date, agest)
-        fin_central = _add_years(fin_gestion, acentral)
+        fin_gestion = sumar_anios(base_date, agest)
+        fin_central = sumar_anios(fin_gestion, acentral)
         code, label = _agn_disposition(serie.disposition)
         return RetentionSchedule(
             serie_id=serie.id,
@@ -6870,14 +6871,6 @@ def _accion_de_disposicion(code: str | None, *, fase: str) -> str:
 
 def _agn_disposition(value: str) -> tuple[str, str]:
     return _AGN_DISPOSITION.get(value, (value, value))
-
-
-def _add_years(d: date, years: int) -> date:
-    """Suma años a una fecha; 29-feb cae en 28-feb en años no bisiestos."""
-    try:
-        return d.replace(year=d.year + years)
-    except ValueError:
-        return d.replace(year=d.year + years, day=28)
 
 
 _ESTADOS_PUBLICADOS = ("convalidada", "migrada")
