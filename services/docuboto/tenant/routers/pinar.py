@@ -28,9 +28,9 @@ Se cierra —en vez de abrirse— por dos motivos. Un plan en `borrador` es mate
 trabajo del Comité, no instrumento: sus objetivos, su priorización de riesgos y su
 seguimiento son la deliberación, no el resultado. Y el PINAR **aprobado** sí es de
 publicación obligatoria (Decreto 1080/2015 art. 2.8.2.5.8), pero publicar es un acto
-de la entidad hacia fuera —una pantalla en `(public)/`, como la consulta ciudadana—,
-no un GET interno sin gate que se le parece por accidente. Hoy no existe ningún
-consumidor de estas lecturas fuera de `/admin/pinar`: abrirlas no servía a nadie.
+de la entidad hacia fuera, no un GET interno sin gate que se le parece por accidente.
+Esa publicación es `GET /api/v1/public/archive/instruments/{tenant}/pinar` (ADR-055 §1),
+que solo sirve el plan que rige y con su propia lista blanca.
 """
 
 import uuid
