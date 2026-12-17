@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `feat(archive,frontend)`: **ADR-055 (PR 4) — la tabla de control de acceso (TCA).**
+  *Por qué*: la política de acceso solo vivía, escrita por expediente, en el índice firmado. No había dónde declarar qué series son de información clasificada o reservada ni publicarlo.
+  *Qué cambia*:
+  - **`trd_series_tca`**: una fila por versión de serie o agrupación, con el nivel, la causal del catálogo de ADR-039 (art. 18 sin plazo, art. 19 con plazo de 1 a 180 meses), la norma y el plazo. Dos CHECK y un trigger: solo se escribe en borrador. Una versión nueva nace con la TCA de la vigente.
+  - **`GET`, `PUT` y `DELETE /api/v1/trd/{serie_id}/tca`** (`USUA_PERM_TRD`, nivel 3 para escribir), con su asiento de auditoría. Botón «Acceso» en `/admin/trd` y `/admin/tvd`, editable solo en borrador.
+  - **Índice firmado**: `<tablaControlAcceso>` dentro de `<listaControlAcceso>` (XSD v4), heredada por la subserie que no declara la suya. El acceso al expediente lo sigue decidiendo su `nivel_seguridad`.
+  - **Publicación**: `GET /api/v1/public/archive/instruments/{tenant}/tca` (lo que rige, sin ids), enlazada desde el índice, y la pantalla `/instrumentos/tca`.
+  *Pruebas*: `tests/archive/test_tca.py` (cada rechazo de la validación, el CHECK frente al catálogo, las rutas, el índice contra el XSD, la herencia y la publicación) y, contra Postgres real, `tests/archive/integration/test_tca_integration.py` (el trigger, los CHECK y la copia a la versión nueva). En el frontend, `TcaEditor.test.js` e `instrumentos.test.js`. Revisión visual de `/instrumentos/tca` contra un API simulado.
+  *Impacto*: tabla nueva en el esquema de la entidad (`500_trd_series.sql`, editado en sitio). Cambia el XML del índice electrónico cuando la serie tiene TCA.
+
 - `feat(frontend)`: **ADR-055 (PR 2) — la pantalla pública de los instrumentos archivísticos.**
   *Por qué*: el PR 1 publicó los instrumentos en el API; un ciudadano necesita una página que los muestre y que la landing enlace.
   *Qué cambia*:

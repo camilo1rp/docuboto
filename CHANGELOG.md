@@ -14,8 +14,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   - **PR 1**: `/api/v1/public/archive/instruments/{tenant}`, sin sesión ni ALTCHA: índice, CCD en JSON, CSV y XML, `/trd/{code}`, `/tvd/{code}` y `/pinar`. Solo lo que rige, con listas blancas propias; una entidad inexistente responde igual que una sin nada publicado; `edge` las limita con el cubo de la cosecha.
   - **PR 2**: la pantalla pública en `(public)/instrumentos` (índice, cuadro con descargas, serie o agrupación, PINAR), enlazada desde la landing.
   - **PR 3**: buscar asistido y antecedentes pasan a `document` (`POST /api/v1/search/semantic` y `/search/precedents`), con la delegación al proveedor intacta; fuera `knowledge/routers/knowledge.py`.
+  - **PR 4**: la tabla de control de acceso (TCA) por versión de serie (`trd_series_tca`), con las causales de la Ley 1712 arts. 18 y 19. Se declara en borrador en `/admin/trd` y `/admin/tvd`, va en el índice firmado como `<tablaControlAcceso>` (la política del expediente no cambia) y se publica en `…/{tenant}/tca` y en `/instrumentos/tca`.
   - Plan de implementación en el ADR: ocho PR, de la publicación a `conformidad.md`.
-  *Pruebas*: `tests/archive/test_public_instruments.py`, contra Postgres real `tests/archive/integration/test_public_instruments_integration.py`, y `frontend/src/routes/(public)/instrumentos/instrumentos.test.js`.
+  *Pruebas*: `tests/archive/test_public_instruments.py`, `tests/archive/test_tca.py`, contra Postgres real `tests/archive/integration/test_public_instruments_integration.py` y `test_tca_integration.py`, `frontend/src/routes/(public)/instrumentos/instrumentos.test.js` y `TcaEditor.test.js`.
   *Impacto*: rutas y páginas públicas nuevas; sin cambio de esquema.
 
 ### Changed
