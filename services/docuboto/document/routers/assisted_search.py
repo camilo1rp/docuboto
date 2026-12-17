@@ -7,14 +7,17 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Pasarela de conocimiento (ADR-045, ADR-046).
+"""Búsqueda asistida y antecedentes (ADR-045, ADR-046, ADR-055 §7).
 
-Sin proveedor, `/search` y `/antecedentes` responden con la búsqueda de texto
-completo de document-service, consultada como el usuario. Con `ppi`, buscar
-delega: cada cita se rechequea y, si el proveedor no responde, vuelve el índice
-local. `/rag`, `/availability` y `/transmission` se retiraron (ADR-051 §2).
+Eran `/knowledge/search` y `/knowledge/antecedentes`; viven en document porque su
+respuesta, sin proveedor, es el texto completo de los radicados que ya busca
+`GET /api/v1/search`. Con la entidad enviando al proveedor (`ppi`), buscar delega
+en la pasarela (`knowledge.api.delegated_search`), cada cita se rechequea y, si el
+proveedor no responde, vuelve el índice local.
 
-La bandera de la entidad y ``PERM_CONOCIMIENTO`` (ADR-037) gobiernan todas las rutas.
+La bandera de la entidad y ``PERM_CONOCIMIENTO`` (ADR-037) gobiernan las dos rutas,
+como antes: la bandera primero, porque «la entidad no lo tiene» gana a «usted no
+tiene el permiso».
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import re
 import uuid
 from typing import Any, Literal
 
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from orpycamcp_common.clearance import get_actor
 from orpycamcp_common.clearance import require_actor_permission as require_permission
@@ -30,34 +34,42 @@ from orpycamcp_common.database import get_tenant_conn
 from orpycamcp_common.usuario import canal_de, id_opcional, slug_de
 from pydantic import BaseModel, Field, model_validator
 
-from docuboto.config import knowledge as settings
-from document import api as document_api
-from knowledge.core import consulta, paso
-from knowledge.core.clearance import require_asistente_habilitado
-from knowledge.core.salida_http import transporte_de_consulta
+from document.services.search_service import search_radicados
+from knowledge import api as knowledge_api
+from knowledge.api import require_asistente_habilitado
 
-router = APIRouter(prefix="/api/v1/knowledge", tags=["knowledge"])
+router = APIRouter(prefix="/api/v1/search", tags=["search"])
 
 #: Etiqueta de origen de todo lo que responde el respaldo sin proveedor.
 LOCAL_INDEX: Literal["local_index"] = "local_index"
 
 
-async def _buscar_texto(request: Request, *, q: str, size: int) -> list[dict[str, Any]]:
-    """Texto completo de document COMO el usuario (ADR-046 §2).
+async def _full_text(
+    conn: Any, *, tenant_slug: str, actor: uuid.UUID | None, canal: str, q: str, size: int
+) -> list[dict[str, Any]]:
+    """Texto completo COMO el usuario: la misma consulta que `GET /api/v1/search`.
 
-    document aplica su clearance sobre el nivel vivo del radicado, así que aquí
-    no se duplica ninguna barrera. Fail-closed: 503, nunca una lista vacía que
-    parezca «no hay».
+    Aplica el RBAC y el no-read-up sobre el nivel vivo del radicado, así que aquí no
+    se duplica ninguna barrera (ADR-046 §2).
     """
+    _total, hits = await search_radicados(
+        conn, tenant_slug=tenant_slug, caller_id=actor, canal=canal, q=q, size=size
+    )
+    return [h.model_dump(mode="json") for h in hits]
+
+
+async def _texto(request: Request, conn: Any, *, q: str, size: int) -> list[dict[str, Any]]:
+    """Fail-closed: si la búsqueda no responde, 503, nunca una lista vacía que parezca «no hay»."""
     try:
-        return await document_api.search(
+        return await _full_text(
+            conn,
             tenant_slug=slug_de(request),
             actor=id_opcional(request),
             canal=canal_de(request),
             q=q,
             size=size,
         )
-    except document_api.DocumentUnavailableError:
+    except (asyncpg.PostgresError, OSError):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
@@ -68,13 +80,16 @@ async def _buscar_texto(request: Request, *, q: str, size: int) -> list[dict[str
         ) from None
 
 
-class SearchRequest(BaseModel):
+# --- POST /api/v1/search/semantic ----------------------------------------------
+
+
+class SemanticSearchRequest(BaseModel):
     query: str = Field(..., min_length=2)
     top_k: int = Field(default=5, ge=1, le=50)
     record_ref: uuid.UUID | None = None
 
 
-class SearchHit(BaseModel):
+class SemanticSearchHit(BaseModel):
     id: uuid.UUID
     source_type: str
     source_ref: str
@@ -84,8 +99,8 @@ class SearchHit(BaseModel):
     origin: Literal["local_index", "ppi"] = LOCAL_INDEX
 
 
-def _a_search_hit(hit: dict[str, Any]) -> SearchHit:
-    return SearchHit(
+def _hit_local(hit: dict[str, Any]) -> SemanticSearchHit:
+    return SemanticSearchHit(
         id=hit["id"],
         source_type="radicado",
         source_ref=hit["tracking_number"],
@@ -98,37 +113,8 @@ def _a_search_hit(hit: dict[str, Any]) -> SearchHit:
     )
 
 
-@router.post(
-    "/search",
-    response_model=list[SearchHit],
-    dependencies=[
-        Depends(require_asistente_habilitado),
-        Depends(require_permission("PERM_CONOCIMIENTO")),
-        Depends(get_actor),
-    ],
-)
-async def search(
-    payload: SearchRequest,
-    request: Request,
-    conn: Any = Depends(get_tenant_conn),
-) -> list[SearchHit]:
-    delegada = await consulta.buscar(
-        conn,
-        _slug(request),
-        _cliente(),
-        texto=payload.query,
-        limite=payload.top_k,
-        actor=await get_actor(request),
-        alcance=payload.record_ref,
-    )
-    if delegada.delegada:
-        return [_hit_delegado(h) for h in delegada.hallazgos]
-    hits = await _buscar_texto(request, q=payload.query, size=payload.top_k)
-    return [_a_search_hit(h) for h in hits]
-
-
-def _hit_delegado(hallazgo: consulta.Hallazgo) -> SearchHit:
-    return SearchHit(
+def _hit_delegado(hallazgo: knowledge_api.Hallazgo) -> SemanticSearchHit:
+    return SemanticSearchHit(
         id=hallazgo.id,
         source_type="radicado",
         source_ref=hallazgo.tracking,
@@ -139,26 +125,48 @@ def _hit_delegado(hallazgo: consulta.Hallazgo) -> SearchHit:
     )
 
 
-def _slug(request: Request) -> str:
-    return request.headers.get("X-Tenant-Slug") or ""
+@router.post(
+    "/semantic",
+    response_model=list[SemanticSearchHit],
+    dependencies=[
+        Depends(require_asistente_habilitado),
+        Depends(require_permission("PERM_CONOCIMIENTO")),
+        Depends(get_actor),
+    ],
+)
+async def semantic_search(
+    payload: SemanticSearchRequest,
+    request: Request,
+    conn: Any = Depends(get_tenant_conn),
+) -> list[SemanticSearchHit]:
+    delegados = await knowledge_api.delegated_search(
+        conn,
+        tenant_slug=slug_de(request),
+        actor=await get_actor(request),
+        text=payload.query,
+        limit=payload.top_k,
+        scope=payload.record_ref,
+    )
+    if delegados is not None:
+        return [_hit_delegado(h) for h in delegados]
+    hits = await _texto(request, conn, q=payload.query, size=payload.top_k)
+    return [_hit_local(h) for h in hits]
 
 
-def _cliente() -> Any:
-    return paso.destino_de(settings.ppi_provider_url, transporte_de_consulta())
+# --- POST /api/v1/search/precedents --------------------------------------------
 
-
-ANTECEDENTES_ADVISORY = (
+PRECEDENTS_ADVISORY = (
     "Resultados del índice local (búsqueda de texto completo de los radicados): son "
     "pistas a confirmar, no la fuente autoritativa. Verifique cada hecho contra el "
     "radicado fuente (`source_ref`) antes de afirmarlo."
 )
-ANTECEDENTES_ADVISORY_PPI = (
+PRECEDENTS_ADVISORY_PPI = (
     "Resultados del proveedor de inteligencia, ya rechequeados contra el registro. "
     "Verifique cada hecho contra el radicado fuente (`source_ref`) antes de afirmarlo."
 )
 
 
-class AntecedentesRequest(BaseModel):
+class PrecedentsRequest(BaseModel):
     """Exactamente uno de ``query``/``radicado_ref`` (XOR, validado abajo)."""
 
     query: str | None = Field(default=None, min_length=2)
@@ -167,7 +175,7 @@ class AntecedentesRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=20)
 
     @model_validator(mode="after")
-    def _check_query_xor_radicado_ref(self) -> AntecedentesRequest:
+    def _check_query_xor_radicado_ref(self) -> PrecedentsRequest:
         if bool(self.query) == bool(self.radicado_ref):
             raise ValueError(
                 "Indique exactamente uno de 'query' o 'radicado_ref' (no ambos, no ninguno)"
@@ -175,22 +183,22 @@ class AntecedentesRequest(BaseModel):
         return self
 
 
-class Antecedente(BaseModel):
+class Precedent(BaseModel):
     source_type: str
     source_ref: str
     snippet: str
     score: float
 
 
-class AntecedentesResponse(BaseModel):
-    antecedentes: list[Antecedente]
-    advisory: str = ANTECEDENTES_ADVISORY
+class PrecedentsResponse(BaseModel):
+    antecedentes: list[Precedent]
+    advisory: str = PRECEDENTS_ADVISORY
     origin: Literal["local_index", "ppi"] = LOCAL_INDEX
 
 
-def _antecedentes_source_not_found() -> HTTPException:
+def _source_not_found() -> HTTPException:
     """404 neutro: no distingue «no existe» de «existe pero excede su clearance»
-    (anti-oráculo, RF-SEG-08); document-service ya los colapsa al buscar."""
+    (anti-oráculo, RF-SEG-08); la búsqueda como el usuario ya los colapsa."""
     return HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
         detail={
@@ -218,73 +226,62 @@ def _consulta_desde_asunto(asunto: str) -> str:
 
 
 @router.post(
-    "/antecedentes",
-    response_model=AntecedentesResponse,
+    "/precedents",
+    response_model=PrecedentsResponse,
     dependencies=[
         Depends(require_asistente_habilitado),
         Depends(require_permission("PERM_CONOCIMIENTO")),
         Depends(get_actor),
     ],
 )
-async def antecedentes(
-    payload: AntecedentesRequest,
+async def precedents(
+    payload: PrecedentsRequest,
     request: Request,
     conn: Any = Depends(get_tenant_conn),
-) -> AntecedentesResponse:
+) -> PrecedentsResponse:
     """Antecedentes por texto o por radicado, citados con su ``source_ref``."""
     excluir: str | None = None
     texto: str | None = payload.query
     if payload.radicado_ref is not None:
         if payload.source_type != "radicado":
-            raise _antecedentes_source_not_found()
-        candidatos = await _buscar_texto(request, q=payload.radicado_ref, size=5)
+            raise _source_not_found()
+        candidatos = await _texto(request, conn, q=payload.radicado_ref, size=5)
         pivote = next(
             (h for h in candidatos if h["tracking_number"] == payload.radicado_ref), None
         )
         if pivote is None:
-            raise _antecedentes_source_not_found()
+            raise _source_not_found()
         texto = _consulta_desde_asunto(pivote["subject"])
         if not texto:
-            return AntecedentesResponse(antecedentes=[])
+            return PrecedentsResponse(antecedentes=[])
         excluir = str(pivote["id"])
 
     assert texto is not None  # query, o el asunto del pivote
-    actor = await get_actor(request)
+    # top_k + 1: el propio pivote suele ser el mejor resultado y se excluye.
     limite = payload.top_k + 1 if excluir is not None else payload.top_k
-    delegada = await consulta.buscar(
+    delegados = await knowledge_api.delegated_search(
         conn,
-        _slug(request),
-        _cliente(),
-        texto=texto,
-        limite=limite,
-        actor=actor,
+        tenant_slug=slug_de(request),
+        actor=await get_actor(request),
+        text=texto,
+        limit=limite,
     )
-    if delegada.delegada:
-        hallazgos = [h for h in delegada.hallazgos if str(h.id) != excluir][: payload.top_k]
-        return AntecedentesResponse(
+    if delegados is not None:
+        hallazgos = [h for h in delegados if str(h.id) != excluir][: payload.top_k]
+        return PrecedentsResponse(
             antecedentes=[
-                Antecedente(
-                    source_type="radicado",
-                    source_ref=h.tracking,
-                    snippet=h.texto,
-                    score=h.score,
-                )
+                Precedent(source_type="radicado", source_ref=h.tracking, snippet=h.texto, score=h.score)
                 for h in hallazgos
             ],
-            advisory=ANTECEDENTES_ADVISORY_PPI,
+            advisory=PRECEDENTS_ADVISORY_PPI,
             origin="ppi",
         )
 
-    if excluir is not None:
-        # top_k + 1: el propio pivote suele ser el mejor resultado y se excluye.
-        hits = await _buscar_texto(request, q=texto, size=payload.top_k + 1)
-        hits = [h for h in hits if str(h["id"]) != excluir][: payload.top_k]
-    else:
-        hits = await _buscar_texto(request, q=texto, size=payload.top_k)
-
-    return AntecedentesResponse(
+    hits = await _texto(request, conn, q=texto, size=limite)
+    hits = [h for h in hits if str(h["id"]) != excluir][: payload.top_k]
+    return PrecedentsResponse(
         antecedentes=[
-            Antecedente(
+            Precedent(
                 source_type="radicado",
                 source_ref=h["tracking_number"],
                 snippet=h["subject"],

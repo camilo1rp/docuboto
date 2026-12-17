@@ -7,12 +7,16 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Lo que tenant pide a la pasarela de inteligencia para el acto de configuración.
+"""Lo que otros dominios piden a la pasarela de inteligencia.
 
-Leen la declaración firmada del proveedor y ordenan un borrado. Eran rutas
-`/api/v1/internal/intelligence/*` selladas con token interno; en un solo
-proceso son llamadas a función (ADR-047 §1). El cliente PPI solo lo toca la
-pasarela: tenant no habla con el proveedor.
+tenant lee la declaración firmada del proveedor y ordena un borrado para el acto de
+configuración. Eran rutas `/api/v1/internal/intelligence/*` selladas con token
+interno; en un solo proceso son llamadas a función (ADR-047 §1).
+
+document delega buscar y antecedentes cuando la entidad envía al proveedor
+(`delegated_search`) y abre sus rutas con la bandera de la entidad
+(`require_asistente_habilitado`): las rutas viven en document (ADR-055 §7), la
+delegación sigue aquí. El cliente PPI solo lo toca la pasarela.
 """
 
 from __future__ import annotations
@@ -27,7 +31,20 @@ import asyncpg
 from orpycamcp_common.database import acquire_tenant
 
 from docuboto.config import knowledge as settings
-from knowledge.core import aceptacion, paso, salida_http
+from knowledge.core import aceptacion, consulta, paso, salida_http
+from knowledge.core.clearance import require_asistente_habilitado
+from knowledge.core.rechequeo import Hallazgo
+
+__all__ = [
+    "Hallazgo",
+    "IntelligenceError",
+    "accept",
+    "capabilities",
+    "delegated_search",
+    "inventory",
+    "purge",
+    "require_asistente_habilitado",
+]
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 _NIVELES = (1, 2, 3)
@@ -133,3 +150,24 @@ async def inventory(*, tenant_slug: str) -> dict[str, Any]:
     if not resultado.sale or not isinstance(cuerpo, dict):
         raise IntelligenceError(503, "inventario_no_disponible")
     return {"records": cuerpo["records"], "complete": cuerpo["complete"]}
+
+
+async def delegated_search(
+    conn: asyncpg.Connection,
+    *,
+    tenant_slug: str,
+    actor: uuid.UUID,
+    text: str,
+    limit: int,
+    scope: uuid.UUID | None = None,
+) -> tuple[Hallazgo, ...] | None:
+    """Buscar delegado al proveedor (ADR-045 §5), con cada cita rechequeada.
+
+    None cuando debe responder el índice local: la entidad no envía al proveedor, el
+    envío está suspendido, o el proveedor no respondió a tiempo. Sin llamada cuando
+    el interruptor está apagado. `conn` es la del tenant de la petición.
+    """
+    resultado = await consulta.buscar(
+        conn, tenant_slug, _cliente(), texto=text, limite=limit, actor=actor, alcance=scope
+    )
+    return resultado.hallazgos if resultado.delegada else None

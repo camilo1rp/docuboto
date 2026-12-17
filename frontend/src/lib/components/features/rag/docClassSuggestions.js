@@ -11,7 +11,7 @@
  * Tipo documental sugerido por precedentes (E21 Inc.2 Patrón A), para los chips
  * del paso 1 de radicación.
  *
- * `POST /knowledge/antecedentes` NO devuelve `doc_class`: su contrato es
+ * `POST /search/precedents` NO devuelve `doc_class`: su contrato es
  * `source_type/source_ref/snippet/score`, y es deliberado —la pasarela de
  * conocimiento no conoce la tipificación de los radicados—. Aquí se resuelve con
  * `GET /documents/by-tracking/{número}` por cada precedente de tipo radicado, con
@@ -40,7 +40,7 @@
 export async function fetchDocClassSuggestions(fetchFn, query, topK = 5) {
   let antecedentes;
   try {
-    const res = await fetchFn("/api/v1/knowledge/antecedentes", {
+    const res = await fetchFn("/api/v1/search/precedents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query: query.slice(0, 2000), top_k: topK }),
