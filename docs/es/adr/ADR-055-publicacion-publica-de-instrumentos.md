@@ -1,6 +1,6 @@
 # ADR-055: Lo que la Ley 1712 obliga a publicar se publica
 
-**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instruments`. Ver «Plan de implementación» al final.
+**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instrumentos`. PR 3 (2026-12-17): buscar asistido y antecedentes en `document` (§7). Ver «Plan de implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-015](ADR-015-trd-ccd-modelo.md) (TRD/CCD), [ADR-022](ADR-022-indice-electronico-v2-metadatos.md) (índice electrónico), [ADR-025](ADR-025-trd-instrumento-convalidado-versionado.md) (TRD convalidada), [ADR-040](ADR-040-cuadro-de-clasificacion-derivado-y-fases-de-la-trd.md) (CCD derivado), [ADR-038](ADR-038-antirrobots-altcha-y-ficha-provisional.md) (antirrobots), [ADR-054](ADR-054-la-firma-dice-la-verdad.md)
@@ -134,8 +134,17 @@ Un PR por pieza, de menor a mayor riesgo:
 
 ### PR 2 — la pantalla pública
 
-- **`(public)/instruments`**: el índice (`/instruments`), el cuadro (`/instruments/ccd`), una serie o agrupación (`/instruments/trd/{code}`, `/instruments/tvd/{code}`) y el PINAR (`/instruments/pinar`). La landing enlaza el índice junto a la eliminación y el índice de clasificados.
+- **`(public)/instrumentos`**: el índice (`/instrumentos`), el cuadro (`/instrumentos/ccd`), una serie o agrupación (`/instrumentos/trd/{code}`, `/instrumentos/tvd/{code}`) y el PINAR (`/instrumentos/pinar`). La landing enlaza el índice junto a la eliminación y el índice de clasificados.
 - **Una lectura común** (`$lib/server/publicInstruments.server.js`), en el servidor y sin sesión, con el tenant del portal (`PORTAL_TENANT_SLUG`). Distingue tres casos que las páginas no confunden: sin tenant (no se llama a nada), no publicado (404) y no se pudo consultar (503 o red). En el índice, el fallo se anuncia y no se presenta como «no hay instrumentos»; en las demás, 404 y 503.
 - **El cuadro** se aplana con `aplanarCuadro`, el mismo de la pestaña «Cuadro» de `/admin/trd`. Las descargas CSV y XML van por el proxy único (ADR-056), que ya tenía las rutas desde el PR 1.
 - **`[kind]`** solo admite `trd` o `tvd`; otro valor es 404 sin llamar a la app.
-- La ruta de la pantalla va en inglés, como las del PR 1, aunque las demás páginas públicas (`/eliminacion`, `/consulta`) son anteriores a la regla y siguen en español.
+- La ruta de la pantalla va en español (`/instrumentos`), como las demás páginas públicas (`/eliminacion`, `/consulta`, `/indice-clasificados`): es la dirección que un ciudadano escribe o comparte. Las rutas del API siguen en inglés. Se entregó como `/instruments` y el PR 3 la renombró, por decisión del usuario.
+
+### PR 3 — buscar y antecedentes en `document` (§7)
+
+- **`POST /api/v1/search/semantic`** y **`POST /api/v1/search/precedents`** (`document/routers/assisted_search.py`) sustituyen a `/knowledge/search` y `/knowledge/antecedentes`, con el mismo cuerpo, la misma respuesta y los mismos gates: la bandera de la entidad primero y `PERM_CONOCIMIENTO` nivel 1 después (ADR-037). Los nombres van en inglés (regla de identificadores nuevos); el ADR proponía `/api/v1/search/antecedentes`.
+- **Desviación declarada.** El texto de §7 llamaba a esas rutas una capa que «solo los reempaquetaba». No era así: con la entidad en `ppi`, buscar y antecedentes se delegan al proveedor y cada cita se rechequea (ADR-045 §5). Eso se conserva. La delegación sigue en `knowledge` y document la pide por `knowledge.api.delegated_search`; lo que desaparece es el viaje de vuelta a `document.api.search`, porque el respaldo local ya es la búsqueda de document con la conexión de la petición.
+- **Fail-closed intacto**: si el texto completo no responde, `503 search_unavailable`, nunca una lista vacía.
+- `knowledge/routers/knowledge.py` se borra; a `knowledge` le quedan la ingesta y el retorno del proveedor. El frontend (`/busqueda` y las sugerencias de clase documental) cambia de ruta en el proxy único, y la tabla del BFF se regenera.
+- Las pruebas de las dos rutas pasan a `tests/document/test_assisted_search.py` y `test_assisted_search_gates.py`, con una nueva para antecedentes delegados que excluyen el pivote; `tests/knowledge/test_knowledge.py` comprueba que las rutas viejas ya no responden.
+- La pantalla pública del PR 2 pasa de `/instruments` a `/instrumentos`.

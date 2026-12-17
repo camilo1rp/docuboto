@@ -21,10 +21,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 - `feat(frontend)`: **ADR-055 (PR 2) — la pantalla pública de los instrumentos archivísticos.**
   *Por qué*: el PR 1 publicó los instrumentos en el API; un ciudadano necesita una página que los muestre y que la landing enlace.
   *Qué cambia*:
-  - **`(public)/instruments`**, sin sesión: el índice, el cuadro de clasificación (`/ccd`, con descargas CSV y XML por el proxy único), cada serie TRD o agrupación TVD (`/trd/{code}`, `/tvd/{code}`) y el PINAR (`/pinar`). Enlace en la landing.
+  - **`(public)/instrumentos`**, sin sesión: el índice, el cuadro de clasificación (`/ccd`, con descargas CSV y XML por el proxy único), cada serie TRD o agrupación TVD (`/trd/{code}`, `/tvd/{code}`) y el PINAR (`/pinar`). Enlace en la landing.
   - **`$lib/server/publicInstruments.server.js`**: una lectura común que separa «sin portal», «no publicado» (404) y «no se pudo consultar» (503 o red); el índice anuncia el fallo en vez de decir que no hay instrumentos.
   - El cuadro reutiliza `aplanarCuadro`; `[kind]` solo admite `trd` o `tvd`, y otro valor es 404 sin llamar a la app.
-  *Pruebas*: `src/routes/(public)/instruments/instruments.test.js` (la lectura común y sus tres casos, las cuatro cargas, los enlaces con el código codificado, las descargas por el proxy, la TVD con su fondo, el PINAR con objetivos en orden) y el enlace en `landing-page.test.js`. Revisión visual contra un API simulado, en escritorio y a 375 px.
+  *Pruebas*: `src/routes/(public)/instrumentos/instrumentos.test.js` (la lectura común y sus tres casos, las cuatro cargas, los enlaces con el código codificado, las descargas por el proxy, la TVD con su fondo, el PINAR con objetivos en orden) y el enlace en `landing-page.test.js`. Revisión visual contra un API simulado, en escritorio y a 375 px.
   *Impacto*: páginas públicas nuevas; sin cambio de API ni de esquema.
 
 - `feat(archive,tenant,infra)`: **ADR-055 (PR 1) — los instrumentos archivísticos se publican.**
@@ -192,6 +192,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   *Impacto*: esquema editado en sitio (`reset-entorno.sh`).
 
 ### Changed
+
+- `refactor(document,knowledge,frontend)!`: **ADR-055 (PR 3) — buscar asistido y antecedentes viven en `document` (§7).**
+  *Por qué*: ADR-051 dejó pendiente el destino de `/knowledge/search` y `/knowledge/antecedentes`. Su respaldo local era la búsqueda de document vista desde fuera, con un viaje de ida y vuelta por `document.api.search`.
+  *Qué cambia*:
+  - **`POST /api/v1/search/semantic`** y **`POST /api/v1/search/precedents`** sustituyen a las rutas de knowledge, con el mismo contrato y los mismos gates (bandera de la entidad, luego `PERM_CONOCIMIENTO`). Las rutas viejas responden 404.
+  - **La delegación al proveedor se conserva**: document la pide por `knowledge.api.delegated_search`, y cada cita se sigue rechequeando. Desviación declarada en el ADR: §7 llamaba a esas rutas «solo un reempaquetado» y no lo eran.
+  - `knowledge/routers/knowledge.py` se borra. El frontend (`/busqueda`, sugerencias de clase documental) cambia de ruta y la tabla del BFF se regenera.
+  - La pantalla pública del PR 2 pasa de `/instruments` a `/instrumentos`, en español como las demás páginas públicas.
+  *Pruebas*: `tests/document/test_assisted_search.py` (texto completo como el usuario, 503 sin lista vacía, antecedentes por texto y por radicado, 404 neutro, delegación de buscar y de antecedentes con el pivote excluido) y `test_assisted_search_gates.py` (los gates reales con sus controles positivos); `tests/knowledge/test_knowledge.py` comprueba que las rutas viejas no responden; los guardianes de bandera y de nivel de escritura apuntan al archivo nuevo.
+  *Impacto*: rompe a quien llame las rutas de knowledge (solo el frontend del propio repositorio); sin cambio de esquema.
 
 - `refactor(storage,archive,signature,infra,frontend)!`: **ADR-050 (PR 2b-2) — todo lo firmado se sella; el WORM desaparece.**
   *Por qué*: tras el PR 2b-1 las actas de transferencia y eliminación, las firmas personales y las renovaciones LTA seguían bajo el WORM por objeto en un almacén de la misma máquina.
