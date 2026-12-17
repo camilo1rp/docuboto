@@ -8,7 +8,7 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 
-"""ADR-037: las rutas de consulta exigen la bandera de la entidad Y PERM_CONOCIMIENTO.
+"""ADR-037, ADR-055 §7: buscar asistido y antecedentes exigen la bandera de la entidad Y PERM_CONOCIMIENTO.
 
 Corren con los gates REALES (``gates_reales``) contra un ``conn`` simulado cuyo
 ``fetchval`` responde según la SQL: la bandera de ``public.tenants`` y el permiso del
@@ -21,22 +21,26 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from tests.knowledge.conftest import TENANT_HEADERS
+from knowledge import api as knowledge_api
+
+USER_ID = "00000000-0000-4000-8000-0000000000a1"
+TENANT_HEADERS = {"X-Tenant-Slug": "demo", "X-User-Id": USER_ID}
 
 pytestmark = [pytest.mark.gates_reales, pytest.mark.asyncio]
 
 #: (método, ruta, cuerpo, estado cuando los gates dejan pasar).
 RUTAS = [
-    ("POST", "/api/v1/knowledge/search", {"query": "contratos"}, 200),
-    ("POST", "/api/v1/knowledge/antecedentes", {"query": "contratos"}, 200),
+    ("POST", "/api/v1/search/semantic", {"query": "contratos"}, 200),
+    ("POST", "/api/v1/search/precedents", {"query": "contratos"}, 200),
 ]
 IDS = [r[1].rsplit("/", 1)[1] for r in RUTAS]
 
 
 @pytest.fixture(autouse=True)
 def _busqueda_vacia(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Estas pruebas miran los gates, no la búsqueda: document responde vacío."""
-    monkeypatch.setattr("document.api.search", AsyncMock(return_value=[]))
+    """Estas pruebas miran los gates, no la búsqueda: sin proveedor y sin resultados."""
+    monkeypatch.setattr(knowledge_api, "delegated_search", AsyncMock(return_value=None))
+    monkeypatch.setattr("document.routers.assisted_search._full_text", AsyncMock(return_value=[]))
 
 
 def _fetchval(*, bandera: bool | Exception, crud: int):

@@ -44,7 +44,7 @@
 </svelte:head>
 
 <main class="ccd">
-  <p><a href="/instruments">← Todos los instrumentos publicados</a></p>
+  <p><a href="/instrumentos">← Todos los instrumentos publicados</a></p>
   <h1>Cuadro de clasificación documental</h1>
   <p class="ccd__intro">
     La estructura con que la entidad organiza sus archivos: cada dependencia (sección o subsección)

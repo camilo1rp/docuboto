@@ -99,8 +99,8 @@ SIN_NIVEL_DECLARADAS = frozenset({
     "auth::signing_key.py::POST /enroll::PERM_FIRMA",
     # Consultas por POST (el cuerpo lleva la pregunta): PERM_CONOCIMIENTO nivel 1 es
     # «consultar con IA» (ADR-037). Lo que SÍ escribe —aceptar una sugerencia— exige 2.
-    "knowledge::knowledge.py::POST /antecedentes::PERM_CONOCIMIENTO",
-    "knowledge::knowledge.py::POST /search::PERM_CONOCIMIENTO",
+    "document::assisted_search.py::POST /precedents::PERM_CONOCIMIENTO",
+    "document::assisted_search.py::POST /semantic::PERM_CONOCIMIENTO",
     "document::anulacion.py::POST /{document_id}/anulacion/aprobar::PERM_PANU_CODI",
     "document::anulacion.py::POST /{document_id}/anulacion/rechazar::PERM_PANU_CODI",
     "document::anulacion.py::POST /{document_id}/anulacion::PERM_SOL_ANULAR",

@@ -32,7 +32,7 @@ function jsonResponse(body, status = 200) {
 /** Un precedente radicado cuyo tipo documental es CDP. */
 function precedenteCdp() {
   return vi.fn(async (url) =>
-    url === "/api/v1/knowledge/antecedentes"
+    url === "/api/v1/search/precedents"
       ? jsonResponse({
           antecedentes: [
             {

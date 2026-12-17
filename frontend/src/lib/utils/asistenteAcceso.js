@@ -58,7 +58,8 @@ export function tabsBusquedaPermitidas(user) {
 }
 
 /**
- * Mensaje legible para los errores de `/knowledge/*`.
+ * Mensaje legible para los errores de buscar asistido y antecedentes
+ * (`/search/semantic`, `/search/precedents`) y de la ingesta (`/knowledge/ingesta`).
  * @param {any} data cuerpo de la respuesta (plano o anidado en `detail`)
  * @param {string} porDefecto
  */

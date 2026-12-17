@@ -8,7 +8,7 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /**
- * (public)/instruments/ccd — El cuadro de clasificación documental publicado (Ley 1712
+ * (public)/instrumentos/ccd — El cuadro de clasificación documental publicado (Ley 1712
  * de 2014, art. 13; ADR-055). Sin publicar, 404; si la app no responde, 503.
  */
 import { error } from "@sveltejs/kit";

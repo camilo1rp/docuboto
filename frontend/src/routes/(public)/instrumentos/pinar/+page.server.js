@@ -8,7 +8,7 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /**
- * (public)/instruments/pinar — El PINAR vigente (Decreto 1080 de 2015,
+ * (public)/instrumentos/pinar — El PINAR vigente (Decreto 1080 de 2015,
  * art. 2.8.2.5.8; ADR-055): el que está en ejecución o, si no hay, el último aprobado.
  * Sin publicar, 404; si la app no responde, 503.
  */

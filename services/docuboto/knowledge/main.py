@@ -12,10 +12,9 @@ from __future__ import annotations
 import logging
 
 from knowledge.routers.ingesta import router as ingesta_router
-from knowledge.routers.knowledge import router as knowledge_router
 from knowledge.routers.retorno import router as retorno_router
 
 logger = logging.getLogger(__name__)
 
 
-DOMAIN_ROUTERS = (knowledge_router, ingesta_router, retorno_router)
+DOMAIN_ROUTERS = (ingesta_router, retorno_router)

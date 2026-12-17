@@ -8,7 +8,7 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /**
- * (public)/instruments/[kind]/[code] — Una serie de la TRD o una agrupación de la TVD,
+ * (public)/instrumentos/[kind]/[code] — Una serie de la TRD o una agrupación de la TVD,
  * en su versión vigente (ADR-055). `kind` solo puede ser `trd` o `tvd`: cualquier otro
  * valor es 404 sin llamar a la app. Una serie en borrador o derogada responde 404, igual
  * que un código inventado.

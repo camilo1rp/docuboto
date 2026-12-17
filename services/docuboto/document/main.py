@@ -21,6 +21,7 @@ import logging
 
 from document.routers.anulacion import cola_router as anulacion_cola_router
 from document.routers.anulacion import router as anulacion_router
+from document.routers.assisted_search import router as assisted_search_router
 from document.routers.batch import router as batch_router
 from document.routers.borradores import router as borradores_router
 from document.routers.cmis import router as cmis_router
@@ -55,6 +56,7 @@ DOMAIN_ROUTERS = (
     metadata_router,
     metadata_elements_router,
     search_router,
+    assisted_search_router,  # Buscar asistido y antecedentes (ADR-055 §7).
     terceros_router,
     reports_router,
     public_router,

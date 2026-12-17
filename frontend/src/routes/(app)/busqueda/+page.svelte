@@ -37,7 +37,7 @@
   la pestaña activa según sus propios parámetros (`sq`/`stopk` para
   semántica, `aq`/`atr`/`atopk` para antecedentes). Las búsquedas
   interactivas de esas dos pestañas piden al proxy BFF (ADR-056)
-  /api/v1/knowledge/search, /api/v1/knowledge/antecedentes y
+  /api/v1/search/semantic, /api/v1/search/precedents y
   /api/v1/documents/by-tracking/{n} para un estado de carga real
   sin recargar toda la pestaña, y sincronizan la URL con `history.replaceState`
   (sin volver a disparar el `load` SSR, que ya tiene los datos).
@@ -345,7 +345,7 @@
   $: searched = !!data.initialFilters?.q;
 
   // ---------------------------------------------------------------------------
-  // Pestaña Semántica — POST /api/v1/knowledge/search por el proxy BFF
+  // Pestaña Semántica — POST /api/v1/search/semantic por el proxy BFF
   // ---------------------------------------------------------------------------
   let sq = data.semanticaInitial?.sq ?? "";
   let sTopK = data.semanticaInitial?.stopk ?? 5;
@@ -377,7 +377,7 @@
     }
     semanticaLoading = true;
     try {
-      const res = await fetch("/api/v1/knowledge/search", {
+      const res = await fetch("/api/v1/search/semantic", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query, top_k: sTopK }),
@@ -422,7 +422,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Pestaña Antecedentes — POST /api/v1/knowledge/antecedentes por el proxy
+  // Pestaña Antecedentes — POST /api/v1/search/precedents por el proxy
   // BFF; modo "radicado" primero resuelve el pivote con
   // GET /api/v1/documents/by-tracking/{n} para que el operador confirme
   // que es el documento correcto antes de lanzar la búsqueda de antecedentes.
@@ -491,7 +491,7 @@
     try {
       const payload =
         aMode === "texto" ? { query, top_k: aTopK } : { radicado_ref: tracking, top_k: aTopK };
-      const res = await fetch("/api/v1/knowledge/antecedentes", {
+      const res = await fetch("/api/v1/search/precedents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -836,7 +836,7 @@
   </div>
 
   <!-- -------------------------------------------------------------------------
-    Pestaña Semántica — POST /api/v1/knowledge/search
+    Pestaña Semántica — POST /api/v1/search/semantic
   ------------------------------------------------------------------------- -->
   {#if tabsPermitidas.includes("semantica")}
     <div
@@ -977,7 +977,7 @@
   {/if}
 
   <!-- -------------------------------------------------------------------------
-    Pestaña Antecedentes — POST /api/v1/knowledge/antecedentes
+    Pestaña Antecedentes — POST /api/v1/search/precedents
     y GET /api/v1/documents/by-tracking/{n} (preview del radicado pivote)
   ------------------------------------------------------------------------- -->
   {#if tabsPermitidas.includes("antecedentes")}

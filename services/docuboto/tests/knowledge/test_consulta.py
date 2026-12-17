@@ -25,8 +25,6 @@ from knowledge.clients.ppi import ClientePpi
 from knowledge.core import consulta
 from knowledge.core.rechequeo import Registro, filtrar_busqueda, refs_a_borrar
 from knowledge.core.seudonimo import aad, referenciar
-from knowledge.routers import knowledge as rutas
-from tests.knowledge.conftest import TENANT_HEADERS
 
 ACTOR = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
 KEK = b"\x44" * 32
@@ -285,35 +283,6 @@ async def test_suspendido_buscar_anota_el_respaldo(monkeypatch: pytest.MonkeyPat
     assert resultado.delegada is False
     assert transporte.llamadas == []
     assert conn.escrituras == [("fallback", "local")]
-
-
-async def test_search_publica_el_origen_cuando_delega(
-    client_with_conn, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client, _conn = client_with_conn
-    ident = uuid.uuid4()
-
-    async def delega(*_args: Any, **_kwargs: Any) -> consulta.Busqueda:
-        from knowledge.core.rechequeo import Hallazgo
-
-        return consulta.Busqueda(True, (Hallazgo(ident, "2026-E-1", "cita viva", 0.9, 2, None),))
-
-    async def prohibido(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
-        raise AssertionError("no debía ir al índice local")
-
-    monkeypatch.setattr(rutas.consulta, "buscar", delega)
-    monkeypatch.setattr(rutas.document_api, "search", prohibido)
-
-    resp = await client.post(
-        "/api/v1/knowledge/search",
-        json={"query": "contrato"},
-        headers=TENANT_HEADERS,
-    )
-    assert resp.status_code == 200, resp.text
-    [hit] = resp.json()
-    assert hit["origin"] == "ppi"
-    assert hit["source_ref"] == "2026-E-1"
-    assert hit["texto"] == "cita viva"
 
 
 async def test_el_transporte_declara_la_version(monkeypatch: pytest.MonkeyPatch) -> None:

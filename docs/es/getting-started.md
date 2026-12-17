@@ -254,10 +254,10 @@ muestra y no deja abrir otra: hay que resolverla o rechazarla antes.
 
 ### Buscar en la capa de conocimiento (texto completo, ADR-046)
 
-> **La capa de conocimiento es opt-in por entidad (ADR-037).** Las entidades nuevas nacen con ella **apagada**: el administrador de la entidad (`USUA_PERM_ADMIN` nivel 3) la enciende en **/admin/parametros** (o con `PUT /api/v1/config/asistente {"habilitado": true}`); sin eso, las rutas de conocimiento responden `403 asistente_deshabilitado`. Además, cada persona necesita el permiso **`PERM_CONOCIMIENTO`** (nivel 1 consulta), que se reparte por grupo en **/admin/grupos**. Docuboto no llama a modelos de lenguaje: `/search` y `/antecedentes` reutilizan la búsqueda de texto completo de `document` y, con la entidad en `ppi`, se delegan al proveedor. No hay ruta de generación.
+> **La capa de conocimiento es opt-in por entidad (ADR-037).** Las entidades nuevas nacen con ella **apagada**: el administrador de la entidad (`USUA_PERM_ADMIN` nivel 3) la enciende en **/admin/parametros** (o con `PUT /api/v1/config/asistente {"habilitado": true}`); sin eso, las rutas de conocimiento responden `403 asistente_deshabilitado`. Además, cada persona necesita el permiso **`PERM_CONOCIMIENTO`** (nivel 1 consulta), que se reparte por grupo en **/admin/grupos**. Docuboto no llama a modelos de lenguaje: `/api/v1/search/semantic` y `/api/v1/search/precedents` reutilizan la búsqueda de texto completo de `document` y, con la entidad en `ppi`, se delegan al proveedor. No hay ruta de generación.
 
 ```bash
-curl -X POST 'http://localhost:19000/api/v1/knowledge/search' \
+curl -X POST 'http://localhost:19000/api/v1/search/semantic' \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"radicados pendientes","top_k":5}'

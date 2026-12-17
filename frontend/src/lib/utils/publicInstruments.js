@@ -56,7 +56,7 @@ export const SERIES_KINDS = /** @type {const} */ (["trd", "tvd"]);
 
 /** @param {string} kind @param {string} code */
 export function seriesPagePath(kind, code) {
-  return `/instruments/${kind}/${encodeURIComponent(code)}`;
+  return `/instrumentos/${kind}/${encodeURIComponent(code)}`;
 }
 
 /**

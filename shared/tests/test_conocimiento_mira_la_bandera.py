@@ -12,10 +12,11 @@
 (ADR-037). Es una frontera por ADMISIÓN: una ruta nueva sin el chequeo rompe
 este test, en vez de quedar abierta en silencio.
 
-Derivada del árbol (no hay lista a mano): toda ruta de
-``knowledge-service/knowledge/routers/knowledge.py`` declara en su decorador
-``require_asistente_habilitado`` y ``require_permission("PERM_CONOCIMIENTO")``.
-Trae su control positivo sobre un fuente sintético.
+Derivada del árbol (no hay lista a mano): toda ruta de buscar asistido y
+antecedentes, que desde ADR-055 §7 viven en ``document/routers/assisted_search.py``,
+declara en su decorador ``require_asistente_habilitado`` y
+``require_permission("PERM_CONOCIMIENTO")``. Trae su control positivo sobre un fuente
+sintético.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ import ast
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
-KNOWLEDGE = RAIZ / "services" / "docuboto" / "knowledge" / "routers" / "knowledge.py"
+KNOWLEDGE = RAIZ / "services" / "docuboto" / "knowledge" / "routers"
+ASSISTED_SEARCH = RAIZ / "services" / "docuboto" / "document" / "routers" / "assisted_search.py"
 
 _METODOS = {"get", "post", "put", "patch", "delete"}
 
@@ -76,16 +78,16 @@ def sin_permiso_knowledge(fuente: str) -> list[str]:
 # --- 1. knowledge -------------------------------------------------------------------
 
 
-def test_toda_ruta_de_knowledge_mira_la_bandera_y_las_de_consulta_el_permiso() -> None:
-    fuente = KNOWLEDGE.read_text()
-    assert len(_rutas(fuente)) >= 2, "el censo de rutas de knowledge se vació"
+def test_buscar_asistido_y_antecedentes_miran_la_bandera_y_el_permiso() -> None:
+    fuente = ASSISTED_SEARCH.read_text()
+    assert len(_rutas(fuente)) >= 2, "el censo de rutas de buscar asistido se vació"
     assert sin_bandera_knowledge(fuente) == []
     assert sin_permiso_knowledge(fuente) == []
 
 
 def test_la_ingesta_de_radicacion_mira_la_bandera_y_pide_radicar() -> None:
     """La ingesta de preparación sale al proveedor: bandera del asistente y PERM_RADI."""
-    fuente = (KNOWLEDGE.parent / "ingesta.py").read_text()
+    fuente = (KNOWLEDGE / "ingesta.py").read_text()
     assert len(_rutas(fuente)) >= 4, "el censo de rutas de ingesta se vació"
     assert sin_bandera_knowledge(fuente) == []
     assert sin_permiso_knowledge(fuente) == []
@@ -94,9 +96,8 @@ def test_la_ingesta_de_radicacion_mira_la_bandera_y_pide_radicar() -> None:
 
 def test_ninguna_otra_ruta_de_consulta_de_knowledge_queda_fuera() -> None:
     """Un router nuevo de consulta en el servicio tiene que decidir su postura aquí."""
-    routers = {p.name for p in KNOWLEDGE.parent.glob("*.py")} - {"__init__.py"}
+    routers = {p.name for p in KNOWLEDGE.glob("*.py")} - {"__init__.py"}
     assert routers == {
-        "knowledge.py",
         "retorno.py",
         "ingesta.py",
     }, (
@@ -113,14 +114,14 @@ def test_las_metricas_no_son_una_consulta() -> None:
     es una ruta: es `knowledge.api`, que llama tenant en proceso (ADR-047 §1).
     """
     # Un solo `/metrics` en el proceso (ADR-047).
-    metricas = (KNOWLEDGE.parents[2] / "docuboto" / "routers" / "metrics.py").read_text()
+    metricas = (KNOWLEDGE.parents[1] / "docuboto" / "routers" / "metrics.py").read_text()
     assert "/metrics" in metricas
     assert "require_asistente_habilitado" not in metricas
 
 
 def test_el_retorno_se_firma_y_no_consulta() -> None:
     """El callback del proveedor no es una consulta del funcionario."""
-    fuente = (KNOWLEDGE.parent / "retorno.py").read_text()
+    fuente = (KNOWLEDGE / "retorno.py").read_text()
     rutas = _rutas(fuente)
     assert rutas, "el retorno no declara rutas"
     for fn in rutas:

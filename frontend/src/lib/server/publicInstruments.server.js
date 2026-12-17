@@ -8,7 +8,7 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /**
- * Lectura de los instrumentos publicados para las páginas de `(public)/instruments`
+ * Lectura de los instrumentos publicados para las páginas de `(public)/instrumentos`
  * (ADR-055 §1 y PR 2). Sin sesión: la app los sirve sin autenticar.
  *
  * Tres respuestas que las páginas no deben confundir:

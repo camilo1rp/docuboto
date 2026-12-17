@@ -46,7 +46,7 @@ describe("/ — landing pública", () => {
     render(LandingPage);
     expect(screen.getByRole("link", { name: "Instrumentos archivísticos" })).toHaveAttribute(
       "href",
-      "/instruments",
+      "/instrumentos",
     );
   });
 

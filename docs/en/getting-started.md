@@ -259,7 +259,7 @@ or rejected first.
 > **The knowledge layer is opt-in per entity (ADR-037).** New entities are born with it **off**: the entity administrator (`USUA_PERM_ADMIN` level 3) switches it on in **/admin/parametros** (or with `PUT /api/v1/config/asistente {"habilitado": true}`); until then knowledge routes answer `403 asistente_deshabilitado`. Each person also needs the **`PERM_CONOCIMIENTO`** permission (level 1 queries), granted per group in **/admin/grupos**. Docuboto does not call language models: `/search` and `/antecedentes` reuse the `document` package's full-text search and, when the entity is on `ppi`, are delegated to the provider. There is no generation route.
 
 ```bash
-curl -X POST 'http://localhost:19000/api/v1/knowledge/search' \
+curl -X POST 'http://localhost:19000/api/v1/search/semantic' \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"radicados pendientes","top_k":5}'
