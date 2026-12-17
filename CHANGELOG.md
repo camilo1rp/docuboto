@@ -102,6 +102,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Fixed
 
+- `fix(document,ci,scripts)`: **Adaptador IMAP: mover ya no borra correos ajenos, LIST entiende cualquier servidor y las carpetas con tilde se abren.**
+  *Por qué*: el spike de ADR-052 contra un Dovecot real destapó tres defectos en `document/clients/imap_adaptador.py` que los dobles de pruebas no veían.
+  *Qué cambia*:
+  - **Mover nunca hace un EXPUNGE a secas.** Ese EXPUNGE borraba todos los mensajes marcados `\Deleted` de la carpeta de trabajo, también los que otra persona había marcado desde su gestor. Además MOVE no se usaba nunca: se buscaba `b"MOVE"` en capacidades que imaplib guarda como `str`, y leídas antes del login, cuando Dovecot aún no lo anuncia. Ahora las capacidades se piden tras autenticarse: `UID MOVE` si el servidor lo anuncia; si no, `UID COPY` + `\Deleted` y `UID EXPUNGE <uid>` con UIDPLUS (RFC 4315). Sin UIDPLUS no se purga nada: el original queda marcado `\Deleted` en la carpeta de trabajo, con su copia ya en el destino, hasta que alguien vacíe la carpeta desde su gestor; la bandeja no lo vuelve a traer porque ya conoce su `uid`.
+  - **LIST con o sin comillas.** El nombre se lee de la línea de LIST (RFC 3501 §7.2.2) sea átomo (Dovecot: `"." Radicados`), cadena citada con `\"` y `\\` escapados (Gmail) o literal. Antes salía `'." Radicados'`.
+  - **Nombres en UTF-7 modificado** (RFC 3501 §5.1.3) al abrir, crear, mover y listar: `Radicación` viaja como `Radicaci&APM-n` y la pantalla ve «Radicación». Antes, abrirla daba un `UnicodeEncodeError` crudo. Un nombre irrepresentable o mal codificado es `ErrorDeCorreo` con código `carpeta_invalida`; al listar, uno mal codificado por el servidor no se ofrece.
+  - Los mensajes en español y el resto del comportamiento no cambian.
+  *Pruebas*: `tests/document/test_imap_adaptador.py` (UTF-7 con el ejemplo de la RFC, LIST en sus formas, las órdenes de mover en cada camino, y un guardián contra `conn.expunge()`). `tests/document/integration/test_imap_real_integration.py` contra un Dovecot real: mover no borra otro correo ya marcado `\Deleted` en ninguno de los tres caminos, MOVE se usa cuando se anuncia, `Radicación` y `Con "comillas"` se listan, abren y mueven, XOAUTH2 y contraseña, INTERNALDATE y bytes íntegros sin marcar leído. Contra el adaptador anterior fallan siete de las nueve.
+  *Infraestructura*: el Dovecot de pruebas vive en `services/docuboto/tests/document/imap_real/` (Alpine, unos 64 MB, con un CGI de busybox para la introspección OAuth2 del XOAUTH2). Doble gate, como el sellado: `RUN_INTEGRATION=1` y `RUN_IMAP_REAL=1`. Lo corre el job nuevo `document-imap-real`, que construye la imagen desde el repo; `test-app.sh integration` lo excluye; en local, `./scripts/ci-local.sh imap`.
+  *Impacto*: sin cambio de API ni de esquema. Un `carpeta_origen` guardado con el nombre en UTF-7 crudo (`Radicaci&APM-n`) habría que volver a elegirlo; no hay despliegues.
+
 - `fix(archive,tenant,document,frontend,infra)!`: **Limpieza tras ADR-056: lo que quedó anotado durante la migración al proxy único.**
   *Por qué*: siete arreglos y restos pequeños que los PR de ADR-056 dejaron fuera a propósito para no mezclar alcance.
   *Qué cambia*:
