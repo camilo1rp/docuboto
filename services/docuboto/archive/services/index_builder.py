@@ -126,6 +126,18 @@ class IndiceItemData:
     dependencia_productora_nombre: str | None = None
 
 
+@dataclass(frozen=True)
+class TcaData:
+    """La entrada de la TCA de la serie del expediente (ADR-055 §2): política declarada."""
+
+    serie_code: str
+    serie_version: int
+    access_level: int
+    reserve_cause: str | None = None
+    legal_norm: str | None = None
+    reserve_term_months: int | None = None
+
+
 @dataclass
 class IndiceData:
     expediente_id: str
@@ -151,6 +163,9 @@ class IndiceData:
     # v4 (R3 + marcador de conformidad): fecha desde la que hay pista de
     # acceso verificable para este expediente (ver `PISTA_ACCESO_INSTRUMENTACION_DATE`).
     pista_acceso_desde: date = field(default_factory=lambda: PISTA_ACCESO_INSTRUMENTACION_DATE)
+    # ADR-055 §2: la TCA de la serie (o de su padre), si la declaró. Se emite como
+    # `<tablaControlAcceso>` dentro de `<listaControlAcceso>`, después de la política.
+    tca: TcaData | None = None
 
 
 def _sub(parent: ET.Element, tag: str, text: str | None) -> ET.Element:
@@ -207,6 +222,19 @@ def build_xml(data: IndiceData) -> str:
     politica_el.set("requiere", "USUA_PERM_EXPEDIENTE")
     # MISMA fuente que nivelSeguridad (no se deriva aparte, contrato R4).
     politica_el.set("clearanceMinimo", str(data.nivel_seguridad))
+    # ADR-055 §2: la TCA declarada de la serie, generada desde `trd_series_tca`.
+    if data.tca is not None:
+        tca_el = ET.SubElement(lca, f"{{{NS}}}tablaControlAcceso")
+        tca_el.set("serie", data.tca.serie_code)
+        tca_el.set("version", str(data.tca.serie_version))
+        tca_el.set("nivel", str(data.tca.access_level))
+        tca_el.set("categoria", _NIVEL_SEGURIDAD_LABELS[data.tca.access_level])
+        if data.tca.reserve_cause is not None:
+            tca_el.set("causal", data.tca.reserve_cause)
+        if data.tca.legal_norm is not None:
+            tca_el.set("norma", data.tca.legal_norm)
+        if data.tca.reserve_term_months is not None:
+            tca_el.set("plazoMeses", str(data.tca.reserve_term_months))
 
     # v4 (R3): atestación ESTABLE del historial de acceso — una referencia fija
     # a dónde verificarlo (public.audit_log), NUNCA su contenido mutable (sin

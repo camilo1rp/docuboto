@@ -153,6 +153,29 @@
             <xs:attribute name="clearanceMinimo" type="xs:positiveInteger" use="required"/>
           </xs:complexType>
         </xs:element>
+        <!-- ADR-055 §2: la entrada de la tabla de control de acceso (TCA) de la
+             versión de serie del expediente (o de su serie padre), generada desde
+             `trd_series_tca`. Es la política DECLARADA de la serie: el acceso lo
+             sigue decidiendo nivelSeguridad. Ausente si la serie no declaró TCA. -->
+        <xs:element name="tablaControlAcceso" minOccurs="0">
+          <xs:complexType>
+            <xs:attribute name="serie" type="xs:string" use="required"/>
+            <xs:attribute name="version" type="xs:positiveInteger" use="required"/>
+            <xs:attribute name="nivel" type="xs:positiveInteger" use="required"/>
+            <xs:attribute name="categoria" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="PUBLICA"/>
+                  <xs:enumeration value="RESERVADA"/>
+                  <xs:enumeration value="CLASIFICADA"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="causal" type="xs:string" use="optional"/>
+            <xs:attribute name="norma" type="xs:string" use="optional"/>
+            <xs:attribute name="plazoMeses" type="xs:positiveInteger" use="optional"/>
+          </xs:complexType>
+        </xs:element>
       </xs:sequence>
     </xs:complexType>
   </xs:element>

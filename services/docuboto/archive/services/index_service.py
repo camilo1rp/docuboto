@@ -63,6 +63,7 @@ from archive.services.index_builder import (
     XSD_VERSION,
     IndiceData,
     IndiceItemData,
+    TcaData,
     build_xml,
     content_hash,
     count_vigentes,
@@ -157,6 +158,27 @@ class IndexService:
                 return parent.name, serie.name
         return serie.name, None
 
+    async def _tca(self, trd_serie_id: uuid.UUID | None) -> TcaData | None:
+        """La TCA de la versión de serie del expediente o, si no declaró, la de su padre.
+
+        Una subserie sin TCA propia hereda la de su serie (ADR-055 §2). La entrada va
+        a la firma: depende solo de la versión, que es inmutable fuera de borrador.
+        """
+        serie = await self._archive.get_trd_serie_by_id(trd_serie_id) if trd_serie_id else None
+        while serie is not None:
+            fila = await self._archive.get_tca(serie.id)
+            if fila is not None:
+                return TcaData(
+                    serie_code=serie.code,
+                    serie_version=serie.version,
+                    access_level=fila["access_level"],
+                    reserve_cause=fila["reserve_cause"],
+                    legal_norm=fila["legal_norm"],
+                    reserve_term_months=fila["reserve_term_months"],
+                )
+            serie = await self._archive.get_trd_serie_by_id(serie.parent_id) if serie.parent_id else None
+        return None
+
     async def _data(self, exp: Expediente, items: list[IndiceItemData]) -> IndiceData:
         serie_nombre, subserie_nombre = await self._contexto_series(exp.trd_serie_id)
         # fechaPrimerUso: primera incorporación VIGENTE (un documento excluido
@@ -193,6 +215,7 @@ class IndexService:
             nivel_seguridad=exp.nivel_seguridad,
             productora_presente=productora_presente,
             pista_acceso_desde=pista_acceso_desde,
+            tca=await self._tca(exp.trd_serie_id),
         )
 
     # -- creación / regeneración --------------------------------------

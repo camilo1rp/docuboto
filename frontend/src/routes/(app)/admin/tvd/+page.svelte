@@ -48,6 +48,7 @@
 
   import CatalogCrudPanel from "$lib/components/features/admin/CatalogCrudPanel.svelte";
   import InstrumentLifecycleActions from "$lib/components/features/admin/InstrumentLifecycleActions.svelte";
+  import TcaEditor from "$lib/components/features/trd/TcaEditor.svelte";
   import ValoracionTvdModal from "$lib/components/features/admin/ValoracionTvdModal.svelte";
   import { admiteValoracion } from "$lib/utils/valoracion.js";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -420,6 +421,7 @@
           on:click={() => (valoracionItem = item)}>Valoración del Comité</Button
         >
       {/if}
+      <TcaEditor {item} canWrite={canWriteLevel3} />
       <InstrumentLifecycleActions
         {item}
         canWrite={canWriteLevel3}

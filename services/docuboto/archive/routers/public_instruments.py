@@ -45,6 +45,7 @@ from archive.schemas.public_instruments import (
     PublicEntity,
     PublicPinar,
     PublicSeries,
+    PublicTca,
 )
 from archive.services.public_instruments_service import (
     InstrumentsUnavailableError,
@@ -180,6 +181,21 @@ async def tvd_grouping(
 ) -> PublicSeries:
     response.headers.update(_NO_STORE)
     return await _serie(conn, tenant, "TVD", code)
+
+
+@router.get(
+    "/{tenant}/tca",
+    response_model=PublicTca,
+    summary="La tabla de control de acceso (TCA) de lo que rige (ADR-055 §2; público)",
+)
+async def tca(tenant: str, response: Response, conn: asyncpg.Connection = Depends(get_db_conn)) -> PublicTca:
+    response.headers.update(_NO_STORE)
+    if not await _tenant_operativo(conn, tenant):
+        raise _no_publicado()
+    tabla = await PublicInstrumentsService(conn, tenant).tca()
+    if tabla is None:
+        raise _no_publicado()
+    return tabla
 
 
 @router.get(

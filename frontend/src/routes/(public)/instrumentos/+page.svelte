@@ -29,6 +29,7 @@
   $: trd = instrumentos.filter((i) => i.kind === "trd");
   $: tvd = instrumentos.filter((i) => i.kind === "tvd");
   $: pinar = instrumentos.find((i) => i.kind === "pinar");
+  $: tca = instrumentos.find((i) => i.kind === "tca");
 
   const TABLAS = [
     { kind: "trd", titulo: "Tablas de retención documental (TRD)", etiqueta: "Series de la TRD" },
@@ -49,8 +50,8 @@
   <p class="instr__intro">
     En cumplimiento de los artículos 9 y 13 de la Ley 1712 de 2014 y del artículo 2.8.2.5.8 del
     Decreto 1080 de 2015, esta entidad publica su cuadro de clasificación documental, sus tablas de
-    retención y de valoración documental y su Plan Institucional de Archivos (PINAR). Solo se
-    publica la versión vigente de cada instrumento.
+    retención y de valoración documental, su tabla de control de acceso y su Plan Institucional de
+    Archivos (PINAR). Solo se publica la versión vigente de cada instrumento.
   </p>
 
   {#if !data.disponible}
@@ -138,6 +139,22 @@
         </section>
       {/if}
     {/each}
+
+    <section class="instr__bloque" aria-labelledby="instr-tca">
+      <h2 id="instr-tca">Tabla de control de acceso (TCA)</h2>
+      {#if tca}
+        <p>
+          <a href="/instrumentos/tca">Ver la tabla de control de acceso</a>
+          <span class="instr__nota">
+            Qué series son de información pública, clasificada o reservada, y con qué fundamento.
+          </span>
+        </p>
+      {:else}
+        <p class="instr__nota">
+          La entidad no tiene, por ahora, una tabla de control de acceso vigente para publicar.
+        </p>
+      {/if}
+    </section>
 
     <section class="instr__bloque" aria-labelledby="instr-pinar">
       <h2 id="instr-pinar">Plan Institucional de Archivos (PINAR)</h2>
