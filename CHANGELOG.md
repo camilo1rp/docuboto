@@ -12,9 +12,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   *Por qué*: el sistema implementaba los instrumentos archivísticos y no los publicaba: la TRD y el cuadro exigían sesión y el PINAR, `USUA_PERM_ADMIN`.
   *Qué cambia*:
   - **PR 1**: `/api/v1/public/archive/instruments/{tenant}`, sin sesión ni ALTCHA: índice, CCD en JSON, CSV y XML, `/trd/{code}`, `/tvd/{code}` y `/pinar`. Solo lo que rige, con listas blancas propias; una entidad inexistente responde igual que una sin nada publicado; `edge` las limita con el cubo de la cosecha.
+  - **PR 2**: la pantalla pública en `(public)/instruments` (índice, cuadro con descargas, serie o agrupación, PINAR), enlazada desde la landing.
   - Plan de implementación en el ADR: ocho PR, de la publicación a `conformidad.md`.
-  *Pruebas*: `tests/archive/test_public_instruments.py` y, contra Postgres real, `tests/archive/integration/test_public_instruments_integration.py`.
-  *Impacto*: rutas públicas nuevas; sin cambio de esquema.
+  *Pruebas*: `tests/archive/test_public_instruments.py`, contra Postgres real `tests/archive/integration/test_public_instruments_integration.py`, y `frontend/src/routes/(public)/instruments/instruments.test.js`.
+  *Impacto*: rutas y páginas públicas nuevas; sin cambio de esquema.
 
 ### Changed
 
