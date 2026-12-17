@@ -72,6 +72,8 @@ for d in $(dominios "$@"); do
     elif [ "$modo" = integration ]; then
         extra=()
         [ "$d" = storage ] && extra=(--ignore=tests/storage/integration/test_seal_object_lock_real_s3.py --ignore=tests/storage/integration/test_cloud_real_s3.py)
+        # El IMAP real lo corre su propio job (`document-imap-real`), con su Dovecot.
+        [ "$d" = document ] && extra=(--ignore=tests/document/integration/test_imap_real_integration.py)
         { base_nueva && python migrations/runner.py; } || rc=$?
         [ $rc -eq 0 ] && { pytest "tests/$d/integration" -q --tb=short -p no:cacheprovider ${extra[@]+"${extra[@]}"} || rc=$?; }
     else
