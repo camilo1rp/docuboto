@@ -316,9 +316,11 @@ lecturas quedaban «solo autenticadas» mientras la barra lateral y las tarjetas
 `/admin` escondían la pantalla — un sistema que esconde algo y lo sirve a la vez
 no ha decidido nada. Se cierra en vez de abrirse porque un plan en `borrador` es
 material de trabajo del Comité, y porque publicar el PINAR aprobado (Decreto
-1080/2015 art. 2.8.2.5.8) es un acto hacia fuera —una pantalla pública— y no un
-`GET` interno sin gate que se le parece por accidente. El actor imputable llega en
-`X-User-Id`.
+1080/2015 art. 2.8.2.5.8) es un acto hacia fuera y no un `GET` interno sin gate que
+se le parece por accidente. Esa publicación es `GET
+/api/v1/public/archive/instruments/{tenant}/pinar` (ADR-055 §1, ver «Instrumentos
+archivísticos publicados»): solo el plan en ejecución o el último aprobado, con su
+lista blanca. El actor imputable llega en `X-User-Id`.
 
 - **Ejes** (catálogo fijo, seed de 5): `GET /api/v1/pinar/ejes`.
 - **Plan**: `POST /api/v1/pinar/planes` (crea en `borrador`, `version = max+1`) · `GET /api/v1/pinar/planes` (`?estado=`) · `GET /api/v1/pinar/planes/{id}` · `PATCH /api/v1/pinar/planes/{id}` (visión/vigencia, solo en `borrador`). `vigencia_hasta` no puede ser anterior a `vigencia_desde` (`422`).
@@ -644,6 +646,15 @@ La caducidad es **perezosa**: la vigencia (`vence_at`, 15 días medidos por el s
 **Índice público de información clasificada y reservada por serie** (archive-service, Ley 1712 art. 20; Decreto 103 de 2015 art. 39 **[confirmar campos]**) — **sin autenticar**:
 
 - `GET /api/v1/public/archive/indice-clasificados/{tenant}` (y `….csv`) — filas agrupadas por **serie, subserie y causal**: `{serie_codigo, serie_nombre, subserie_codigo, subserie_nombre, categoria (clasificada|reservada), causal_codigo, articulo, literal, causal_descripcion, fundamento_norma (cita normativa publicable o null), excepcion ("total"), fecha_generacion_desde, fecha_generacion_hasta, fecha_calificacion_desde, fecha_calificacion_hasta, plazo_maximo_meses (null = mientras subsista el derecho, art. 18), responsable_informacion (la productora de la serie en la TRD)}` (Decreto 103 de 2015 art. 40, DUR 1081 de 2015). La cita parte el grupo. **Sin conteos, sin números de radicado, sin identificadores, sin asunto y sin el `fundamento_juridico` libre.** `por_clasificar` se publica tal cual («Pendiente de motivar»). Un radicado en N expedientes aparece en las N series; sin expediente con serie va en «Sin serie documental asignada». Es una **obligación legal**: no cuelga de `public_interop_enabled`. Una entidad inexistente devuelve lo mismo que una sin clasificados (`[]`); `503 indice_no_disponible` si document no responde (nunca una lista parcial). El CSV es un adjunto `indice-clasificados.csv` con `Cache-Control: no-store` (antes solo lo ponía el proxy de `/indice-clasificados/csv`, ADR-056).
+
+**Instrumentos archivísticos publicados** (archive, [ADR-055](adr/ADR-055-publicacion-publica-de-instrumentos.md) §1; Ley 1712 arts. 9 y 13, Decreto 1080/2015 art. 2.8.2.5.8) — **sin autenticar y sin ALTCHA**, prefijo `/api/v1/public/archive/instruments/{tenant}`. **Solo lo que rige**: la versión convalidada (o migrada) y no derogada de cada código; un PINAR en ejecución o, si no hay, el último aprobado. Un borrador, una versión aprobada sin convalidar, una devuelta o una derogada no se publican. Cada respuesta tiene su lista blanca (ni ids, ni autoría, ni el acta del Comité, ni el radicado del RUSD, ni la justificación de valoración de una TVD, ni el responsable, el recurso o el seguimiento de un proyecto del PINAR). No cuelga de `public_interop_enabled`. Todas con `Cache-Control: no-store`, y en `edge` con el cubo por IP de la cosecha (30/min).
+
+- `GET …/{tenant}` — `{entity: {name, acronym}, instruments: [{kind (ccd|trd|tvd|pinar), code, name, version, administrative_act, adopted_on, path}], generated_at}`. El CCD aparece si al menos una serie TRD rige. Una entidad inexistente devuelve el índice vacío, igual que una sin nada publicado; `503 instruments_unavailable` si el PINAR no se puede leer (nunca un índice incompleto).
+- `GET …/{tenant}/ccd` — el cuadro de clasificación con la forma de `GET /api/v1/trd/cuadro` (según lo convalidado, sin borradores, sin secciones vacías), sin `avisos`. Es el que responde al art. 13. `…/ccd.csv` (adjunto `ccd.csv`, una fila por dependencia, serie y subserie: `section_code, section_name, unit_code, unit_name, series_code, series_name, subseries_code, subseries_name, disposition, management_years, central_years`, con las fórmulas neutralizadas) y `…/ccd.xml` (`urn:orpycamcp:ccd:v1`: `classificationChart` > `section` > `unit`… > `series` > `subseries`).
+- `GET …/{tenant}/trd/{code}` y `GET …/{tenant}/tvd/{code}` — la serie (o agrupación) vigente: `{instrument_type, code, name, description, version, status, valid_from, administrative_act, convalidated_on, convalidating_body, published_on, management_years, central_years, disposition, fonds_name, earliest_date, latest_date (estas tres solo TVD), producers: [{code, name}], document_types: [{code, name}] (los activos), subseries: [...]}`. Se lee por la vista de cada instrumento: un código TRD no devuelve una agrupación TVD.
+- `GET …/{tenant}/pinar` — `{version, valid_from, valid_to, vision, administrative_act, status (aprobado|en_ejecucion), approved_at, objectives: [{description, order}], projects: [{name, goal, indicator, start_date, end_date, status, progress_pct, objective}], instruments: [{kind, ref, description}]}`. `503 instruments_unavailable` si no se puede leer.
+
+Lo que no está publicado (o una entidad que no existe) responde `404 instrument_not_published`, el mismo cuerpo en los dos casos.
 
 ---
 
