@@ -111,6 +111,7 @@
              para oponerse se agota sin que nadie sepa que existía. -->
         <a href="/eliminacion">Eliminación documental</a>
         <a href="/indice-clasificados">Información clasificada y reservada</a>
+        <a href="/instruments">Instrumentos archivísticos</a>
         <a href="#caracteristicas">Características</a>
         <a href="#normativa">Normativa</a>
         <a href="#evolucion">Evolución</a>
