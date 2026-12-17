@@ -18,13 +18,14 @@
 #   INTEG_ONLY="auth archive" ./scripts/ci-local.sh integration
 #   UNIT_ONLY="storage" ./scripts/ci-local.sh unit
 #
-# Trabajos: lint shared smoke npm-audit unit frontend verapdf docs integration seal
+# Trabajos: lint shared smoke npm-audit unit frontend verapdf docs integration seal imap
 #
 # Requisitos: uv, Docker, y Node 22 para npm-audit y frontend (el npm 11 de
 # Node 24 rechaza el package-lock.json; CI usa Node 22). `lint` corre dentro de
 # python:3.11-slim porque scripts/lint.sh necesita bash 4 y macOS trae 3.2.
 # `integration` levanta un PostgreSQL desechable (scripts/test-app.sh
-# recrea la base antes de cada dominio), y `seal` un RustFS; se borran al terminar
+# recrea la base antes de cada dominio), `seal` un RustFS e `imap` el Dovecot de
+# tests/document/imap_real; se borran al terminar
 # con sus volúmenes (`rm -fv`: sin `-v`, cada corrida dejaba ~1,4 GB de Postgres).
 #
 # Resultado: un PASS/FAIL por trabajo en $OUT/results.txt y el log completo en
@@ -111,9 +112,22 @@ job_seal() {
     docker rm -fv "$name" >/dev/null 2>&1
     return $rc
 }
+job_imap() {
+    local B name=cilocal-imap rc=0
+    B=$(app_venv)
+    docker rm -fv "$name" >/dev/null 2>&1
+    docker build -q -t cilocal-imap services/docuboto/tests/document/imap_real >/dev/null || return 1
+    docker run -d --rm --name "$name" -p 127.0.0.1:11143:143 cilocal-imap >/dev/null
+    for _ in $(seq 1 30); do "$B/python" -c "import imaplib; imaplib.IMAP4('localhost', 11143, timeout=2).logout()" 2>/dev/null && break; sleep 1; done
+    (cd services/docuboto && RUN_INTEGRATION=1 RUN_IMAP_REAL=1 IMAP_PRUEBAS_HOST=localhost IMAP_PRUEBAS_PUERTO=11143 \
+        "$B/pytest" -q tests/document/integration/test_imap_real_integration.py --tb=short -p no:cacheprovider) || rc=$?
+    docker rm -fv "$name" >/dev/null 2>&1
+    docker rmi cilocal-imap >/dev/null 2>&1
+    return $rc
+}
 
 [ $# -gt 0 ] || { sed -n '15,19p' "$0"; exit 2; }
-[ "$1" = all ] && set -- lint shared smoke npm-audit unit frontend verapdf docs integration seal
+[ "$1" = all ] && set -- lint shared smoke npm-audit unit frontend verapdf docs integration seal imap
 for j in "$@"; do
     case "$j" in
         lint) run lint job_lint ;;
@@ -126,6 +140,7 @@ for j in "$@"; do
         docs) run docs-build job_docs ;;
         integration) run test-integration job_integration ;;
         seal) run storage-seal-real job_seal ;;
+        imap) run document-imap-real job_imap ;;
         *) echo "trabajo desconocido: $j" >&2; exit 2 ;;
     esac
 done

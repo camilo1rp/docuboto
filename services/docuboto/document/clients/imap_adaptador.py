@@ -38,6 +38,12 @@ autenticación básica de IMAP a finales de 2022, y Google Workspace dejó de
 aceptar usuario+contraseña —incluidas las contraseñas de aplicación— el
 2025-05-01. Sin XOAUTH2 la ingesta no es que vaya lenta: no se conecta.
 
+**4. Los nombres de carpeta viajan en UTF-7 modificado** (RFC 3501 §5.1.3). Un
+nombre como «Radicación» no se puede mandar tal cual —imaplib solo habla ASCII y
+el servidor espera `Radicaci&APM-n`—, y lo que devuelve LIST hay que traducirlo
+de vuelta para que la pantalla diga «Radicación». Se codifica al seleccionar,
+crear y mover, y se decodifica al listar: la aplicación solo ve nombres legibles.
+
 El adaptador NO decide nada de radicación: trae, lista y mueve. Quién radica y
 con qué número es de `DocumentService`.
 """
@@ -45,6 +51,8 @@ con qué número es de `DocumentService`.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import imaplib
 import re
 import time
@@ -58,6 +66,19 @@ _CRLF = re.compile(r"[\r\n]")
 
 # `* OK [UIDVALIDITY 1234] ...` en la respuesta al SELECT.
 _UIDVALIDITY = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
+
+# Una línea de LIST (RFC 3501 §7.2.2): `(atributos) delimitador nombre`. El
+# delimitador es una cadena citada o NIL; el nombre, un átomo (`Radicados`), una
+# cadena citada con `\"` y `\\` escapados (`"Con \"comillas\""`) o un literal,
+# que imaplib entrega aparte como segundo elemento de una tupla.
+_LINEA_LIST = re.compile(
+    rb'^\((?P<atributos>[^)]*)\)\s+(?P<delimitador>NIL|"(?:[^"\\]|\\.)*")\s+(?P<nombre>.*)$',
+    re.IGNORECASE | re.DOTALL,
+)
+_ESCAPE = re.compile(rb"\\(.)", re.DOTALL)
+
+# Un tramo codificado de UTF-7 modificado: `&` + base64 (con `,` por `/`) + `-`.
+_TRAMO_UTF7 = re.compile(r"&([^-]*)-")
 
 
 def _internaldate(respuesta: bytes) -> datetime | None:
@@ -133,15 +154,105 @@ class Resumen:
     tiene_adjuntos: bool
 
 
+def _carpeta_invalida() -> ErrorDeCorreo:
+    return ErrorDeCorreo("Nombre de carpeta inválido", codigo="carpeta_invalida")
+
+
+def codificar_utf7(nombre: str) -> str:
+    """Nombre legible → UTF-7 modificado (RFC 3501 §5.1.3), que es ASCII.
+
+    Lo imprimible de ASCII va tal cual, salvo `&`, que se escribe `&-`; todo lo
+    demás se agrupa en tramos `&<base64 de UTF-16BE, sin relleno, «,» por «/»>-`.
+    Un nombre que no se puede representar —un sustituto suelto, por ejemplo— es
+    un nombre inválido, no un `UnicodeEncodeError` que llegue a la interfaz.
+    """
+    partes: list[str] = []
+    pendiente: list[str] = []
+
+    def vaciar() -> None:
+        if pendiente:
+            try:
+                crudo = "".join(pendiente).encode("utf-16-be")
+            except UnicodeEncodeError as exc:
+                raise _carpeta_invalida() from exc
+            b64 = base64.b64encode(crudo).rstrip(b"=").replace(b"/", b",")
+            partes.append("&" + b64.decode("ascii") + "-")
+            pendiente.clear()
+
+    for ch in nombre:
+        if 0x20 <= ord(ch) <= 0x7E:
+            vaciar()
+            partes.append("&-" if ch == "&" else ch)
+        else:
+            pendiente.append(ch)
+    vaciar()
+    return "".join(partes)
+
+
+def decodificar_utf7(nombre: str) -> str:
+    """UTF-7 modificado → nombre legible. Lo inverso de `codificar_utf7`.
+
+    Un tramo mal formado no es algo que el servidor deba mandar; si lo manda, se
+    rechaza como nombre inválido en vez de devolver un nombre que luego no se
+    podría volver a abrir.
+    """
+
+    def tramo(m: re.Match[str]) -> str:
+        b64 = m.group(1)
+        if not b64:
+            return "&"
+        b64 = b64.replace(",", "/")
+        try:
+            return base64.b64decode(b64 + "=" * (-len(b64) % 4), validate=True).decode(
+                "utf-16-be"
+            )
+        except (binascii.Error, ValueError) as exc:
+            raise _carpeta_invalida() from exc
+
+    return _TRAMO_UTF7.sub(tramo, nombre)
+
+
 def _citar(nombre: str) -> str:
-    """Cita un nombre de carpeta para el protocolo.
+    """Cita un nombre de carpeta para el protocolo, ya en UTF-7 modificado.
 
     Rechaza CR/LF en vez de escaparlos: no hay ningún nombre de carpeta legítimo
     que los lleve, y aceptarlos sería permitir inyectar un comando IMAP.
     """
     if _CRLF.search(nombre):
-        raise ErrorDeCorreo("Nombre de carpeta inválido", codigo="carpeta_invalida")
-    return '"' + nombre.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        raise _carpeta_invalida()
+    codificado = codificar_utf7(nombre)
+    return '"' + codificado.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def nombre_de_list(linea: bytes | tuple[bytes, bytes] | None) -> str | None:
+    """El nombre legible de una respuesta de LIST, o `None` si no es una.
+
+    Sirve igual si el servidor cita los nombres (Gmail: `"/" "INBOX/Radicar"`) o
+    no (Dovecot: `"." Radicados`), si escapa comillas y barras dentro de la cita
+    o si manda el nombre como literal, que imaplib entrega como tupla
+    `(cabecera, nombre)`.
+    """
+    if isinstance(linea, tuple):
+        cabecera, crudo = linea[0], linea[1]
+        if not isinstance(cabecera, (bytes, bytearray)) or not _LINEA_LIST.match(
+            bytes(cabecera).strip()
+        ):
+            return None
+        nombre = bytes(crudo)
+    elif isinstance(linea, (bytes, bytearray)):
+        m = _LINEA_LIST.match(bytes(linea).strip())
+        if m is None:
+            return None
+        nombre = m.group("nombre").strip()
+        if nombre.startswith(b'"'):
+            if len(nombre) < 2 or not nombre.endswith(b'"'):
+                return None
+            nombre = _ESCAPE.sub(rb"\1", nombre[1:-1])
+    else:
+        return None
+    # Sin UTF8=ACCEPT el servidor solo manda ASCII; `replace` evita que un byte
+    # suelto tumbe todo el listado.
+    return decodificar_utf7(nombre.decode("utf-8", errors="replace"))
 
 
 def cadena_xoauth2(direccion: str, access_token: str) -> bytes:
@@ -250,16 +361,32 @@ class ImapAdaptador:
                 raise ErrorDeCorreo("No se pudieron listar las carpetas", codigo="list_fallido")
             nombres: list[str] = []
             for linea in datos or []:
-                if not isinstance(linea, bytes):
+                try:
+                    nombre = nombre_de_list(linea)
+                except ErrorDeCorreo:
+                    # Un nombre que el servidor codificó mal no se ofrece: no se
+                    # podría volver a abrir. Los demás sí.
                     continue
-                texto = linea.decode("utf-7", errors="replace")
-                # `(\HasNoChildren) "/" "INBOX/Radicar"` → el último token citado.
-                partes = texto.split(' "')
-                if len(partes) >= 2:
-                    nombres.append(partes[-1].rstrip('"'))
+                if nombre is not None:
+                    nombres.append(nombre)
             return nombres
         finally:
             self._cerrar(conn)
+
+    @staticmethod
+    def _capacidades(conn: imaplib.IMAP4) -> frozenset[str]:
+        """Las capacidades del servidor DESPUÉS de autenticarse, en mayúsculas.
+
+        No sirve `conn.capabilities`: imaplib la lee al conectar y no la renueva
+        tras el login, y muchos servidores (Dovecot entre ellos) solo anuncian
+        MOVE o UIDPLUS a una sesión autenticada. Por eso se pregunta de nuevo.
+        """
+        estado, datos = conn.capability()
+        if estado != "OK" or not datos:
+            return frozenset()
+        crudo = datos[-1]
+        texto = crudo.decode("ascii", errors="replace") if isinstance(crudo, bytes) else str(crudo)
+        return frozenset(texto.upper().split())
 
     def _cerrar(self, conn: imaplib.IMAP4) -> None:
         """Cierra sin convertir un fallo de despedida en un fallo de la operación."""
@@ -369,10 +496,18 @@ class ImapAdaptador:
         quitarla desde su gestor de correo, y no distingue «lo leí» de «lo
         radiqué».
 
-        `UID MOVE` (RFC 6851) si el servidor lo anuncia; si no, la secuencia
-        clásica COPY + marcar borrado + EXPUNGE. El respaldo importa: hay
-        servidores IMAP en producción —y paneles de hosting— que no implementan
-        MOVE, y sin él la carpeta de trabajo nunca se vaciaría.
+        `UID MOVE` (RFC 6851) si el servidor lo anuncia; si no, `UID COPY` y
+        marcar `\\Deleted` el original. El respaldo importa: hay servidores IMAP
+        en producción —y paneles de hosting— que no implementan MOVE.
+
+        **Nunca un EXPUNGE a secas.** EXPUNGE borra TODOS los mensajes de la
+        carpeta marcados `\\Deleted`, no solo el nuestro: también los que otra
+        persona marcó desde su gestor y aún pensaba recuperar. Con UIDPLUS
+        (RFC 4315) se borra solo este, con `UID EXPUNGE <uid>`. Sin UIDPLUS no se
+        borra nada: el original queda marcado `\\Deleted` en la carpeta de
+        trabajo —su copia ya está en el destino— hasta que alguien vacíe la
+        carpeta desde su gestor. La bandeja no lo vuelve a traer, porque ya
+        conoce su `uid`.
         """
         conn = self._abrir()
         try:
@@ -387,7 +522,8 @@ class ImapAdaptador:
             except imaplib.IMAP4.error:
                 pass
 
-            if b"MOVE" in (conn.capabilities or ()):
+            capacidades = self._capacidades(conn)
+            if "MOVE" in capacidades:
                 estado, _ = conn.uid("MOVE", str(uid), _citar(destino))
                 if estado == "OK":
                     return
@@ -397,7 +533,8 @@ class ImapAdaptador:
                     f"No se pudo copiar el mensaje a «{destino}»", codigo="copy_fallido"
                 )
             conn.uid("STORE", str(uid), "+FLAGS", "(\\Deleted)")
-            conn.expunge()
+            if "UIDPLUS" in capacidades:
+                conn.uid("EXPUNGE", str(uid))
         finally:
             self._cerrar(conn)
 
