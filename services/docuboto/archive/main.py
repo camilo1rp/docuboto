@@ -50,6 +50,7 @@ from archive.routers.metadata import router as metadata_router
 from archive.routers.oai import router as oai_router
 from archive.routers.public_eliminacion import router as public_eliminacion_router
 from archive.routers.public_indice import router as public_indice_router
+from archive.routers.public_instruments import router as public_instruments_router
 from archive.routers.seals import router as seals_router
 from archive.routers.tipos_documentales import router as tipos_documentales_router
 from archive.routers.transferencias import router as transferencias_router
@@ -179,6 +180,7 @@ DOMAIN_ROUTERS = (
     eliminacion_router,
     public_eliminacion_router,
     public_indice_router,
+    public_instruments_router,
     expedientes_router,
     seals_router,
     indice_router,

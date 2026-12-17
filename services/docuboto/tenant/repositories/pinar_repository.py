@@ -92,6 +92,16 @@ class PinarRepository:
             f"SELECT {_PLAN_COLS} FROM pinar_plan WHERE id = $1", plan_id
         )
 
+    async def get_published_plan(self) -> asyncpg.Record | None:
+        """El PINAR que rige (ADR-055 §1): el que está en ejecución o, si no hay, el último
+        aprobado. Un borrador es deliberación y uno cerrado ya no rige: ninguno se publica.
+        `ux_pinar_plan_en_ejecucion` garantiza que a lo sumo uno está en ejecución."""
+        return await self._conn.fetchrow(
+            f"SELECT {_PLAN_COLS} FROM pinar_plan "
+            "WHERE estado IN ('aprobado', 'en_ejecucion') "
+            "ORDER BY (estado = 'en_ejecucion') DESC, version DESC LIMIT 1"
+        )
+
     async def list_plans(self, estado: str | None) -> list[asyncpg.Record]:
         if estado is not None:
             return await self._conn.fetch(

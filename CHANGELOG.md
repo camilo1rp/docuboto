@@ -6,6 +6,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ## [Unreleased]
 
+### Added
+
+- `feat(archive,tenant,infra)`: **ADR-055 — lo que la Ley 1712 obliga a publicar se publica. En implementación.**
+  *Por qué*: el sistema implementaba los instrumentos archivísticos y no los publicaba: la TRD y el cuadro exigían sesión y el PINAR, `USUA_PERM_ADMIN`.
+  *Qué cambia*:
+  - **PR 1**: `/api/v1/public/archive/instruments/{tenant}`, sin sesión ni ALTCHA: índice, CCD en JSON, CSV y XML, `/trd/{code}`, `/tvd/{code}` y `/pinar`. Solo lo que rige, con listas blancas propias; una entidad inexistente responde igual que una sin nada publicado; `edge` las limita con el cubo de la cosecha.
+  - Plan de implementación en el ADR: ocho PR, de la publicación a `conformidad.md`.
+  *Pruebas*: `tests/archive/test_public_instruments.py` y, contra Postgres real, `tests/archive/integration/test_public_instruments_integration.py`.
+  *Impacto*: rutas públicas nuevas; sin cambio de esquema.
+
 ### Changed
 
 - `refactor(docuboto,document,auth,archive,storage,notification,signature,workflow,knowledge,shared,infra,ci,scripts)`: **ADR-052 — lo estándar con una librería: guardián de dependencias, fijaciones exactas, `filetype`, `pyotp`, una sola suma de años de retención y un solo módulo de dead-letter. Implementado.**

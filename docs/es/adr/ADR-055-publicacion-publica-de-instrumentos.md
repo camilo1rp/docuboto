@@ -1,6 +1,6 @@
 # ADR-055: Lo que la Ley 1712 obliga a publicar se publica
 
-**Estado**: Aceptado
+**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. Ver «Plan de implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-015](ADR-015-trd-ccd-modelo.md) (TRD/CCD), [ADR-022](ADR-022-indice-electronico-v2-metadatos.md) (índice electrónico), [ADR-025](ADR-025-trd-instrumento-convalidado-versionado.md) (TRD convalidada), [ADR-040](ADR-040-cuadro-de-clasificacion-derivado-y-fases-de-la-trd.md) (CCD derivado), [ADR-038](ADR-038-antirrobots-altcha-y-ficha-provisional.md) (antirrobots), [ADR-054](ADR-054-la-firma-dice-la-verdad.md)
@@ -104,3 +104,30 @@ Se sustituye por `docs/es/conformidad.md`: una fila por obligación normativa, c
 - **Metadatos obligatorios pueden bloquear una entidad nueva** hasta que declare sus plantillas. Es intencional y tiene que estar en el runbook de alta.
 - **El roadmap desaparece como documento.** Se archiva como histórico y `conformidad.md` toma su lugar; el guardián que compara casillas abiertas ES/EN se retira con él.
 - **Cuatro ADR se corrigen en su texto**, no solo en este. Es trabajo de documentación con impacto en la credibilidad del resto.
+
+## Plan de implementación
+
+Censo al empezar (2026-12-17): nada de este ADR está en el código. Las rutas públicas de `archive` siguen siendo dos (`public_indice.py` y `public_eliminacion.py`), el PINAR solo se lee con `USUA_PERM_ADMIN`, el foliado se calcula por posición, no hay tabla TCA, los metadatos siguen siendo opt-in, `knowledge` conserva `/search` y `/antecedentes`, y `roadmap.md` sigue vivo. El texto del contexto es anterior a ADR-047 y ADR-056: ya no hay `api-gateway` ni proxies por endpoint, y donde dice «convalidation circuit» se entiende el circuito de convalidación de ADR-025.
+
+**Nombres.** Las rutas y los identificadores nuevos van en inglés (CONTRIBUTING, regla 1): el prefijo del §1 es `/api/v1/public/archive/instruments/{tenant}`, no `…/instrumentos/…`. Las siglas archivísticas (CCD, TRD, TVD, PINAR, TCA) se quedan como están.
+
+Un PR por pieza, de menor a mayor riesgo:
+
+1. **Publicación de los instrumentos (§1).** `archive/routers/public_instruments.py`: el índice, el CCD (`/ccd`, `/ccd.csv`, `/ccd.xml`), `/trd/{code}`, `/tvd/{code}` y `/pinar`. Cada respuesta tiene su esquema de lista blanca, no el de la API autenticada, y una prueba fija sus claves. Límite por IP en `edge` como la cosecha OAI/CMIS.
+2. **La pantalla pública** en `(public)/` que enlaza esos documentos, por el proxy único (ADR-056).
+3. **Buscar y antecedentes en `document` (§7)**, y fuera las rutas de `knowledge` que solo los reempaquetaban.
+4. **La TCA (§2)**: tabla, administración junto a la serie, `<listaControlAcceso>` generada desde ella y `/tca` público.
+5. **Metadatos mínimos por serie (§4)**: condición de convalidación, `422 metadatos_no_declarados` y la marca de heredados.
+6. **Foliado escrito (§3)**: el cambio de modelo, el acto, la re-foliación y el `409`.
+7. **Citas (§5)**: con el texto de cada norma a la mano. Lo que no se pueda verificar se describe como decisión de producto.
+8. **`conformidad.md` (§6)** con su guardián; `roadmap.md` pasa a histórico.
+
+### PR 1 — los instrumentos se publican
+
+- **`archive/routers/public_instruments.py`**, prefijo `/api/v1/public/archive/instruments/{tenant}`: el índice (`/`), el CCD (`/ccd`, `/ccd.csv`, `/ccd.xml`), `/trd/{code}`, `/tvd/{code}` y `/pinar`. Sin sesión, sin ALTCHA, sin `public_interop_enabled` (es obligación legal, como el índice de clasificados) y con `Cache-Control: no-store`.
+- **Solo lo que rige.** Las series se leen por `v_trd_series` o `v_tvd_agrupaciones` con la condición de `ux_trd_series_vigente` (`convalidada` o `migrada`, sin `valid_to`): un código TRD no devuelve una agrupación TVD, y un borrador, una versión aprobada, una devuelta o una derogada no existen para estas lecturas. El PINAR publicado es el que está en ejecución o, si no hay, el último aprobado (`PinarRepository.get_published_plan`), y llega a archive por `tenant.api.published_pinar`.
+- **Un solo cuadro.** El CCD público es el mismo `get_cuadro_clasificacion` de la pantalla autenticada, según lo convalidado y sin borradores; se le quitan los `avisos`, que son indicaciones para quien administra la TRD. El CSV es una fila por dependencia, serie y subserie, con las fórmulas neutralizadas; el XML (`urn:orpycamcp:ccd:v1`) es el árbol sección > dependencia > serie > subserie.
+- **Listas blancas propias** (`archive/schemas/public_instruments.py`), no los esquemas de la API autenticada. No salen ids, autoría, el acta del Comité, el radicado del RUSD, la justificación de valoración de una TVD ni, del PINAR, el responsable, el recurso y el seguimiento de cada proyecto (texto libre que puede nombrar a una persona).
+- **Sin oráculo de entidades.** Una entidad inexistente responde lo mismo que una sin nada publicado: el índice vacío o `404 instrument_not_published`. Si el PINAR no se puede leer, `503 instruments_unavailable`, nunca un índice incompleto.
+- **Límite.** En `edge`, el cubo por IP de la cosecha OAI/CMIS (`cosecha_ip`, 30/min con ráfaga de 10).
+- **Desviación declarada.** El §1 dice «`estado='convalidada'`»; se publica también `migrada`, que es la versión que rige de una TRD heredada (ADR-025 D6) y la que ya cuentan el cuadro y la lista sin circuito.

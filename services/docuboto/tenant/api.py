@@ -30,6 +30,7 @@ from orpycamcp_common.database import acquire_tenant
 from tenant.core.calendar import add_business_days
 from tenant.repositories.config_repository import ConfigRepository
 from tenant.repositories.dependencias_repository import DependenciaRepository
+from tenant.repositories.pinar_repository import PinarRepository
 from tenant.schemas.dependencias import DependenciaResponse
 
 logger = logging.getLogger("tenant.api")
@@ -96,3 +97,48 @@ async def get_params(*, tenant_slug: str) -> dict[str, Any]:
             tenant_slug,
         )
         return {}
+
+
+async def published_pinar(*, tenant_slug: str) -> dict[str, Any] | None:
+    """El PINAR que rige, con solo lo que se publica (ADR-055 §1), o `None` si no hay.
+
+    Devuelve ya la lista blanca: ni ids, ni quién aprobó, ni el responsable o el recurso
+    de cada proyecto (texto libre que puede nombrar a una persona), ni el seguimiento.
+    Lanza `TenantUnavailableError` si no se puede leer: «no se pudo leer» no es «no hay».
+    """
+    async with _tenant_conn(tenant_slug) as conn:
+        repo = PinarRepository(conn)
+        plan = await repo.get_published_plan()
+        if plan is None:
+            return None
+        objetivos = await repo.list_objetivos(plan["id"])
+        proyectos = await repo.list_proyectos(plan["id"])
+        instrumentos = await repo.list_instrumentos(plan["id"])
+    objetivo_de = {o["id"]: o["descripcion"] for o in objetivos}
+    return {
+        "version": plan["version"],
+        "valid_from": plan["vigencia_desde"],
+        "valid_to": plan["vigencia_hasta"],
+        "vision": plan["vision"],
+        "administrative_act": plan["acto_administrativo"],
+        "status": plan["estado"],
+        "approved_at": plan["aprobado_at"],
+        "objectives": [{"description": o["descripcion"], "order": o["orden"]} for o in objetivos],
+        "projects": [
+            {
+                "name": p["nombre"],
+                "goal": p["meta"],
+                "indicator": p["indicador"],
+                "start_date": p["fecha_inicio"],
+                "end_date": p["fecha_fin"],
+                "status": p["estado"],
+                "progress_pct": p["avance_pct"],
+                "objective": objetivo_de.get(p["objetivo_id"]),
+            }
+            for p in proyectos
+        ],
+        "instruments": [
+            {"kind": i["tipo"], "ref": i["ref"], "description": i["descripcion"]}
+            for i in instrumentos
+        ],
+    }

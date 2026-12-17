@@ -18,6 +18,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `feat(archive,tenant,infra)`: **ADR-055 (PR 1) — los instrumentos archivísticos se publican.**
+  *Por qué*: la Ley 1712 (arts. 9 y 13) obliga a publicar el cuadro de clasificación y las TRD, y el Decreto 1080/2015 (art. 2.8.2.5.8) el PINAR. El sistema los implementaba y no los publicaba: la TRD y el cuadro exigían sesión y el PINAR, `USUA_PERM_ADMIN`.
+  *Qué cambia*:
+  - **`/api/v1/public/archive/instruments/{tenant}`**, sin sesión ni ALTCHA: el índice, el CCD (`/ccd`, `/ccd.csv`, `/ccd.xml`), `/trd/{code}`, `/tvd/{code}` y `/pinar`.
+  - **Solo lo que rige**: la versión convalidada (o migrada) y no derogada, leída por la vista de cada instrumento; el PINAR en ejecución o, si no hay, el último aprobado. Lo demás, `404 instrument_not_published`, igual que una entidad que no existe.
+  - **Listas blancas propias** (`archive/schemas/public_instruments.py`): ni ids, ni autoría, ni el acta del Comité, ni el radicado del RUSD, ni la justificación de una TVD, ni el responsable, el recurso o el seguimiento de un proyecto del PINAR.
+  - El CCD público es el mismo cuadro de la pantalla autenticada, sin `avisos`. El CSV neutraliza fórmulas; el XML usa `urn:orpycamcp:ccd:v1`.
+  - `tenant.api.published_pinar` y `PinarRepository.get_published_plan`; `edge` limita estas rutas con el cubo de la cosecha (30/min por IP).
+  - Plan de implementación de ADR-055 (ocho PR) en el ADR. Las rutas nuevas van en inglés (CONTRIBUTING, regla 1).
+  *Pruebas*: `tests/archive/test_public_instruments.py`: las claves exactas de cada respuesta y ninguna prohibida, la condición de vigencia y la vista en cada consulta, el PINAR publicado y su lista blanca, la entidad inexistente indistinguible, el `503`, el índice, y el CCD en sus tres formatos. Contra Postgres real (`tests/archive/integration/test_public_instruments_integration.py`): solo la serie convalidada se publica, con su subserie y su productora (ni el borrador ni la aprobada, tampoco en el cuadro), la vista TVD no ve una serie TRD, y el PINAR publicado es el que ejecuta o el último aprobado.
+  *Impacto*: rutas públicas nuevas; sin cambio de esquema.
+
 - `docs(adr)`: **ADR-052 implementado — lo estándar con una librería, tras evaluarlo pieza por pieza.**
   *Qué quedó* (#48–#52 y un sondeo):
   - **Con librería**: el tipo por bytes de los anexos de la ventanilla (`filetype`, solo PDF, JPEG, PNG y TIFF) y el núcleo RFC 6238 del TOTP (`pyotp`: código y paso de tiempo).
