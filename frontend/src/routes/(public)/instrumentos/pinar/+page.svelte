@@ -34,7 +34,7 @@
 </svelte:head>
 
 <main class="pinar">
-  <p><a href="/instruments">← Todos los instrumentos publicados</a></p>
+  <p><a href="/instrumentos">← Todos los instrumentos publicados</a></p>
   <h1>Plan Institucional de Archivos (PINAR)</h1>
 
   <dl class="pinar__ficha">

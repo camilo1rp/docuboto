@@ -32,7 +32,7 @@
 </svelte:head>
 
 <main class="serie">
-  <p><a href="/instruments">← Todos los instrumentos publicados</a></p>
+  <p><a href="/instrumentos">← Todos los instrumentos publicados</a></p>
   <p class="serie__instrumento">{tituloInstrumento} ({s.instrument_type})</p>
   <h1>{s.code} — {s.name}</h1>
   {#if s.description}

@@ -8,7 +8,7 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /**
- * (public)/instruments — Índice de los instrumentos archivísticos publicados
+ * (public)/instrumentos — Índice de los instrumentos archivísticos publicados
  * (Ley 1712 de 2014, arts. 9 y 13; Decreto 1080 de 2015, art. 2.8.2.5.8; ADR-055).
  *
  * Sin sesión. Sin `PORTAL_TENANT_SLUG` la página se declara no disponible. Un fallo

@@ -9,7 +9,7 @@
 
 /**
  * Instrumentos archivísticos publicados (ADR-055, PR 2): las cuatro páginas de
- * `(public)/instruments` y su lectura común. Sin sesión.
+ * `(public)/instrumentos` y su lectura común. Sin sesión.
  *
  * Lo que se fija:
  * - sin `PORTAL_TENANT_SLUG` no se llama a nada;
@@ -119,11 +119,11 @@ describe("índice", () => {
     expect(screen.getByText(/Alcaldía de Prueba/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "100.2" })).toHaveAttribute(
       "href",
-      "/instruments/trd/100.2",
+      "/instrumentos/trd/100.2",
     );
     expect(screen.getByRole("link", { name: "T 1" })).toHaveAttribute(
       "href",
-      "/instruments/tvd/T%201",
+      "/instrumentos/tvd/T%201",
     );
     expect(screen.getByRole("link", { name: /Descargar en CSV/ })).toHaveAttribute(
       "href",

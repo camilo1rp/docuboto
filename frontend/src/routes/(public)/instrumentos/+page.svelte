@@ -82,7 +82,7 @@
           Las secciones, subsecciones, series y subseries con que la entidad organiza sus archivos.
         </p>
         <ul class="instr__acciones">
-          <li><a href="/instruments/ccd">Ver el cuadro de clasificación</a></li>
+          <li><a href="/instrumentos/ccd">Ver el cuadro de clasificación</a></li>
           <li>
             <a class="instr__descarga" href={downloadPath(data.tenantPortal, "/ccd.csv")} download>
               <i class="fas fa-file-csv" aria-hidden="true"></i>
@@ -143,7 +143,7 @@
       <h2 id="instr-pinar">Plan Institucional de Archivos (PINAR)</h2>
       {#if pinar}
         <p>
-          <a href="/instruments/pinar">Ver el PINAR vigente</a>
+          <a href="/instrumentos/pinar">Ver el PINAR vigente</a>
           <span class="instr__nota">
             (versión {pinar.version}{#if pinar.adopted_on}, aprobado el {formatearFecha(
                 pinar.adopted_on,
