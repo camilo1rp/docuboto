@@ -92,7 +92,7 @@ describe("instalarTiempoLimite", () => {
     });
     instalarTiempoLimite([API], 30_000);
 
-    await globalThis.fetch(`${API}/knowledge/search`, { signal: propio.signal });
+    await globalThis.fetch(`${API}/search/semantic`, { signal: propio.signal });
 
     expect(globalThis.fetch).toBeDefined();
   });

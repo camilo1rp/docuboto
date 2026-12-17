@@ -23,7 +23,7 @@ function respuesta(body, status = 200) {
 /** @param {object[]} antecedentes */
 function conAntecedentes(antecedentes, porNumero = {}) {
   return vi.fn(async (url) => {
-    if (url === "/api/v1/knowledge/antecedentes") {
+    if (url === "/api/v1/search/precedents") {
       return respuesta({ antecedentes, advisory: "aviso", origin: "local_index" });
     }
     const prefijo = "/api/v1/documents/by-tracking/";
@@ -40,7 +40,7 @@ describe("fetchDocClassSuggestions", () => {
     const f = conAntecedentes([]);
     await fetchDocClassSuggestions(f, "asunto de prueba");
     const [url, init] = f.mock.calls[0];
-    expect(url).toBe("/api/v1/knowledge/antecedentes");
+    expect(url).toBe("/api/v1/search/precedents");
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({ query: "asunto de prueba", top_k: 5 });
   });
