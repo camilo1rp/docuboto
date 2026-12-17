@@ -1,6 +1,6 @@
 # ADR-055: Lo que la Ley 1712 obliga a publicar se publica
 
-**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. Ver «Plan de implementación» al final.
+**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instruments`. Ver «Plan de implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-015](ADR-015-trd-ccd-modelo.md) (TRD/CCD), [ADR-022](ADR-022-indice-electronico-v2-metadatos.md) (índice electrónico), [ADR-025](ADR-025-trd-instrumento-convalidado-versionado.md) (TRD convalidada), [ADR-040](ADR-040-cuadro-de-clasificacion-derivado-y-fases-de-la-trd.md) (CCD derivado), [ADR-038](ADR-038-antirrobots-altcha-y-ficha-provisional.md) (antirrobots), [ADR-054](ADR-054-la-firma-dice-la-verdad.md)
@@ -131,3 +131,11 @@ Un PR por pieza, de menor a mayor riesgo:
 - **Sin oráculo de entidades.** Una entidad inexistente responde lo mismo que una sin nada publicado: el índice vacío o `404 instrument_not_published`. Si el PINAR no se puede leer, `503 instruments_unavailable`, nunca un índice incompleto.
 - **Límite.** En `edge`, el cubo por IP de la cosecha OAI/CMIS (`cosecha_ip`, 30/min con ráfaga de 10).
 - **Desviación declarada.** El §1 dice «`estado='convalidada'`»; se publica también `migrada`, que es la versión que rige de una TRD heredada (ADR-025 D6) y la que ya cuentan el cuadro y la lista sin circuito.
+
+### PR 2 — la pantalla pública
+
+- **`(public)/instruments`**: el índice (`/instruments`), el cuadro (`/instruments/ccd`), una serie o agrupación (`/instruments/trd/{code}`, `/instruments/tvd/{code}`) y el PINAR (`/instruments/pinar`). La landing enlaza el índice junto a la eliminación y el índice de clasificados.
+- **Una lectura común** (`$lib/server/publicInstruments.server.js`), en el servidor y sin sesión, con el tenant del portal (`PORTAL_TENANT_SLUG`). Distingue tres casos que las páginas no confunden: sin tenant (no se llama a nada), no publicado (404) y no se pudo consultar (503 o red). En el índice, el fallo se anuncia y no se presenta como «no hay instrumentos»; en las demás, 404 y 503.
+- **El cuadro** se aplana con `aplanarCuadro`, el mismo de la pestaña «Cuadro» de `/admin/trd`. Las descargas CSV y XML van por el proxy único (ADR-056), que ya tenía las rutas desde el PR 1.
+- **`[kind]`** solo admite `trd` o `tvd`; otro valor es 404 sin llamar a la app.
+- La ruta de la pantalla va en inglés, como las del PR 1, aunque las demás páginas públicas (`/eliminacion`, `/consulta`) son anteriores a la regla y siguen en español.

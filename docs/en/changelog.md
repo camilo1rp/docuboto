@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `feat(frontend)`: **ADR-055 (PR 2) — the public screen for archival instruments.**
+  New anonymous pages under `/instruments`: an index, the classification chart (with CSV and XML downloads through the single BFF proxy), each TRD series or TVD grouping, and the PINAR, linked from the landing page. A shared server-side reader keeps "no portal configured", "not published" (404) and "couldn't be read" (503 or network) apart, so an outage is never shown as "nothing published".
+
 - `feat(archive,tenant,infra)`: **ADR-055 (PR 1) — archival instruments are published.**
   Ley 1712 (arts. 9 and 13) and Decreto 1080/2015 (art. 2.8.2.5.8) require publishing the classification chart, the TRDs and the PINAR; until now they needed a session (or `USUA_PERM_ADMIN` for the PINAR). New anonymous routes under `/api/v1/public/archive/instruments/{tenant}`: an index, the CCD as JSON, CSV and XML (`urn:orpycamcp:ccd:v1`), `/trd/{code}`, `/tvd/{code}` and `/pinar`. Only what governs is served: the convalidated (or migrated), non-repealed version of each code, and the PINAR in execution or else the latest approved one. Each response has its own allow-list, with no internal ids, authorship, committee minutes, RUSD number, TVD valuation rationale, or PINAR project owner, budget or tracking. An unknown entity answers exactly like one that has published nothing. `edge` rate-limits these routes with the harvest bucket (30/min per IP).
 

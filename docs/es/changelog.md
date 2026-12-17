@@ -18,6 +18,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `feat(frontend)`: **ADR-055 (PR 2) — la pantalla pública de los instrumentos archivísticos.**
+  *Por qué*: el PR 1 publicó los instrumentos en el API; un ciudadano necesita una página que los muestre y que la landing enlace.
+  *Qué cambia*:
+  - **`(public)/instruments`**, sin sesión: el índice, el cuadro de clasificación (`/ccd`, con descargas CSV y XML por el proxy único), cada serie TRD o agrupación TVD (`/trd/{code}`, `/tvd/{code}`) y el PINAR (`/pinar`). Enlace en la landing.
+  - **`$lib/server/publicInstruments.server.js`**: una lectura común que separa «sin portal», «no publicado» (404) y «no se pudo consultar» (503 o red); el índice anuncia el fallo en vez de decir que no hay instrumentos.
+  - El cuadro reutiliza `aplanarCuadro`; `[kind]` solo admite `trd` o `tvd`, y otro valor es 404 sin llamar a la app.
+  *Pruebas*: `src/routes/(public)/instruments/instruments.test.js` (la lectura común y sus tres casos, las cuatro cargas, los enlaces con el código codificado, las descargas por el proxy, la TVD con su fondo, el PINAR con objetivos en orden) y el enlace en `landing-page.test.js`. Revisión visual contra un API simulado, en escritorio y a 375 px.
+  *Impacto*: páginas públicas nuevas; sin cambio de API ni de esquema.
+
 - `feat(archive,tenant,infra)`: **ADR-055 (PR 1) — los instrumentos archivísticos se publican.**
   *Por qué*: la Ley 1712 (arts. 9 y 13) obliga a publicar el cuadro de clasificación y las TRD, y el Decreto 1080/2015 (art. 2.8.2.5.8) el PINAR. El sistema los implementaba y no los publicaba: la TRD y el cuadro exigían sesión y el PINAR, `USUA_PERM_ADMIN`.
   *Qué cambia*:
