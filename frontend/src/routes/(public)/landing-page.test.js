@@ -42,6 +42,14 @@ describe("/ — landing pública", () => {
     }
   });
 
+  it("enlaza los instrumentos archivísticos publicados (ADR-055)", () => {
+    render(LandingPage);
+    expect(screen.getByRole("link", { name: "Instrumentos archivísticos" })).toHaveAttribute(
+      "href",
+      "/instruments",
+    );
+  });
+
   it("incluye la franja de cumplimiento normativo", () => {
     render(LandingPage);
     expect(screen.getByText("Ley 594/2000")).toBeInTheDocument();
