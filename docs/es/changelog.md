@@ -18,6 +18,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `docs(adr)`: **ADR-052 implementado — lo estándar con una librería, tras evaluarlo pieza por pieza.**
+  *Qué quedó* (#48–#52 y un sondeo):
+  - **Con librería**: el tipo por bytes de los anexos de la ventanilla (`filetype`, solo PDF, JPEG, PNG y TIFF) y el núcleo RFC 6238 del TOTP (`pyotp`: código y paso de tiempo).
+  - **En un solo módulo**: la suma de años de conservación (`orpycamcp_common.retencion`, antes cinco copias) y el dead-letter (`orpycamcp_common.deadletter`, antes dos módulos; 54 líneas menos).
+  - **Guardián** (`shared/tests/test_dependencias_fijadas_y_usadas.py`): solo `==` en requirements y Dockerfiles, `.txt` y `.lock` iguales, el lock regenerable desde el árbol y toda dependencia importada donde se declara.
+  - **Se queda propio, por la regla del §1**: el SQL a mano, la auditoría encadenada, ALTCHA y la capa XAdES (§3), como decía el ADR; y, tras evaluarlos, las métricas (`prometheus_client` solo cambiaría el pintado), BagIt (no queda bolsa escrita a mano), TSA y OCSP (`rfc3161ng` y `certvalidator` no sustituyen lo que emitimos y llevan años sin mantenimiento) e IMAP. **IMAP**: `imap-tools` 1.17.2 no trae INTERNALDATE en `fetch()` ni guarda los bytes originales, que son la fecha de recibo y el formato que exige la Ley 527/1999 art. 12; el ahorro serían unas 25–30 de 430 líneas. Evidencia en el ADR.
+  - `looks_like_pdf()` de storage y el `otpauth://` del TOTP siguen a mano: su comportamiento es distinto del de la librería a propósito.
+  *Seguimientos abiertos* (anotados en el ADR): el techo de conservación fijo de archivo (100 años) frente al configurable de storage (`PRESERVATION_MAX_RETENTION_YEARS`); los 42 errores de `ruff` que ya había en `shared/`, que el lint de CI no revisa; y el drenaje de callbacks postales diferidos con su tabla, que se pueden retirar cuando se confirme que la cola está vacía.
+
 - `refactor(docuboto,shared,document,notification,signature,workflow,knowledge)`: **ADR-052 (PR 5) — el dead-letter en un solo módulo.**
   *Por qué*: el dead-letter vivía en dos módulos, `orpycamcp_common/deadletter.py` (el gate de clearance en el `WHERE`, la métrica y el 503) y `docuboto/core/dead_letter.py` (el repositorio, la escritura del aparcamiento y la retención). El segundo solo envolvía las lecturas del primero.
   *Qué cambia*:
