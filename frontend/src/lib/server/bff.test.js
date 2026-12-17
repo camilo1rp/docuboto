@@ -37,6 +37,7 @@ const PUBLICAS_ESPERADAS = [
   "GET /api/v1/public/archive/instruments/{tenant}/ccd.csv",
   "GET /api/v1/public/archive/instruments/{tenant}/ccd.xml",
   "GET /api/v1/public/archive/instruments/{tenant}/pinar",
+  "GET /api/v1/public/archive/instruments/{tenant}/tca",
   "GET /api/v1/public/archive/instruments/{tenant}/trd/{code}",
   "GET /api/v1/public/archive/instruments/{tenant}/tvd/{code}",
   "GET /api/v1/public/signature/{tenant}/{firma_id}",

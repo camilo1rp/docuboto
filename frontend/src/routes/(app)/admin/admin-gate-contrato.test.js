@@ -69,6 +69,8 @@ const EXCEPCIONES = /** @type {Record<string, string>} */ ({
     "Tipos documentales: archive-service/tipos_documentales.py los lee cualquier autenticado (selector de radicación); su escritura sí está gateada.",
   "tvd GET /tvd":
     "Lista de TVD: archive-service/tvd.py no gatea la lectura (la escritura exige USUA_PERM_TRD); pendiente de decisión si debe cerrarse como la TRD de escritura.",
+  "* GET /documents/causales-reserva":
+    "Catálogo cerrado de causales de la Ley 1712 arts. 18 y 19: document/routers/desclasificacion.py lo deja sin permiso porque es la ley, no un dato de la entidad (ADR-039); lo usa el editor de la TCA (ADR-055 §2), cuya escritura exige USUA_PERM_TRD>=3.",
   "* GET /metadata/templates":
     "Plantillas de metadatos de documento: document-service/metadata.py lectura abierta (las usa el formulario de radicación); la escritura sí está gateada.",
   "* GET /metadata/elements":

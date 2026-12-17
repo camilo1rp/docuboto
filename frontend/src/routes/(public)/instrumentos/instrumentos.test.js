@@ -36,10 +36,13 @@ const { load: loadIndice } = await import("./+page.server.js");
 const { load: loadCcd } = await import("./ccd/+page.server.js");
 const { load: loadSerie } = await import("./[kind]/[code]/+page.server.js");
 const { load: loadPinar } = await import("./pinar/+page.server.js");
+const { load: loadTca } = await import("./tca/+page.server.js");
 const { default: PaginaIndice } = await import("./+page.svelte");
 const { default: PaginaCcd } = await import("./ccd/+page.svelte");
 const { default: PaginaSerie } = await import("./[kind]/[code]/+page.svelte");
 const { default: PaginaPinar } = await import("./pinar/+page.svelte");
+const { default: PaginaTca } = await import("./tca/+page.svelte");
+const { termText } = await import("$lib/utils/publicInstruments.js");
 
 const BASE = "http://gw/api/v1/public/archive/instruments/demo";
 
@@ -332,5 +335,103 @@ describe("PINAR", () => {
     expect(within(tabla).getByText("En curso")).toBeInTheDocument();
     expect(within(tabla).getByText("40 %")).toBeInTheDocument();
     expect(screen.getByText(/Tabla de retención documental:/)).toBeInTheDocument();
+  });
+});
+
+describe("tabla de control de acceso", () => {
+  const tca = {
+    entity: { name: "Alcaldía de Prueba", acronym: null },
+    generated_at: "2026-12-17T10:00:00Z",
+    entries: [
+      {
+        instrument_type: "TRD",
+        code: "100.2",
+        name: "Historias laborales",
+        version: 3,
+        parent_code: null,
+        access_category: "clasificada",
+        cause: {
+          code: "art18_a_intimidad",
+          article: "Ley 1712/2014 art. 18",
+          literal: "a",
+          description: "El derecho de toda persona a la intimidad",
+        },
+        legal_norm: "Ley 1581 de 2012 art. 5",
+        reserve_term_months: null,
+      },
+      {
+        instrument_type: "TRD",
+        code: "100.3",
+        name: "Defensa judicial",
+        version: 1,
+        parent_code: "100",
+        access_category: "reservada",
+        cause: {
+          code: "art19_e_debido_proceso",
+          article: "Ley 1712/2014 art. 19",
+          literal: "e",
+          description: "El debido proceso",
+        },
+        legal_norm: "Ley 1712 de 2014",
+        reserve_term_months: 18,
+      },
+    ],
+  };
+
+  it("load: pide /tca; 404 si no está publicada, 503 si no se pudo consultar", async () => {
+    const f = responde(200, tca);
+    expect(await loadTca({ fetch: f })).toEqual({ tca });
+    expect(f.mock.calls[0]).toEqual([`${BASE}/tca`]);
+    await expect(loadTca({ fetch: responde(404) })).rejects.toMatchObject({ status: 404 });
+    await expect(loadTca({ fetch: red })).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("pinta la categoría, la causal con su literal, la norma y el plazo en palabras", () => {
+    render(PaginaTca, { data: { tca } });
+    const tabla = screen.getByRole("region", { name: "Tabla de control de acceso" });
+    const [, clasificada, reservada] = within(tabla).getAllByRole("row");
+    expect(within(clasificada).getByText("Clasificada")).toBeInTheDocument();
+    expect(
+      within(clasificada).getByText(/Ley 1712\/2014 art\. 18, literal a: El derecho/),
+    ).toBeInTheDocument();
+    expect(within(clasificada).getByText("—")).toBeInTheDocument();
+    expect(within(reservada).getByText("Reservada")).toBeInTheDocument();
+    expect(within(reservada).getByText("Subserie de 100")).toBeInTheDocument();
+    expect(within(reservada).getByText("1 año y 6 meses")).toBeInTheDocument();
+  });
+
+  it("el índice enlaza la TCA solo si rige una", () => {
+    const base = { entity: { name: "E", acronym: null }, generated_at: "x" };
+    const { unmount } = render(PaginaIndice, {
+      data: {
+        disponible: true,
+        indice: { ...base, instruments: [{ kind: "tca", code: null, name: "TCA", path: "x" }] },
+      },
+    });
+    expect(screen.getByRole("link", { name: "Ver la tabla de control de acceso" })).toHaveAttribute(
+      "href",
+      "/instrumentos/tca",
+    );
+    unmount();
+    render(PaginaIndice, {
+      data: {
+        disponible: true,
+        indice: { ...base, instruments: [{ kind: "ccd", code: null, name: "C", path: "x" }] },
+      },
+    });
+    expect(screen.queryByRole("link", { name: /tabla de control de acceso/ })).toBeNull();
+    expect(
+      screen.getByText(/no tiene, por ahora, una tabla de control de acceso/),
+    ).toBeInTheDocument();
+  });
+
+  it("termText: meses en años y meses, sin plazo es —", () => {
+    expect([termText(null), termText(1), termText(12), termText(18), termText(180)]).toEqual([
+      "—",
+      "1 mes",
+      "1 año",
+      "1 año y 6 meses",
+      "15 años",
+    ]);
   });
 });
