@@ -60,7 +60,10 @@ class _Llavero:
         self.publicas: dict[str, Any] = {}
         self.jwks: list[dict[str, Any]] = []
         self.firma: tuple[str, ec.EllipticCurvePrivateKey] | None = None
-        self.leido: float = 0.0
+        # Nunca leído. No 0.0: `time.monotonic()` cuenta desde el arranque de la máquina,
+        # y con menos de `_TTL_S` segundos encendida un 0.0 parecía una lectura fresca y la
+        # clave no se leía nunca (ningún token se firmaba el primer minuto).
+        self.leido: float = float("-inf")
         self.cerrojo = asyncio.Lock()
 
 
