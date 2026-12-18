@@ -126,6 +126,26 @@ ALTER TABLE tvd_valoracion
 
 COMMENT ON TABLE tvd_valoracion IS 'Valoración del Comité sobre una versión de TVD (ADR-043). Append-only: una por versión; `disposicion` congela la decisión (CT/E/S/M) tal como estaba en la serie.';
 
+-- ── trd_series_tca ────────────────────────────────────────────────────────────
+
+CREATE TABLE trd_series_tca (
+    trd_serie_id uuid NOT NULL,
+    access_level smallint NOT NULL,
+    reserve_cause text,
+    legal_norm text,
+    reserve_term_months integer,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT trd_series_tca_causal_catalogo CHECK (COALESCE((((access_level = 1) AND (reserve_cause IS NULL) AND (legal_norm IS NULL) AND (reserve_term_months IS NULL)) OR ((access_level = 3) AND (reserve_cause = ANY (ARRAY['art18_a_intimidad'::text, 'art18_b_vida_salud_seguridad'::text, 'art18_c_secretos'::text])) AND (reserve_term_months IS NULL)) OR ((access_level = 2) AND (reserve_cause = ANY (ARRAY['art19_a_defensa_seguridad_nacional'::text, 'art19_b_seguridad_publica'::text, 'art19_c_relaciones_internacionales'::text, 'art19_d_prevencion_investigacion_delitos'::text, 'art19_e_debido_proceso'::text, 'art19_f_administracion_justicia'::text, 'art19_g_infancia_adolescencia'::text, 'art19_h_estabilidad_macroeconomica'::text, 'art19_i_salud_publica'::text, 'art19_par_deliberativo'::text])) AND ((reserve_term_months >= 1) AND (reserve_term_months <= 180)))), false)),
+    CONSTRAINT trd_series_tca_norma_controlada CHECK (((access_level = 1) OR ((legal_norm ~ '^(Constitución Política|Ley|Decreto-Ley|Decreto|Acuerdo|Resolución|Código)[ A-Za-z0-9ÁÉÍÓÚÑáéíóúñ.,°º/()-]{1,150}$'::text) AND (legal_norm ~ '[0-9]'::text)))),
+    CONSTRAINT trd_series_tca_pkey PRIMARY KEY (trd_serie_id),
+    CONSTRAINT trd_series_tca_trd_serie_id_fkey FOREIGN KEY (trd_serie_id) REFERENCES trd_series(id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE trd_series_tca IS 'Tabla de control de acceso (TCA, ADR-055 §2): la categoría de acceso declarada para una versión de serie o subserie. Contenido de la versión: solo se escribe en borrador, se convalida con ella y se copia a la versión siguiente. Política declarada: el nivel de cada expediente sigue decidiendo el acceso.';
+COMMENT ON COLUMN trd_series_tca.access_level IS '1 pública, 2 reservada (Ley 1712/2014 art. 19, con plazo), 3 clasificada (art. 18, sin plazo): la misma escala que nivel_seguridad.';
+COMMENT ON COLUMN trd_series_tca.legal_norm IS 'La norma que sustenta la clasificación o la reserva, con el patrón de cita controlado: se publica, así que no admite texto libre.';
+
 -- ── Functions ─────────────────────────────────────────────────────────────────
 
 CREATE FUNCTION assert_trd_parent_mismo_tipo() RETURNS trigger
@@ -252,6 +272,52 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION reject_trd_tca_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path FROM CURRENT
+    AS $$
+DECLARE
+    v_id     UUID;
+    v_estado VARCHAR;
+    v_code   VARCHAR;
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        v_id := OLD.trd_serie_id;
+    ELSE
+        v_id := NEW.trd_serie_id;
+    END IF;
+
+    SELECT estado, code INTO v_estado, v_code FROM trd_series WHERE id = v_id FOR SHARE;
+    IF NOT FOUND THEN
+        -- DELETE en cascada desde un borrador ya borrado. En INSERT/UPDATE la FK manda.
+        IF TG_OP = 'DELETE' THEN
+            RETURN OLD;
+        END IF;
+        RAISE EXCEPTION 'trd_series_tca: la version % no existe', v_id
+            USING ERRCODE = 'foreign_key_violation';
+    END IF;
+
+    IF v_estado <> 'borrador' THEN
+        RAISE EXCEPTION 'trd_tca_inmutable: la version del codigo % esta en estado % y su TCA es contenido de la version (ADR-055 §2): abra una version nueva',
+            v_code, v_estado
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+CREATE FUNCTION reject_trd_tca_truncate() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    RAISE EXCEPTION 'trd_series_tca: TRUNCATE denegado (ADR-055 §2)';
+END;
+$$;
+
 CREATE FUNCTION reject_trd_series_truncate() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -343,6 +409,9 @@ CREATE TRIGGER trg_trd_productora_no_truncate BEFORE TRUNCATE ON trd_serie_depen
 
 CREATE TRIGGER trg_tvd_valoracion_immutable BEFORE DELETE OR UPDATE ON tvd_valoracion FOR EACH ROW EXECUTE FUNCTION reject_tvd_valoracion_mutation();
 CREATE TRIGGER trg_tvd_valoracion_no_truncate BEFORE TRUNCATE ON tvd_valoracion FOR EACH STATEMENT EXECUTE FUNCTION reject_tvd_valoracion_mutation();
+
+CREATE TRIGGER trg_trd_tca_append_only BEFORE INSERT OR DELETE OR UPDATE ON trd_series_tca FOR EACH ROW EXECUTE FUNCTION reject_trd_tca_mutation();
+CREATE TRIGGER trg_trd_tca_no_truncate BEFORE TRUNCATE ON trd_series_tca FOR EACH STATEMENT EXECUTE FUNCTION reject_trd_tca_truncate();
 
 -- ── v_trd_series ──────────────────────────────────────────────────────────────
 

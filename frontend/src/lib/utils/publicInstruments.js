@@ -31,6 +31,27 @@ export function yearsText(years) {
   return years === 1 ? "1 año" : `${years} años`;
 }
 
+/** Categoría de acceso de la TCA (ADR-055 §2). @type {Record<string, string>} */
+export const ACCESS_CATEGORY_LABELS = {
+  publica: "Pública",
+  clasificada: "Clasificada",
+  reservada: "Reservada",
+};
+
+/**
+ * Plazo de una reserva en meses, en palabras: «5 años», «18 meses», «1 año y 6 meses».
+ * @param {number | null | undefined} months
+ */
+export function termText(months) {
+  if (months == null) return "—";
+  const anios = Math.floor(months / 12);
+  const meses = months % 12;
+  const a = anios === 1 ? "1 año" : `${anios} años`;
+  const m = meses === 1 ? "1 mes" : `${meses} meses`;
+  if (anios === 0) return m;
+  return meses === 0 ? a : `${a} y ${m}`;
+}
+
 /** @type {Record<string, string>} */
 export const PINAR_STATUS_LABELS = { aprobado: "Aprobado", en_ejecucion: "En ejecución" };
 

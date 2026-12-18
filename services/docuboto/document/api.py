@@ -31,7 +31,7 @@ import asyncpg
 from orpycamcp_common import audit
 from orpycamcp_common.database import acquire_tenant
 
-from document.core.causales_reserva import CAUSALES
+from document.core.causales_reserva import CAUSALES, CITA_NORMA_PATRON
 from document.repositories.document_repository import DocumentRepository
 from document.schemas.internal import (
     AnexoInternalItem,
@@ -529,3 +529,27 @@ async def search(
             conn, tenant_slug=tenant_slug, caller_id=actor, canal=canal, q=q, size=size
         )
     return [h.model_dump(mode="json") for h in hits]
+
+
+#: Patrón de cita de una norma (ADR-039): el mismo que el CHECK de la base. Lo usa la
+#: TCA de archive (ADR-055 §2), cuya norma se publica y por eso no admite texto libre.
+LEGAL_NORM_PATTERN = CITA_NORMA_PATRON
+
+
+def reserve_cause_catalog() -> dict[str, dict[str, Any]]:
+    """El catálogo cerrado de causales de clasificación y reserva (Ley 1712 arts. 18 y 19).
+
+    Por código: artículo, literal, descripción, nivel (3 clasificada, 2 reservada) y
+    tope de plazo en meses (`None` para la clasificada, que no tiene plazo).
+    """
+    return {
+        c.codigo: {
+            "codigo": c.codigo,
+            "articulo": c.articulo,
+            "literal": c.literal,
+            "descripcion": c.descripcion,
+            "nivel": c.nivel,
+            "plazo_max_meses": c.plazo_max_meses,
+        }
+        for c in CAUSALES.values()
+    }

@@ -37,7 +37,9 @@ from archive.schemas.archive import (
     TrdSerieUpdate,
     TrdSerieVersionCreate,
 )
+from archive.schemas.tca import TcaEntry, TcaUpsert
 from archive.services.archive_service import ArchiveService
+from archive.services.tca_service import TcaService
 
 # ---------------------------------------------------------------------------
 # Qué se lee sin permiso, y por qué (decisión de 2026-08-28, §4.bis del plan de
@@ -415,6 +417,55 @@ async def update_trd_serie(
 ) -> TrdSerieResponse:
     service = ArchiveService(conn, tenant_slug)
     return await service.update_trd_serie(serie_id, payload, actor.id)
+
+
+# ── TCA (ADR-055 §2) ──────────────────────────────────────────────────────────
+
+
+@router.get(
+    "/{serie_id}/tca",
+    response_model=TcaEntry | None,
+    summary="Access control table (TCA) entry of a serie version; null if none is declared",
+    dependencies=[Depends(require_permission("USUA_PERM_TRD"))],
+)
+async def get_trd_serie_tca(
+    serie_id: uuid.UUID,
+    tenant_slug: str = Depends(_require_tenant),
+    conn: asyncpg.Connection = Depends(get_db_conn),
+) -> TcaEntry | None:
+    return await TcaService(conn, tenant_slug).get(serie_id)
+
+
+@router.put(
+    "/{serie_id}/tca",
+    response_model=TcaEntry,
+    summary="Declare the TCA entry of a serie version (only while it is 'borrador')",
+    dependencies=[Depends(require_permission("USUA_PERM_TRD", min_crud=3))],
+)
+async def put_trd_serie_tca(
+    serie_id: uuid.UUID,
+    payload: TcaUpsert,
+    tenant_slug: str = Depends(_require_tenant),
+    actor: Actor = Depends(require_actor),
+    conn: asyncpg.Connection = Depends(get_db_conn),
+) -> TcaEntry:
+    return await TcaService(conn, tenant_slug).put(serie_id, payload, actor.id)
+
+
+@router.delete(
+    "/{serie_id}/tca",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove the TCA entry of a serie version (only while it is 'borrador')",
+    dependencies=[Depends(require_permission("USUA_PERM_TRD", min_crud=3))],
+)
+async def delete_trd_serie_tca(
+    serie_id: uuid.UUID,
+    tenant_slug: str = Depends(_require_tenant),
+    actor: Actor = Depends(require_actor),
+    conn: asyncpg.Connection = Depends(get_db_conn),
+) -> Response:
+    await TcaService(conn, tenant_slug).delete(serie_id, actor.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

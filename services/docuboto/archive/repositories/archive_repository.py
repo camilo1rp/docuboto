@@ -1281,6 +1281,77 @@ class ArchiveRepository:
             )
         )
 
+    # ── TCA (ADR-055 §2) ─────────────────────────────────────────────────────
+    # Contenido de la versión: el trigger `trg_trd_tca_append_only` niega escribirla
+    # fuera de `borrador`; el servicio lo responde antes con 409.
+
+    _TCA_COLS = "trd_serie_id, access_level, reserve_cause, legal_norm, reserve_term_months, updated_at"
+
+    async def get_tca(self, serie_id: uuid.UUID) -> dict[str, Any] | None:
+        await self._set_search_path()
+        row = await self._conn.fetchrow(
+            f"SELECT {self._TCA_COLS} FROM trd_series_tca WHERE trd_serie_id = $1", serie_id
+        )
+        return dict(row) if row else None
+
+    async def get_tca_many(self, serie_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, Any]]:
+        if not serie_ids:
+            return {}
+        await self._set_search_path()
+        rows = await self._conn.fetch(
+            f"SELECT {self._TCA_COLS} FROM trd_series_tca WHERE trd_serie_id = ANY($1::uuid[])",
+            serie_ids,
+        )
+        return {r["trd_serie_id"]: dict(r) for r in rows}
+
+    async def upsert_tca(
+        self,
+        serie_id: uuid.UUID,
+        *,
+        access_level: int,
+        reserve_cause: str | None,
+        legal_norm: str | None,
+        reserve_term_months: int | None,
+    ) -> dict[str, Any]:
+        await self._set_search_path()
+        row = await self._conn.fetchrow(
+            f"""
+            INSERT INTO trd_series_tca (trd_serie_id, access_level, reserve_cause, legal_norm, reserve_term_months)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (trd_serie_id) DO UPDATE
+               SET access_level = EXCLUDED.access_level,
+                   reserve_cause = EXCLUDED.reserve_cause,
+                   legal_norm = EXCLUDED.legal_norm,
+                   reserve_term_months = EXCLUDED.reserve_term_months,
+                   updated_at = now()
+            RETURNING {self._TCA_COLS}
+            """,
+            serie_id,
+            access_level,
+            reserve_cause,
+            legal_norm,
+            reserve_term_months,
+        )
+        return dict(row)
+
+    async def delete_tca(self, serie_id: uuid.UUID) -> bool:
+        await self._set_search_path()
+        status = await self._conn.execute("DELETE FROM trd_series_tca WHERE trd_serie_id = $1", serie_id)
+        return status.endswith(" 1")
+
+    async def copy_tca(self, *, from_serie_id: uuid.UUID, to_serie_id: uuid.UUID) -> None:
+        """La versión nueva nace con la TCA de la que sustituye (es contenido de la versión)."""
+        await self._set_search_path()
+        await self._conn.execute(
+            """
+            INSERT INTO trd_series_tca (trd_serie_id, access_level, reserve_cause, legal_norm, reserve_term_months)
+            SELECT $2, access_level, reserve_cause, legal_norm, reserve_term_months
+              FROM trd_series_tca WHERE trd_serie_id = $1
+            """,
+            from_serie_id,
+            to_serie_id,
+        )
+
     async def set_productoras(
         self, serie_id: uuid.UUID, items: list[tuple[int, str]]
     ) -> None:

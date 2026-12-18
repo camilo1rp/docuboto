@@ -35,12 +35,18 @@ from archive.schemas.public_instruments import (
     PublicPinar,
     PublicSeries,
     PublicSubseries,
+    PublicTca,
+    PublicTcaCause,
+    PublicTcaEntry,
     PublishedInstrument,
 )
 from archive.services.archive_service import ArchiveService
+from document import api as document_api
 from tenant import api as tenant_api
 
 PREFIX = "/api/v1/public/archive/instruments"
+
+_CATEGORIAS = {1: "publica", 2: "reservada", 3: "clasificada"}
 
 #: Espacio de nombres del CCD en XML. Formato propio y versionado: si cambia, cambia el `v1`.
 CCD_XML_NS = "urn:orpycamcp:ccd:v1"
@@ -107,6 +113,10 @@ class PublicInstrumentsService:
                         path=f"{base}/{kind}/{r['code']}",
                     )
                 )
+        if await self._repo.governing_tca():
+            instruments.append(
+                PublishedInstrument(kind="tca", name="Tabla de control de acceso (TCA)", path=f"{base}/tca")
+            )
         if pinar is not None:
             aprobado = pinar["approved_at"]
             instruments.append(
@@ -120,6 +130,36 @@ class PublicInstrumentsService:
                 )
             )
         return InstrumentIndex(entity=entity, instruments=instruments, generated_at=datetime.now(tz=UTC))
+
+    async def tca(self) -> PublicTca | None:
+        """La TCA de lo que rige (ADR-055 §2); `None` si ninguna serie vigente la declaró."""
+        filas = await self._repo.governing_tca()
+        if not filas:
+            return None
+        causales = document_api.reserve_cause_catalog()
+        entries = []
+        for r in filas:
+            c = causales.get(r["reserve_cause"]) if r["reserve_cause"] else None
+            entries.append(
+                PublicTcaEntry(
+                    instrument_type=r["tipo_instrumento"],
+                    code=r["code"],
+                    name=r["name"],
+                    version=r["version"],
+                    parent_code=r["parent_code"],
+                    access_category=_CATEGORIAS[r["access_level"]],
+                    cause=(
+                        PublicTcaCause(
+                            code=c["codigo"], article=c["articulo"], literal=c["literal"], description=c["descripcion"]
+                        )
+                        if c
+                        else None
+                    ),
+                    legal_norm=r["legal_norm"],
+                    reserve_term_months=r["reserve_term_months"],
+                )
+            )
+        return PublicTca(entity=await self._entity(), entries=entries, generated_at=datetime.now(tz=UTC))
 
     async def ccd(self) -> CuadroClasificacionResponse | None:
         """El cuadro según lo convalidado, o `None` si ninguna serie TRD rige."""

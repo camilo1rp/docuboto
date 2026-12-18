@@ -1,6 +1,6 @@
 # ADR-055: Lo que la Ley 1712 obliga a publicar se publica
 
-**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instrumentos`. PR 3 (2026-12-17): buscar asistido y antecedentes en `document` (§7). Ver «Plan de implementación» al final.
+**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instrumentos`. PR 3 (2026-12-17): buscar asistido y antecedentes en `document` (§7). PR 4 (2026-12-17): la TCA (§2), administrada con la serie, en el índice firmado y publicada. Ver «Plan de implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-015](ADR-015-trd-ccd-modelo.md) (TRD/CCD), [ADR-022](ADR-022-indice-electronico-v2-metadatos.md) (índice electrónico), [ADR-025](ADR-025-trd-instrumento-convalidado-versionado.md) (TRD convalidada), [ADR-040](ADR-040-cuadro-de-clasificacion-derivado-y-fases-de-la-trd.md) (CCD derivado), [ADR-038](ADR-038-antirrobots-altcha-y-ficha-provisional.md) (antirrobots), [ADR-054](ADR-054-la-firma-dice-la-verdad.md)
@@ -148,3 +148,15 @@ Un PR por pieza, de menor a mayor riesgo:
 - `knowledge/routers/knowledge.py` se borra; a `knowledge` le quedan la ingesta y el retorno del proveedor. El frontend (`/busqueda` y las sugerencias de clase documental) cambia de ruta en el proxy único, y la tabla del BFF se regenera.
 - Las pruebas de las dos rutas pasan a `tests/document/test_assisted_search.py` y `test_assisted_search_gates.py`, con una nueva para antecedentes delegados que excluyen el pivote; `tests/knowledge/test_knowledge.py` comprueba que las rutas viejas ya no responden.
 - La pantalla pública del PR 2 pasa de `/instruments` a `/instrumentos`.
+
+### PR 4 — la TCA (§2)
+
+- **`trd_series_tca`** (`500_trd_series.sql`): una fila por versión de serie o agrupación, con `access_level` (1 pública, 2 reservada, 3 clasificada), `reserve_cause`, `legal_norm` y `reserve_term_months`. Las causales son el catálogo cerrado de ADR-039 (`document.core.causales_reserva`): art. 18 sin plazo para la clasificada, art. 19 con plazo de 1 a 180 meses para la reservada, la norma con el mismo patrón de cita, y nada de eso para la pública. Dos CHECK lo fijan en la base, y una prueba los compara con el catálogo.
+- **Va con la versión.** Se escribe solo mientras la versión es borrador: el trigger `trg_trd_tca_append_only` lo niega fuera de borrador aunque se salte el servicio, y la API responde `409 trd_version_inmutable`. Se convalida con la serie, y una versión nueva (TRD o TVD) nace con una copia de la TCA de la vigente.
+- **Administración** en `/admin/trd` y `/admin/tvd`, botón «Acceso» de cada versión: `GET`, `PUT` y `DELETE /api/v1/trd/{serie_id}/tca`, con `USUA_PERM_TRD` (nivel 3 para escribir) y asientos `archive.tca_updated` y `archive.tca_removed`. Fuera de borrador o sin nivel 3 se muestra y no se edita.
+- **En el índice firmado**, `<listaControlAcceso>` lleva un `<tablaControlAcceso>` opcional con la serie, su versión, el nivel, la categoría y, si aplica, la causal, la norma y el plazo. Una subserie sin TCA propia hereda la de su serie. El acceso al expediente lo sigue decidiendo su `nivel_seguridad` (`<politicaAcceso>`); la TCA es la política declarada de la serie y no se aplica sola. El XSD del índice v4 la admite y se valida antes de sellar.
+- **Publicación.** `GET /api/v1/public/archive/instruments/{tenant}/tca` lista la TCA de lo que rige (convalidada o migrada, sin `valid_to`), sin ids. El índice la enlaza solo si hay al menos una, y la pantalla pública está en `/instrumentos/tca`.
+- **Desviaciones declaradas.**
+  - El §2 proponía `tca (serie_id, categoria_acceso, fundamento_legal, plazo, autoridad, version, convalidada_en)`. La versión y la convalidación ya son de la serie, y duplicarlas abría la puerta a que no coincidieran. Quién puede ver es el RBAC vivo, no un dato que se firme. Por eso la tabla es `trd_series_tca`, con columnas en inglés y sin esas tres.
+  - «Generada desde esta tabla» no sustituye a `<politicaAcceso>`: la TCA se añade al lado. Hacerla cumplir cambiaría el acceso a expedientes que ya existen, y queda para una decisión aparte.
+  - Declarar la TCA de una TRD ya convalidada exige abrir una versión nueva: es lo mismo que cambiar su retención.

@@ -28,7 +28,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-InstrumentKind = Literal["ccd", "trd", "tvd", "pinar"]
+InstrumentKind = Literal["ccd", "trd", "tvd", "tca", "pinar"]
 
 
 class PublicEntity(BaseModel):
@@ -139,3 +139,32 @@ class PublicPinar(BaseModel):
     objectives: list[PublicPinarObjective] = Field(default_factory=list)
     projects: list[PublicPinarProject] = Field(default_factory=list)
     instruments: list[PublicPinarInstrumentRef] = Field(default_factory=list)
+
+
+class PublicTcaCause(BaseModel):
+    code: str
+    article: str
+    literal: str
+    description: str
+
+
+class PublicTcaEntry(BaseModel):
+    """Una fila de la TCA (ADR-055 §2): la categoría de acceso declarada de una serie que rige."""
+
+    instrument_type: Literal["TRD", "TVD"]
+    code: str
+    name: str
+    version: int
+    #: Código de la serie padre si la fila es de una subserie.
+    parent_code: str | None = None
+    access_category: Literal["publica", "reservada", "clasificada"]
+    cause: PublicTcaCause | None = None
+    #: La norma que sustenta la clasificación o la reserva (cita con patrón controlado).
+    legal_norm: str | None = None
+    reserve_term_months: int | None = None
+
+
+class PublicTca(BaseModel):
+    entity: PublicEntity
+    entries: list[PublicTcaEntry] = Field(default_factory=list)
+    generated_at: datetime

@@ -61,6 +61,27 @@ class PublicInstrumentsRepository:
             )
         )
 
+    async def governing_tca(self) -> list[asyncpg.Record]:
+        """Las entradas de la TCA (ADR-055 §2) de las series y subseries que rigen hoy.
+
+        Lee la tabla y no una vista: la TCA abarca TRD y TVD a la vez, y las columnas
+        que salen son solo las de la lista blanca de `PublicTcaEntry`.
+        """
+        await self._set_search_path()
+        return list(
+            await self._conn.fetch(
+                f"""
+                SELECT s.tipo_instrumento, s.code, s.name, s.version, p.code AS parent_code,
+                       t.access_level, t.reserve_cause, t.legal_norm, t.reserve_term_months
+                  FROM trd_series s
+                  JOIN trd_series_tca t ON t.trd_serie_id = s.id
+                  LEFT JOIN trd_series p ON p.id = s.parent_id
+                 WHERE {GOVERNING}
+                 ORDER BY s.tipo_instrumento, COALESCE(p.code, s.code), s.parent_id NULLS FIRST, s.code
+                """
+            )
+        )
+
     async def get_governing(
         self, kind: Literal["TRD", "TVD"], code: str
     ) -> asyncpg.Record | None:

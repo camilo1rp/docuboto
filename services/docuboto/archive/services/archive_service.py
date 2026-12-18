@@ -3415,6 +3415,7 @@ class ArchiveService:
                 ) from exc
             if productoras:
                 await self._repo.set_productoras(new_serie.id, productoras)
+            await self._repo.copy_tca(from_serie_id=vigente.id, to_serie_id=new_serie.id)
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,
@@ -4391,6 +4392,7 @@ class ArchiveService:
                         "status": 409,
                     },
                 ) from exc
+            await self._repo.copy_tca(from_serie_id=vigente.id, to_serie_id=new_agrupacion.id)
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,

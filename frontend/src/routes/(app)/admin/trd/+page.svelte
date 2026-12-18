@@ -43,6 +43,7 @@
   import CuadroClasificacion from "$lib/components/features/trd/CuadroClasificacion.svelte";
   import CatalogCrudPanel from "$lib/components/features/admin/CatalogCrudPanel.svelte";
   import InstrumentLifecycleActions from "$lib/components/features/admin/InstrumentLifecycleActions.svelte";
+  import TcaEditor from "$lib/components/features/trd/TcaEditor.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
@@ -839,6 +840,7 @@
             >Editar</Button
           >
         {/if}
+        <TcaEditor {item} canWrite={canWriteLevel3} />
         <InstrumentLifecycleActions
           {item}
           canWrite={canWriteLevel3}
