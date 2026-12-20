@@ -18,7 +18,7 @@
  * si aún no se recibió) y la verificación agregada de firmas (sello +
  * personales — costosa, se pide explícitamente aquí en la carga inicial
  * SOLO si el acta existe, para pintar el certificado completo de una vez;
- * refrescos posteriores tras firmar van por `/transferencias/api/*`).
+ * refrescos posteriores tras firmar van por el BFF, `/api/v1/transferencias/*`).
  *
  * `verify=true` en el acta NO se pide en la carga inicial (cómputo caro de
  * cripto+revocación bajo demanda) — el usuario lo dispara con el botón

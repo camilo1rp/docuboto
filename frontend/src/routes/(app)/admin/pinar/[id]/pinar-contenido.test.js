@@ -29,7 +29,7 @@
  *   exactamente lo que la pantalla llevaba diciendo desde que existe.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 
 vi.mock("$app/navigation", () => ({ invalidateAll: vi.fn(), goto: vi.fn() }));
 
@@ -280,5 +280,139 @@ describe("/admin/pinar/[id] — instrumentos y errores de carga", () => {
     });
     await abrirPestana("Aspectos");
     expect(screen.queryByRole("button", { name: /Nuevo aspecto/i })).toBeNull();
+  });
+});
+
+/**
+ * Las escrituras van al proxy BFF único con el cuerpo que el backend espera
+ * (ADR-056). Los dos `PUT` reciben una LISTA: el proxy que había antes los
+ * envolvía en un objeto y el backend los rechazaba enteros con 422.
+ */
+describe("/admin/pinar/[id] — escrituras contra el BFF único", () => {
+  /** @type {import('vitest').Mock} */
+  let fetchMock;
+
+  beforeEach(() => {
+    clearSession();
+    initSession(sesion());
+    fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    clearSession();
+    vi.unstubAllGlobals();
+  });
+
+  const llamada = () => {
+    const [url, init] = fetchMock.mock.calls[0];
+    return { url, method: init?.method, cuerpo: init?.body ? JSON.parse(init.body) : null };
+  };
+
+  it("la matriz de priorización viaja como lista de filas", async () => {
+    render(PinarDetailPage, {
+      props: { data: datos({ aspectos: [aspecto("a-1", "Depósito sin control")] }) },
+    });
+    await abrirPestana("Aspectos");
+    await fireEvent.click(screen.getByRole("button", { name: /^Priorizar$/i }));
+    for (const eje of EJES) {
+      await fireEvent.input(screen.getByLabelText(`${eje.code}. ${eje.nombre}`), {
+        target: { value: String(eje.code + 1) },
+      });
+    }
+    await fireEvent.click(screen.getByRole("button", { name: /Guardar priorización/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(llamada()).toEqual({
+      url: "/api/v1/pinar/planes/p-1/priorizacion",
+      method: "PUT",
+      cuerpo: [
+        {
+          aspecto_id: "a-1",
+          celdas: EJES.map((e) => ({ eje_code: e.code, impacto: e.code + 1 })),
+        },
+      ],
+    });
+  });
+
+  it("la articulación de un proyecto viaja como lista de ids de aspecto", async () => {
+    render(PinarDetailPage, {
+      props: {
+        data: datos({
+          aspectos: [aspecto("a-1", "Depósito sin control")],
+          objetivos: [{ id: "o-1", plan_id: "p-1", descripcion: "Conservar", orden: 0 }],
+          proyectos: [
+            {
+              id: "pr-1",
+              plan_id: "p-1",
+              objetivo_id: "o-1",
+              nombre: "Adecuar el depósito",
+              meta: null,
+              indicador: null,
+              responsable: null,
+              recurso: null,
+              fecha_inicio: null,
+              fecha_fin: null,
+              estado: "planeado",
+              avance_pct: 0,
+            },
+          ],
+        }),
+      },
+    });
+    await abrirPestana("Objetivos");
+    await fireEvent.click(screen.getByRole("button", { name: /^Aspectos$/i }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: /Depósito sin control/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Guardar$/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(llamada()).toEqual({
+      url: "/api/v1/pinar/proyectos/pr-1/aspectos",
+      method: "PUT",
+      cuerpo: ["a-1"],
+    });
+  });
+
+  it("quitar un aspecto: el 204 sin cuerpo es un éxito, no un error", async () => {
+    render(PinarDetailPage, {
+      props: { data: datos({ aspectos: [aspecto("a-1", "Depósito sin control")] }) },
+    });
+    await abrirPestana("Aspectos");
+    await fireEvent.click(screen.getByRole("button", { name: /^Quitar$/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(llamada()).toEqual({
+      url: "/api/v1/pinar/aspectos/a-1",
+      method: "DELETE",
+      cuerpo: null,
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("el 409 del ciclo de vida se muestra con el texto del backend", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          detail: {
+            error: "plan_no_editable",
+            detail: "El plan ya no está en borrador.",
+            status: 409,
+          },
+        }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      ),
+    );
+    render(PinarDetailPage, { props: { data: datos() } });
+    await abrirPestana("Aspectos");
+    await fireEvent.click(screen.getByRole("button", { name: /Nuevo aspecto/i }));
+    await fireEvent.input(screen.getByLabelText(/^Aspecto crítico/i), {
+      target: { value: "Depósito sin control" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /^Guardar$/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(llamada()).toEqual({
+      url: "/api/v1/pinar/planes/p-1/aspectos",
+      method: "POST",
+      cuerpo: { descripcion: "Depósito sin control" },
+    });
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /El plan ya no está en borrador/,
+    );
   });
 });

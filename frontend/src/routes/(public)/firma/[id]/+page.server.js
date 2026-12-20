@@ -10,8 +10,7 @@
 /**
  * (public)/firma/[id] — verificación pública de una firma por su código (ADR-054 §2).
  *
- * Sin sesión. Pasa por el servidor —y no se llama al gateway desde el navegador—
- * para que la URL interna del gateway y el inquilino no viajen al cliente. La
+ * Sin sesión. Se resuelve en la carga SSR para que la página llegue ya pintada. La
  * respuesta es content-free por construcción (signature-service no devuelve el
  * XML ni el documento); aquí solo se dibuja.
  *

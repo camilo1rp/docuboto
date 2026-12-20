@@ -68,9 +68,11 @@ from typing import Any
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
 
 from seed_demo import (  # noqa: E402
+    DEPENDENCIAS,
     Api,
     Fallo,
     aviso,
+    convalidar_serie,
     ok,
     paso,
     pdf_documento,
@@ -107,6 +109,13 @@ SERIES = (
 # C-4/C8: la dependencia productora de cada serie (códigos de `DEPENDENCIAS_EXTRA`). Sin ella
 # la serie no entra al cuadro de clasificación ni se puede aprobar.
 PRODUCTORAS = {"COR-200": 906, "CON-300": 904, "HIS-400": 905, "INF-500": 906}
+
+# Las series que el seed deja CONVALIDADAS (ADR-025): sin versión vigente ningún
+# expediente se cierra (`409 trd_version_no_vigente`), y con el cierre se pierde
+# todo lo que cuelga de él —índice firmado, sellado, transferencias, eliminación—.
+# Tres de las cuatro, con la de eliminación (`E`) y la de selección (`S`) dentro.
+# INF-500 se queda en `borrador` a propósito: es la que enseña el 409.
+CONVALIDADAS = ("COR-200", "CON-300", "HIS-400")
 
 TIPOS = (
     ("COR-PET", "COR-200", "Petición"),
@@ -241,7 +250,13 @@ async def instrumentos(api: Api) -> dict[str, Any]:
         nuevas += 1
     ok(f"{len(DEPENDENCIAS_EXTRA)} dependencias operativas ({nuevas} nuevas)")
 
-    series_previas = {s["code"]: s for s in await _listar(api, "/api/v1/trd")}
+    # `incluir_en_tramite`: por omisión `/trd` solo lista lo vigente, así que una serie
+    # en `borrador` no aparecía y la segunda ejecución la volvía a crear (409). Con
+    # todas las versiones, se queda la más reciente de cada código.
+    series_previas: dict[str, Any] = {}
+    for s in await _listar(api, "/api/v1/trd", {"incluir_en_tramite": "true"}):
+        if s["code"] not in series_previas or s["version"] > series_previas[s["code"]]["version"]:
+            series_previas[s["code"]] = s
     series: dict[str, Any] = {}
     for code, nombre, gestion, central, disposicion, descripcion in SERIES:
         if code in series_previas:
@@ -278,6 +293,13 @@ async def instrumentos(api: Api) -> dict[str, Any]:
             esperado=(200, 201, 409),
         )
     ok(f"{len(TIPOS)} tipos documentales colgando de sus series")
+
+    for code in CONVALIDADAS:
+        series[code] = await convalidar_serie(api, series[code])
+    ok(
+        f"{', '.join(CONVALIDADAS)} convalidadas (sus expedientes se pueden cerrar); "
+        "INF-500 queda en borrador para enseñar el 409 trd_version_no_vigente"
+    )
     return {"series": series}
 
 
@@ -443,6 +465,7 @@ async def radicados(
     creados: list[dict[str, Any]] = [r for v in ya.values() for r in v]
     por_crear = cuantos - total_previos
     deps = [d[2] for d in DEPENDENCIAS_EXTRA]
+    codigos = [d[0] for d in DEPENDENCIAS_EXTRA]
 
     for i in range(por_crear):
         r = RNG.random()
@@ -473,11 +496,21 @@ async def radicados(
             "sender_entity": (persona or {}).get("entidad") or "Ciudadano",
             "origin_dept": deps[indice % len(deps)],
             "dest_dept": deps[(indice + 1) % len(deps)],
+            # Acuerdo AGN 060/2001 §5.2: la API exige el CÓDIGO de la dependencia
+            # (destino en E/I, origen en S); el nombre solo no basta.
+            "origin_dept_code": codigos[indice % len(codigos)],
+            "dest_dept_code": codigos[(indice + 1) % len(codigos)],
             "pages": RNG.randint(1, 25),
             "observations": f"Radicado del corpus de pruebas {MARCA}.",
             "nivel_seguridad": nivel,
             "response_days": RNG.choice([10, 15, 30]),
         }
+        # Una Salida solo se emite desde una dependencia PROPIA de quien radica
+        # (`origen_fuera_de_sus_dependencias`): el siembrador es `operador`, con
+        # URD solo en la Ventanilla del demo.
+        if tipo == "S":
+            cuerpo["origin_dept_code"], _, cuerpo["origin_dept"] = DEPENDENCIAS[0]
+
         # El actor POR REFERENCIA al catálogo, no solo su nombre en texto.
         # Hasta 2026-09 el corpus sembraba 40 terceros y CERO vínculos: la tabla
         # `radicado_actor` quedaba vacía y el eje entero —copia congelada,

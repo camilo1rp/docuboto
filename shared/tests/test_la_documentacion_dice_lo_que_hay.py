@@ -275,7 +275,8 @@ def test_ningun_documento_manda_a_dar_de_alta_un_tenant_por_http() -> None:
 
 
 def test_adr_021_no_dice_que_el_dlq_de_notification_esta_pendiente() -> None:
-    assert "/replay" in _leer("services/docuboto/notification/routers/admin_deadletter.py")
+    consola = _leer("services/docuboto/docuboto/routers/admin_deadletter.py")
+    assert "/replay" in consola and '"notification": notification_replay.replay' in consola
     adr = "docs/es/adr/ADR-021-reclamacion-deadletter-eventos.md"
     assert not _contiene(adr, "notification-service (Incremento 2) queda pendiente")
     assert not _contiene(adr, "notification queda acoplado al Inc. 2")
@@ -357,9 +358,15 @@ def test_no_quedan_todo_de_funciones_que_ya_existen_en_bandeja_y_radicar() -> No
     radicar = _leer("frontend/src/routes/(app)/radicar/+page.svelte")
     assert "TODO T-08b" not in bandeja
     assert "cuando exista un endpoint de asignación automática de flujo" not in radicar
-    # El hecho que desmiente el TODO: los proxies de esas acciones existen.
-    for accion in ("anulacion", "devolver", "respuesta", "vobo"):
-        assert (_RAIZ / "frontend/src/routes/(app)/bandeja/api/[id]" / accion / "+server.js").is_file()
+    # El hecho que desmiente el TODO: la bandeja llama a la app para esas acciones
+    # (por el proxy BFF único, ADR-056).
+    for ruta in (
+        "/api/v1/documents/${encodeURIComponent(selectedDoc.id)}/anulacion",
+        "/api/v1/workflows/${encodeURIComponent(selectedDoc.id)}/devolver",
+        "/api/v1/documents/${encodeURIComponent(selectedDoc.id)}/respuesta",
+        "/api/v1/workflows/${encodeURIComponent(selectedDoc.id)}/vistos-buenos/decidir",
+    ):
+        assert ruta in bandeja, ruta
 
 
 # --------------------------------------------------------------------------- AREA-14-19
@@ -385,7 +392,7 @@ def test_la_documentacion_de_registro_y_orquestacion_dice_lo_que_hay() -> None:
 def test_c6_la_documentacion_no_afirma_la_deuda_lta_que_c6_cerro() -> None:
     """La deuda LTA de B10 se escribió cuando era cierta y C-6 la cerró: `/verify` evalúa el
     `TimeStampValidationData`, la revocación de la TSA también sale de un OCSP, `firma.lta_renovada` es una
-    señal SIN consumidor por diseño (archive concilia por barrido) y el AIP se versiona.
+    señal SIN consumidor por diseño.
 
     Cada frase se prohíbe MIENTRAS el hecho del código exista. Quedan fuera a propósito los changelogs y el
     roadmap: son historia (cada línea fue cierta el día que se escribió)."""
@@ -394,9 +401,6 @@ def test_c6_la_documentacion_no_afirma_la_deuda_lta_que_c6_cerro() -> None:
     ocsp = _leer("services/docuboto/signature/core/ocsp.py")
     assert "def _evaluar_tsvd(" in local, "el hecho ya no existe: el guardián vigilaría el vacío"
     assert "def verify_ocsp_tsa(" in ocsp and "FUENTE_OCSP" in tsa
-    # El barrido de archive existe: reempaquetar ya no «queda abierto».
-    reconciliacion = _leer("services/docuboto/archive/jobs/indice_reconciliation.py")
-    assert "run_once_aip_reempaquetado" in reconciliacion
 
     vigiladas = (
         "docs/es/adr/ADR-034-xmldsig-conforme-firma-verificable-por-terceros.md",
@@ -417,8 +421,6 @@ def test_c6_la_documentacion_no_afirma_la_deuda_lta_que_c6_cerro() -> None:
         "**No se renueva** (§5.5.3): deuda",
         "no se ha probado contra una TSA con OCSP únicamente",
         "OCSP de la TSA no soportado",
-        "reempaquetarlo queda abierto",
-        "un AIP empaquetado antes de una renovación no se rehace",
         "`/verify` does NOT evaluate the `TimeStampValidationData`",
     )
     for rel in vigiladas:

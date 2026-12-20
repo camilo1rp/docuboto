@@ -17,22 +17,15 @@ WORKDIR /app
 
 COPY package*.json ./
 # El lockfile se generó en otra plataforma y npm no instala el binario
-# nativo de Rollup para esta libc y esta arquitectura (npm/cli#4828).
-# Sin ese paquete, `npm run build` aborta al cargar Vite.
+# nativo del empaquetador para esta libc y esta arquitectura (npm/cli#4828).
+# Desde Vite 8 el empaquetador es Rolldown, no Rollup: sin
+# `@rolldown/binding-linux-<arch>-musl`, `npm run build` aborta al cargar Vite.
 RUN npm install \
-    && rollup_ver="$(node -p "require('./node_modules/rollup/package.json').version")" \
+    && rolldown_ver="$(node -p "require('./node_modules/rolldown/package.json').version")" \
     && arch="$(node -p process.arch)" \
-    && npm install --no-save --no-package-lock "@rollup/rollup-linux-${arch}-musl@${rollup_ver}"
+    && npm install --no-save --no-package-lock "@rolldown/binding-linux-${arch}-musl@${rolldown_ver}"
 
 COPY . .
-# Rollup 4.64.6 deja en el bundle la rama de Svelte 5 de
-# `@sveltejs/kit` (`state.svelte.js`). En el SSR de Svelte 4, `onMount`
-# se imprime como `function onMount() {\n}` y la expresión
-# `/function \w+\(\) \{\}/` no la reconoce: `is_legacy` queda en falso y
-# cada página que importa `$app/stores` revienta con
-# `ReferenceError: $state is not defined` (sveltejs/kit#17425). Kit 2 ya
-# no acepta el arreglo. Se admite el espacio en blanco antes de compilar.
-RUN node scripts/patch-sveltekit-legacy-check.mjs
 RUN npm run build
 
 # --- Production stage ---
@@ -49,9 +42,9 @@ ENV PORT=3000
 # Tamaño máximo del cuerpo que acepta el servidor SSR (adapter-node).
 #
 # El default de adapter-node es 524288 — **512 KB**— y se aplica a TODA petición
-# antes de llegar al handler. Como las subidas de anexos pasan por el SSR
-# (`radicar/api/storage`, y la importación interoperable en
-# `admin/interoperabilidad/api/importar`), ese default rechazaba con 413
+# antes de llegar al handler. Como las subidas de anexos pasan por el SSR (el
+# proxy BFF único, ADR-056: los anexos de radicar y de la ventanilla pública y la
+# importación interoperable, `POST /api/v1/import`), ese default rechazaba con 413
 # cualquier PDF escaneado real: el usuario veía «Error al subir el archivo» sin
 # más pista, y E11 INT-05 era inservible. La variable no aparecía en ningún sitio
 # del repositorio, así que el límite estaba activo en todos los entornos.

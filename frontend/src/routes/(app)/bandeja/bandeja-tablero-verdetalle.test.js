@@ -17,16 +17,16 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
-// `$app/navigation` y `$app/stores` se mockean porque el componente se monta
+// `$app/navigation` y `$app/state` se mockean porque el componente se monta
 // aislado (sin el router real de SvelteKit) — mismo patrón que
 // expedientes-page.test.js (revisión UX Fase 1, #1: sync de filtros con la URL).
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/bandeja") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/bandeja") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: BandejaPage } = await import("./+page.svelte");
 const { clearSession } = await import("$lib/stores/auth.js");
@@ -89,10 +89,11 @@ function jsonResponse(body, status = 200) {
 function mockBoardAndDrawerFetch() {
   return vi.fn(async (url) => {
     const u = url.toString();
-    if (u.startsWith("/bandeja/api/inbox")) return jsonResponse({ items: [STEP], total: 1 });
-    if (u === `/bandeja/api/${STEP.radicado_id}`) return jsonResponse(DOC_DETAIL);
-    if (u.startsWith(`/anulaciones/api/${STEP.radicado_id}`)) return jsonResponse({}, 404);
-    if (u === `/bandeja/api/${STEP.radicado_id}/current`) {
+    if (u.startsWith("/api/v1/workflows/inbox")) return jsonResponse([STEP]);
+    if (u === `/api/v1/documents/${STEP.radicado_id}`) return jsonResponse(DOC_DETAIL);
+    if (u.startsWith(`/api/v1/documents/${STEP.radicado_id}/anulacion`))
+      return jsonResponse({}, 404);
+    if (u === `/api/v1/workflows/${STEP.radicado_id}/current`) {
       return jsonResponse({ error: "no_active_step" }, 404);
     }
     throw new Error(`fetch no esperado: ${u}`);
@@ -114,7 +115,7 @@ describe("/bandeja — 'Ver detalle' desde el Tablero abre el cajón (A3, revisi
 
 describe("/bandeja — el contador de la cabecera solo aplica a la vista Lista (A6)", () => {
   it("en Tablero no muestra 'N radicados' (ese total describe GET /documents, no el tablero)", async () => {
-    globalThis.fetch = vi.fn(async () => jsonResponse({ items: [], total: 0 }));
+    globalThis.fetch = vi.fn(async () => jsonResponse([]));
     render(BandejaPage, { props: { data: baseData({ vista: "tablero", total: 7 }) } });
 
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());

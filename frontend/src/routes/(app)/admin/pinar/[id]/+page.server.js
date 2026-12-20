@@ -22,9 +22,9 @@
  * arrays vacíos (estado vacío legítimo): la plantilla nunca pinta un tablero
  * en cero cuando en realidad no pudo cargar.
  *
- * Las acciones del ciclo de vida (aprobar/ejecutar/cerrar) usan los proxies
- * locales /admin/pinar/api/planes/[id]/* (D-05); el access_token no se
- * expone en `data`.
+ * Las acciones del ciclo de vida (aprobar/ejecutar/cerrar) van por el proxy BFF
+ * único (`/api/v1/pinar/planes/{id}/*`, ADR-056); el access_token no se expone
+ * en `data`.
  */
 
 import { error } from "@sveltejs/kit";

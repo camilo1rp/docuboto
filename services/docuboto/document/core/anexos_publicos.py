@@ -17,7 +17,7 @@ decisión de exposición, no una preferencia.
 **Se comprueba el CONTENIDO, no el tipo declarado.** El `Content-Type` de una
 subida lo escribe el cliente: un desconocido puede declarar `application/pdf` y
 enviar cualquier cosa. Se leen los primeros bytes y se exige que coincidan con
-una firma conocida. No es antivirus —y **no hay antivirus**, queda declarado—:
+la firma de un formato admitido, según `filetype` (ADR-052). No es antivirus —y **no hay antivirus**, queda declarado—:
 es evitar que la lista de formatos sea una cortesía que cualquiera esquiva
 cambiando una cabecera.
 
@@ -28,6 +28,10 @@ macros y su superficie no la justifica el caso de uso.
 """
 
 from __future__ import annotations
+
+import filetype
+from filetype.types.archive import Pdf
+from filetype.types.image import Jpeg, Png, Tiff
 
 #: Número máximo de anexos por radicación. Una tutela con sus soportes cabe de
 #: sobra; una subida masiva no.
@@ -41,18 +45,13 @@ MAX_BYTES_POR_ANEXO = 10 * 1024 * 1024
 #: radicación anónima.
 MAX_BYTES_TOTAL = 25 * 1024 * 1024
 
-#: Firmas de contenido admitidas → MIME canónico. El MIME que se guarda sale de
-#: AQUÍ, no de lo que declare el cliente.
-_FIRMAS: tuple[tuple[bytes, str], ...] = (
-    (b"%PDF-", "application/pdf"),
-    (b"\xff\xd8\xff", "image/jpeg"),
-    (b"\x89PNG\r\n\x1a\n", "image/png"),
-    (b"II*\x00", "image/tiff"),
-    (b"MM\x00*", "image/tiff"),
-)
-
-#: Cuántos bytes hacen falta para decidir. La firma más larga son 8.
-CABECERA = 8
+#: Los formatos admitidos, como reconocedores de `filetype`. El MIME que se
+#: guarda es el del reconocedor que coincide, no el que declare el cliente.
+#:
+#: Solo se le pasan estos cuatro, y no la lista completa de `filetype.guess()`,
+#: a propósito: en esa lista `Apng` va antes que `Png`, y un PNG animado saldría
+#: como `image/apng` y se rechazaría.
+_ADMITIDOS = (Pdf(), Jpeg(), Png(), Tiff())
 
 
 class AnexoRechazado(ValueError):
@@ -66,10 +65,9 @@ def tipo_por_contenido(datos: bytes) -> str:
     ESTE valor y no el declarado, así que un fichero no puede quedar registrado
     con un tipo que no es el suyo.
     """
-    cabecera = datos[:CABECERA]
-    for firma, mime in _FIRMAS:
-        if cabecera.startswith(firma):
-            return mime
+    tipo = filetype.match(datos, matchers=_ADMITIDOS)
+    if tipo is not None:
+        return str(tipo.mime)
     raise AnexoRechazado(
         "Solo se admiten archivos PDF, JPG, PNG o TIFF. El archivo enviado no "
         "corresponde a ninguno de esos formatos (se comprueba su contenido, no "

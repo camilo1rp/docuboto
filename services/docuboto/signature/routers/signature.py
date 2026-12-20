@@ -172,7 +172,7 @@ async def get_firma(
     Sin datos sensibles: nunca expone una clave privada (solo hay un campo de
     certificado PÚBLICO — ``certificado_pem`` no se incluye en la respuesta,
     solo su huella; el consumidor que necesite el certificado completo lo
-    obtiene del propio XML firmado descargado de ``minio_key_firmado``).
+    obtiene del propio XML firmado descargado de ``firmado_file_id``).
     """
     # Mismo no-read-up que `/verify` (AREA-04-10): esta ruta devuelve MÁS datos
     # de la firma (firmante, nivel, huella) y no puede ser el atajo.
@@ -190,7 +190,7 @@ async def get_firma(
     except asyncpg.UndefinedTableError:
         vigente = None
     return FirmaResponse(
-        minio_key_vigente=vigente["minio_key"] if vigente else d.get("minio_key_firmado"),
+        xml_file_id_vigente=vigente["xml_file_id"] if vigente else d.get("firmado_file_id"),
         archive_timestamp_ordinal=vigente["ordinal"] if vigente else 0,
         firma_id=d["id"],
         objeto_tipo=d["objeto_tipo"],
@@ -202,7 +202,7 @@ async def get_firma(
         provider=d["provider"],
         sello_tiempo=d["sello_tiempo"],
         created_at=d["created_at"],
-        minio_key_firmado=d.get("minio_key_firmado"),
+        firmado_file_id=d.get("firmado_file_id"),
         xades_level=d.get("xades_level"),
         nivel_conformidad=d.get("nivel_conformidad"),
         tipo_firma=d.get("tipo_firma"),

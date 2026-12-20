@@ -44,6 +44,9 @@
   import FormField from "$lib/components/ui/FormField.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import { mensajeError } from "$lib/utils/apiError.js";
+  import { anotarCodigoExpediente } from "./transferenciaEtiquetas.js";
+  import { obtenerExpediente } from "./expedienteReferencia.js";
+  import { resolveExpedienteId } from "$lib/utils/expedientePorCodigo.js";
 
   /** @type {import('./$types').PageData} */
   export let data;
@@ -98,10 +101,12 @@
       const params = new URLSearchParams();
       if (filtroEstado) params.set("estado", filtroEstado);
       if (filtroTipo) params.set("tipo", filtroTipo);
-      const res = await fetch(`/transferencias/api${params.toString() ? `?${params}` : ""}`);
-      const responseData = await res.json();
-      if (!res.ok) throw responseData;
-      transferencias = Array.isArray(responseData) ? responseData : (responseData.items ?? []);
+      const res = await fetch(`/api/v1/transferencias${params.toString() ? `?${params}` : ""}`);
+      const lista = await res.json().catch(() => null);
+      if (!res.ok) throw lista;
+      // La app devuelve la lista pelada; la etiqueta del expediente se pone aquí,
+      // igual que en el `load`, para que filtrar no la pierda.
+      transferencias = await anotarCodigoExpediente(lista ?? [], obtenerExpediente);
     } catch (err) {
       cargaError = { detail: mensajeError(err, "No se pudieron cargar las transferencias.") };
       transferencias = [];
@@ -168,20 +173,36 @@
     }
     nuevaLoading = true;
     try {
-      const res = await fetch("/transferencias/api", {
+      // Un expediente que no se resuelve es un error DEL CAMPO, no del acto: se
+      // señala donde se escribió, con la causa probable a la vista.
+      const expedienteId = await resolveExpedienteId(fetch, nuevaForm.expediente_id);
+      if (!expedienteId) {
+        expedienteError =
+          "No se encontró ese expediente. Compruebe el código, o si tiene acceso a él.";
+        notifyError(expedienteError);
+        return;
+      }
+      const res = await fetch("/api/v1/transferencias", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tipo: nuevaForm.tipo,
-          expediente_id: nuevaForm.expediente_id.trim(),
+          expediente_id: expedienteId,
           ubicacion_origen_id: nuevaForm.ubicacion_origen_id.trim() || undefined,
           ubicacion_destino_id: nuevaForm.ubicacion_destino_id.trim() || undefined,
           objeto: nuevaForm.objeto.trim(),
           observacion: nuevaForm.observacion.trim() || undefined,
         }),
       });
-      const result = await res.json();
-      if (!res.ok) throw result;
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        // La app contesta 404 al expediente que existe pero quien crea no puede leer.
+        if (res.status === 404) {
+          expedienteError =
+            "No se encontró ese expediente. Compruebe el código, o si tiene acceso a él.";
+        }
+        throw result;
+      }
       notifySuccess("Transferencia creada correctamente.");
       showNuevaModal = false;
       nuevaForm = {
@@ -194,12 +215,6 @@
       };
       await cargarTransferencias();
     } catch (err) {
-      // Un expediente que no se resuelve es un error DEL CAMPO, no del acto:
-      // se señala donde se escribió, con la causa probable a la vista.
-      if (err?.status === 404 || err?.detail?.status === 404) {
-        expedienteError =
-          "No se encontró ese expediente. Compruebe el código, o si tiene acceso a él.";
-      }
       notifyError(mensajeError(err, "No se pudo crear la transferencia."));
     } finally {
       nuevaLoading = false;
@@ -241,8 +256,8 @@
       "Confirmar envío",
       "¿Enviar esta transferencia? El estado cambiará a 'Enviada'.",
       async () => {
-        const res = await fetch(`/transferencias/api/${id}/enviar`, { method: "POST" });
-        const result = await res.json().catch(() => ({ ok: true }));
+        const res = await fetch(`/api/v1/transferencias/${id}/enviar`, { method: "POST" });
+        const result = await res.json().catch(() => ({}));
         if (!res.ok) {
           notifyError(mensajeError(result, "No se pudo enviar la transferencia."));
           return;
@@ -267,8 +282,8 @@
         "documentos, se cotejará su integridad y se congelará el acta de " +
         "entrega (FUID). Es un cambio de custodia y no tiene vuelta atrás.",
       async () => {
-        const res = await fetch(`/transferencias/api/${id}/recibir`, { method: "POST" });
-        const result = await res.json().catch(() => ({ ok: true }));
+        const res = await fetch(`/api/v1/transferencias/${id}/recibir`, { method: "POST" });
+        const result = await res.json().catch(() => ({}));
         if (!res.ok) {
           notifyError(mensajeError(result, "No se pudo recibir la transferencia."));
           return;
@@ -306,12 +321,12 @@
     }
     rechazarLoading = true;
     try {
-      const res = await fetch(`/transferencias/api/${rechazarId}/rechazar`, {
+      const res = await fetch(`/api/v1/transferencias/${rechazarId}/rechazar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ motivo: rechazarObservacion.trim() }),
       });
-      const result = await res.json().catch(() => ({ ok: true }));
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) throw result;
       notifySuccess("Transferencia rechazada.");
       showRechazarModal = false;
@@ -336,10 +351,10 @@
     showFuidModal = true;
     fuidLoading = true;
     try {
-      const res = await fetch(`/transferencias/api/${id}/fuid`);
-      const data = await res.json();
-      if (!res.ok) throw data;
-      fuidData = Array.isArray(data) ? data : (data.items ?? data.rows ?? [data]);
+      const res = await fetch(`/api/v1/transferencias/${id}/fuid`);
+      const fuid = await res.json().catch(() => ({}));
+      if (!res.ok) throw fuid;
+      fuidData = fuid.rows ?? [];
     } catch (err) {
       notifyError(mensajeError(err, "No se pudo obtener el FUID."));
       showFuidModal = false;

@@ -118,6 +118,19 @@ class TransferenciaActaFirmaInfo(BaseModel):
     advertencias: list[str] = Field(default_factory=list)
 
 
+# Mínimo del fundamento de un acto de excepción de firma, contado SIN los blancos de los
+# extremos: `min_length` mide la cadena tal como llega, y «x» seguida de diecinueve espacios
+# lo pasaría con una constancia vacía de contenido.
+_FUNDAMENTO_MIN = 20
+
+
+def _fundamento_minimo(v: str) -> str:
+    v = v.strip()
+    if len(v) < _FUNDAMENTO_MIN:
+        raise ValueError(f"el fundamento debe tener al menos {_FUNDAMENTO_MIN} caracteres")
+    return v
+
+
 class FirmaInobtenibleRequest(BaseModel):
     """Body de `POST /transferencias/{id}/acta/firma-inobtenible` (AREA-07-10): acto
     administrativo que declara que UNA parte del acta no puede firmar. La parte (su
@@ -146,17 +159,14 @@ class FirmaInobtenibleRequest(BaseModel):
     @field_validator("fundamento")
     @classmethod
     def _no_solo_blancos(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("no puede estar vacío")
-        return v
+        return _fundamento_minimo(v)
 
 
 class RevocarFirmaInobtenibleRequest(BaseModel):
     """Body de `POST /transferencias/{id}/acta/firma-inobtenible/revocar` (AREA-07-10): deja sin
     efecto la excepción VIGENTE de UN rol (error de declaración, la parte sí puede firmar). Es
-    una fila nueva append-only, firmada y protegida WORM; la constancia original no se toca y se
-    puede volver a declarar (cadena, FIRMA-2) una vez la revocación esté protegida.
+    una fila nueva append-only, firmada y sellada (ADR-050); la constancia original no se toca y se
+    puede volver a declarar (cadena, FIRMA-2) una vez la revocación tenga su sello pedido.
 
     `totp_code`: segundo factor de la firma PERSONAL de quien revoca; obligatorio si tiene un
     certificado de firma activo."""
@@ -171,10 +181,7 @@ class RevocarFirmaInobtenibleRequest(BaseModel):
     @field_validator("fundamento")
     @classmethod
     def _no_solo_blancos(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("no puede estar vacío")
-        return v
+        return _fundamento_minimo(v)
 
 
 class TransferenciaActaFirmaExcepcion(BaseModel):
@@ -229,7 +236,7 @@ class TransferenciaActaFirmaExcepcion(BaseModel):
     parte_cargo: str | None = None
     parte_fuente: str | None = None
     # --- la constancia como PRUEBA (migración 061) ---
-    # `firmada=False` = constancia legada (anterior a la 061): sin sello ni WORM; se declara,
+    # `firmada=False` = constancia legada (anterior a la 061): sin sello ni firma; se declara,
     # no se esconde.
     firmada: bool = False
     constancia_sha256: str | None = None
@@ -237,19 +244,17 @@ class TransferenciaActaFirmaExcepcion(BaseModel):
     firma_personal: bool = False
     xades_level_personal: str | None = None
     firma_personal_requerida: bool = False
-    # Object-Lock confirmado del sello / de la firma personal (`None` = no hay ese artefacto).
-    worm_protegido: bool | None = None
-    worm_personal_protegido: bool | None = None
-    # Hasta cuándo está retenido el sello (espejo local; todos los eslabones de la cadena del rol
-    # comparten ancla de retención, A3). `None` = no protegido.
-    worm_retain_until: datetime | None = None
-    # Sobre de revelación del fundamento (064): objeto propio, sellado y bajo Object-Lock. `False`
+    # Petición del sello del acto (ADR-050: XML sellado, firma personal y sobre en un solo
+    # sello): cuándo se registró en storage y si sus reintentos se agotaron. `None` = sin
+    # petición (constancia legada sin firmar).
+    seal_requested_at: datetime | None = None
+    seal_request_agotado: bool | None = None
+    # Sobre de revelación del fundamento (064): objeto propio, va en el sello del acto. `False`
     # = constancia anterior a la 064 (sin sobre). El sobre NO se sirve aquí: solo
     # `GET .../{excepcion_id}/sobre` (administración nivel 3, con asiento de lectura).
     sobre: bool = False
     sobre_sha256: str | None = None
     sobre_xades_level: str | None = None
-    worm_sobre_protegido: bool | None = None
     # Verificación cripto (solo `GET /acta/verificacion`; `None` en el resto).
     sello_valida: bool | None = None
     firma_personal_valida: bool | None = None
@@ -278,13 +283,11 @@ class TransferenciaActaFirmaExcepcion(BaseModel):
     revocacion_sha256: str | None = None
     revocacion_xades_level: str | None = None
     revocacion_firma_personal: bool = False
-    revocacion_worm_protegido: bool | None = None
-    revocacion_worm_personal_protegido: bool | None = None
-    revocacion_worm_retain_until: datetime | None = None
+    revocacion_seal_requested_at: datetime | None = None
+    revocacion_seal_request_agotado: bool | None = None
     revocacion_sobre: bool = False
     revocacion_sobre_sha256: str | None = None
     revocacion_sobre_xades_level: str | None = None
-    revocacion_worm_sobre_protegido: bool | None = None
     revocacion_sello_valida: bool | None = None
     revocacion_firma_personal_valida: bool | None = None
     # --- soporte documental (C14, ADR-043). DERIVADO, la constancia firmada no se toca ---
@@ -315,7 +318,7 @@ class FundamentoVerificacion(BaseModel):
     revocacion_columna: bool | None = None
     revocacion_xml: bool | None = None
     revocacion_asiento: bool | None = None
-    # Cuarta copia (064): el sobre sellado y bajo Object-Lock. `None` = la constancia / revocación
+    # Cuarta copia (064): el sobre, en el sello de su acto. `None` = la constancia / revocación
     # no tiene sobre (anterior a la 064) o no se pudo descargar: no cuenta como coincidencia
     # cuando existe y no se pudo leer.
     sobre: bool | None = None
@@ -335,7 +338,7 @@ class FundamentoLectura(BaseModel):
 
 class SobreFundamentoResponse(BaseModel):
     """`GET .../firma-inobtenible/{excepcion_id}/sobre?acto=constancia|revocacion` — el sobre de
-    revelación del fundamento tal como está bajo Object-Lock: el XML sellado con el texto en claro
+    revelación del fundamento tal como se selló: el XML sellado con el texto en claro
     y su sal. SOLO administración nivel 3, y cada lectura deja el asiento
     `transferencia.acta_fundamento_leido` (via=`sobre`) ANTES de servirlo. Nunca por OAI-PMH, EAD,
     CMIS ni verificación pública."""
@@ -344,20 +347,9 @@ class SobreFundamentoResponse(BaseModel):
     acto: Literal["constancia", "revocacion"]
     sobre_sha256: str | None = None
     xades_level: str | None = None
-    worm_protegido: bool | None = None
+    # El sello del acto ya está pedido (ADR-050).
+    seal_requested: bool | None = None
     xml_firmado: str
-
-
-class WormReintentoResponse(BaseModel):
-    """`POST .../firma-inobtenible/{excepcion_id}[/revocacion]/worm/reintentar` (A4): salida de
-    `agotado`. `artefactos` dice el estado REAL de cada artefacto al terminar
-    (`protegido` | `pendiente` | `agotado` | `omitido`); `repuestos` cuántos estaban agotados y
-    se repusieron a pendiente."""
-
-    excepcion_id: uuid.UUID
-    acto: Literal["excepcion", "revocacion"]
-    repuestos: int
-    artefactos: dict[str, str]
 
 
 class TransferenciaActaResponse(BaseModel):
@@ -434,7 +426,7 @@ class TransferenciaActaFirmaPersonalResponse(BaseModel):
     rol: Literal["recibe", "entrega", "elabora"]
     firmante_id: uuid.UUID
     firma_id: uuid.UUID
-    minio_key_firmado: str | None = None
+    firmado_file_id: uuid.UUID | None = None
     xades_level: str | None = None
     # RF-FIR-15: SIEMPRE False en este incremento (art. 7 Ley 527/1999, no
     # acreditada ONAC) -- nunca insinúa firma digital cualificada (art. 28).

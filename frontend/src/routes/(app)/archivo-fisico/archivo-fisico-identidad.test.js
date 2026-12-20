@@ -17,17 +17,16 @@
  * ni deja copiarlos, así que crear la jerarquía de un depósito, prestar una
  * caja o consultar el inventario exigía abrir la base de datos.
  *
- * Aquí se prueba la mitad que vive en el servidor: que un expediente se puede
- * referir por su CÓDIGO, y que la resolución exige coincidencia exacta.
+ * Aquí se prueba que un expediente se puede referir por su CÓDIGO, y que la
+ * resolución exige coincidencia exacta: en el servidor (`expedienteRef.js`, que
+ * usan los loaders) y en la página (`$lib/utils/expedientePorCodigo.js`, por el proxy BFF).
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { resolverExpediente } from "$lib/server/expedienteRef.js";
-import { GET as LOCALIZAR } from "./api/expedientes/[id]/unidades/+server.js";
-import { POST as VINCULAR } from "./api/unidades/[id]/expedientes/+server.js";
+import { resolveExpedienteId } from "$lib/utils/expedientePorCodigo.js";
 
 const UUID = "7ce8f33d-0dd9-4ecc-9785-423f731032a8";
-const LOCALS = { accessToken: "t", user: { tenant_slug: "demo", id: "u1" } };
 
 describe("resolverExpediente", () => {
   beforeEach(() => {
@@ -78,56 +77,65 @@ describe("resolverExpediente", () => {
   });
 });
 
-describe("localizar y vincular admiten el número de expediente", () => {
-  beforeEach(() => {
-    global.fetch = vi.fn();
-  });
+describe("la página resuelve el número de expediente antes de llamar a la app", () => {
+  // Con el proxy BFF único (ADR-056) la resolución la hace la página: la app
+  // solo acepta el UUID en `/unidades/{id}/expedientes` y `/expedientes/{id}/unidades`.
 
-  it("localizar resuelve el código antes de preguntar dónde está", async () => {
-    global.fetch
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ hits: [{ id: UUID, code: "EXP-2026-0020" }] }),
-      })
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => [] });
-
-    const res = await LOCALIZAR({ locals: LOCALS, params: { id: "EXP-2026-0020" } });
-
-    expect(res.status).toBe(200);
-    expect(global.fetch.mock.calls[1][0]).toContain(`/expedientes/${UUID}/unidades`);
-  });
-
-  it("vincular envía al gateway el UUID, no el código", async () => {
-    global.fetch
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ hits: [{ id: UUID, code: "EXP-2026-0020" }] }),
-      })
-      .mockResolvedValueOnce({ ok: true, status: 204, json: async () => ({}) });
-
-    const res = await VINCULAR({
-      locals: LOCALS,
-      params: { id: "unidad-1" },
-      request: { json: async () => ({ expediente_id: "EXP-2026-0020", folio_inicio: 1 }) },
+  it("busca por el código y devuelve el UUID de la coincidencia exacta", async () => {
+    const f = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        hits: [
+          { id: "otro", code: "EXP-2026-00201" },
+          { id: UUID, code: "EXP-2026-0020" },
+        ],
+      }),
     });
 
-    expect(res.status).toBe(200);
-    const enviado = JSON.parse(global.fetch.mock.calls[1][1].body);
-    expect(enviado.expediente_id).toBe(UUID);
+    expect(await resolveExpedienteId(f, " EXP-2026-0020 ")).toBe(UUID);
+    expect(f.mock.calls[0][0]).toBe("/api/v1/expedientes/search?q=EXP-2026-0020&size=20");
   });
 
-  it("un expediente que no existe no vincula nada", async () => {
-    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ hits: [] }) });
+  it("con un UUID no gasta una búsqueda", async () => {
+    const f = vi.fn();
+    expect(await resolveExpedienteId(f, UUID)).toBe(UUID);
+    expect(f).not.toHaveBeenCalled();
+  });
 
-    const res = await VINCULAR({
-      locals: LOCALS,
-      params: { id: "unidad-1" },
-      request: { json: async () => ({ expediente_id: "EXP-INVENTADO" }) },
-    });
+  it("sin coincidencia exacta, o con dos, no elige ninguno", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ hits: [{ id: "x", code: "EXP-1" }] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          hits: [
+            { id: "a", code: "EXP-2026-0020" },
+            { id: "b", code: "EXP-2026-0020" },
+          ],
+        }),
+      });
 
-    expect(res.status).toBe(404);
-    expect((await res.json()).error).toBe("expediente_no_encontrado");
-    // Y sobre todo: no llegó a llamar al gateway.
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(await resolveExpedienteId(f, "EXP-2026-0020")).toBeNull();
+    expect(await resolveExpedienteId(f, "EXP-2026-0020")).toBeNull();
+  });
+
+  it("si la búsqueda falla o la red cae, no inventa un expediente", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) })
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    expect(await resolveExpedienteId(f, "EXP-2026-0020")).toBeNull();
+    expect(await resolveExpedienteId(f, "EXP-2026-0020")).toBeNull();
+  });
+
+  it("vacío no busca nada", async () => {
+    const f = vi.fn();
+    expect(await resolveExpedienteId(f, "   ")).toBeNull();
+    expect(f).not.toHaveBeenCalled();
   });
 });

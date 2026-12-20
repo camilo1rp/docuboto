@@ -78,7 +78,7 @@ describe("/envios — modal de acuse de recibo", () => {
 
   function simular({ estado, storage = respuesta(201, { id: "file-1", sha256: "abc" }) }) {
     const f = vi.fn(async (url) => {
-      if (String(url).startsWith("/radicar/api/storage")) return storage;
+      if (String(url).startsWith("/api/v1/storage/upload")) return storage;
       if (String(url).endsWith("/estado")) return estado;
       return respuesta(200, ENVIO); // detalle del drawer
     });
@@ -158,7 +158,7 @@ describe("/envios — modal de acuse de recibo", () => {
     expect(cuerpo.estado).toBe("devuelto");
     expect(cuerpo).not.toHaveProperty("acuse_file_id");
     expect(cuerpo).not.toHaveProperty("acuse_sha256");
-    expect(f.mock.calls.some(([u]) => String(u).startsWith("/radicar/api/storage"))).toBe(false);
+    expect(f.mock.calls.some(([u]) => String(u).startsWith("/api/v1/storage/upload"))).toBe(false);
   });
 
   it("el error de «sin archivo» es del campo del archivo (aria-invalid y aria-describedby)", async () => {

@@ -29,13 +29,3 @@ export const MOTIVOS_REVOCACION = [
   { value: "privilege_withdrawn", label: "Retiro de la facultad de firmar" },
   { value: "unspecified", label: "Otro motivo" },
 ];
-
-const _VALIDOS = new Set(MOTIVOS_REVOCACION.map((m) => m.value));
-
-/**
- * @param {unknown} v
- * @returns {string | null} el código si pertenece al vocabulario; si no, null
- */
-export function motivoRevocacionValido(v) {
-  return typeof v === "string" && _VALIDOS.has(v) ? v : null;
-}

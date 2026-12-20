@@ -27,14 +27,14 @@
  *    verificar nada.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen } from "@testing-library/svelte";
-import { writable } from "svelte/store";
+import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/admin/trd") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/admin/trd") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: TrdPage } = await import("./+page.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");
@@ -211,6 +211,27 @@ describe("/admin/trd — decidir sobre un vencimiento (RF-TRD-06)", () => {
     });
     expect(document.getElementById("panel-vencidos").textContent).toMatch(/Se revisa el/);
   });
+
+  it("la decisión va a la ruta de la app por el proxy único, con el motivo recortado", async () => {
+    sesionCon({ USUA_PERM_TRD: 3 });
+    const fila = conDecision();
+    render(TrdPage, { props: { data: datos({ vencidos: [fila] }) } });
+    await fireEvent.click(screen.getByRole("tab", { name: /Disposición vencida/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    await fireEvent.input(screen.getByLabelText(/Referencia del acto/), {
+      target: { value: "  Acta 7 del Comité  " },
+    });
+    globalThis.fetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    await fireEvent.click(screen.getByRole("button", { name: "Dejar constancia" }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe(`/api/v1/trd/disposicion-vencida/${fila.id}/decidir`);
+    expect(JSON.parse(init.body)).toEqual({
+      fase: "central",
+      decision: "confirmada",
+      motivo: "Acta 7 del Comité",
+    });
+  });
 });
 
 describe("/admin/trd — proponer un lote de eliminación (RF-TRD-07, fase 1)", () => {
@@ -275,5 +296,39 @@ describe("/admin/trd — proponer un lote de eliminación (RF-TRD-07, fase 1)", 
     const panel = document.getElementById("panel-vencidos");
     expect(panel.querySelectorAll('input[type="checkbox"]').length).toBe(0);
     expect(panel.textContent).not.toMatch(/Proponer lote de eliminación/);
+  });
+
+  it("propone por el proxy único con el código recortado y muestra el 409 con sus rechazos", async () => {
+    const fila = confirmado({ id: crypto.randomUUID(), code: "EXP-E" });
+    render(TrdPage, { props: { data: datos({ vencidos: [fila] }) } });
+    await fireEvent.click(screen.getByRole("tab", { name: /Disposición vencida/ }));
+    const panel = document.getElementById("panel-vencidos");
+    await fireEvent.click(panel.querySelector('input[type="checkbox"]'));
+    await fireEvent.click(screen.getByRole("button", { name: "Proponer lote de eliminación" }));
+    await fireEvent.input(screen.getByLabelText(/Código del lote/), {
+      target: { value: "  LOTE-2026-001 " },
+    });
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            detail: {
+              error: "lote_sin_expedientes_admisibles",
+              detail: "Ninguno de los expedientes indicados puede entrar en un lote.",
+              status: 409,
+              rechazados: [
+                { expediente_id: fila.id, expediente_code: "EXP-E", detalle: "Tiene un préstamo" },
+              ],
+            },
+          }),
+          { status: 409 },
+        ),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Proponer lote" }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe("/api/v1/eliminacion/lotes");
+    expect(JSON.parse(init.body)).toEqual({ codigo: "LOTE-2026-001", expediente_ids: [fila.id] });
+    expect(await screen.findByText(/Tiene un préstamo/)).toBeInTheDocument();
   });
 });

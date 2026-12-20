@@ -159,18 +159,21 @@ describe("PublicacionRadicadoDrawer", () => {
       );
     });
 
-    const { component } = render(PublicacionRadicadoDrawer, {
+    render(PublicacionRadicadoDrawer, {
+      events: { changed: (e) => cambios.push(e.detail) },
       props: { open: true, radicado: RADICADO },
     });
     const cambios = [];
-    component.$on("changed", (e) => cambios.push(e.detail));
 
     const campo = await screen.findByLabelText(/Fundamento de la publicación/i);
     await fireEvent.input(campo, { target: { value: "Numeral 4.2 del esquema" } });
     await fireEvent.click(screen.getByRole("button", { name: /Publicar/ }));
 
     await waitFor(() => expect(cambios.length).toBe(1));
+    // El estado sale del detalle del radicado; el acto, de su ruta propia.
+    expect(llamadas[0].url).toBe(`/api/v1/documents/${RADICADO.id}`);
     const post = llamadas.find((c) => c.opts?.method === "POST");
+    expect(post.url).toBe(`/api/v1/documents/${RADICADO.id}/publicacion`);
     expect(JSON.parse(post.opts.body)).toEqual({
       publicar: true,
       fundamento: "Numeral 4.2 del esquema",
@@ -184,7 +187,7 @@ describe("409 tipo_documental_no_publicable (C-4)", () => {
     globalThis.fetch = vi.fn(async (url, opts) => {
       if (opts?.method === "POST") {
         return new Response(
-          JSON.stringify({ error: "tipo_documental_no_publicable", status: 409 }),
+          JSON.stringify({ detail: { error: "tipo_documental_no_publicable", status: 409 } }),
           { status: 409 },
         );
       }
@@ -199,11 +202,11 @@ describe("409 tipo_documental_no_publicable (C-4)", () => {
         { status: 200 },
       );
     });
-    const { component } = render(PublicacionRadicadoDrawer, {
+    render(PublicacionRadicadoDrawer, {
+      events: { changed: (e) => cambios.push(e.detail) },
       props: { open: true, radicado: RADICADO },
     });
     const cambios = [];
-    component.$on("changed", (e) => cambios.push(e.detail));
     const campo = await screen.findByLabelText(/Fundamento de la publicación/i);
     await fireEvent.input(campo, { target: { value: "Numeral 4.2" } });
     await fireEvent.click(screen.getByRole("button", { name: /Publicar/ }));

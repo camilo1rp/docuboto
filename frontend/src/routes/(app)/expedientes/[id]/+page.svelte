@@ -37,7 +37,6 @@
   import { tick, onMount } from "svelte";
 
   import Card from "$lib/components/ui/Card.svelte";
-  import AipVersiones from "$lib/components/features/preservacion/AipVersiones.svelte";
   import SchemaValue from "$lib/components/ui/SchemaValue.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -52,12 +51,13 @@
   import DisposicionExpedienteDrawer from "$lib/components/features/disposicion/DisposicionExpedienteDrawer.svelte";
   import PublicacionExpedienteDrawer from "$lib/components/features/publicacion/PublicacionExpedienteDrawer.svelte";
   import RetencionesLegalesPanel from "$lib/components/features/expedientes/RetencionesLegalesPanel.svelte";
+  import SellosExpediente from "$lib/components/features/preservacion/SellosExpediente.svelte";
   import AdvertenciasVerificacion from "$lib/components/features/firmas/AdvertenciasVerificacion.svelte";
 
   import { permissions, permissionLevels } from "$lib/stores/auth.js";
   import { notifySuccess, notifyError } from "$lib/stores/notifications.js";
-  // Las acciones (cerrar/transferir, descargar XML/anexos) usan los endpoints locales
-  // /expedientes/[id]/api/* que leen la cookie httpOnly en el servidor (D-05).
+  // Las acciones (cerrar/transferir, descargar XML/anexos…) llaman a /api/v1/* por el
+  // proxy BFF único, que pone el token de la cookie httpOnly (D-05, ADR-056).
   // El token nunca alcanza el JS del cliente.
 
   /** @type {import('./$types').PageData} */
@@ -96,9 +96,8 @@
     metaError = "";
     metaSchema = null;
     try {
-      const res = await fetch(
-        `/expedientes/api/metadata-templates?${new URLSearchParams({ trd_serie_id: serieId })}`,
-      );
+      const q = new URLSearchParams({ trd_serie_id: serieId });
+      const res = await fetch(`/api/v1/expediente-metadata/templates?${q}`);
       const lista = await res.json().catch(() => null);
       if (!res.ok || !Array.isArray(lista)) throw new Error("plantilla");
       metaSchema = lista.find((t) => t?.activo)?.json_schema ?? null;
@@ -151,6 +150,8 @@
   // Vincular (POST /radicados, min_crud=1) exige solo el expediente en
   // estado 'open' — cerrado/transferido responde 409 expediente_not_open.
   $: canLink = can("USUA_PERM_EXPEDIENTE") && expediente?.status === "open";
+  $: canFoliate = can("USUA_PERM_EXPEDIENTE", 2) && expediente?.status === "open";
+  $: canRefoliate = can("USUA_PERM_EXPEDIENTE", 3) && expediente?.status === "open";
   // Acto de publicación de oficio (Ley 1712/2014 art. 12). Mismo permiso y nivel
   // que en el gemelo del radicado: publicar y clasificar son las dos caras de la
   // competencia sobre el régimen de acceso, y el backend exige
@@ -282,7 +283,7 @@
   async function handleClose() {
     actionLoading = true;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/close`, { method: "POST" });
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/close`, { method: "POST" });
       const result = await res.json();
       if (!res.ok) throw result;
       notifySuccess(`Expediente ${expediente.code} cerrado correctamente.`);
@@ -301,7 +302,7 @@
   async function handleTransfer() {
     actionLoading = true;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/transfer`, { method: "POST" });
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/transfer`, { method: "POST" });
       const result = await res.json();
       if (!res.ok) throw result;
       notifySuccess(`Expediente ${expediente.code} transferido correctamente.`);
@@ -370,16 +371,13 @@
     }
     excluirLoading = true;
     try {
+      // La causal viaja en la query: es un DELETE y el backend la exige (204 sin cuerpo).
+      const q = new URLSearchParams({ causal: excluirCausal.trim() });
       const res = await fetch(
-        `/expedientes/${expediente.id}/api/radicados/${excluirTarget.radicado_id}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ causal: excluirCausal.trim() }),
-        },
+        `/api/v1/expedientes/${expediente.id}/radicados/${excluirTarget.radicado_id}?${q}`,
+        { method: "DELETE" },
       );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw data;
+      if (!res.ok) throw await res.json().catch(() => ({}));
       notifySuccess(`Radicado ${excluirTarget.tracking_number} excluido del expediente.`);
       closeExcluirModal();
       resetIndiceInspectionState();
@@ -428,7 +426,7 @@
   async function handleExport() {
     exporting = true;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/export`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/export.zip`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw err;
@@ -454,10 +452,10 @@
     if (indiceVersionsState.status === "loading") return;
     indiceVersionsState = { status: "loading", items: [], total: 0, errorMsg: null };
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/indice/versions`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/indice/versions`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw data;
-      const items = data.items ?? [];
+      const items = Array.isArray(data) ? data : [];
       indiceVersionsState = {
         status: "loaded",
         items,
@@ -465,7 +463,7 @@
         // (`X-Total-Count`), no `items.length` (esta vista pide una sola
         // página de 20) — si no, un expediente con 30 versiones muestra "20"
         // y las 10 restantes son inalcanzables sin decirlo.
-        total: Number(data.total ?? items.length),
+        total: Number(res.headers.get("X-Total-Count") ?? items.length),
         errorMsg: null,
       };
     } catch (err) {
@@ -482,7 +480,7 @@
     if (indiceVerifyState.status === "loading") return;
     indiceVerifyState = { status: "loading", data: null, errorMsg: null };
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/indice/verify`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/indice/verify`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw data;
       indiceVerifyState = { status: "loaded", data, errorMsg: null };
@@ -498,7 +496,7 @@
   async function handleFirmarIndice() {
     firmarLoading = true;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/indice/firmar`, {
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/indice/firmar`, {
         method: "POST",
       });
       const data = await res.json().catch(() => ({}));
@@ -531,14 +529,21 @@
   // Foliado — carga perezosa al activar la pestaña
   // ---------------------------------------------------------------------------
   let foliadoState = { status: "idle", data: null, errorMsg: null };
+  let foliadoLoading = false;
 
   async function loadFoliado() {
     if (foliadoState.status !== "idle") return;
     foliadoState = { status: "loading", data: null, errorMsg: null };
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/foliado`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/foliado`);
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw data;
+      if (!res.ok) {
+        if (codigoError(data) === "expediente_sin_foliar") {
+          foliadoState = { status: "unfoliated", data: null, errorMsg: null };
+          return;
+        }
+        throw data;
+      }
       foliadoState = { status: "loaded", data, errorMsg: null };
     } catch (err) {
       foliadoState = {
@@ -549,58 +554,62 @@
     }
   }
 
+  async function handleFoliate(refoliate = false) {
+    foliadoLoading = true;
+    try {
+      const url = refoliate
+        ? `/api/v1/expedientes/${expediente.id}/foliado/refoliate`
+        : `/api/v1/expedientes/${expediente.id}/foliado`;
+      const res = await fetch(url, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw data;
+      foliadoState = { status: "loaded", data, errorMsg: null };
+      notifySuccess(refoliate ? "Foliación corregida." : "Expediente foliado.");
+    } catch (err) {
+      notifyError(mensajeError(err, "No se pudo foliar el expediente."));
+    } finally {
+      foliadoLoading = false;
+    }
+  }
+
+  function folioLabel(item) {
+    if (item.folio_from == null || item.folio_to == null) return "—";
+    return item.folio_from === item.folio_to
+      ? String(item.folio_from)
+      : `${item.folio_from}–${item.folio_to}`;
+  }
+
   // ---------------------------------------------------------------------------
-  // Preservación (AIP + eventos PREMIS) — carga perezosa, en paralelo
+  // Preservación (eventos PREMIS) — carga perezosa
   // ---------------------------------------------------------------------------
-  // Crítico 1 (revisión UX): antes `errorMsg` solo se llenaba cuando las DOS
-  // peticiones (AIP y eventos) fallaban a la vez. Si una sola fallaba (p. ej.
-  // un 503 puntual del gateway), la otra rama entregaba `null`/`[]` y la
-  // vista mostraba una afirmación categórica de "vacío" ("Sin AIP
-  // empaquetado", "Sin eventos de preservación") — un fallo de red se leía
-  // como "este expediente no tiene preservación". En preservación/auditoría
-  // de accesos eso puede llevar a concluir erróneamente que falta un AIP que
-  // SÍ existe, o que nadie ha leído un expediente reservado. Cada faceta
-  // (AIP, eventos) ahora lleva su PROPIO {status, errorMsg}; la plantilla
-  // elige "no se pudo cargar" vs. "está vacío" según la promesa de ESA
-  // faceta, nunca derivado de un `catch` compartido.
+  // Crítico 1 (revisión UX): la faceta lleva su PROPIO {status, errorMsg}; la
+  // plantilla elige "no se pudo cargar" vs. "está vacío" según su promesa, nunca
+  // derivado de un `catch` compartido. Los sellos (ADR-050) llevan el suyo.
   let preservacionState = {
     status: "idle", // idle|loading|loaded — solo gatilla loadPreservacion() una vez
-    aip: { status: "idle", data: null, errorMsg: null },
+    desactivada: false,
     eventos: { status: "idle", items: [], errorMsg: null },
+    sellos: { status: "idle", items: [], errorMsg: null },
   };
 
   async function loadPreservacion() {
     if (preservacionState.status !== "idle") return;
     preservacionState = {
       status: "loading",
-      aip: { status: "loading", data: null, errorMsg: null },
+      desactivada: false,
       eventos: { status: "loading", items: [], errorMsg: null },
+      sellos: { status: "loading", items: [], errorMsg: null },
     };
-    // AREA-12-04: primero el estado de INSTANCIA. Con la preservación apagada
-    // el 404 neutro del AIP («sin AIP, o sin visibilidad») hacía pasar por
-    // normal que nada se empaqueta jamás. Solo `enabled === false` lo apaga: si
-    // la consulta falla o no responde con ese campo, se sigue como antes (el
-    // AIP decide) — un fallo del estado no inventa «desactivada».
-    const estado = await fetch("/expedientes/api/preservacion-estado")
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
-    const desactivada = estado?.enabled === false;
-
-    const [aipRes, eventosRes] = await Promise.allSettled([
-      desactivada
-        ? Promise.reject({ desactivada: true })
-        : fetch(`/expedientes/${expediente.id}/api/aip`).then(async (r) => {
-            const d = await r.json().catch(() => ({}));
-            // C1 (revisión UX): el proxy retransmite el status real del backend
-            // (`res.status`) — se conserva aquí para distinguir el 404 NEUTRO
-            // (sin AIP / sin visibilidad, ver archive_service.py get_aip) de un
-            // fallo real (5xx, red). Antes CUALQUIER !ok pasaba por `error`, así
-            // que el caso normal (todavía no hay AIP) se presentaba como fallo
-            // del sistema y la rama honesta "empty" quedaba inalcanzable.
-            if (!r.ok) throw { ...d, status: r.status };
-            return d;
-          }),
-      fetch(`/expedientes/${expediente.id}/api/preservacion-eventos`).then(async (r) => {
+    // AREA-12-04: el estado de INSTANCIA. Solo `enabled === false` lo apaga: si
+    // la consulta falla o no responde con ese campo, no se inventa «desactivada».
+    const [estadoRes, eventosRes, sellosRes] = await Promise.allSettled([
+      fetch("/api/v1/preservacion/estado").then((r) => (r.ok ? r.json() : null)),
+      fetch(`/api/v1/expedientes/${expediente.id}/preservacion/eventos`).then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw d;
+        return d;
+      }),
+      fetch(`/api/v1/expedientes/${expediente.id}/seals`).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw d;
         return d;
@@ -608,21 +617,7 @@
     ]);
     preservacionState = {
       status: "loaded",
-      aip:
-        aipRes.status === "fulfilled"
-          ? { status: "loaded", data: aipRes.value, errorMsg: null }
-          : aipRes.reason?.desactivada
-            ? { status: "desactivada", data: null, errorMsg: null }
-            : aipRes.reason?.status === 404
-              ? { status: "empty", data: null, errorMsg: null }
-              : {
-                  status: "error",
-                  data: null,
-                  errorMsg: mensajeError(
-                    aipRes.reason,
-                    "No se pudo cargar el paquete de preservación (AIP).",
-                  ),
-                },
+      desactivada: estadoRes.status === "fulfilled" && estadoRes.value?.enabled === false,
       eventos:
         eventosRes.status === "fulfilled"
           ? {
@@ -637,6 +632,18 @@
                 eventosRes.reason,
                 "No se pudieron cargar los eventos de preservación.",
               ),
+            },
+      sellos:
+        sellosRes.status === "fulfilled"
+          ? {
+              status: sellosRes.value?.length ? "loaded" : "empty",
+              items: Array.isArray(sellosRes.value) ? sellosRes.value : [],
+              errorMsg: null,
+            }
+          : {
+              status: "error",
+              items: [],
+              errorMsg: mensajeError(sellosRes.reason, "No se pudieron cargar los sellos."),
             },
     };
   }
@@ -659,12 +666,14 @@
       roles: { status: "loading", items: [], errorMsg: null },
     };
     const [historialRes, rolesRes] = await Promise.allSettled([
-      fetch(`/expedientes/${expediente.id}/api/historial-acceso`).then(async (r) => {
+      fetch(`/api/v1/expedientes/${expediente.id}/historial-acceso`).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw d;
-        return d;
+        // Una página de 20; el total real viene en `X-Total-Count`.
+        const items = Array.isArray(d) ? d : [];
+        return { items, total: Number(r.headers.get("X-Total-Count") ?? items.length) };
       }),
-      fetch(`/expedientes/${expediente.id}/api/roles-autorizados`).then(async (r) => {
+      fetch(`/api/v1/expedientes/${expediente.id}/roles-autorizados`).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw d;
         return d;
@@ -675,11 +684,11 @@
       historial:
         historialRes.status === "fulfilled"
           ? {
-              status: (historialRes.value.items ?? []).length ? "loaded" : "empty",
-              items: historialRes.value.items ?? [],
+              status: historialRes.value.items.length ? "loaded" : "empty",
+              items: historialRes.value.items,
               // A2: total real (`X-Total-Count`), no el tamaño de esta única
               // página pedida — ver comentario homólogo en loadIndiceVersions.
-              total: Number(historialRes.value.total ?? (historialRes.value.items ?? []).length),
+              total: historialRes.value.total,
               errorMsg: null,
             }
           : {
@@ -727,7 +736,7 @@
   async function migrarAPdfa(anexo) {
     migrandoFileId = anexo.file_id;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/migrar-formato`, {
+      const res = await fetch("/api/v1/preservacion/migrar-formato", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ file_id: anexo.file_id, perfil: "2b" }),
@@ -767,19 +776,17 @@
   // Descarga de anexo (mediada por document-service — E07, RF-SEG-08, D-02)
   // ---------------------------------------------------------------------------
   /**
-   * Descarga el anexo vía el endpoint local, que retransmite el streaming
-   * mediado por document-service (GET /api/v1/documents/{document_id}/anexos/{file_id}/download).
+   * Descarga el anexo en streaming mediado por document-service
+   * (GET /api/v1/documents/{document_id}/anexos/{file_id}/download).
    * Necesita el `documentId` del RADICADO dueño del anexo (no el expediente):
    * document-service aplica el no-read-up contra el nivel_seguridad del radicado.
-   * El endpoint local /expedientes/[id]/api/download/[documentId]/[fileId] lee
-   * la cookie httpOnly en el servidor.
    * @param {string} documentId - radicado_id dueño del anexo
    * @param {string} fileId
    * @param {string} filename
    */
   async function handleDownloadAnexo(documentId, fileId, filename) {
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/download/${documentId}/${fileId}`);
+      const res = await fetch(`/api/v1/documents/${documentId}/anexos/${fileId}/download`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw err;
@@ -799,8 +806,7 @@
   async function handleDownloadXml() {
     xmlDownloading = true;
     try {
-      // El endpoint local /expedientes/[id]/api/indice-xml lee la cookie httpOnly.
-      const res = await fetch(`/expedientes/${expediente.id}/api/indice-xml`);
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/indice.xml`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw err;
@@ -864,16 +870,6 @@
       .replace(/_/g, " ")
       .replace(/^./, (c) => c.toUpperCase());
   }
-  const AIP_ESTADO_LABELS = {
-    completo: "Completo",
-    pendiente: "Pendiente",
-    en_proceso: "En proceso",
-    error: "Error",
-  };
-  /** @param {string} estado */
-  function aipEstadoLabel(estado) {
-    return AIP_ESTADO_LABELS[estado] ?? humanize(estado);
-  }
   const PREMIS_RESULTADO_LABELS = {
     success: "Correcto",
     error: "Con error",
@@ -893,8 +889,8 @@
   // ---------------------------------------------------------------------------
   // `expediente.radicados[]` (archive-service) NO trae los anexos embebidos —
   // solo tracking_number/added_at/radicado_id. Los anexos viven en
-  // document-service; se piden UNO A UNO por radicado, al expandirlo, vía el
-  // proxy local /expedientes/[id]/api/anexos/[documentId] (D-05). Perezoso en
+  // document-service; se piden UNO A UNO por radicado, al expandirlo
+  // (GET /api/v1/documents/{document_id}/anexos). Perezoso en
   // vez de eager: un expediente puede tener decenas de radicados y no todos
   // se van a inspeccionar — pedir los anexos de todos al abrir la vista sería
   // N llamadas normalmente descartadas.
@@ -915,7 +911,7 @@
       [documentId]: { status: "loading", items: [], errorMsg: null },
     };
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/anexos/${documentId}`);
+      const res = await fetch(`/api/v1/documents/${documentId}/anexos`);
       if (res.status === 404) {
         anexosState = {
           ...anexosState,
@@ -1580,6 +1576,23 @@
             description={foliadoState.errorMsg}
           />
         </Card>
+      {:else if foliadoState.status === "unfoliated"}
+        <Card>
+          <EmptyState
+            icon="fas fa-hashtag"
+            title="Sin foliar"
+            description="Este expediente aún no está foliado. El acto asigna el rango de folios de cada documento."
+          />
+          {#if canFoliate}
+            <Button
+              variant="secondary"
+              disabled={foliadoLoading}
+              on:click={() => handleFoliate(false)}
+            >
+              Foliar expediente
+            </Button>
+          {/if}
+        </Card>
       {:else if foliadoState.status === "loaded"}
         {@const foliado = foliadoState.data}
         <Card>
@@ -1587,11 +1600,16 @@
             Foliación
             <span class="exp-count-badge">{foliado.total_folios} folio(s)</span>
           </h2>
+          {#if canRefoliate}
+            <Button variant="ghost" disabled={foliadoLoading} on:click={() => handleFoliate(true)}>
+              Re-foliar
+            </Button>
+          {/if}
           {#if !foliado.items?.length}
             <EmptyState
               icon="fas fa-hashtag"
-              title="Sin foliación"
-              description="Este expediente no tiene documentos foliados todavía."
+              title="Sin documentos"
+              description="Este expediente está foliado y no tiene documentos vigentes."
             />
           {:else}
             <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
@@ -1631,7 +1649,7 @@
                 <tbody>
                   {#each foliado.items as item (item.radicado_id)}
                     <tr>
-                      <td>{item.folio}</td>
+                      <td>{folioLabel(item)}</td>
                       <td>
                         {#if item.tracking_number}
                           <span class="exp-meta-list__code">{item.tracking_number}</span>
@@ -1887,7 +1905,7 @@
     </div>
 
     <!-- -----------------------------------------------------------------------
-         Panel — Preservación (E10: AIP + eventos PREMIS)
+         Panel — Preservación (E10: eventos PREMIS)
          ----------------------------------------------------------------------- -->
     <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
     <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
@@ -1903,66 +1921,29 @@
         <Loader label="Cargando información de preservación…" />
       {:else}
         <div class="exp-panel__grid">
-          <Card>
-            <h2 slot="header" class="op-card-title">Paquete de preservación (AIP)</h2>
-            {#if preservacionState.aip.status === "desactivada"}
+          {#if preservacionState.desactivada}
+            <Card>
+              <h2 slot="header" class="op-card-title">Preservación</h2>
               <!-- AREA-12-04: estado de INSTANCIA (`PRESERVATION_ENABLED`), no del
                    expediente — decirlo no abre oráculo no-read-up. -->
               <EmptyState
                 icon="fas fa-power-off"
                 title="Preservación desactivada"
-                description="La preservación está desactivada en esta instalación (PRESERVATION_ENABLED): no se empaquetan AIP ni se sellan artefactos. Pida a quien administra la instalación que la active."
+                description="La preservación está desactivada en esta instalación (PRESERVATION_ENABLED): no se sellan artefactos. Pida a quien administra la instalación que la active."
               />
-            {:else if preservacionState.aip.status === "error"}
-              <EmptyState
-                icon="fas fa-exclamation-circle"
-                title="No se pudo cargar el AIP"
-                description={preservacionState.aip.errorMsg}
-              />
-            {:else if preservacionState.aip.status === "empty" || preservacionState.aip.status === "idle"}
-              <!-- C1 (revisión UX): el 404 de GET /expedientes/{id}/aip es NEUTRO
-                   (archive_service.py get_aip) — cubre "sin AIP empaquetado
-                   todavía" Y "sin visibilidad sobre este expediente" con la
-                   misma forma, a propósito (no-read-up, RF-SEG-08). No se
-                   afirma categóricamente que el AIP no existe. -->
-              <EmptyState
-                icon="fas fa-box-archive"
-                title="Sin AIP empaquetado"
-                description="Este expediente no tiene un paquete de preservación generado, o usted no tiene visibilidad sobre él. Si el almacén ya lo empaquetó y la respuesta se perdió, el sistema lo reconoce y lo registra solo en la siguiente pasada de conciliación (no es un error del documento)."
-              />
-            {:else}
-              {@const aip = preservacionState.aip.data}
-              <dl class="exp-meta-list">
-                <div class="exp-meta-list__item">
-                  <dt>Estado</dt>
-                  <dd>
-                    <StatusChip
-                      status={aip.estado === "completo" ? "success" : "warning"}
-                      label={aipEstadoLabel(aip.estado)}
-                    />
-                  </dd>
-                </div>
-                <div class="exp-meta-list__item">
-                  <dt>Documentos</dt>
-                  <dd>{aip.num_documentos}</dd>
-                </div>
-                <div class="exp-meta-list__item">
-                  <dt>Generado</dt>
-                  <dd>{fmtDatetime(aip.created_at)}</dd>
-                </div>
-                <div class="exp-meta-list__item">
-                  <dt>SHA-256 (AIP)</dt>
-                  <dd class="exp-indice-hash">{aip.aip_sha256}</dd>
-                </div>
-                {#if aip.indice_sha256}
-                  <div class="exp-meta-list__item">
-                    <dt>SHA-256 (índice)</dt>
-                    <dd class="exp-indice-hash">{aip.indice_sha256}</dd>
-                  </div>
-                {/if}
-              </dl>
-              <AipVersiones versiones={aip.versiones} />
-            {/if}
+            </Card>
+          {/if}
+
+          <Card>
+            <h2 slot="header" class="op-card-title">
+              Sellos
+              <span class="exp-count-badge">
+                {preservacionState.sellos.status === "error"
+                  ? "—"
+                  : preservacionState.sellos.items.length}
+              </span>
+            </h2>
+            <SellosExpediente estado={preservacionState.sellos} />
           </Card>
 
           <Card>

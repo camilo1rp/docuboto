@@ -27,8 +27,8 @@
   pantalla lo explica en vez de aparentar que "sabe" quién tiene clave.
 
   RBAC: requiere USUA_PERM_ADMIN (mismo gate que el resto de `/admin/*`).
-  D-05: la ejecución va a `admin/seguridad/claves/api` (nunca al gateway
-  desde el cliente); la lista de usuarios la trae `+page.server.js` (SSR).
+  D-05: la revocación va por el proxy único (`/api/v1/…`, ADR-056), que pone
+  el token de la cookie; la lista de usuarios la trae `+page.server.js` (SSR).
 -->
 <script>
   import { onMount, tick } from "svelte";
@@ -83,15 +83,16 @@
     if (!canSubmit) return;
     submitting = true;
     try {
-      const res = await fetch("/admin/seguridad/claves/api", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          user_id: selectedUserId,
-          motivo: motivo || undefined,
-          confirm: confirmText.trim(),
-        }),
-      });
+      // La frase tecleada es una barrera de la pantalla contra el clic suelto; la
+      // app no la pide (el gate es USUA_PERM_ADMIN). `motivo` vacío no viaja.
+      const res = await fetch(
+        `/api/v1/auth/admin/users/${encodeURIComponent(selectedUserId)}/signing-key/revoke`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(motivo ? { motivo } : {}),
+        },
+      );
       const resData = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 404) {

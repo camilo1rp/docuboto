@@ -10,7 +10,7 @@
 /**
  * expedientes-page.test.js — Render de /expedientes (+page.svelte, T-12).
  *
- * `$app/navigation`, `$app/forms` y `$app/stores` se mockean porque el
+ * `$app/navigation`, `$app/forms` y `$app/state` se mockean porque el
  * componente se monta aislado (sin el router real de SvelteKit) — mismo
  * patrón que SidebarNav.test.js. Los permisos se inyectan vía
  * initSession/clearSession (store real de $lib/stores/auth.js), igual que
@@ -18,7 +18,6 @@
  */
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 const gotoMock = vi.fn();
 const invalidateAllMock = vi.fn();
@@ -28,10 +27,11 @@ vi.mock("$app/forms", () => ({
   // Acción no-op: no probamos el envío real del <form>, solo el gating/render.
   enhance: () => () => ({ destroy() {} }),
 }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/expedientes") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/expedientes") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: ExpedientesPage } = await import("./+page.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");
@@ -141,7 +141,7 @@ describe("/expedientes — estados de la vista", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
 
-    expect(gotoMock).toHaveBeenCalledWith("/expedientes", { keepFocus: true });
+    expect(gotoMock).toHaveBeenCalledWith("/expedientes", { reset: false });
   });
 
   it("estado de error: EmptyState de error con botón Reintentar", () => {

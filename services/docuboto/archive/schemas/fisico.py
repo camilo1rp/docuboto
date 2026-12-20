@@ -12,10 +12,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from docuboto.core.local_time import local_today
 
 _NIVEL = Literal[
     "sede",
@@ -185,7 +187,7 @@ class PrestamoCreate(BaseModel):
     @field_validator("fecha_devolucion_esperada")
     @classmethod
     def _no_en_el_pasado(cls, v: date) -> date:
-        if v < datetime.now(tz=UTC).date():
+        if v < local_today():
             raise ValueError("fecha_devolucion_esperada no puede estar en el pasado")
         return v
 

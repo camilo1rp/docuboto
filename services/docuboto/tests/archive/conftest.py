@@ -89,6 +89,7 @@ def make_expediente_record(
     origen: str = "corriente",
     fecha_extrema_inicial: date | None = None,
     fecha_extrema_final: date | None = None,
+    foliated_at: datetime | None = None,
 ) -> dict:
     return {
         "id": exp_id or EXPEDIENTE_ID,
@@ -113,6 +114,7 @@ def make_expediente_record(
         "origen": origen,
         "fecha_extrema_inicial": fecha_extrema_inicial,
         "fecha_extrema_final": fecha_extrema_final,
+        "foliated_at": foliated_at,
     }
 
 
@@ -147,6 +149,8 @@ def make_radicado_link_record(
     dependencia_productora_codigo: int | None = None,
     dependencia_productora_nombre: str | None = None,
     tipologia: str | None = None,
+    folio_from: int | None = None,
+    folio_to: int | None = None,
 ) -> dict:
     return {
         "expediente_id": expediente_id or EXPEDIENTE_ID,
@@ -175,6 +179,8 @@ def make_radicado_link_record(
         # declarada. Ambos campos van juntos o ninguno (CHECK de pareja + Pydantic).
         "dependencia_productora_codigo": dependencia_productora_codigo,
         "dependencia_productora_nombre": dependencia_productora_nombre,
+        "folio_from": folio_from,
+        "folio_to": folio_to,
     }
 
 
@@ -192,7 +198,6 @@ def make_trd_serie_record(
     archivo_central_years: int | None = 5,
     version: int = 1,
     valid_from=None,
-    pdfa_profile: str | None = None,
     # ADR-025 (Increment 1): default 'migrada' -- la MAYORÍA de los tests
     # existentes asumen una serie ya "usable" (gobierna un cierre) sin ejercer
     # el circuito de convalidación; espejo del backfill de la migración 037.
@@ -227,7 +232,6 @@ def make_trd_serie_record(
         "archivo_central_years": archivo_central_years,
         "version": version,
         "valid_from": valid_from or NOW.date(),
-        "pdfa_profile": pdfa_profile,
         "estado": estado,
         "valid_to": valid_to,
         "acto_administrativo": acto_administrativo,
@@ -263,7 +267,6 @@ def make_tvd_agrupacion_record(
     archivo_central_years: int | None = 10,
     version: int = 1,
     valid_from=None,
-    pdfa_profile: str | None = None,
     estado: str = "borrador",
     valid_to=None,
     acto_administrativo: str | None = None,
@@ -300,7 +303,6 @@ def make_tvd_agrupacion_record(
         archivo_central_years=archivo_central_years,
         version=version,
         valid_from=valid_from,
-        pdfa_profile=pdfa_profile,
         estado=estado,
         valid_to=valid_to,
         acto_administrativo=acto_administrativo,
@@ -526,53 +528,62 @@ REGISTRAR_FIXITY_PREMIS_REAL = _TransferenciaService.registrar_fixity_premis
 
 
 @pytest.fixture(autouse=True)
+def _sin_sellos_en_unidad(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Las pruebas unitarias no tienen base: el candado de los sellos del expediente
+    (ADR-050, `storage_api.seal_retention_by_owner`) se resuelve como «sin sellos».
+    Las de integración usan el de verdad; una prueba que quiera un sello lo parchea."""
+    if request.node.get_closest_marker("integration"):
+        yield
+        return
+    from storage import api as storage_api
+
+    with patch.object(storage_api, "seal_retention_by_owner", AsyncMock(return_value={})):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _fixity_premis_doble() -> Iterator[AsyncMock]:
     doble = AsyncMock(return_value="registrado")
     with patch.object(_TransferenciaService, "registrar_fixity_premis", doble):
         yield doble
 
 
-# AREA-07-10: igual con el Object-Lock de la firma personal (`proteger_worm_firma_personal`,
-# post-commit, HTTP a storage-service). El método real se prueba en
-# `tests/test_firma_personal_worm.py`.
-PROTEGER_WORM_FIRMA_PERSONAL_REAL = _TransferenciaService.proteger_worm_firma_personal
+# AREA-07-10 / ADR-050: igual con el sello de la firma personal (`sellar_firma_personal`,
+# post-commit, best-effort). El método real se prueba en `test_firma_personal_seal.py`.
+SELLAR_FIRMA_PERSONAL_REAL = _TransferenciaService.sellar_firma_personal
 
 
 @pytest.fixture(autouse=True)
-def _firma_personal_worm_doble() -> Iterator[AsyncMock]:
-    doble = AsyncMock(return_value="protegido")
-    with patch.object(_TransferenciaService, "proteger_worm_firma_personal", doble):
+def _firma_personal_sello_doble() -> Iterator[AsyncMock]:
+    doble = AsyncMock(return_value="pedido")
+    with patch.object(_TransferenciaService, "sellar_firma_personal", doble):
         yield doble
 
 
-# B10 §8: el cableado del AIP consulta a signature-service por el XML VIGENTE del índice (si el
-# ArchiveTimeStamp se renovó). Por defecto «sin renovación» (None = se conserva el original) y sin
-# red; `tests/test_aip_wiring_artefacto_vigente.py` lo sustituye para probar el cambio.
 @pytest.fixture(autouse=True)
-def _artefacto_vigente_doble() -> Iterator[AsyncMock]:
-    doble = AsyncMock(return_value=None)
-    with patch("signature.api.artefacto_vigente", doble):
-        yield doble
+def _plantilla_de_serie_en_unidad(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-055 §4: abrir un expediente o convalidar una serie exige plantilla.
+    Las suites unitarias que no versan sobre metadatos reciben una plantilla
+    vacía. `test_metadata` y el carril de integración ejercen la consulta real."""
+    nodeid = request.node.nodeid
+    if "integration" in nodeid or "test_metadata" in nodeid:
+        return
 
+    from archive.repositories.metadata_repository import MetadataRepository
 
-# C-6 (ADR-042): el cableado del AIP resuelve el vigente en TRI-ESTADO y calcula la huella del
-# índice embebido. Por defecto «sin renovación» y una huella fija, sin red; las pruebas que
-# ejercen el cambio (`test_c6_*`, `test_aip_wiring_artefacto_vigente`) los sustituyen.
-@pytest.fixture(autouse=True)
-def _aip_c6_dobles() -> Iterator[None]:
-    from signature import api as signature_api
+    async def _tpl(self: MetadataRepository, trd_serie_id: uuid.UUID) -> dict:
+        return {
+            "id": uuid.UUID("00000000-0000-4000-8000-0000000000bb"),
+            "trd_serie_id": trd_serie_id,
+            "version": 1,
+            "json_schema": {"type": "object"},
+            "activo": True,
+            "created_at": datetime.now(tz=UTC),
+        }
 
-    with (
-        patch(
-            "signature.api.resolver_artefacto_vigente",
-            AsyncMock(return_value=signature_api.SIN_RENOVACION),
-        ),
-        patch(
-            "archive.services.aip_wiring_service._huella_indice_original",
-            AsyncMock(return_value="a" * 64),
-        ),
-    ):
-        yield
+    monkeypatch.setattr(MetadataRepository, "get_active_template", _tpl)
 
 
 @pytest.fixture(autouse=True)
@@ -587,6 +598,6 @@ def _artefacto_vigente_por_defecto(request: pytest.FixtureRequest):
 
     with patch(
         "signature.api.artefacto_vigente",
-        new=AsyncMock(return_value="00000000-0000-0000-0000-0000000000aa/vigente.xml"),
+        new=AsyncMock(return_value=uuid.UUID("00000000-0000-0000-0000-0000000000aa")),
     ):
         yield

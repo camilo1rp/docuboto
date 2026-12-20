@@ -11,7 +11,7 @@
 """AREA-03-07: todo asiento DECLARA su canal; la librería no lo supone.
 
 `audit.append` tenía `canal=None` y caía a `'api'`: ~190 asientos —entre ellos los de
-purga, WORM y reconciliación— decían `'api'` aunque nadie hubiera hecho una petición, y
+purga, sellado y reconciliación— decían `'api'` aunque nadie hubiera hecho una petición, y
 la traza legal mentía sobre el origen. Ahora el parámetro es obligatorio: el que escribe
 el asiento elige `CANAL_PETICION` (hereda el `X-Canal` del gateway) o un canal concreto
 (`'system'` en un job, consumidor o herramienta de línea de comandos). Los procesos de
@@ -89,7 +89,7 @@ def test_ningun_canal_es_none() -> None:
 @_necesita_arbol
 def test_los_trabajos_conocidos_asientan_system() -> None:
     """Los trabajos que la auditoría señaló (purga de disposición y renovaciones del
-    cableado WORM) no pueden volver a decir 'api'."""
+    sellado) no pueden volver a decir 'api'."""
     esperados = {
         "services/docuboto/document/services/purga_service.py": "system",
         "services/docuboto/storage/services/storage_service.py": "system",

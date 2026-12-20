@@ -83,7 +83,7 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch("/admin/usuarios/api", {
+      const res = await fetch("/api/v1/auth/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -141,8 +141,8 @@
     detailLoading = true;
     try {
       const [permRes, urdRes] = await Promise.all([
-        fetch(`/admin/usuarios/api/${user.id}/permissions`),
-        fetch(`/admin/usuarios/api/${user.id}/urd`),
+        fetch(`/api/v1/auth/users/${encodeURIComponent(user.id)}/permissions`),
+        fetch(`/api/v1/auth/users/${encodeURIComponent(user.id)}/urd`),
       ]);
       if (permRes.ok) {
         effectivePermissions = await permRes.json();
@@ -195,7 +195,7 @@
     }
     urdActionLoading = true;
     try {
-      const res = await fetch(`/admin/usuarios/api/${selectedUser.id}/urd`, {
+      const res = await fetch(`/api/v1/auth/users/${encodeURIComponent(selectedUser.id)}/urd`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -258,11 +258,14 @@
     }
     totpResetLoading = true;
     try {
-      const res = await fetch(`/admin/usuarios/api/${selectedUser.id}/totp`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ motivo }),
-      });
+      const res = await fetch(
+        `/api/v1/auth/users/${encodeURIComponent(selectedUser.id)}/totp/revoke`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ motivo }),
+        },
+      );
       const resData = await res.json().catch(() => ({}));
       if (!res.ok) {
         totpResetError = mensajeError(resData, "No se pudo restablecer el segundo factor.");
@@ -293,9 +296,12 @@
     if (!selectedUser) return;
     urdActionLoading = true;
     try {
-      const res = await fetch(`/admin/usuarios/api/${selectedUser.id}/urd/${urd.id}`, {
-        method: "DELETE",
-      });
+      const res = await fetch(
+        `/api/v1/auth/users/${encodeURIComponent(selectedUser.id)}/urd/${encodeURIComponent(urd.id)}`,
+        {
+          method: "DELETE",
+        },
+      );
       if (res.status === 204 || res.ok) {
         urdList = urdList.filter((u) => u.id !== urd.id);
         notifySuccess("URD eliminada.");

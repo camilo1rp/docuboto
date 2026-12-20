@@ -17,8 +17,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/svelte";
 import LoginPage from "./+page.svelte";
 
-vi.mock("$app/environment", () => ({ dev: true }));
-vi.mock("$env/dynamic/private", () => ({ env: { INTERNAL_API_URL: "http://app:8000" } }));
+vi.mock("$app/env", () => ({ dev: true }));
+vi.mock("$app/env/private", () => ({
+  INTERNAL_API_URL: "http://app:8000",
+  PORTAL_TENANT_SLUG: "",
+}));
 
 describe("/login — formulario", () => {
   it("pide usuario y contraseña y envía por POST", () => {

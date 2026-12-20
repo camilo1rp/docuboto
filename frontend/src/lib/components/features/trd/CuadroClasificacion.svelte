@@ -15,7 +15,7 @@
   Cuadro de clasificación DERIVADO del organigrama y de la TRD vigente: fondo >
   sección > subsección > serie > subserie. Solo lectura. Los avisos van arriba
   (lo que no se pudo ubicar o cambió tras convalidar) y las series «sin ubicar»
-  al final: nada se omite en silencio. Va por el BFF /admin/trd/api/cuadro.
+  al final: nada se omite en silencio. Va por el proxy BFF único a `/api/v1/trd/cuadro`.
 
   `canBorradores` (USUA_PERM_TRD): el interruptor «Incluir borradores» solo se
   ofrece con el permiso; el backend responde 403 sin él.
@@ -49,7 +49,7 @@
     const params = new URLSearchParams({ segun, incluir_vacias: String(incluirVacias) });
     if (canBorradores && incluirBorradores) params.set("incluir_borradores", "true");
     try {
-      const res = await fetch(`/admin/trd/api/cuadro?${params}`);
+      const res = await fetch(`/api/v1/trd/cuadro?${params}`);
       const cuerpo = await res.json().catch(() => ({}));
       if (mia !== peticion) return;
       if (!res.ok) {

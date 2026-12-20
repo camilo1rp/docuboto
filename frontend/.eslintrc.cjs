@@ -17,6 +17,12 @@ module.exports = {
       files: ["*.svelte"],
       parser: "svelte-eslint-parser",
     },
+    {
+      // Módulos con runes de Svelte 5 (`$state`, `$derived`…), que son
+      // globales del compilador, no variables declaradas.
+      files: ["*.svelte.js"],
+      globals: { $state: "readonly", $derived: "readonly", $effect: "readonly" },
+    },
   ],
   rules: {
     // Reglas básicas de calidad

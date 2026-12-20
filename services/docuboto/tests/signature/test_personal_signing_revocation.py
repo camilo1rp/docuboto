@@ -399,7 +399,7 @@ def _firma_row(
         "sello_tiempo": sello_tiempo or datetime.now(UTC),
         "created_at": datetime.now(UTC),
         "certificado_pem": signed.certificado_pem,
-        "minio_key_firmado": None,
+        "firmado_file_id": None,
         "nivel_conformidad": signed.nivel_conformidad,
         "xades_level": signed.xades_level,
         "tipo_firma": "personal",

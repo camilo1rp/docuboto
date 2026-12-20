@@ -11,7 +11,7 @@
 
 `mover_flujo` is self-contained so the split workflow image can copy just this
 file. The process binds `abrir_flujo_si_hay` in the unified lifespan; document
-tests and the split document image leave it unbound and keep the Redis consumer.
+tests and the split document image leave it unbound and rely on the workflow consumer.
 
 Las lecturas de sistema (inventario de anexos, clasificados, huellas, registro
 para la pasarela) eran rutas `/api/v1/internal/documentos/*` selladas con token
@@ -31,8 +31,7 @@ import asyncpg
 from orpycamcp_common import audit
 from orpycamcp_common.database import acquire_tenant
 
-from document.core.causales_reserva import CAUSALES
-from document.core.redis_client import get_redis_or_none
+from document.core.causales_reserva import CAUSALES, CITA_NORMA_PATRON
 from document.repositories.document_repository import DocumentRepository
 from document.schemas.internal import (
     AnexoInternalItem,
@@ -143,7 +142,7 @@ async def fetch_anexos(
 ) -> dict[str, list[dict[str, Any]]]:
     """`file_id`/`filename` de los anexos de un lote de radicados.
 
-    `max_clearance=None` (AIP, acto de sistema): inventario TOTAL sin gate de
+    `max_clearance=None` (sello del cierre, acto de sistema): inventario TOTAL sin gate de
     clearance; filtrar por quien cerró el expediente dejaría anexos fuera en
     silencio. Con valor (exportación, RF-SEG-08) solo salen los radicados
     visibles, con entrada aunque no tengan anexos.
@@ -220,7 +219,7 @@ async def purge_radicados(
         return {"radicados_eliminados": 0, "anexos_eliminados": 0}
     try:
         async with acquire_tenant(tenant_slug) as conn:
-            return await PurgaService(conn, tenant_slug, redis=get_redis_or_none()).purgar_radicados(
+            return await PurgaService(conn, tenant_slug).purgar_radicados(
                 radicado_ids,
                 expediente_id=str(expediente_id),
                 motivo=motivo,
@@ -530,3 +529,27 @@ async def search(
             conn, tenant_slug=tenant_slug, caller_id=actor, canal=canal, q=q, size=size
         )
     return [h.model_dump(mode="json") for h in hits]
+
+
+#: Patrón de cita de una norma (ADR-039): el mismo que el CHECK de la base. Lo usa la
+#: TCA de archive (ADR-055 §2), cuya norma se publica y por eso no admite texto libre.
+LEGAL_NORM_PATTERN = CITA_NORMA_PATRON
+
+
+def reserve_cause_catalog() -> dict[str, dict[str, Any]]:
+    """El catálogo cerrado de causales de clasificación y reserva (Ley 1712 arts. 18 y 19).
+
+    Por código: artículo, literal, descripción, nivel (3 clasificada, 2 reservada) y
+    tope de plazo en meses (`None` para la clasificada, que no tiene plazo).
+    """
+    return {
+        c.codigo: {
+            "codigo": c.codigo,
+            "articulo": c.articulo,
+            "literal": c.literal,
+            "descripcion": c.descripcion,
+            "nivel": c.nivel,
+            "plazo_max_meses": c.plazo_max_meses,
+        }
+        for c in CAUSALES.values()
+    }

@@ -41,6 +41,7 @@ from archive.services.valoracion_service import (
     ValoracionService,
 )
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 from storage.api import StorageLegalHoldError
 from tests.archive.conftest import TENANT_HEADERS
 
@@ -226,7 +227,6 @@ async def test_ct_fija_la_retencion_ANTES_de_levantar_el_hold() -> None:
     assert res == "aplicada"
     assert orden == ["fijar_retencion", "levantar", "marcar"]
     assert st.set_deferred_retention.await_args.kwargs["retencion_anios"] == 10
-    svc._repo.propagar_espejo_retencion.assert_awaited_once()  # el espejo local deja de ser NULL
     assert svc._repo.marcar_aplicada.await_args.args[1] == "retencion_ct"
     assert audit.await_args.kwargs["action"] == "archive.expediente_valoracion_aplicada"
     assert audit.await_args.kwargs["payload"]["resultado"] == "retencion_ct"
@@ -523,7 +523,7 @@ async def test_valoracion_ya_aplicada_con_ct_el_objeto_nuevo_nace_con_ventana_ro
         "aplicada_at": datetime.now(tz=UTC), "resultado": "retencion_ct",
     }
     res = await svc.resolver_diferida(_exp(), _serie())
-    assert res == (10, datetime.now(tz=UTC).date())
+    assert res == (10, local_today())
 
 
 @pytest.mark.asyncio

@@ -43,8 +43,8 @@ environment's `python`/`pytest` on your PATH:
 
 Each domain runs in **its own pytest invocation**: domain `conftest` files set their own
 environment, and in a single session the collection order would decide the result. The script
-derives the domain list from the tree. `integration` needs `DATABASE_URL`, `REDIS_URL`, and
-`RUN_INTEGRATION=1`, and it recreates the database and flushes Redis before each domain.
+derives the domain list from the tree. `integration` needs `DATABASE_URL` and
+`RUN_INTEGRATION=1`, and it recreates the database before each domain.
 
 To run locally what `.github/workflows/ci.yml` runs:
 
@@ -54,7 +54,7 @@ To run locally what `.github/workflows/ci.yml` runs:
 ```
 
 `scripts/ci-local.sh` mirrors `ci.yml` (change one, change the other); `integration` starts a
-throwaway PostgreSQL and Redis. `./scripts/lint.sh` runs ruff and mypy over the whole app.
+throwaway PostgreSQL. `./scripts/lint.sh` runs ruff and mypy over the whole app.
 
 ## Access URLs
 
@@ -164,7 +164,7 @@ The scheme is **not captured**: it is derived from the organigram and the TRD. S
 
 1. **Organigram** (`/admin/dependencias`): create the dependencias with their hierarchy (the root is a *section*, each level below a *subsection*). The organigram admits no cycles (`409 dependencia_ciclo`).
 2. **Entity name** (`/admin/parametros`, `entidad_nombre`): it is the *fonds*. If it is empty the scheme warns instead of inventing it.
-3. **TRD** (`/admin/trd`): when creating a series declare its **two retention phases** (mandatory; the system computes the total) and its **producing department(s)**. Without a producer the series cannot be approved or validated (`409 trd_serie_sin_productora`). To add or change the producer of an already validated series a new version must be opened.
+3. **TRD** (`/admin/trd`): when creating a series declare its **two retention phases** (mandatory; the system computes the total) and its **producing department(s)**. Without a producer the series cannot be approved or validated (`409 trd_serie_sin_productora`). Also declare the series **metadata template** and the document type template: without it the series cannot be validated (`409 trd_serie_sin_plantilla`) and the type cannot file (`422 metadatos_no_declarados`). To add or change the producer of an already validated series a new version must be opened.
 4. **Reading it**: the «Classification scheme» tab of `/admin/trd` (or `GET /api/v1/trd/cuadro`) shows fonds > section > subsection > series > subseries, the **warnings** (inactive producer, organigram reorganised since validation) and the series that cannot be placed.
 
 **Publishing ex officio** (Law 1712, art. 12) now requires the radicado's *document type* to be marked **"Publishable"** in `/admin/trd` → Document types (needs TRD level 3). It is a different flag from "Admits public window": being received through the window does not imply being disclosed.
@@ -189,7 +189,11 @@ curl -X POST 'http://localhost:19000/api/v1/expedientes/uuid-expediente/radicado
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"radicado_id": "uuid-radicado"}'
 
-# 3. Close the expediente (generates and signs the electronic index, see Lifecycle)
+# 3. Foliate the expediente (writes the folio range; GET /foliado without this act returns 409)
+curl -X POST 'http://localhost:19000/api/v1/expedientes/uuid-expediente/foliado' \
+  -H "Authorization: Bearer $TOKEN"
+
+# 4. Close the expediente (generates and signs the electronic index, see Lifecycle)
 curl -X PATCH 'http://localhost:19000/api/v1/expedientes/uuid-expediente' \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"estado": "closed"}'
@@ -259,7 +263,7 @@ or rejected first.
 > **The knowledge layer is opt-in per entity (ADR-037).** New entities are born with it **off**: the entity administrator (`USUA_PERM_ADMIN` level 3) switches it on in **/admin/parametros** (or with `PUT /api/v1/config/asistente {"habilitado": true}`); until then knowledge routes answer `403 asistente_deshabilitado`. Each person also needs the **`PERM_CONOCIMIENTO`** permission (level 1 queries), granted per group in **/admin/grupos**. Docuboto does not call language models: `/search` and `/antecedentes` reuse the `document` package's full-text search and, when the entity is on `ppi`, are delegated to the provider. There is no generation route.
 
 ```bash
-curl -X POST 'http://localhost:19000/api/v1/knowledge/search' \
+curl -X POST 'http://localhost:19000/api/v1/search/semantic' \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"radicados pendientes","top_k":5}'

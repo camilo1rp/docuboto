@@ -1,29 +1,37 @@
 # El proceso Docuboto (ADR-047): una lista para los nueve paquetes de dominio.
-# `requirements.lock` se genera desde aquí:
-#   uv pip compile services/docuboto/requirements.txt -o services/docuboto/requirements.lock --no-header -p 3.11
-aiosmtplib>=3.0.0
-argon2-cffi>=23.1.0
-asn1crypto>=1.5.1
-asyncpg>=0.29.0
-bagit>=1.8.1
-cryptography>=42.0.0
-fastapi>=0.111.0
-httpx>=0.27.0
-jsonschema>=4.21.0
-lxml>=5.2.0
-mammoth>=1.8.0
-miniopy-async>=1.19.0
-odfpy>=1.4.1
-pydantic-settings>=2.2.0
-PyJWT[crypto]>=2.10.0
-pypdf>=4.2.0
-python-multipart>=0.0.18
-redis>=5.0.0
-regex>=2024.5.15
-signxml>=3.2.2
-uvicorn[standard]>=0.29.0
-weasyprint>=62.0
+#
+# Fijaciones exactas (ADR-052 §4): solo `==`. Una versión nueva entra a mano,
+# aquí y en el lock a la vez. `requirements.lock` es el archivo de
+# restricciones de la imagen; se regenera desde aquí:
+#   uv pip compile services/docuboto/requirements.txt -o services/docuboto/requirements.lock --no-header -p 3.11 --python-platform x86_64-manylinux_2_28
+#
+# El guardián (`shared/tests/test_dependencias_fijadas_y_usadas.py`) exige que
+# cada dependencia de producción se importe en producción y cada una de pruebas
+# en las pruebas. Las que se usan sin importarse están listadas allí, con su
+# razón.
+aiosmtplib==5.1.2
+argon2-cffi==23.1.0
+asn1crypto==1.5.1
+asyncpg==0.31.0
+cryptography==50.0.1
+fastapi==0.141.1
+filetype==1.2.0
+httpx==0.28.1
+jsonschema==4.26.0
+lxml==6.1.2
+mammoth==1.12.1
+miniopy-async==1.23.6
+odfpy==1.4.1
+pydantic-settings==2.15.0
+PyJWT[crypto]==2.15.0
+pyotp==2.12.5
+python-multipart==0.0.32
+regex==2026.9.3
+signxml==5.1.0
+uvicorn[standard]==0.52.4
+weasyprint==70.0
 # Pruebas: se instalan con la imagen igual que antes en cada servicio.
-pytest>=8.0.0
-pytest-asyncio>=0.23.0
-pytest-timeout>=2.4.0
+pypdf==6.21.4
+pytest==9.1.1
+pytest-asyncio==1.4.0
+pytest-timeout==2.4.0

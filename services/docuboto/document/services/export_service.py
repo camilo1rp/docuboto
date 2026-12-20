@@ -20,7 +20,7 @@ sobre-clearance se omiten y se reportan content-free en el manifiesto (Ac. AGN
 001/2024 4.3.2.3). El **número de radicado se preserva** como identidad (Ac. AGN
 060/2001) — INT-05 (import) lo conservará al reingerir.
 
-Empaquetado FÍSICO: ZIP en memoria, síncrono. El BagIt/OAIS + WORM lo provee E10
+Empaquetado FÍSICO: ZIP en memoria, síncrono. La conservación la da el sello del cierre (ADR-050)
 (deuda de roadmap); aquí se define el CONTENIDO LÓGICO y el contrato de esquema.
 """
 
@@ -335,7 +335,7 @@ class ExportService:
                     "num": excluidos,
                     "motivo": "sobre-clearance (no-read-up, Ley 1712/2014 arts. 18-19)",
                 },
-                "empaquetado_fisico": "zip-provisional (BagIt/OAIS+WORM = E10, roadmap)",
+                "empaquetado_fisico": "zip-provisional (conservación: sello del cierre, ADR-050)",
             }
             man_bytes = json.dumps(manifest, ensure_ascii=False, indent=2).encode()
             zf.writestr("manifiesto.json", man_bytes)
@@ -411,5 +411,5 @@ _LEEME = (
     "  anexos/<numero>/<i>-<archivo> — binarios de los anexos\n"
     "  checksums.txt              — SHA-256 de cada miembro\n\n"
     "El numero de radicado se PRESERVA como identidad (Ac. AGN 060/2001).\n"
-    "Empaquetado fisico provisional (ZIP); BagIt/OAIS+WORM lo provee E10.\n"
+    "Empaquetado fisico provisional (ZIP); la conservacion la da el sello del cierre (ADR-050).\n"
 )

@@ -110,8 +110,8 @@ describe("/admin/inteligencia", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(invalidateAll).toHaveBeenCalled());
     expect(llamadas.map((c) => c.url)).toEqual([
-      "/admin/inteligencia/api",
-      "/admin/inteligencia/api/retiro",
+      "/api/v1/config/intelligence",
+      "/api/v1/config/intelligence/withdraw",
     ]);
     expect(llamadas[0].body).toEqual({ provider: "local" });
     expect(llamadas[0].body.transmission_statement).toBeUndefined();
@@ -136,7 +136,7 @@ describe("/admin/inteligencia", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Aplicar proveedor" }));
     await fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(invalidateAll).toHaveBeenCalled());
-    expect(urls).toEqual(["/admin/inteligencia/api"]);
+    expect(urls).toEqual(["/api/v1/config/intelligence"]);
   });
 
   it("habilitar RESERVADA manda la declaración de esa ruta", async () => {

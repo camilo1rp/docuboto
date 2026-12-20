@@ -60,19 +60,18 @@ lo encoló siga vivo:
 """
 
 import json
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 import asyncpg
 from orpycamcp_common import audit
 
+from docuboto.core.local_time import local_now, local_today
 from document.core.constants import SYSTEM_RECONCILER_ID
 from document.core.tipos import exigir_tipo_documental, plazo_por_defecto
 from document.repositories.borrador_repository import BorradorRepository
 from document.repositories.metadata_repository import MetadataRepository
 from document.schemas.batch import BatchDocumentCreate, BatchDocumentsRequest
-from document.services.document_service import _zona_de_radicacion
 from document.services.metadata_service import validate_metadata
 
 _SERVICE = "document-service"
@@ -272,13 +271,12 @@ class BatchService:
                     ):
                         continue
 
-                    # Metadatos (E03, ADR-007): el lote no es una puerta lateral.
-                    # Si el tipo documental tiene plantilla activa, se valida
-                    # contra ella como en `DocumentService.create` y se guarda la
-                    # versión usada. El esquema del lote no trae metadatos, así que
-                    # una plantilla con campos obligatorios hace fallar el ítem
-                    # (`failed` con el motivo): radicar por el lote y saltarse la
-                    # plantilla dejaba radicados que la radicación normal rechaza.
+                    # Metadatos (E03, ADR-007, ADR-055 §4): el lote no es una
+                    # puerta lateral. El tipo tiene que declarar plantilla; sin
+                    # ella el ítem falla (`metadatos_no_declarados`) antes de
+                    # gastar el consecutivo. El esquema del lote no trae
+                    # metadatos, así que una plantilla con campos obligatorios
+                    # también hace fallar el ítem.
                     metadata_template_id: UUID | None = None
                     if doc_data.doc_class:
                         # Mismo catálogo que `create`: tipo inexistente = ítem fallido
@@ -287,16 +285,20 @@ class BatchService:
                         template = await MetadataRepository(self.conn).get_active_template(
                             doc_data.doc_class
                         )
-                        if template is not None:
-                            validate_metadata({}, template["json_schema"])
-                            metadata_template_id = template["id"]
+                        if template is None:
+                            raise ValueError(
+                                "metadatos_no_declarados: el tipo documental "
+                                f"'{doc_data.doc_class}' no tiene plantilla de metadatos"
+                            )
+                        validate_metadata({}, template["json_schema"])
+                        metadata_template_id = template["id"]
 
                     # Dependencias por código (Ac. 060 §5.2): el nombre se
                     # denormaliza como en `DocumentService.create`. El lote corre
                     # sin request, así que se lee del MISMO schema del tenant en
                     # vez de saltar a tenant-service. Una inexistente o inactiva
                     # hace fallar el ítem ANTES de gastar el consecutivo.
-                    dest_dept = doc_data.dest_dept
+                    dest_dept: str | None = None
                     origin_dept: str | None = None
                     if doc_data.dest_dept_code is not None:
                         dest_dept = await self._nombre_dependencia(doc_data.dest_dept_code)
@@ -315,7 +317,7 @@ class BatchService:
                                 )
                             due_date = await self._tenant_client.calculate_due_date(
                                 tenant_slug=self.tenant_slug,
-                                from_date=datetime.now(tz=_zona_de_radicacion()).date(),
+                                from_date=local_today(),
                                 business_days=dias,
                             )
 
@@ -345,7 +347,7 @@ class BatchService:
                     # El año se decide en la zona de radicación, como en
                     # `DocumentService.create`: en UTC, un lote entre las 19:00 y
                     # las 24:00 del 31-dic en Bogotá numeraba en el año siguiente.
-                    year = datetime.now(tz=_zona_de_radicacion()).year
+                    year = local_now().year
                     sequence = await self._get_next_sequence(year, doc_data.doc_type)
 
                     # Create radicado

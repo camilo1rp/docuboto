@@ -59,6 +59,8 @@ class Expediente:
     # ha decidido difundir sigue sin difundirse.
     publicable: bool = False
     publicado_at: datetime | None = None
+    # ADR-055 §3: instante del último acto de foliación. NULL = sin foliar.
+    foliated_at: datetime | None = None
 
 
 @dataclass
@@ -91,6 +93,9 @@ class ExpedienteRadicado:
     #: Tipología documental aportada al vincular (Opción A, E15 perfil v4).
     #: Se materializa como <tipologia> del índice; NULL = no declarada.
     tipologia: str | None = None
+    # ADR-055 §3: rango escrito por el acto de foliación. NULL = aún no foliado.
+    folio_from: int | None = None
+    folio_to: int | None = None
 
 
 @dataclass
@@ -107,9 +112,6 @@ class TrdSerie:
     archivo_gestion_years: int | None = None
     archivo_central_years: int | None = None
     version: int = 1
-    # E10 debt: perfil PDF/A de la serie (RF-FIR-15) -- NULL = sin política
-    # propia, el AIP cae al default global de storage-service.
-    pdfa_profile: str | None = None
     valid_from: date | None = None
     # ADR-025 (Increment 1): la TRD como instrumento convalidado, no como
     # tabla de configuración. `estado` es la fuente de verdad del ciclo de

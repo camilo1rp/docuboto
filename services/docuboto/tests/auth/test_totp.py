@@ -35,6 +35,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
+import pyotp
 import pytest
 from cryptography.exceptions import InvalidTag
 from httpx import AsyncClient
@@ -173,12 +174,64 @@ def _user_row(user_id: uuid.UUID = USER_ID) -> dict:
         (1111111111, "14050471"),
         (1234567890, "89005924"),
         (2000000000, "69279037"),
+        (20000000000, "65353130"),
     ],
 )
 def test_rfc6238_appendix_b_vectors(unix_time: int, expected: str) -> None:
     secret = b"12345678901234567890"  # ASCII, 20 bytes — RFC 6238 Appendix B fixture
     t = current_timestep(period=30, now=float(unix_time))
     assert _hotp(secret, t, digits=8) == expected
+
+
+@pytest.mark.parametrize(
+    "unix_time,expected",
+    [
+        (59, "94287082"),
+        (1111111109, "07081804"),
+        (1111111111, "14050471"),
+        (1234567890, "89005924"),
+        (2000000000, "69279037"),
+        (20000000000, "65353130"),
+    ],
+)
+def test_rfc6238_vectors_through_classify_consume_their_timestep(unix_time: int, expected: str) -> None:
+    """Los mismos vectores por el camino de producción (``pyotp``, ADR-052): el
+    código se acepta en SU paso, sin ventana, y una vez consumido ese paso el
+    mismo código es repetición."""
+    secret = b"12345678901234567890"
+    t = unix_time // 30
+    primero = classify_totp_attempt(secret, expected, last_timestep=t - 1, digits=8, skew=0, now=float(unix_time))
+    assert (primero.outcome, primero.timestep) == ("valid", t)
+    segundo = classify_totp_attempt(
+        secret, expected, last_timestep=primero.consumed_timestep, digits=8, skew=0, now=float(unix_time)
+    )
+    assert (segundo.outcome, segundo.timestep) == ("replay", t)
+
+
+@pytest.mark.parametrize("unix_time", [0.0, 29.999, 30.0, 59.5, 1111111109.9, 20000000000.0])
+def test_current_timestep_is_pyotp_timecode(unix_time: float) -> None:
+    """``current_timestep`` (helper sin secreto) y el ``timecode`` de ``pyotp``
+    que usa ``classify_totp_attempt`` no pueden divergir."""
+    assert current_timestep(period=30, now=unix_time) == pyotp.TOTP("A" * 32).timecode(unix_time)
+
+
+def test_otpauth_uri_is_byte_identical_to_the_one_already_issued() -> None:
+    """El ``otpauth://`` no cambia con ``pyotp`` (ADR-052): los parámetros
+    explícitos, la etiqueta ``emisor:cuenta`` codificada entera y los espacios
+    del query como ``+``. ``pyotp.provisioning_uri`` difiere en las tres cosas,
+    por eso el URI se sigue construyendo a mano."""
+    uri = build_otpauth_uri(
+        secret=bytes(range(20)), issuer="Alcaldía de Prueba", account_name="ana.perez@alcaldia.gov.co"
+    )
+    assert uri == (
+        "otpauth://totp/Alcald%C3%ADa%20de%20Prueba%3Aana.perez%40alcaldia.gov.co"
+        "?secret=AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT&issuer=Alcald%C3%ADa+de+Prueba"
+        "&algorithm=SHA1&digits=6&period=30"
+    )
+    de_pyotp = pyotp.TOTP(base64.b32encode(bytes(range(20))).decode()).provisioning_uri(
+        "ana.perez@alcaldia.gov.co", issuer_name="Alcaldía de Prueba"
+    )
+    assert de_pyotp != uri, "pyotp ya da el mismo URI: build_otpauth_uri puede delegar en él"
 
 
 # ---------------------------------------------------------------------------
@@ -544,6 +597,9 @@ async def test_status_no_configurado(client: AsyncClient) -> None:
             # en /auth/me).
             "recovery_codes_restantes": 0,
         }
+        # El proxy único del frontend (ADR-056) reenvía las cabeceras tal cual:
+        # el `no-store` del estado del segundo factor lo pone la app.
+        assert resp.headers["cache-control"] == "no-store"
     finally:
         _clear()
 

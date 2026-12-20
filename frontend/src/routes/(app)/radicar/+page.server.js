@@ -26,8 +26,8 @@
  * Si algún catálogo falla, se devuelve vacío y el stepper lo maneja con
  * estados de error en el paso correspondiente (degradación elegante).
  *
- * Las llamadas POST de creación y subida de anexos usan los endpoints locales
- * /radicar/api/documents y /radicar/api/storage que leen la cookie httpOnly (D-05).
+ * La creación y la subida de anexos las hace la página con /api/v1/documents y
+ * /api/v1/storage/upload por el proxy BFF único, que lee la cookie httpOnly (D-05, ADR-056).
  * El access_token NO se expone en $page.data.
  */
 
@@ -82,6 +82,6 @@ export async function load({ cookies, parent, fetch }) {
     dependencias,
     trdSeries,
     tiposDocumentales,
-    // token y tenant NO se exponen: las llamadas cliente usan /radicar/api/* (D-05)
+    // token y tenant NO se exponen: las llamadas cliente van por el proxy BFF (D-05, ADR-056)
   };
 }

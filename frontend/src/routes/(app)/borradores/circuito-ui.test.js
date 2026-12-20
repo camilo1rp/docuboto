@@ -10,7 +10,7 @@
 /**
  * circuito-ui.test.js — El circuito de firmas se puede abrir DESDE la pantalla.
  *
- * El proxy `/borradores/api/[id]/circuito` existía, estaba probado, y su propio
+ * El proxy que abría el circuito existía, estaba probado, y su propio
  * comentario decía que cerraba el hueco de que ninguna pantalla creara cadenas
  * de firma. Ninguna pantalla lo llamaba. El backend sabía componer circuitos de
  * visto bueno y firma y desde el navegador no había forma de crear uno:
@@ -20,7 +20,7 @@
  * y si el documento cambia hay que volver a recogerlas— así que el hueco no
  * estaba en un detalle: estaba en la función entera.
  */
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 // Estos tests necesitan las DOS cosas: el DOM (montan nodos reales) y leer
 // ficheros del árbol. No pueden llevar la directiva de entorno «node» de
 // Vitest —perderían
@@ -35,37 +35,36 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 // literalmente —aunque sea para decir que NO se usa— se lo aplica al
 // archivo y le quita el DOM. Pasó al escribir esta misma nota.
 const { readFileSync } = process.getBuiltinModule("fs");
-import { GET as GET_FIRMANTES } from "./api/firmantes/+server.js";
 
 const PAGINA = readFileSync("src/routes/(app)/borradores/+page.svelte", "utf-8");
 
-const SESSION = {
-  accessToken: "tok-abc",
-  user: { tenant_slug: "icetex", sub: "33333333-3333-3333-3333-333333333333" },
-};
-
-afterEach(() => vi.restoreAllMocks());
-
 describe("la pantalla usa el circuito", () => {
   it("ABRE el circuito con un POST que lleva los turnos", () => {
-    // Se asegura la LLAMADA, no la existencia del proxy: tener el endpoint
-    // escrito y probado es exactamente lo que había mientras el defecto existía.
+    // Se asegura la LLAMADA, no la existencia del endpoint: tenerlo escrito y
+    // probado es exactamente lo que había mientras el defecto existía.
     //
     // Y se exige el POST con su cuerpo en el MISMO fragmento. Una primera
     // versión de esta prueba buscaba la URL por separado y pasaba con la
     // creación rota: casaba con la lectura del circuito, que llama a la misma
     // ruta en GET. Dos llamadas a la misma URL no son la misma llamada.
     const postDelCircuito =
-      /fetch\(`\/borradores\/api\/\$\{editingBorrador\.id\}\/circuito`,\s*\{[\s\S]{0,400}?method:\s*"POST"[\s\S]{0,400}?turnos/;
+      /fetch\("\/api\/v1\/signature\/requests",\s*\{[\s\S]{0,400}?method:\s*"POST"[\s\S]{0,400}?circuitRequestBody\(editingBorrador\.id,[\s\S]{0,80}?turnos\)/;
     expect(PAGINA).toMatch(postDelCircuito);
   });
 
   it("lee el circuito ya abierto para poder enseñar en qué turno va", () => {
-    expect(PAGINA).toMatch(/fetch\(`\/borradores\/api\/\$\{borradorId\}\/circuito`\)/);
+    expect(PAGINA).toMatch(
+      /objeto_tipo: "borrador", objeto_id: borradorId[\s\S]{0,120}?fetch\(`\/api\/v1\/signature\/requests\?\$\{q\}`\)/,
+    );
   });
 
-  it("carga a las personas elegibles desde su propio proxy", () => {
-    expect(PAGINA).toMatch(/fetch\("\/borradores\/api\/firmantes"\)/);
+  it("carga a las personas elegibles de /auth/users/pickable, con el tope real", () => {
+    // Componer un circuito es trabajo de quien redacta un oficio. El listado de
+    // administración (`/auth/users`) pide USUA_PERM_ADMIN y dejaría la función
+    // en manos de casi nadie de los que producen documentos. `size=500` es el
+    // `le=500` del backend: con menos, quien no entrara no existiría.
+    expect(PAGINA).toMatch(/fetch\("\/api\/v1\/auth\/users\/pickable\?size=500"\)/);
+    expect(PAGINA).not.toMatch(/\/api\/v1\/auth\/users\?/);
   });
 
   it("no deja abrir un circuito sin turno de firma ni con repetidos", () => {
@@ -79,30 +78,6 @@ describe("la pantalla usa el circuito", () => {
     // Es la mitad del requisito: el circuito se revierte cuando el documento
     // cambia, y quien compone el circuito tiene que saberlo de antemano.
     expect(PAGINA).toMatch(/aprobaciones recogidas dejan de valer/);
-  });
-});
-
-describe("proxy de firmantes elegibles", () => {
-  it("consume /auth/users/pickable, no el listado de administración", async () => {
-    // Componer un circuito es trabajo de quien redacta un oficio. Pedir
-    // USUA_PERM_ADMIN para elegir a un compañero dejaría la función en manos de
-    // casi nadie de los que producen documentos.
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("[]", { headers: { "content-type": "application/json" } }));
-
-    await GET_FIRMANTES({ locals: SESSION });
-
-    const url = fetchSpy.mock.calls[0][0];
-    expect(url).toContain("/auth/users/pickable");
-    expect(url).not.toMatch(/\/auth\/users\?/);
-  });
-
-  it("sin sesión responde 401 y no llama a nadie", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const res = await GET_FIRMANTES({ locals: {} });
-    expect(res.status).toBe(401);
-    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -147,10 +122,10 @@ describe("la vuelta atrás del ciclo", () => {
   // inalcanzable la mitad del trámite que se pidió, porque un circuito de
   // firmas se revierte cuando el documento cambia y no había forma de
   // cambiarlo.
-  it("la pantalla ofrece devolver a edición y llama a su proxy", () => {
+  it("la pantalla ofrece devolver a edición y llama a su endpoint", () => {
     expect(PAGINA).toMatch(/Devolver a edición/);
     expect(PAGINA).toMatch(
-      /fetch\(`\/borradores\/api\/\$\{editingBorrador\.id\}\/devolver`,\s*\{[\s\S]{0,120}?method:\s*"POST"/,
+      /fetch\(`\/api\/v1\/borradores\/\$\{editingBorrador\.id\}\/devolver`,\s*\{[\s\S]{0,120}?method:\s*"POST"/,
     );
   });
 

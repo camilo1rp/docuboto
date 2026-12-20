@@ -69,6 +69,15 @@ async def test_la_primera_firma_crea_la_clave_y_el_token_verifica() -> None:
     assert claims["jti"]
 
 
+async def test_recien_arrancada_la_maquina_tambien_firma(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`time.monotonic()` cuenta desde el arranque: con un segundo encendida, el llavero
+    vacío no puede pasar por recién leído (así falló en un runner de CI recién creado)."""
+    monkeypatch.setattr(security.time, "monotonic", lambda: 1.0)
+    conn = ConexionDeClaves()
+    token = await _token_de_persona(conn)
+    assert jwt.get_unverified_header(token)["kid"] == conn.claves[0]["kid"]
+
+
 async def test_la_privada_se_guarda_sellada() -> None:
     conn = ConexionDeClaves()
     await _token_de_persona(conn)

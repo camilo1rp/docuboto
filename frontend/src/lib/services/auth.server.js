@@ -27,7 +27,7 @@
  * SvelteKit previene su inclusión en el bundle cliente.
  */
 
-import { dev } from "$app/environment";
+import { dev } from "$app/env";
 import { API_V1 } from "$lib/utils/config.server.js";
 import { codigoError } from "$lib/utils/apiError.js";
 

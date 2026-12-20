@@ -12,6 +12,7 @@
  * CSV, sin sesión. Un 503 NO se presenta como índice vacío.
  */
 import { describe, it, expect, vi } from "vitest";
+import { render } from "@testing-library/svelte";
 
 vi.mock("$lib/utils/config.server.js", () => ({
   API_V1: "http://gw/api/v1",
@@ -19,7 +20,7 @@ vi.mock("$lib/utils/config.server.js", () => ({
 }));
 
 const { load } = await import("./+page.server.js");
-const { GET: csvGet } = await import("./csv/+server.js");
+const { default: Pagina } = await import("./+page.svelte");
 
 const resp = (status, cuerpo) =>
   new Response(typeof cuerpo === "string" ? cuerpo : JSON.stringify(cuerpo), { status });
@@ -51,18 +52,20 @@ describe("load", () => {
   });
 });
 
-describe("csv GET", () => {
-  it("control positivo: reenvía el CSV como adjunto", async () => {
-    globalThis.fetch = vi.fn(async () => resp(200, "a,b\n1,2\n"));
-    const res = await csvGet({ fetch: globalThis.fetch });
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toContain("text/csv");
-    expect(res.headers.get("Content-Disposition")).toContain("indice-clasificados.csv");
-    expect(await res.text()).toBe("a,b\n1,2\n");
-  });
-  it("origen caído → 503 JSON, no un CSV vacío", async () => {
-    const res = await csvGet({ fetch: async () => resp(503, {}) });
-    expect(res.status).toBe(503);
-    expect((await res.json()).error).toBe("indice_no_disponible");
+describe("descarga CSV", () => {
+  it("enlaza la ruta pública de la app por el proxy único (ADR-056)", () => {
+    // Las cabeceras del adjunto, el `no-store` y el 503 sin CSV vacío los pone la app
+    // (`tests/archive/test_public_indice.py`); el plazo largo, `bff.test.js`.
+    render(Pagina, {
+      data: {
+        tenantPortal: "demo",
+        disponible: true,
+        loadError: null,
+        filas: [{ serie_codigo: "CON-100", serie_nombre: "Contratos" }],
+      },
+    });
+    expect(document.querySelector("a.indice__csv").getAttribute("href")).toBe(
+      "/api/v1/public/archive/indice-clasificados/demo.csv",
+    );
   });
 });

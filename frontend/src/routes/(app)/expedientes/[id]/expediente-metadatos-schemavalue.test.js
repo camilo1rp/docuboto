@@ -60,7 +60,7 @@ describe("/expedientes/[id] — metadatos con SchemaValue", () => {
   it("pinta el title de la plantilla y el valor anidado, sin [object Object]", async () => {
     initSession({ sub: "u", name: "A", roles: [], tenant_slug: "icetex", permissions: [] });
     globalThis.fetch = vi.fn(async (url) =>
-      String(url).includes("/expedientes/api/metadata-templates") ? resp([PLANTILLA]) : resp({}),
+      String(url).includes("/api/v1/expediente-metadata/templates") ? resp([PLANTILLA]) : resp({}),
     );
     const { container } = render(ExpedientePage, { props: { data: data() } });
     await waitFor(() => expect(screen.getByText("Motivo de reserva")).toBeTruthy());
@@ -72,7 +72,7 @@ describe("/expedientes/[id] — metadatos con SchemaValue", () => {
   it("si la plantilla no carga: avisa y muestra los datos con su clave", async () => {
     initSession({ sub: "u", name: "A", roles: [], tenant_slug: "icetex", permissions: [] });
     globalThis.fetch = vi.fn(async (url) =>
-      String(url).includes("/expedientes/api/metadata-templates")
+      String(url).includes("/api/v1/expediente-metadata/templates")
         ? resp({ error: "x" }, 503)
         : resp({}),
     );

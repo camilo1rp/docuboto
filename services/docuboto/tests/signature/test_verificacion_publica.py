@@ -61,9 +61,9 @@ def publico(signature_env, monkeypatch):  # noqa: F811
 
     app.dependency_overrides[get_public_tenant_conn] = _conn_publica
 
-    async def _descargar(*, tenant_slug: str, object_key: str) -> bytes:
+    async def _descargar(*, tenant_slug: str, file_id) -> bytes:
         for u in uploads:
-            if u["object_key"] == object_key:
+            if str(u["object_key"]) == str(file_id):
                 return u["content"]
         raise storage_api.StorageError("no existe")
 
@@ -174,7 +174,7 @@ async def test_constancia_simple_no_se_reporta_valida(publico) -> None:
         "firmante_id": uuid.uuid4(),
         "payload_sha256": "b" * 64,
         "sello_tiempo": datetime.now(UTC),
-        "minio_key_firmado": None,
+        "firmado_file_id": None,
         "xades_level": None,
         "nivel_conformidad": None,
     }
@@ -198,7 +198,7 @@ async def test_cadena_sin_huella_no_publica_una_que_no_es_la_del_documento(publi
     firma_id = uuid.uuid4()
     table.rows[str(firma_id)] = {
         "id": firma_id, "provider": "nativa", "firmante_id": None, "payload_sha256": "b" * 64,
-        "sello_tiempo": datetime.now(UTC), "minio_key_firmado": None, "xades_level": None,
+        "sello_tiempo": datetime.now(UTC), "firmado_file_id": None, "xades_level": None,
         "nivel_conformidad": None,
     }
     conn.fetchval.side_effect = None

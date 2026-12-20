@@ -10,9 +10,12 @@
 /**
  * frontAdminEndpoints.js — Qué rutas del gateway consume cada área de /admin.
  *
- * Función PURA sobre el texto de un `+page.server.js` / `+server.js`. Reconoce:
- *   · `${API_V1}/ruta/${param}?qs` — los `${…}` que son un segmento completo pasan a
- *     `{}`; los que cuelgan de un segmento (`…${qs ? "?" : ""}`) se descartan.
+ * Función PURA sobre el texto de un archivo del área (loader, `+server.js`, página o
+ * módulo). Reconoce:
+ *   · `${API_V1}/ruta/${param}?qs` (loaders) y `"/api/v1/ruta/${param}?qs"` (llamadas
+ *     del navegador por el proxy BFF único, ADR-056) — los `${…}` que son un segmento
+ *     completo pasan a `{}`; los que cuelgan de un segmento (`…${qs ? "?" : ""}`) se
+ *     descartan.
  *   · `${API_V1}/${servicePath}/…` / `${SERVICE_PATHS[…]}` — se expande con los
  *     valores del `SERVICE_PATHS = {…}` del mismo archivo (cola de eventos fallidos).
  *   · `${API_V1}${ruta}` (ruta calculada): en ese archivo se toman como GET los
@@ -23,6 +26,19 @@
  */
 
 const PREFIJOS_NO_API = ["/admin", "/api/", "/login", "/logout", "/auth"];
+
+/**
+ * Los comentarios citan rutas en prosa (`/api/v1/…`, `{grupo}`): no son llamadas. Se
+ * borran conservando los saltos de línea, para que el número de línea siga valiendo.
+ * @param {string} fuente
+ */
+function sinComentarios(fuente) {
+  const blanco = (/** @type {string} */ m) => m.replace(/[^\n]/g, " ");
+  return fuente
+    .replace(/\/\*[\s\S]*?\*\//g, blanco)
+    .replace(/<!--[\s\S]*?-->/g, blanco)
+    .replace(/(^|\s)(\/\/.*)$/gm, (_m, a, c) => a + blanco(c));
+}
 
 /** @param {string} ruta */
 function normalizar(ruta) {
@@ -40,7 +56,7 @@ function leerPlantilla(src, i) {
   let out = "";
   while (i < src.length) {
     const c = src[i];
-    if (c === "`" || c === '"' || c === "\n") break;
+    if (c === "`" || c === '"' || c === "'" || c === "\n") break;
     if (c === "$" && src[i + 1] === "{") {
       let prof = 1;
       let j = i + 2;
@@ -66,11 +82,12 @@ function leerPlantilla(src, i) {
 }
 
 /**
- * @param {string} fuente
+ * @param {string} original fuente del archivo
  * @param {string} archivo etiqueta
  * @returns {{ metodo: string, ruta: string, archivo: string, linea: number }[]}
  */
-export function extraerEndpointsFront(fuente, archivo) {
+export function extraerEndpointsFront(original, archivo) {
+  const fuente = sinComentarios(original);
   /** @type {{ metodo: string, ruta: string, archivo: string, linea: number }[]} */
   const out = [];
   const lineaDe = (/** @type {number} */ idx) => fuente.slice(0, idx).split("\n").length;
@@ -81,7 +98,9 @@ export function extraerEndpointsFront(fuente, archivo) {
 
   const dinamico = /\$\{API_V1\}\$\{/.test(fuente);
 
-  for (const m of fuente.matchAll(/\$\{API_V1\}(?!\$\{)/g)) {
+  // Tras `${API_V1}` (loaders) o tras la comilla que abre un `/api/v1/…` (páginas):
+  // en los dos casos lo que sigue es la ruta de la app sin el prefijo.
+  for (const m of fuente.matchAll(/\$\{API_V1\}(?!\$\{)|(?<=["'`])\/api\/v1(?=\/)/g)) {
     const idx = m.index ?? 0;
     const desde = idx + m[0].length;
     const plantilla = leerPlantilla(fuente, desde);
@@ -113,6 +132,17 @@ export function extraerEndpointsFront(fuente, archivo) {
               `\\b${ident[1]}\\s*=\\s*\\{[^}]*?\\bmethod:\\s*"(GET|POST|PATCH|PUT|DELETE)"`,
             ),
           );
+    }
+    // `enviar(url, "PATCH", cuerpo)`: el método va de argumento en la misma llamada.
+    if (!mm) mm = ventana.match(/,\s*"(GET|POST|PATCH|PUT|DELETE)"/);
+    if (!mm) {
+      // `enviar(url, cuerpo)`: el URL va a un ayudante del mismo archivo y el
+      // método vive en su `fetch`.
+      const llamada = fuente.slice(0, idx - 1).match(/([A-Za-z_]\w*)\(\s*$/);
+      const def =
+        llamada && llamada[1] !== "fetch" ? fuente.indexOf(`function ${llamada[1]}(`) : -1;
+      if (def >= 0)
+        mm = fuente.slice(def, def + 2000).match(/\bmethod:\s*"(GET|POST|PATCH|PUT|DELETE)"/);
     }
     const metodo = mm ? mm[1] : "GET";
     const variantes = plantilla.includes("{SERVICE}")

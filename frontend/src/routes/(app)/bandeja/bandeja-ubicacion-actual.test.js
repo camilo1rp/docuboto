@@ -17,13 +17,13 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/bandeja") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/bandeja") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: BandejaPage } = await import("./+page.svelte");
 const { clearSession, initSession } = await import("$lib/stores/auth.js");
@@ -72,15 +72,13 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 function mock(detalle) {
   globalThis.fetch = vi.fn(async (url) => {
     const u = url.toString();
-    if (u === `/bandeja/api/${ID}`) return json(detalle);
-    if (u.startsWith("/bandeja/api/users")) {
-      return json({
-        users: [{ id: "22222222-2222-2222-2222-222222222222", username: "maria.gomez" }],
-      });
+    if (u === `/api/v1/documents/${ID}`) return json(detalle);
+    if (u.startsWith("/api/v1/auth/users/pickable")) {
+      return json([{ id: "22222222-2222-2222-2222-222222222222", username: "maria.gomez" }]);
     }
-    if (u === `/bandeja/api/${ID}/current`) return json({ error: "no_active_step" }, 404);
+    if (u === `/api/v1/workflows/${ID}/current`) return json({ error: "no_active_step" }, 404);
     if (u.endsWith("/actores") || u.endsWith("/respuestas")) return json([]);
-    return json({ items: [], total: 0 }, 404);
+    return json([], 404);
   });
 }
 
@@ -212,12 +210,12 @@ describe("/bandeja — detalle", () => {
 });
 
 describe("/bandeja — responsable sin PERM_RADI (PERM_TRAMITAR)", () => {
-  it("no llama a /bandeja/api/users (evita el 403 en cada apertura) y no avisa error", async () => {
+  it("no llama a /api/v1/auth/users/pickable (evita el 403 en cada apertura) y no avisa error", async () => {
     await abrir(DOC, DOC, ["PERM_TRAMITAR"]);
     const ubic = await screen.findByTestId("detalle-ubicacion-actual");
     await waitFor(() => expect(ubic.textContent).toContain("responsable de la dependencia"));
     const llamadas = globalThis.fetch.mock.calls.map((c) => c[0].toString());
-    expect(llamadas.some((u) => u.startsWith("/bandeja/api/users"))).toBe(false);
+    expect(llamadas.some((u) => u.startsWith("/api/v1/auth/users/pickable"))).toBe(false);
     expect(ubic.textContent).not.toContain("2222");
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -226,8 +224,8 @@ describe("/bandeja — responsable sin PERM_RADI (PERM_TRAMITAR)", () => {
     initSession(sesion(["PERM_RADI"]));
     globalThis.fetch = vi.fn(async (url) => {
       const u = url.toString();
-      if (u === `/bandeja/api/${ID}`) return json(DOC);
-      if (u.startsWith("/bandeja/api/users")) return json({ error: "forbidden" }, 403);
+      if (u === `/api/v1/documents/${ID}`) return json(DOC);
+      if (u.startsWith("/api/v1/auth/users/pickable")) return json({ error: "forbidden" }, 403);
       if (u.endsWith("/actores") || u.endsWith("/respuestas")) return json([]);
       return json({ error: "x" }, 404);
     });
@@ -241,7 +239,7 @@ describe("/bandeja — responsable sin PERM_RADI (PERM_TRAMITAR)", () => {
     await fireEvent.click(abrirBtn());
     await waitFor(() => expect(document.querySelector(".doc-detail")).toBeTruthy());
     const users = globalThis.fetch.mock.calls.filter((c) =>
-      c[0].toString().startsWith("/bandeja/api/users"),
+      c[0].toString().startsWith("/api/v1/auth/users/pickable"),
     );
     expect(users.length).toBe(1);
     expect(screen.queryByRole("alert")).toBeNull();

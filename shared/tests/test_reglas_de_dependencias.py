@@ -103,9 +103,9 @@ def test_ningun_servicio_importa_orm_ni_jose() -> None:
 def test_los_suelos_de_version() -> None:
     """`pyjwt>=2.10.0`, `python-multipart>=0.0.18`, `mcp>=1.12.0` donde aparezcan.
 
-    En un `.txt` el suelo es el límite inferior declarado (`>=`); en un `.lock`
-    la versión fijada (`==`). Un `.txt` con un suelo menor que el de la regla
-    también rompe: el suelo es PARTE del contrato.
+    En el `.txt` y en el `.lock` es la versión fijada (`==`, ADR-052 §4); si
+    alguien vuelve a declarar un rango, cuenta su límite inferior. Una versión
+    menor que la de la regla rompe: el suelo es PARTE del contrato.
     """
     fallos: list[str] = []
     vistos = 0

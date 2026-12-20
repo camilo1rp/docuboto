@@ -78,7 +78,7 @@
     saving = true;
     aviso = null;
     try {
-      const res = await fetch("/admin/parametros/api/asistente", {
+      const res = await fetch("/api/v1/config/asistente", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
@@ -180,7 +180,7 @@
         </label>
         <label class="asistente-card__motivo" for="asistente-motivo">
           Motivo (opcional)
-          <input id="asistente-motivo" type="text" maxlength="1000" bind:value={motivo} />
+          <input id="asistente-motivo" type="text" maxlength="500" bind:value={motivo} />
         </label>
       </div>
     {/if}

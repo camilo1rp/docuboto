@@ -11,7 +11,7 @@
 
 <!--
   RevertirModal.svelte — Devuelve un radicado al paso anterior (T-Fase1,
-  RF-FLU-08). POST /bandeja/api/[id]/rollback.
+  RF-FLU-08). POST /api/v1/workflows/{id}/rollback.
 
   Es un acto que se corrige con otro registro, no uno definitivo (ADR-057 §6,
   CR-001 UI-05): si la devolución fue un error, el radicado se traslada de
@@ -19,11 +19,10 @@
   «Entiendo…» y sin decir que no se puede deshacer, que no era cierto. El
   botón usa la variante `primary`; el rojo queda para lo definitivo.
 
-  NOTA DE CONTRATO (verificado contra `workflow-service/app/schemas/workflow.py`
-  y `bandeja/api/[id]/rollback/+server.js`): `POST /workflows/{id}/rollback`
-  EXIGE `{ motivo: string (5..500) }` — el backend lo asienta de forma atómica
-  en `flow_events.comentario` y en `public.audit_log` junto con la mutación.
-  El proxy valida los mismos límites antes de llamar al gateway. El motivo
+  NOTA DE CONTRATO (verificado contra `workflow/schemas/workflow.py`):
+  `POST /workflows/{id}/rollback` EXIGE `{ motivo: string (5..500) }`, contado
+  sin los blancos de los extremos — el backend lo asienta de forma atómica
+  en `flow_events.comentario` y en `public.audit_log` junto con la mutación. El motivo
   que el operador escribe aquí SÍ queda en la traza de auditoría del
   radicado — por eso se le informa explícitamente.
 
@@ -96,24 +95,29 @@
 
     loading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(step.radicado_id)}/rollback`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ motivo: motivo.trim() }),
-      });
-      const result = await res.json();
-      if (!res.ok) throw result;
+      const res = await fetch(
+        `/api/v1/workflows/${encodeURIComponent(step.radicado_id)}/rollback`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ motivo: motivo.trim() }),
+        },
+      );
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const porDefecto =
+          {
+            409: "Este radicado no se puede devolver en su estado actual.",
+            422: "El motivo de la devolución no es válido.",
+          }[res.status] ?? "No se pudo devolver el radicado al paso anterior.";
+        notifyError(mensajeError(result, porDefecto));
+        return;
+      }
 
       notifySuccess(`El radicado ${step.tracking_number} volvió al paso anterior.`);
       dispatch("success", result);
     } catch (err) {
-      if (err?.status === 409) {
-        notifyError(mensajeError(err, "Este radicado no se puede devolver en su estado actual."));
-      } else if (err?.status === 422) {
-        notifyError(mensajeError(err, "El motivo de la devolución no es válido."));
-      } else {
-        notifyError(mensajeError(err, "No se pudo devolver el radicado al paso anterior."));
-      }
+      notifyError(mensajeError(err, "No se pudo devolver el radicado al paso anterior."));
     } finally {
       loading = false;
     }

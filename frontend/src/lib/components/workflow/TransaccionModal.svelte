@@ -11,9 +11,9 @@
 
 <!--
   TransaccionModal.svelte — Ejecuta un trámite del catálogo genérico de
-  transacciones (T-Fase1, RF-FLU-01). POST /bandeja/api/[id]/transactions.
+  transacciones (T-Fase1, RF-FLU-01). POST /api/v1/workflows/{id}/transactions.
 
-  El catálogo (`GET /bandeja/api/transaction-types`) NO describe `detalles` con
+  El catálogo (`GET /api/v1/workflows/transaction-types`) NO describe `detalles` con
   un JSON Schema — es un objeto libre (`dict` en el backend, sin
   `detalles_schema` en `TransactionTypeResponse`, verificado contra
   `workflow-service/app/schemas/workflow.py`). Por eso este modal NO usa
@@ -91,7 +91,7 @@
     catalogLoading = true;
     catalogError = "";
     try {
-      const res = await fetch("/bandeja/api/transaction-types");
+      const res = await fetch("/api/v1/workflows/transaction-types");
       const result = await res.json();
       if (!res.ok) throw result;
       catalog = (Array.isArray(result) ? result : []).filter((t) => t.activo !== false);
@@ -153,12 +153,19 @@
       if (comentario.trim()) payload.comentario = comentario.trim();
       if (detalles) payload.detalles = detalles;
 
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(step.radicado_id)}/transactions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const result = await res.json();
+      const res = await fetch(
+        `/api/v1/workflows/${encodeURIComponent(step.radicado_id)}/transactions`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      const result = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        notifyError("No tiene permiso para ejecutar este trámite.");
+        return;
+      }
       if (!res.ok) throw result;
 
       notifySuccess(
@@ -166,11 +173,7 @@
       );
       dispatch("success", result);
     } catch (err) {
-      if (err?.status === 403) {
-        notifyError("No tiene permiso para ejecutar este trámite.");
-      } else {
-        notifyError(mensajeError(err, "No se pudo ejecutar el trámite."));
-      }
+      notifyError(mensajeError(err, "No se pudo ejecutar el trámite."));
     } finally {
       loading = false;
     }

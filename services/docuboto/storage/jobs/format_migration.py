@@ -93,10 +93,10 @@ async def list_active_tenants(pool: asyncpg.Pool) -> list[str]:
     return [row["slug"] for row in rows]
 
 
-async def run_once(*, descargar, subir_factory) -> dict[str, int]:
+async def run_once(*, descargar_factory, subir_factory) -> dict[str, int]:
     """Una barrida sobre todos los tenants activos.
 
-    `descargar` y `subir_factory` se inyectan por la misma razón que en el
+    `descargar_factory` y `subir_factory` se inyectan por la misma razón que en el
     servicio: el job decide **a quién** le toca migrar, no cómo se hablan MinIO
     y la tabla de archivos. Así el orden de los pasos —donde está la
     corrección— se prueba sin levantar un almacén.
@@ -167,7 +167,7 @@ async def run_once(*, descargar, subir_factory) -> dict[str, int]:
                             # Sin persona detrás: lo hizo la preservación
                             # programada, y el registro tiene que poder decirlo.
                             actor=None,
-                            descargar=descargar,
+                            descargar=descargar_factory(slug),
                             subir=subir_factory(conn, slug),
                         )
                     except MigradorNoDisponibleError:

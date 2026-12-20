@@ -21,7 +21,8 @@ volumes:
   # cuando la migración a RustFS esté asentada y alguien lo decida a sabiendas.
   minio-data:
   objectstore-data:
-  redis-data:
+  # Los bytes de cada archivo (ADR-050): `{slug}/{aa}/{sha256}`.
+  app-data:
 
 # Migraciones al arrancar en DESARROLLO (C19, ADR-041, ADR-053): la app
 # espera a `migrate-docuboto`, el único migrador (imagen `app`,
@@ -76,26 +77,6 @@ services:
       timeout: 5s
       retries: 5
 
-  redis:
-    image: redis:7.4.11-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
-    container_name: orpycamcp-redis
-    ports:
-      # Solo el bucle local, y CON contraseña: en desarrollo Redis guarda los
-      # streams de eventos de la entidad. Abierto y sin credencial, cualquiera en la misma red podía
-      # leerlo o escribirle — que es la puerta de dos hallazgos de esta auditoría.
-      - "127.0.0.1:16379:6379"
-    command: >
-      redis-server --requirepass ${REDIS_PASSWORD:-orpycamcp_redis_dev}
-    volumes:
-      - redis-data:/data
-    networks:
-      - orpycamcp-net
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-orpycamcp_redis_dev}", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
   minio:
     # RustFS, no MinIO — y el nombre del servicio se conserva a propósito.
     #
@@ -107,9 +88,9 @@ services:
     # imagen en caché local, la pila entera dejaba de arrancar: un pin protege de
     # que te cambien la versión, no de que te la quiten.
     #
-    # Por qué RustFS y no otro: lo decide una batería de conformidad WORM contra
-    # el almacén REAL (`services/docuboto/tests/storage/integration/
-    # test_worm_object_lock_real_s3.py`), no un folleto. Resultado medido:
+    # Por qué RustFS y no otro: lo decidió una batería de conformidad de Object
+    # Lock contra el almacén REAL (hoy `services/docuboto/tests/storage/
+    # integration/test_seal_object_lock_real_s3.py`), no un folleto. Resultado medido:
     # RustFS 1.0.0 **7/7**, MinIO **7/7** (línea base), Garage **0/7** (control
     # negativo: sin Object Lock, y por diseño no puede tenerlo). Las siete
     # pruebas incluyen borrar la versión retenida **con credencial raíz**, que es
@@ -149,8 +130,9 @@ services:
 
   # ─── Aplicación (ADR-047) ─────────────────────────────────────────────────────
   # Un proceso: los nueve paquetes de dominio, sus bucles de fondo y los
-  # consumidores de eventos, y el emisor de identidad (ADR-048). Redis y el
-  # almacén siguen hasta ADR-049/050.
+  # consumidores de eventos sobre PostgreSQL (ADR-049), y el emisor de
+  # identidad (ADR-048). Los bytes viven en el volumen `app-data` (ADR-050);
+  # el almacén S3 queda para la preservación.
 
   app:
     image: orpycamcp/app:dev
@@ -162,7 +144,6 @@ services:
       - "127.0.0.1:19000:8000"
     environment:
       - DATABASE_URL=postgresql+asyncpg://${DB_APP_USER:-orpycamcp_app}:${DB_APP_PASSWORD:-orpycamcp_app}@postgres:5432/orpycamcp_db
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-orpycamcp_redis_dev}@redis:6379/0
       - EVENT_SIGNING_SECRET=${EVENT_SIGNING_SECRET:-orpycamcp_event_signing_dev}
       - APP_ENV=development
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-172.16.0.0/12}
@@ -172,6 +153,16 @@ services:
       - MINIO_ACCESS_KEY=orpycamcp
       - MINIO_SECRET_KEY=orpycamcp_dev
       - MINIO_USE_SSL=false
+      - DATA_DIR=/data/blobs
+      # Réplica de cada blob y verificación de fixity (ADR-050). En desarrollo la
+      # «nube» es el RustFS de arriba: se ve funcionar, no protege nada.
+      - BLOB_REPLICA_ENABLED=${BLOB_REPLICA_ENABLED:-true}
+      - FIXITY_CHECK_ENABLED=${FIXITY_CHECK_ENABLED:-true}
+      # Sellado (ADR-050): en desarrollo, contra el RustFS local y en GOVERNANCE
+      # (el root lo puede levantar). COMPLIANCE no se levanta ni con root: en un
+      # entorno que se recrea a diario dejaría objetos imborrables durante años.
+      - PRESERVATION_ENABLED=${PRESERVATION_ENABLED:-true}
+      - PRESERVATION_RETENTION_MODE=${PRESERVATION_RETENTION_MODE:-GOVERNANCE}
       - RENDER_ENGINE=${RENDER_ENGINE:-weasyprint}
       # Bucles que antes corrían en el `worker` (ADR-047).
       - FORMAT_MIGRATION_ENABLED=${FORMAT_MIGRATION_ENABLED:-true}
@@ -205,6 +196,7 @@ services:
       - SIGNER_OCSP_ENABLED=${SIGNER_OCSP_ENABLED:-true}
       - SIGNER_OCSP_REQUIRE=${SIGNER_OCSP_REQUIRE:-false}
     volumes:
+      - app-data:/data
       - ./secrets/signing:/run/secrets/signing:ro
       - ./secrets/tsa:/run/secrets/tsa:ro
       - ./secrets/ca-users-public:/run/secrets/ca-users-public:ro
@@ -214,8 +206,6 @@ services:
       migrate-docuboto:
         condition: service_completed_successfully
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       minio:
         condition: service_healthy

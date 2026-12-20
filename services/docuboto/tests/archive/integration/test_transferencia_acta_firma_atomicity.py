@@ -63,7 +63,7 @@ _REAL_SELLAR_ACTA_POST_COMMIT = TransferenciaService._sellar_acta_post_commit
 def _fake_signed() -> SignedIndice:
     return SignedIndice(
         firma_id=uuid.uuid4(),
-        minio_key_firmado="file-id/acta-transferencia-reconciliada.xml",
+        firmado_file_id=uuid.uuid4(),
         nivel_conformidad="xades_b_no_acreditado",
         xades_level="XAdES-T",
         tipo_firma="sello_sistema",

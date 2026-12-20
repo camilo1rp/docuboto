@@ -14,7 +14,7 @@ Lo que solo existe en el motor: el rollback por ítem, el advisory lock de sesi�
 dos conexiones, el `FOR UPDATE` del reclamo y la numeración sin huecos ni repeticiones.
 
 Escenario base: un ítem con `doc_class` que tiene plantilla de metadatos con campo
-obligatorio falla (el lote no trae metadatos); al retirar la plantilla, el reproceso lo
+obligatorio falla (el lote no trae metadatos); al relajar la plantilla, el reproceso lo
 radica. Es un fallo determinista y que se arregla desde fuera, como en la vida real.
 """
 
@@ -46,7 +46,7 @@ async def _preparar(conn: asyncpg.Connection, slug: str) -> None:
 
 async def _plantilla_que_hace_fallar(conn: asyncpg.Connection) -> None:
     await conn.execute(
-        "INSERT INTO metadata_templates (tipo_documental, json_schema) VALUES ('TPL', $1::jsonb)",
+        "UPDATE metadata_templates SET json_schema = $1::jsonb WHERE tipo_documental = 'TPL' AND activo",
         _PLANTILLA,
     )
 
@@ -124,7 +124,10 @@ async def test_reprocesar_radica_solo_el_fallido_sin_renumerar_los_ya_radicados(
             "SELECT item_index, result_id FROM batch_job_items WHERE job_id = $1 AND status = 'success'", job)
         numeros_antes = await _tracking(conn)
 
-        await conn.execute("DELETE FROM metadata_templates")  # se arregla la causa
+        await conn.execute(
+            "UPDATE metadata_templates SET json_schema = '{\"type\":\"object\"}'::jsonb "
+            "WHERE tipo_documental = 'TPL' AND activo"
+        )  # se arregla la causa sin dejar el tipo sin plantilla
         n = await BatchService(conn, slug).reprocesar(job, quien_reprocesa, ve_ajenos=True)
         assert n == 1
         assert (await _job(conn, job))["status"] == "pending"

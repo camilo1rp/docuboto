@@ -1,125 +1,138 @@
 # Frontend — Docuboto
 
-> **Estado: E22 ✅ núcleo implementado.** SvelteKit ~completo: login PKCE, 14+ vistas
-> funcionales, Form Builder. Las dependencias **no** se
-> instalan en el host: el build y el dev server corren siempre en Docker (regla
-> _Docker-only_ del proyecto). Decisión registrada en
-> [ADR-011](../docs/es/adr/ADR-011-frontend-sveltekit-monorepo.md) y
-> [ADR-020](../docs/es/adr/ADR-020-sistema-diseno-orpyca-asistente.md).
+Capa de **presentación** de Docuboto: SvelteKit con render en el servidor
+([ADR-011](../docs/es/adr/ADR-011-frontend-sveltekit-monorepo.md)). No es un dominio:
+no tiene base de datos ni migraciones, y no publica eventos. Es un cliente HTTP de la
+app (`services/docuboto`), por eso vive en `frontend/` y no bajo `services/`.
 
-## Qué es
+## Cómo encaja
 
-Capa de **presentación** de OrpycaMCP. **No es un microservicio de dominio**: no tiene
-base de datos, ni migraciones, ni publica eventos. Es un **cliente del `api-gateway`**
-(igual que `mcp-server` lo es). Por eso vive en `frontend/` y **no** bajo `services/`.
+La instalación es un proceso y cuatro contenedores
+([ADR-047](../docs/es/adr/ADR-047-un-proceso-y-cuatro-contenedores.md)): `edge`
+(nginx), `frontend`, `app` y `postgres`. Ya no hay `api-gateway` ni microservicios.
 
 ```
-navegador → frontend (SvelteKit SSR, :19300) → api-gateway (:19080) → microservicios
-                         └── OAuth2 + PKCE contra Keycloak (cliente orpyca-frontend)
+navegador → edge (nginx: TLS, límite de tasa) → frontend (SvelteKit SSR, :3000)
+                                                   └─ /api/v1/… → app (FastAPI, :8000)
 ```
 
-**Patrón BFF (Backend-for-Frontend)**: cada ruta autenticada bajo `src/routes/(app)/`
-trae su propia subcarpeta `api/` con endpoints server-side (`+server.js`) que reciben
-la petición del navegador, inyectan el `Authorization: Bearer` desde la cookie httpOnly
-del servidor, y reenvían al `api-gateway` usando la URL **interna** de Docker
-(`INTERNAL_API_URL`, nunca la pública). El navegador **nunca** ve el JWT ni llama
-directo al gateway — ver regla D-05 en `frontend/CLAUDE.md`.
+- **Identidad** ([ADR-048](../docs/es/adr/ADR-048-identidad-emitida-por-docuboto.md)):
+  la emite la app, no Keycloak. `/login` es un formulario propio que el servidor del
+  frontend envía a `POST /api/v1/auth/login`; `src/lib/services/auth.server.js`
+  refresca y cierra la sesión contra `/auth/refresh` y `/auth/logout`. Los tokens
+  viven en cookies `httpOnly` (`op_access_token`, `op_refresh_token`): el JavaScript
+  del navegador **nunca** ve el JWT (D-05). Esas tres rutas quedan fuera del proxy.
+- **Un solo proxy BFF** ([ADR-056](../docs/es/adr/ADR-056-un-solo-proxy-bff.md)): el
+  navegador llama `/api/v1/…` en el host del frontend, y
+  `src/routes/api/[...ruta]/+server.js` lo reenvía a la app (`src/lib/server/bff.server.js`)
+  con el token de la cookie, si y solo si el método y la ruta están en la lista blanca.
+  Lo que no está es un 404 sin tocar la app; una ruta no pública sin sesión, un 401.
+  El cuerpo y la respuesta pasan tal cual, con el sobre `{error, detail, status}` de la
+  app. No hay ningún otro `+server.js`: `bff.test.js` lo vigila. Las reglas de negocio
+  y las validaciones viven en la app, no en el proxy.
+- **La identidad la saca la app del JWT**: el proxy no manda cabeceras de inquilino ni
+  de persona, y la app descarta las que lleguen de fuera.
+- **RBAC espejo**: la navegación y las acciones visibles reflejan los permisos reales,
+  pero la app siempre los vuelve a validar. La UI es defensa en profundidad, no el
+  control.
 
-## Stack (alineado con sgdINTI)
+### La lista blanca del proxy
 
-| Área                  | Herramienta                                                     |
-| --------------------- | --------------------------------------------------------------- |
-| Framework             | **SvelteKit 2** + **Svelte 4**                                  |
-| Render                | **SSR** con `@sveltejs/adapter-node` (servidor Node sirve HTML) |
-| Bundler / dev         | **Vite 5** (HMR)                                                |
-| Estilos               | **Bulma** + **Sass (SCSS)**, tokens de diseño Orpyca `--op-*`   |
-| Iconos                | FontAwesome Free                                                |
-| Editor de texto rico  | **TipTap 3** (saneado server-side, ver `frontend/CLAUDE.md`)    |
-| Formularios dinámicos | **SurveyJS** (_form builder_, plantillas administrables)        |
-| Drag & drop           | `svelte-dnd-action`                                             |
-| Markdown              | `marked`                                                        |
-| Tests                 | **Vitest** (unitarios) + **Playwright** (`frontend/e2e/`)       |
-| Calidad               | **ESLint** + **Prettier**                                       |
+`src/lib/server/rutasBff.generated.js` no se edita a mano. La genera
+`services/docuboto/docuboto/rutas_bff.py` desde el OpenAPI de la app: entran las rutas
+`/api/v1/*`, y cada una se marca pública con la misma regla que aplica la app. Quedan
+fuera, aunque la app las publique, las que entregan o revocan tokens, las que llama un
+tercero (devolución postal, OAI-PMH, CMIS) y la radicación heredada `POST /public/{tenant}/pqrs`,
+que ninguna pantalla llama.
 
-## Estructura real
+Después de añadir, quitar o cambiar una ruta en la app, regenera la tabla y súbela con
+el cambio:
+
+```bash
+npm run rutas:bff   # python -m docuboto.rutas_bff, con el entorno Python de la app
+```
+
+`tests/docuboto/test_rutas_bff.py` (en la suite unitaria de la app) falla si la tabla
+no está al día, y `bff.test.js` fija el conjunto exacto de rutas públicas: añadir una
+es una decisión, no un ajuste.
+
+## Stack
+
+| Área               | Herramienta                                             |
+| ------------------ | ------------------------------------------------------- |
+| Framework          | **SvelteKit 3** + **Svelte 5**                          |
+| Render             | **SSR** con `@sveltejs/adapter-node`                    |
+| Bundler / dev      | **Vite 8**                                              |
+| Estilos            | **Bulma** + **Sass (SCSS)**, tokens de diseño `--op-*`  |
+| Iconos             | FontAwesome Free                                        |
+| Arrastrar y soltar | `svelte-dnd-action`                                     |
+| Tests              | **Vitest** (unitarios, jsdom) + **Playwright** (`e2e/`) |
+| Calidad            | **ESLint** + **Prettier** + `svelte-check`              |
+
+## Estructura
 
 ```
 frontend/
 ├── src/
 │   ├── lib/
-│   │   ├── components/
-│   │   │   ├── editor/    # TipTap + saneado HTML
-│   │   │   ├── layout/    # navegación, sidebar (espejo RBAC)
-│   │   │   └── ui/        # DataTable, Drawer, Modal, StatusChip, FormField, Button, Loader, Stepper
-│   │   ├── server/        # utilidades server-only (sanitizeHtml, config.server.js)
-│   │   ├── services/      # clientes HTTP hacia el api-gateway
-│   │   ├── stores/        # estado (sesión, tenant, usuario)
-│   │   ├── types/         # tipos/JSDoc compartidos
-│   │   └── utils/         # helpers
+│   │   ├── components/    # editor, features por área, layout, ui, workflow
+│   │   ├── server/        # solo servidor: el proxy BFF y su lista blanca generada
+│   │   ├── services/      # auth.server.js: login, refresh y logout contra la app
+│   │   ├── stores/        # estado (sesión, notificaciones…)
+│   │   ├── types/         # tipos JSDoc compartidos
+│   │   └── utils/         # helpers (mensajes de error, permisos, fechas…)
 │   ├── routes/
-│   │   ├── (app)/         # rutas autenticadas — cada una con su propia api/ (BFF)
-│   │   ├── (public)/      # login, login/callback, logout
-│   │   ├── 403/           # acceso denegado
-│   │   └── _kit/          # showcase de componentes UI (solo dev)
-│   └── hooks.server.js    # sesión SSR, guard de autenticación
+│   │   ├── (app)/         # pantallas autenticadas
+│   │   ├── (public)/      # login, logout, ventanilla, consulta y portal público
+│   │   ├── api/[...ruta]/ # el único proxy BFF (ADR-056)
+│   │   └── 403/           # acceso denegado
+│   └── hooks.server.js    # sesión SSR, guard de autenticación, cabeceras
 ├── e2e/                   # pruebas Playwright
 ├── static/                # favicon, assets estáticos
-├── svelte.config.js       # adapter-node (SSR)
-├── vite.config.js
-├── Dockerfile             # build de producción (multi-stage)
-└── Dockerfile.dev         # dev server Vite
+├── vite.config.js         # SvelteKit (adapter-node, CSP) + Vitest
+└── Dockerfile             # build de producción (multi-stage)
 ```
 
-## Pantallas implementadas
+## Pantallas
 
-Ver el detalle de propósito, rol y endpoints de cada vista en
-[Pantallas del sistema](../docs/es/pantallas.md). Resumen: `/dashboard`, `/bandeja`,
-`/radicar`, `/borradores`, `/busqueda`, `/expedientes` (+ detalle), `/archivo-fisico`,
-`/transferencias`, `/firmas`, `/envios`, `/reportes`,
-`/admin/plantillas`, más el flujo de autenticación (`/login`, `/login/callback`,
-`/logout`) y `/403`.
+El propósito, el rol y los endpoints de cada vista están en
+[Pantallas del sistema](../docs/es/pantallas.md). Autenticadas, en `(app)`: `/dashboard`,
+`/bandeja`, `/radicar`, `/borradores`, `/busqueda`, `/expedientes`, `/archivo-fisico`,
+`/transferencias`, `/firmas`, `/envios`, `/anulaciones`, `/desclasificaciones`,
+`/correo`, `/reportes`, `/perfil` y `/admin/*` (TRD, TVD, PINAR, usuarios, grupos,
+dependencias, plantillas…). Públicas, en `(public)`: `/login`, `/logout`,
+`/radicacion` (ventanilla), `/consulta`, `/firma`, `/eliminacion` e
+`/indice-clasificados`.
 
-## Integración con la plataforma
+## Ejecución
 
-- **Autenticación:** OAuth2 Authorization Code + **PKCE** contra Keycloak. El cliente
-  público **`orpyca-frontend`** existe en `infra/keycloak/realm-dev.json`
-  (redirectUris `:19300` en Docker y `:5173` en dev local con Vite). El `access_token`
-  es **httpOnly y server-only** — nunca se expone al JS del cliente (D-05).
-- **API:** todas las llamadas pasan por el **`api-gateway`** (nunca directo a un
-  microservicio) a través del patrón BFF descrito arriba.
-- **Multi-tenancy:** el front es agnóstico; el tenant se resuelve por el claim
-  `tenant_slug` del JWT.
-- **Conocimiento / IA:** la búsqueda por conocimiento y los antecedentes por texto
-  completo van a `/api/v1/knowledge/*` a través del gateway. «Preguntar» y «Sugerir con
-  antecedentes» se retiraron ([ADR-051](../docs/es/adr/ADR-051-ppi-reducido-vive-en-la-app.md)). El
-  asistente conversacional se retiró ([ADR-046](../docs/es/adr/ADR-046-conocimiento-sin-modelos.md) §6):
-  el front no habla con un modelo ni con `mcp-server`.
-- **RBAC espejo:** la navegación y las acciones visibles reflejan los permisos reales
-  (`PERM_RADI`, `USUA_PERM_EXPEDIENTE`, `USUA_PERM_ADMIN`, `PERM_RADI_SALIDA`, …), pero
-  el backend siempre re-valida — la UI es defensa en profundidad, no el control real.
-
-## Build y ejecución (siempre en Docker)
+En Docker, junto al resto de la instalación:
 
 ```bash
-# Levantar junto al resto de la plataforma (puerto publicado 19300)
-docker compose up -d --build frontend
-
-# Solo rebuild del frontend tras un cambio
-docker compose up -d --build frontend
-
-# Ver logs
+docker compose up -d --build frontend   # http://localhost:19300
 docker compose logs -f frontend
 ```
 
+El servidor SSR alcanza la app por la red Docker (`INTERNAL_API_URL=http://app:8000`);
+`PORTAL_TENANT_SLUG` elige la entidad de las pantallas públicas. Las dos son privadas
+del servidor (`src/lib/utils/config.server.js`).
+
+## Verificación
+
+Lo mismo que el trabajo `test-frontend` de CI:
+
 ```bash
-# Verificación (dentro del contenedor o con Node local si se prefiere)
-cd frontend && npm run check   # svelte-check
-npx vitest run                  # tests unitarios
+cd frontend
+npm ci
+npm run lint        # prettier + eslint
+npm run check       # svelte-check
+npm run test:unit   # vitest
+npm run build
 ```
 
 ## Convenciones
 
 - Código y comentarios en inglés; términos de dominio en español (`radicado`, `expediente`).
 - Licencia **AGPL-3.0-or-later** (igual que el backend; conviven en el monorepo).
-- Reglas detalladas de seguridad, accesibilidad y convenciones de proxy en
-  `frontend/CLAUDE.md` (regla D-05, allowlist de payload, saneado HTML, tokens `--op-*`).
+- Ningún archivo `*.server.js` se importa desde un `.svelte` ni desde código que llegue
+  al navegador (D-05).

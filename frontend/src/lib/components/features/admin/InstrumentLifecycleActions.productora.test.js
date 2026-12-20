@@ -32,7 +32,6 @@ afterEach(() => vi.restoreAllMocks());
 async function abrirConvalidar(props) {
   render(InstrumentLifecycleActions, {
     props: {
-      basePath: "/admin/trd/api",
       canWrite: true,
       instrumentLabel: "TRD",
       dependencias: DEPS,
@@ -65,6 +64,8 @@ describe("convalidar una serie migrada", () => {
     expect(confirmar).toBeEnabled();
     await fireEvent.click(confirmar);
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    // Por el proxy BFF único, a la ruta de la app (ADR-056).
+    expect(globalThis.fetch.mock.calls[0][0]).toBe("/api/v1/trd/10/versiones/1/convalidar");
     expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).dependencias_productoras).toEqual([
       40,
     ]);
@@ -85,7 +86,7 @@ describe("convalidar una serie migrada", () => {
   });
 
   it("una TVD (otro instrumento) nunca lo ofrece", async () => {
-    await abrirConvalidar({ item: migrada(), instrumentLabel: "TVD", basePath: "/admin/tvd/api" });
+    await abrirConvalidar({ item: migrada(), instrumentLabel: "TVD" });
     expect(screen.queryByRole("group", { name: /productora/i })).not.toBeInTheDocument();
   });
 });

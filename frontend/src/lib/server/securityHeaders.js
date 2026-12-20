@@ -22,7 +22,7 @@
  * Cerrar sesión no lo arregla: el HTML ya está en el disco del navegador y el
  * historial sobrevive al logout.
  *
- * Se aplica al HTML y al JSON de los ~190 proxies, que es exactamente el
+ * Se aplica al HTML y al JSON del proxy BFF único, que es exactamente el
  * material de negocio. Los estáticos versionados (`_app/immutable/…`) no pasan
  * por aquí —`adapter-node` los sirve antes del handler— y además quedan fuera
  * por tipo de contenido: su caché larga es correcta y no se toca.
@@ -36,7 +36,7 @@
  * proceso Node. Emitirla desde aquí en un despliegue de desarrollo por HTTP
  * dejaría el navegador clavado en HTTPS para ese host.
  *
- * La CSP no está aquí sino en `svelte.config.js` (`kit.csp`): SvelteKit inyecta
+ * La CSP no está aquí sino en `vite.config.js` (`csp` del plugin `sveltekit`): SvelteKit inyecta
  * un script en línea con los datos de hidratación y necesita añadir su propio
  * `nonce` a la directiva. Escribir la cabecera a mano en este punto obligaría a
  * `unsafe-inline` en `script-src`, que es tanto como no tener CSP.

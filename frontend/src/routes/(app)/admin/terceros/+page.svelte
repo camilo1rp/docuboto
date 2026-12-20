@@ -72,7 +72,8 @@
     buscando = true;
     try {
       const res = await fetch(
-        `/admin/terceros/api?accion=buscar&q=${encodeURIComponent(consulta)}`,
+        // La app acota `q` a 120 caracteres (422 si pasa): se recorta aquí.
+        `/api/v1/terceros?limit=100&q=${encodeURIComponent(consulta.slice(0, 120))}`,
       );
       const cuerpo = await res.json();
       if (!res.ok) throw cuerpo;
@@ -86,7 +87,7 @@
 
   async function recargarDuplicados() {
     try {
-      const res = await fetch("/admin/terceros/api?accion=duplicados");
+      const res = await fetch("/api/v1/terceros/duplicados?limit=50");
       const cuerpo = await res.json();
       if (res.ok) duplicados = cuerpo;
     } catch {
@@ -114,9 +115,7 @@
     colaCargando = true;
     colaError = "";
     try {
-      const res = await fetch(
-        `/admin/terceros/api?accion=por_conciliar&page=${pagina}&size=${TAM_COLA}`,
-      );
+      const res = await fetch(`/api/v1/terceros/por-conciliar?page=${pagina}&size=${TAM_COLA}`);
       const cuerpo = await res.json().catch(() => null);
       if (!res.ok) throw cuerpo;
       const total = Number(res.headers.get("X-Total-Count"));
@@ -187,7 +186,8 @@
     buscandoDestino = true;
     try {
       const res = await fetch(
-        `/admin/terceros/api?accion=buscar&q=${encodeURIComponent(busquedaDestino)}`,
+        // La app acota `q` a 120 caracteres (422 si pasa): se recorta aquí.
+        `/api/v1/terceros?limit=100&q=${encodeURIComponent(busquedaDestino.slice(0, 120))}`,
       );
       const cuerpo = await res.json().catch(() => null);
       if (!res.ok) throw cuerpo;
@@ -239,7 +239,7 @@
     conciliando = true;
     errorConciliar = "";
     try {
-      const res = await fetch(`/admin/terceros/api?accion=conciliar&id=${provisional.id}`, {
+      const res = await fetch(`/api/v1/terceros/${encodeURIComponent(provisional.id)}/conciliar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -293,7 +293,7 @@
     radicados = [];
     cargandoRadicados = true;
     try {
-      const res = await fetch(`/admin/terceros/api?accion=radicados&id=${t.id}`);
+      const res = await fetch(`/api/v1/terceros/${encodeURIComponent(t.id)}/radicados?limit=50`);
       const cuerpo = await res.json();
       if (res.ok) radicados = cuerpo;
     } catch {
@@ -325,7 +325,7 @@
     if (fraseTecleada.trim().toLowerCase() !== FRASE) return;
     fusionando = true;
     try {
-      const res = await fetch(`/admin/terceros/api?accion=fusionar&id=${superviviente.id}`, {
+      const res = await fetch(`/api/v1/terceros/${encodeURIComponent(superviviente.id)}/fusionar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ absorbe_id: absorbido.id }),

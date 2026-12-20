@@ -10,18 +10,13 @@
 """
 Orquestación best-effort de la validación PDF/A (E10 Increment C2a).
 
-`run_pdfa_validation` materializa en un archivo temporal los bytes YA
-descargados/verificados (fixity recalculada por
-`AipService._resolve_and_verify` ANTES de llegar aquí), invoca el validador
-activo y SIEMPRE limpia el archivo — NUNCA propaga una excepción: cualquier
-fallo (I/O, un futuro timeout del subproceso veraPDF en Increment C2b, un
-bug del validador) degrada a `outcome="not_evaluated"`, nunca tumba el
-empaquetado del AIP (PIEZA 5 del contrato, advisory por defecto).
+`run_pdfa_validation` materializa en un archivo temporal los bytes del
+anexo, invoca el validador activo y SIEMPRE limpia el archivo — NUNCA propaga
+una excepción: cualquier fallo (I/O, un timeout del subproceso veraPDF, un
+bug del validador) degrada a `outcome="not_evaluated"` (advisory por defecto).
 
-CRÍTICO — se invoca ANTES de abrir `conn.transaction()` en
-`AipService.empaquetar_aip`: un subprocess (futuro Increment C2b) no puede
-correr con la transacción de BD abierta (retendría la conexión/locks), y un
-fallo/timeout de la validación NUNCA debe poder hacer rollback del AIP.
+CRÍTICO — se invoca sin transacción de BD abierta: un subprocess no puede
+correr reteniendo la conexión/locks.
 """
 
 from __future__ import annotations
@@ -43,14 +38,14 @@ async def run_pdfa_validation(
     El Protocol `PdfaValidator.validate()` ya se declara "nunca lanza", pero
     esta función además envuelve la plomería de disco (creación/limpieza del
     archivo temporal) — un fallo ahí (p. ej. disco lleno) tampoco debe poder
-    bloquear el AIP.
+    bloquear la subida.
     """
     fd, path = tempfile.mkstemp(suffix=".pdf")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(content)
         return await validator.validate(path, profile=profile)
-    except Exception as exc:  # noqa: BLE001 — best-effort: nunca bloquea el AIP
+    except Exception as exc:  # noqa: BLE001 — best-effort: nunca bloquea la subida
         logger.warning("Validación PDF/A best-effort fallida: %s", exc)
         return PdfaResult(
             outcome="not_evaluated",

@@ -392,6 +392,16 @@ const MENSAJES_CUSTODIA_CON_DETALLE = new Set([
  * Los que nombran dependencias (`codigos`) prefieren el `detail` del backend.
  * @type {Record<string,string>}
  */
+export const MENSAJES_METADATOS = {
+  metadatos_no_declarados:
+    "Este tipo aún no está listo para radicar. Avise al administrador para que configure sus metadatos.",
+};
+
+export const MENSAJES_FOLIADO = {
+  expediente_sin_foliar: "Este expediente aún no está foliado.",
+  expediente_ya_foliado: "Este expediente ya está foliado. Use re-foliar para corregirlo.",
+};
+
 export const MENSAJES_TRD = {
   dependencia_inactiva:
     "Una de las dependencias productoras está inactiva. Elija solo dependencias activas.",
@@ -418,6 +428,8 @@ export const MENSAJES_TRD = {
     "Esa dependencia padre crearía un ciclo en el organigrama: una dependencia no puede depender de sí misma ni de una de sus descendientes.",
   tipo_documental_no_publicable:
     "El tipo documental del radicado no está marcado como publicable (Ley 1712) o está inactivo. Un administrador con nivel 3 debe habilitarlo antes de publicar.",
+  trd_serie_sin_plantilla:
+    "La serie no tiene plantilla de metadatos. Declárela en el borrador (o en una versión nueva) antes de convalidar.",
   extra_forbidden:
     "La petición incluye un campo que ya no existe. Recargue la página e intente de nuevo.",
 };
@@ -456,6 +468,8 @@ export function mensajeError(data, porDefecto) {
       MENSAJES_CONCILIACION[codigoError(data) ?? ""] ??
       MENSAJES_DESCLASIFICACION[codigoError(data) ?? ""] ??
       MENSAJES_CUSTODIA[codigoError(data) ?? ""] ??
+      MENSAJES_METADATOS[codigoError(data) ?? ""] ??
+      MENSAJES_FOLIADO[codigoError(data) ?? ""] ??
       MENSAJES_TRD[codigoError(data) ?? ""];
     if (delActo) return delActo;
     if (typeof data.detail === "string" && data.detail.trim()) {

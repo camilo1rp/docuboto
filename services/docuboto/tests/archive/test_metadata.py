@@ -190,13 +190,16 @@ async def test_create_expediente_valid_metadata(
     #    ANTES de tocar la plantilla/la base (mismo id que el resto de la
     #    secuencia reutiliza); 2) plantilla activa, 3) INSERT expediente,
     #    4) lookup TRD serie (E15 v3, <contexto> del índice v0 — el
-    #    expediente tiene trd_serie_id), 5) INSERT índice v0 (E15)
+    #    expediente tiene trd_serie_id), 5) lookup TRD serie y su TCA (ADR-055 §2,
+    #    <tablaControlAcceso>; sin TCA declarada), 6) INSERT índice v0 (E15)
     mock_conn.fetchrow.side_effect = [
         None,
         make_trd_serie_record(serie_id=serie_id),
         _template_row(template_id, serie_id),
         exp_record,
         make_trd_serie_record(serie_id=serie_id),
+        make_trd_serie_record(serie_id=serie_id),
+        None,
         exp_record,
     ]
     mock_conn.fetchval.return_value = 1
@@ -249,3 +252,27 @@ async def test_create_expediente_invalid_metadata_is_422(
     assert resp.json()["detail"]["error"] == "metadata_validation_failed"
     # AREA-12-05: el sobre dice QUÉ propiedad falla, para marcar el control.
     assert resp.json()["detail"]["field"] == "contrato_num"
+
+
+@pytest.mark.asyncio
+async def test_create_expediente_without_template_is_422(
+    client_with_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    """ADR-055 §4: una serie sin plantilla no abre expediente."""
+    client, mock_conn = client_with_conn
+    serie_id = uuid.uuid4()
+    mock_conn.fetchval.return_value = True  # USUA_PERM_EXPEDIENTE
+    mock_conn.fetchrow.side_effect = [
+        None,
+        make_trd_serie_record(serie_id=serie_id),
+        None,
+    ]
+
+    resp = await client.post(
+        "/api/v1/expedientes",
+        json={"name": "Sin plantilla", "trd_serie_id": str(serie_id)},
+        headers=TENANT_HEADERS,
+    )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "metadatos_no_declarados"

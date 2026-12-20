@@ -13,13 +13,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
-vi.mock("$app/stores", () => ({
-  page: writable({ url: new URL("http://localhost/admin/trd") }),
-  navigating: writable(null),
-  updated: writable(false),
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/admin/trd") },
+  navigating: { to: null },
+  updated: { current: false },
 }));
 
 const { default: TrdPage } = await import("./+page.svelte");
@@ -125,13 +124,13 @@ describe("/admin/trd — fases y productoras (C-4)", () => {
 
     await fireEvent.click(crear);
     expect(screen.getByText(/Indique los años/)).toBeInTheDocument();
-    expect(globalThis.fetch).not.toHaveBeenCalledWith("/admin/trd/api", expect.anything());
+    expect(globalThis.fetch).not.toHaveBeenCalledWith("/api/v1/trd", expect.anything());
 
     await fireEvent.input(screen.getByLabelText(/Archivo de gestión/), { target: { value: "0" } });
     await fireEvent.input(screen.getByLabelText(/Archivo central/), { target: { value: "0" } });
     await fireEvent.click(crear);
     expect(screen.getByText(/al menos 1 año/i)).toBeInTheDocument();
-    expect(globalThis.fetch).not.toHaveBeenCalledWith("/admin/trd/api", expect.anything());
+    expect(globalThis.fetch).not.toHaveBeenCalledWith("/api/v1/trd", expect.anything());
 
     globalThis.fetch = vi.fn(
       async () =>
@@ -150,7 +149,7 @@ describe("/admin/trd — fases y productoras (C-4)", () => {
     await fireEvent.click(crear);
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     const [url, init] = globalThis.fetch.mock.calls[0];
-    expect(url).toBe("/admin/trd/api");
+    expect(url).toBe("/api/v1/trd");
     const cuerpo = JSON.parse(init.body);
     expect(cuerpo.archivo_gestion_years).toBe(0);
     expect(cuerpo.archivo_central_years).toBe(5);
@@ -174,15 +173,34 @@ describe("/admin/trd — fases y productoras (C-4)", () => {
       40,
     ]);
   });
+
+  it("Editar serie: sin casilla «Serie activa» y sin `is_active` en el PATCH (422 extra_forbidden)", async () => {
+    // TrdSerieUpdate es `extra="forbid"` y ya no acepta `is_active` (ADR-025):
+    // la baja de una versión es `derogar`. El formulario lo enviaba SIEMPRE, así
+    // que toda edición de una serie en borrador terminaba en 422.
+    sesion(3);
+    render(TrdPage, { props: { data: data() } });
+    await fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.queryByRole("checkbox", { name: /Serie activa/ })).toBeNull();
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(SERIE), { status: 200 }));
+    await fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe("/api/v1/trd/s-1");
+    expect(init.method).toBe("PATCH");
+    const cuerpo = JSON.parse(init.body);
+    expect(cuerpo.name).toBe("Actas"); // control positivo: el PATCH sí lleva el formulario
+    expect("is_active" in cuerpo).toBe(false);
+  });
 });
 
 describe("/admin/trd — pestaña Cuadro (C-4)", () => {
-  it("carga por el BFF con segun=convalidado por defecto", async () => {
+  it("carga por el proxy BFF único con segun=convalidado por defecto", async () => {
     sesion(3);
     render(TrdPage, { props: { data: data() } });
     await fireEvent.click(screen.getByRole("tab", { name: "Cuadro" }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
-    expect(String(globalThis.fetch.mock.calls[0][0])).toContain("/admin/trd/api/cuadro?");
+    expect(String(globalThis.fetch.mock.calls[0][0])).toContain("/api/v1/trd/cuadro?");
     expect(String(globalThis.fetch.mock.calls[0][0])).toContain("segun=convalidado");
   });
 
@@ -307,7 +325,12 @@ describe("/admin/trd — tipo documental publicable (C-4)", () => {
     );
     await fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
-    expect("publicable" in JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toBe(false);
+    expect(globalThis.fetch.mock.calls[0][0]).toBe("/api/v1/tipos-documentales/t-1");
+    const primero = JSON.parse(globalThis.fetch.mock.calls[0][1].body);
+    expect("publicable" in primero).toBe(false);
+    // La ventanilla y el plazo viajan siempre: null quita el plazo por defecto.
+    expect(primero.admite_ventanilla_publica).toBe(false);
+    expect(primero.default_response_days).toBe(null);
     // Esperar a que termine el guardado (el modal se cierra): reabrir antes deja
     // «Guardar» en estado de carga y el segundo clic no hace nada.
     await waitFor(() => expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull());

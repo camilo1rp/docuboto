@@ -79,6 +79,6 @@ export async function load({ cookies, parent, fetch }) {
     dependenciasTodas: Array.isArray(dependencias) ? dependencias : [],
     dependenciasError,
     // token y tenant NO se exponen: las escrituras del cliente usan
-    // /admin/flujos/reglas/api/* (D-05).
+    // el proxy único `/api/v1/workflow/rules` (ADR-056).
   };
 }

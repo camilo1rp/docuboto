@@ -7,7 +7,7 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Respaldo horario dump-then-files y cubo de preservación fuera del servidor."""
+"""Respaldo horario dump-then-files y política de la credencial S3 de la app (ADR-050)."""
 
 from __future__ import annotations
 
@@ -16,12 +16,11 @@ import json
 import re
 from pathlib import Path
 
-from tests._compose import COMPOSE_PROD, RAIZ, servicios
+from tests._compose import RAIZ
 
 BACKUP = RAIZ / "infra" / "backup.sh"
 POLITICA = RAIZ / "infra" / "politica-s3-app.json"
-STORAGE = RAIZ / "services" / "docuboto" / "storage" / "services" / "storage_service.py"
-REPLICA = RAIZ / "services" / "docuboto" / "storage" / "services" / "aip_replica_service.py"
+STORAGE_API = RAIZ / "services" / "docuboto" / "storage" / "api.py"
 
 
 def _sin_comentarios(ruta: Path) -> str:
@@ -54,46 +53,42 @@ def test_el_cron_del_respaldo_es_horario_y_la_prueba_semanal_existe() -> None:
 def test_el_volcado_termina_antes_de_copiar_archivos() -> None:
     t = _sin_comentarios(BACKUP)
     assert t.index("pg_dump") < t.index("s3 sync")
+    assert t.index("pg_dump") < t.index("tar -C /data/blobs -cf -")
     etapa_pg = t.index("PostgreSQL (pg_dump")
     etapa_obj = t.index("Almacén de objetos")
     assert etapa_pg < etapa_obj
 
 
-def test_la_politica_niega_borrar_preservacion_y_cambiar_el_cubo() -> None:
+def test_la_politica_no_deja_saltarse_el_sellado_ni_cambiar_el_cubo() -> None:
+    """ADR-050: lo que impide borrar el archivo sellado antes de tiempo es Object Lock
+    en COMPLIANCE (`test_seal_object_lock_real_s3.py`), no la política. La credencial de
+    la app SÍ borra en `-sealed` —la eliminación ejecutada termina ahí, con la retención
+    vencida— y en `-blobs`; lo que se le niega es debilitar el bloqueo: saltarse la
+    retención, tocar la configuración de Object Lock o la política, borrar el bucket."""
     politica = json.loads(POLITICA.read_text(encoding="utf-8"))
     deny = [s for s in politica["Statement"] if s["Effect"] == "Deny"]
     acciones = {a for s in deny for a in s["Action"]}
-    assert "s3:DeleteObject" in acciones
-    assert "s3:DeleteObjectVersion" in acciones
+    assert "s3:BypassGovernanceRetention" in acciones
+    assert "s3:DeleteBucket" in acciones
     assert "s3:PutBucketPolicy" in acciones
     assert "s3:PutObjectLockConfiguration" in acciones or "s3:PutBucketObjectLockConfiguration" in acciones
-    recursos = " ".join(r for s in deny for r in s["Resource"])
-    assert "preservation" in recursos
+    recursos_deny = " ".join(r for s in deny for r in s["Resource"])
+    assert "-sealed" in recursos_deny
     allow = [s for s in politica["Statement"] if s["Effect"] == "Allow"]
     assert allow, "tiene que poder escribir y retener"
+    permitidas = {a for s in allow for a in s["Action"]}
+    assert {"s3:PutObjectRetention", "s3:PutObjectLegalHold", "s3:DeleteObjectVersion"} <= permitidas
+    recursos_allow = " ".join(r for s in allow for r in s["Resource"])
+    assert "orpycamcp-*-sealed" in recursos_allow and "orpycamcp-*-blobs" in recursos_allow
+    assert "preservation" not in POLITICA.read_text(encoding="utf-8"), "el bucket -preservation ya no existe"
 
 
-def test_la_descarga_lee_el_almacen_de_trabajo() -> None:
-    for nombre in ("get_object_stream", "get_presigned_url"):
-        nombres = _nombres(_metodo(STORAGE, nombre))
-        assert "get_minio" in nombres, nombre
-        assert "_get_secondary_minio" not in nombres, nombre
-
-
-def test_la_replica_usa_el_mismo_cliente_minio() -> None:
-    texto = REPLICA.read_text(encoding="utf-8")
-    assert "from miniopy_async import Minio" in texto
-    assert "boto3" not in texto
-    nombres = _nombres(_metodo(REPLICA, "_get_secondary_minio"))
-    assert "Minio" in nombres
-
-
-def test_produccion_exige_el_almacen_secundario() -> None:
-    for nombre in ("app",):
-        entorno = servicios(COMPOSE_PROD)[nombre]["environment"]
-        valor = str(entorno["MINIO_SECONDARY_ENDPOINT"])
-        assert "${MINIO_SECONDARY_ENDPOINT:?" in valor, nombre
-        assert str(entorno["PRESERVATION_REPLICA_ENABLED"]) == "true", nombre
+def test_la_descarga_lee_el_disco() -> None:
+    """ADR-050: los bytes de trabajo viven en disco; el almacén S3 es la réplica y el sellado."""
+    for nombre in ("open_file_stream", "_read_bytes"):
+        nombres = _nombres(_metodo(STORAGE_API, nombre))
+        assert "blobs" in nombres, nombre
+        assert "get_minio" not in nombres, nombre
 
 
 def test_restore_para_el_proceso_unificado() -> None:

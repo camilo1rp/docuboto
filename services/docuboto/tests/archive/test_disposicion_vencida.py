@@ -102,7 +102,7 @@ async def test_el_recuento_recorta_por_clearance_igual_que_las_filas(client_with
     assert "nivel_seguridad <= $1" in pagina_sql, pagina_sql
     # Y es LA MISMA condición, no dos parecidas: todo lo que filtra la página
     # filtra el total.
-    for cond in ("e.disposition IS NOT NULL", "<= CURRENT_DATE", "status IN"):
+    for cond in ("e.disposition IS NOT NULL", "<= $2::date", "status IN"):
         assert cond in count_sql, (cond, count_sql)
         assert cond in pagina_sql, (cond, pagina_sql)
 

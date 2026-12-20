@@ -17,7 +17,7 @@
  *     el backend lo implementa en paralelo.
  *
  * D-05: el access_token NO se expone en $page.data. Las llamadas client-side
- * usan /envios/api[/id/accion] que leen la cookie httpOnly en el servidor.
+ * van a /api/v1/* por el proxy BFF (ADR-056), que lee la cookie httpOnly.
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
@@ -92,6 +92,6 @@ export async function load({ cookies, parent, url }) {
     loadError,
     causales,
     initialFilters: { estado, page },
-    // token y tenant NO se exponen: las llamadas cliente usan /envios/api (D-05)
+    // token y tenant NO se exponen: las llamadas cliente van por el proxy BFF (D-05)
   };
 }

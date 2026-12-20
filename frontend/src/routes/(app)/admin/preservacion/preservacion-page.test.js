@@ -20,13 +20,13 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/admin/preservacion") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/admin/preservacion") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: PreservacionPage } = await import("./+page.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");
@@ -49,7 +49,6 @@ function baseData(overrides = {}) {
     plan: { data: null, error: { status: 404 } },
     versions: { data: [], error: null },
     indicesPendientes: { data: [], error: null },
-    wormPendientes: { data: [], error: null },
     ...overrides,
   };
 }
@@ -154,5 +153,22 @@ describe("/admin/preservacion — la política de migración se declara aquí (R
 
     expect(enviado).toHaveLength(1);
     expect(enviado[0].formatos_origen).toEqual(["image/tiff", "application/vnd.ms-excel"]);
+    // Va a la app por el proxy único (ADR-056), con los números como números:
+    // ya no hay un proxy propio que los convierta.
+    const [url] = /** @type {any} */ (globalThis.fetch).mock.calls[0];
+    expect(url).toBe("/api/v1/preservacion/plan");
+    expect(enviado[0].num_copias).toBe(2);
+    expect(enviado[0].periodicidad_fixity_dias).toBe(180);
+  });
+
+  it("un número de copias vacío o menor que 1 se dice y no se envía", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    conPlan(PLAN);
+    await fireEvent.input(screen.getByLabelText(/Número de copias/), { target: { value: "0" } });
+    await fireEvent.click(screen.getByRole("button", { name: /Guardar nueva versión/ }));
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

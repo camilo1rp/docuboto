@@ -131,7 +131,7 @@
     enviando = true;
     errorAccion = "";
     try {
-      const res = await fetch(`/admin/eliminacion/api/${detalle.id}/ejecutar`, {
+      const res = await fetch(`/api/v1/eliminacion/lotes/${detalle.id}/ejecutar`, {
         method: "POST",
       });
       const body = await res.json().catch(() => ({}));
@@ -155,7 +155,7 @@
   async function firmarActa() {
     enviando = true;
     try {
-      const res = await fetch(`/admin/eliminacion/api/${detalle.id}/acta/firmar`, {
+      const res = await fetch(`/api/v1/eliminacion/lotes/${detalle.id}/acta/firmar`, {
         method: "POST",
       });
       const body = await res.json().catch(() => ({}));
@@ -175,11 +175,11 @@
     }
   }
 
-  async function enviar(ruta, cuerpo, exito) {
+  async function enviar(url, cuerpo, exito) {
     enviando = true;
     errorAccion = "";
     try {
-      const res = await fetch(`/admin/eliminacion/api/${detalle.id}/${ruta}`, {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(cuerpo),
@@ -382,8 +382,8 @@
         {:else if acta}
           <p class="elim__aviso">
             El acta es de <strong>conservación permanente</strong>: sobrevive a lo eliminado y no se
-            elimina nunca. No se regenera ni se edita, y una vez firmada queda bajo
-            <strong>Object-Lock</strong> — el almacén deja de admitir su borrado, ni siquiera a un administrador.
+            elimina nunca. No se regenera ni se edita, y una vez firmada se <strong>sella</strong>
+            — el archivo sellado deja de admitir su borrado, ni siquiera a un administrador.
           </p>
           <dl class="elim__datos">
             <div>
@@ -405,10 +405,12 @@
               <dd>{acta.metodo_borrado}</dd>
             </div>
             <div>
-              <dt>Protección WORM</dt>
+              <dt>Sello</dt>
               <dd>
-                {#if acta.worm_protegido_at}
-                  Protegida hasta {fecha(acta.worm_retain_until)}
+                {#if acta.seal_status === "sealed"}
+                  Sellada hasta {fecha(acta.seal_retain_until)}
+                {:else if acta.seal_status === "pending"}
+                  Sello pendiente
                 {:else if acta.firma_estado === "firmado"}
                   Pendiente
                 {:else}
@@ -570,7 +572,11 @@
       loading={enviando}
       disabled={!fPublicadoHasta || fPublicadoHasta <= HOY}
       on:click={() =>
-        enviar("publicar", { publicado_hasta: fPublicadoHasta }, "Inventario publicado.")}
+        enviar(
+          `/api/v1/eliminacion/lotes/${detalle.id}/publicar`,
+          { publicado_hasta: fPublicadoHasta },
+          "Inventario publicado.",
+        )}
     >
       Publicar
     </Button>
@@ -620,7 +626,7 @@
       disabled={fActa.trim().length < 3 || fActo.trim().length < 3 || !fFechaAval}
       on:click={() =>
         enviar(
-          "avalar",
+          `/api/v1/eliminacion/lotes/${detalle.id}/avalar`,
           { acta_comite: fActa, fecha_aval: fFechaAval, acto_administrativo: fActo },
           "Aval del Comité registrado.",
         )}
@@ -634,8 +640,8 @@
   <p>
     El acta deja constancia de <strong>qué</strong> se elimina, <strong>bajo qué acto</strong> y
     <strong>cómo</strong> se destruye. Es de <strong>conservación permanente</strong>: sobrevive a
-    lo eliminado y no se elimina nunca, y una vez firmada queda bajo <strong>Object-Lock</strong>:
-    el almacén deja de admitir su borrado, ni siquiera por un administrador.
+    lo eliminado y no se elimina nunca, y una vez firmada se <strong>sella</strong>: el archivo
+    sellado deja de admitir su borrado, ni siquiera por un administrador.
   </p>
   <p class="elim__aviso">
     Se genera <strong>una sola vez</strong> y no se puede editar ni volver a generar. Revisa el inventario
@@ -666,7 +672,7 @@
       disabled={fMetodo.trim().length < 10}
       on:click={() =>
         enviar(
-          "acta",
+          `/api/v1/eliminacion/lotes/${detalle.id}/acta`,
           { metodo_borrado: fMetodo, observaciones: fObsActa || undefined },
           "Acta de eliminación generada.",
         )}
@@ -768,7 +774,12 @@
       variant="danger"
       loading={enviando}
       disabled={fMotivo.trim().length < 10}
-      on:click={() => enviar("anular", { motivo: fMotivo }, "Lote retirado.")}
+      on:click={() =>
+        enviar(
+          `/api/v1/eliminacion/lotes/${detalle.id}/anular`,
+          { motivo: fMotivo },
+          "Lote retirado.",
+        )}
     >
       Retirar el lote
     </Button>

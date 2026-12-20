@@ -24,13 +24,14 @@ from typing import Any
 
 import asyncpg
 from fastapi import HTTPException
-from orpycamcp_common import audit
+from orpycamcp_common import audit, events
 
 import signature.api as signature_api_mod
 from document.core.causales_reserva import POR_CLASIFICAR
 from document.core.combinacion import SEGUNDA_PASADA, combinar, desconocidos, marcadores
 from document.core.datos_minimos import exigir_o_422
 from document.core.dependencias import normalizar_dependencia
+from document.core.html_sanitizer import sanitize_html
 from document.repositories.borrador_repository import BorradorRepository
 from document.schemas.borrador import (
     BorradorCreate,
@@ -44,7 +45,6 @@ from document.schemas.borrador import (
     PlantillaResponse,
 )
 from document.schemas.document import DocumentCreate, DocumentResponse
-from document.services import outbox
 from document.services.contexto_combinacion import ContextoCombinacion
 from storage import api as storage_api
 
@@ -125,10 +125,8 @@ class BorradorService:
         tenant_slug: str = "",
         tenant_client: Any = None,
         signature_api: Any = None,
-        redis: Any = None,
     ) -> None:
         self._conn = conn
-        self._redis = redis
         self._repo = BorradorRepository(conn)
         self._slug = tenant_slug
         self._tenant_client = tenant_client
@@ -301,7 +299,9 @@ class BorradorService:
             resultado = combinar(pl["cuerpo"], contexto)
             faltantes = resultado.faltantes
             if cuerpo is None:
-                cuerpo = resultado.texto
+                # El cuerpo que pone el servidor se sanea igual que el que manda
+                # el cliente (`BorradorCreate`): lleva datos de terceros dentro.
+                cuerpo = sanitize_html(resultado.texto) or None
 
         # Destino por CÓDIGO (ADR-032). El nombre que se guarda lo pone el catálogo;
         # un nombre ambiguo (alias) es 422, no «el de menor código». Un nombre que no
@@ -439,13 +439,12 @@ class BorradorService:
                 canal=audit.CANAL_PETICION,
             )
             # AREA-09-16 (E23): el evento `documento.contenido_cambiado` nace en la
-            # misma tx que la edición (outbox) y SOLO si la huella del texto cambió,
+            # misma tx que la edición (ADR-049) y SOLO si la huella del texto cambió,
             # por la misma razón que la invalidación de abajo: guardar un cambio de
             # asunto no invalida nada. Es limpieza de bandejas, no una garantía — la
             # garantía síncrona es el 409 `documento_modificado` de signature-service.
-            pendiente = None
             if antes["cuerpo_sha256"] != row["cuerpo_sha256"]:
-                pendiente = await outbox.encolar(
+                await events.emit(
                     self._conn,
                     stream=_STREAM,
                     event_type="documento.contenido_cambiado",
@@ -487,8 +486,6 @@ class BorradorService:
                 tenant_slug=self._slug,
                 cuerpo_sha256_vigente=row["cuerpo_sha256"],
             )
-            if pendiente is not None:
-                await outbox.enviar(self._conn, self._redis, pendiente)
 
         return _bo(row)
 

@@ -74,7 +74,7 @@
 
   function onFiltroChange() {
     goto(estadoFiltro ? `/admin/pinar?estado=${estadoFiltro}` : "/admin/pinar", {
-      keepFocus: true,
+      reset: false,
     });
   }
 
@@ -101,16 +101,17 @@
   async function crear() {
     actionLoading = true;
     try {
-      const res = await fetch("/admin/pinar/api/planes", {
+      const res = await fetch("/api/v1/pinar/planes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          vision: fVision,
+          // Una visión en blanco es «sin visión», no un texto de espacios.
+          vision: fVision.trim() || null,
           vigencia_desde: fVigenciaDesde || null,
           vigencia_hasta: fVigenciaHasta || null,
         }),
       });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) throw result;
       createOpen = false;
       resetForm();

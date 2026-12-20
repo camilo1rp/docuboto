@@ -89,7 +89,11 @@
     />
   {:else}
     <p class="indice__acciones">
-      <a class="indice__csv" href="/indice-clasificados/csv" download>
+      <a
+        class="indice__csv"
+        href={`/api/v1/public/archive/indice-clasificados/${encodeURIComponent(data.tenantPortal)}.csv`}
+        download
+      >
         <i class="fas fa-file-csv" aria-hidden="true"></i>
         Descargar el índice en CSV
       </a>

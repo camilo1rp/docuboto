@@ -22,7 +22,7 @@ from signature.core.secret_derivation import KEY_VERSION_HKDF, KEY_VERSION_SIN_H
 _COLS = (
     "id, objeto_tipo, objeto_id, formato_solicitado, firmante_id, "
     "payload_sha256, firma_blob, provider, sello_tiempo, created_at, "
-    "certificado_pem, minio_key_firmado, nivel_conformidad, xades_level, "
+    "certificado_pem, firmado_file_id, nivel_conformidad, xades_level, "
     "tipo_firma, certificado_fingerprint, signed_xml_sha256, "
     "tsa_token, tsa_timestamp, tsa_cert_fingerprint, tsa_acreditado, "
     "lt_material_present, ca_fingerprint, crl_fingerprint, crl_this_update, "
@@ -34,7 +34,7 @@ _COLS = (
 
 
 _SELLO_COLS = (
-    "id, firma_id, ordinal, minio_key, xml_sha256, gen_time, tsa_cert_fingerprint, "
+    "id, firma_id, ordinal, xml_file_id, xml_sha256, gen_time, tsa_cert_fingerprint, "
     "tsa_cert_not_after, tsa_cadena_not_after, tsa_revocacion_fuente, revocacion_tsa_previa, "
     "estado, ultimo_aviso, created_at"
 )
@@ -45,7 +45,7 @@ _SELLO_COLS_S = ", ".join(f"s.{c.strip()}" for c in _SELLO_COLS.split(","))
 _VENCE_AT_S = "LEAST(s.tsa_cert_not_after, COALESCE(s.tsa_cadena_not_after, s.tsa_cert_not_after))"
 
 #: Situaciones que la consulta de administración sabe distinguir (``GET /admin/sellos-archivo``).
-SITUACIONES_SELLO = ("por_vencer", "vencido", "sin_revocacion", "pendiente_worm", "rechazado")
+SITUACIONES_SELLO = ("por_vencer", "vencido", "sin_revocacion", "pendiente_sello", "rechazado")
 
 
 class FirmaRepository:
@@ -55,7 +55,7 @@ class FirmaRepository:
     async def insert(self, data: dict) -> asyncpg.Record:
         """Inserta una fila `firma`.
 
-        Los campos XAdES (``certificado_pem``, ``minio_key_firmado``,
+        Los campos XAdES (``certificado_pem``, ``firmado_file_id``,
         ``nivel_conformidad``, ``xades_level``, ``certificado_fingerprint``)
         son ``None`` para firmas ``nativa`` — las columnas admiten NULL
         (migración 008, aditiva). ``tipo_firma`` **se resuelve aquí**
@@ -119,7 +119,7 @@ class FirmaRepository:
         row = await self._conn.fetchrow(
             f"""INSERT INTO firma (id, objeto_tipo, objeto_id, formato_solicitado,
                 firmante_id, payload_sha256, firma_blob, provider, sello_tiempo,
-                certificado_pem, minio_key_firmado, nivel_conformidad, xades_level,
+                certificado_pem, firmado_file_id, nivel_conformidad, xades_level,
                 tipo_firma, certificado_fingerprint, signed_xml_sha256,
                 tsa_token, tsa_timestamp, tsa_cert_fingerprint, tsa_acreditado,
                 lt_material_present, ca_fingerprint, crl_fingerprint,
@@ -144,7 +144,7 @@ class FirmaRepository:
             data["provider"],
             data["sello_tiempo"],
             data.get("certificado_pem"),
-            data.get("minio_key_firmado"),
+            data.get("firmado_file_id"),
             data.get("nivel_conformidad"),
             data.get("xades_level"),
             # `or "nativa"`, y no `.get(...)` a secas: la columna es NOT NULL
@@ -305,7 +305,7 @@ class FirmaRepository:
         *,
         firma_id: uuid.UUID,
         ordinal: int,
-        minio_key: str,
+        xml_file_id: uuid.UUID,
         xml_sha256: str,
         gen_time: datetime,
         tsa_cert_fingerprint: str,
@@ -324,14 +324,14 @@ class FirmaRepository:
         (lo exige el CHECK ``fsa_previa_solo_renovados``)."""
         row = await self._conn.fetchrow(
             f"""INSERT INTO firma_sello_archivo
-                    (firma_id, ordinal, minio_key, xml_sha256, gen_time,
+                    (firma_id, ordinal, xml_file_id, xml_sha256, gen_time,
                      tsa_cert_fingerprint, tsa_cert_not_after, tsa_cadena_not_after,
                      tsa_revocacion_fuente, revocacion_tsa_previa, estado)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                 RETURNING {_SELLO_COLS}""",
             firma_id,
             ordinal,
-            minio_key,
+            xml_file_id,
             xml_sha256,
             gen_time,
             tsa_cert_fingerprint,
@@ -357,8 +357,8 @@ class FirmaRepository:
         """Firmas cuyo ÚLTIMO sello vigente tiene el certificado de su TSA —o el de la CA de esa TSA, lo
         primero que caduque (``vence_at``, C-6)— a punto de caducar.
 
-        Una firma con un eslabón ``pendiente_worm`` NO sale aquí: ya tiene una renovación en
-        curso y lo que falta es el paso de storage (:meth:`renovaciones_pendientes_worm`)."""
+        Una firma con un eslabón ``pendiente_sello`` NO sale aquí: ya tiene una renovación en
+        curso y lo que falta es el paso de storage (:meth:`renovaciones_pendientes_sello`)."""
         return list(
             await self._conn.fetch(
                 f"""SELECT t.*, f.certificado_fingerprint, f.tsa_cert_fingerprint AS firma_tsa_fp,
@@ -376,22 +376,22 @@ class FirmaRepository:
                        AND t.vence_at < now() + make_interval(days => $1)
                        AND NOT EXISTS (
                              SELECT 1 FROM firma_sello_archivo p
-                              WHERE p.firma_id = t.firma_id AND p.estado = 'pendiente_worm')
+                              WHERE p.firma_id = t.firma_id AND p.estado = 'pendiente_sello')
                      ORDER BY t.vence_at""",
                 margen_dias,
             )
         )
 
-    async def renovaciones_pendientes_worm(self) -> list[asyncpg.Record]:
-        """Eslabones ya subidos a storage cuya herencia WORM aún no se registró, con la clave del
-        eslabón ANTERIOR (lo que storage necesita para heredar la política)."""
+    async def renovaciones_pendientes_sello(self) -> list[asyncpg.Record]:
+        """Eslabones ya subidos a storage cuyo sello aún no se pidió, con la clave del eslabón
+        ANTERIOR (lo que storage necesita para heredar la retención y el expediente de sus sellos)."""
         return list(
             await self._conn.fetch(
-                f"""SELECT {_SELLO_COLS_S}, a.minio_key AS minio_key_anterior
+                f"""SELECT {_SELLO_COLS_S}, a.xml_file_id AS xml_file_id_anterior
                       FROM firma_sello_archivo s
                       JOIN firma_sello_archivo a
                         ON a.firma_id = s.firma_id AND a.ordinal = s.ordinal - 1
-                     WHERE s.estado = 'pendiente_worm'
+                     WHERE s.estado = 'pendiente_sello'
                      ORDER BY s.created_at"""
             )
         )
@@ -424,18 +424,18 @@ class FirmaRepository:
     async def artefacto_vigente(self, firma_id: uuid.UUID) -> asyncpg.Record | None:
         """El XML que representa HOY a la firma (vista ``firma_artefacto_vigente``)."""
         return await self._conn.fetchrow(
-            "SELECT firma_id, minio_key, xml_sha256, ordinal FROM firma_artefacto_vigente"
+            "SELECT firma_id, xml_file_id, xml_sha256, ordinal FROM firma_artefacto_vigente"
             " WHERE firma_id = $1",
             firma_id,
         )
 
     async def artefactos_vigentes(self, firma_ids: list[uuid.UUID]) -> list[asyncpg.Record]:
         """El XML vigente de cada firma pedida (vista ``firma_artefacto_vigente``), en lote. Solo las
-        que existen: una firma sin fila no aparece. Un eslabón ``pendiente_worm`` NO cuenta como
-        vigente (la vista lo excluye): aún no hereda la política WORM y storage no lo reempaquetaría."""
+        que existen: una firma sin fila no aparece. Un eslabón ``pendiente_sello`` NO cuenta como
+        vigente (la vista lo excluye): su sello aún no se pidió y no hereda la retención del anterior."""
         return list(
             await self._conn.fetch(
-                "SELECT firma_id, minio_key, xml_sha256, ordinal FROM firma_artefacto_vigente"
+                "SELECT firma_id, xml_file_id, xml_sha256, ordinal FROM firma_artefacto_vigente"
                 " WHERE firma_id = ANY($1::uuid[])",
                 firma_ids,
             )
@@ -463,7 +463,7 @@ class FirmaRepository:
                          CASE WHEN u.estado = 'vigente' AND u.vence_at >= now()
                                    AND u.vence_at < now() + make_interval(days => $1)
                               THEN 'por_vencer' END,
-                         CASE WHEN u.estado = 'pendiente_worm' THEN 'pendiente_worm' END,
+                         CASE WHEN u.estado = 'pendiente_sello' THEN 'pendiente_sello' END,
                          CASE WHEN u.tsa_revocacion_fuente IN ('ninguna', 'autofirmada')
                                    OR u.ultimo_aviso IN ('sin_revocacion_tsa', 'tsa_revocada')
                               THEN 'sin_revocacion' END,

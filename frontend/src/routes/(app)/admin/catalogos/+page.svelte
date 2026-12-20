@@ -64,6 +64,12 @@
 
   const catalogos = data.catalogos ?? [];
 
+  // Rutas de la app por el proxy único (ADR-056): el nombre del catálogo es el
+  // segmento tal cual (`tipos-anexo`, `causales`…), sin traducción; la app lo
+  // resuelve contra su lista `CATALOGS` y responde 404 si no existe. Van
+  // escritas enteras en cada llamada para que el guardián del contrato de admin
+  // vea método y ruta.
+
   let selected = null;
   let items = [];
   let itemsLoading = false;
@@ -75,7 +81,7 @@
     itemsError = null;
     itemsLoading = true;
     try {
-      const res = await fetch(`/admin/catalogos/api/${encodeURIComponent(catalogo)}`);
+      const res = await fetch(`/api/v1/catalogos/${encodeURIComponent(catalogo)}`);
       if (res.ok) {
         const raw = await res.json().catch(() => []);
         items = Array.isArray(raw) ? raw : [];
@@ -150,7 +156,7 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/catalogos/api/${encodeURIComponent(selected)}`, {
+      const res = await fetch(`/api/v1/catalogos/${encodeURIComponent(selected)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -193,7 +199,7 @@
     actionLoading = true;
     try {
       const res = await fetch(
-        `/admin/catalogos/api/${encodeURIComponent(selected)}/${editTarget.id}`,
+        `/api/v1/catalogos/${encodeURIComponent(selected)}/${encodeURIComponent(editTarget.id)}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -224,9 +230,12 @@
     const item = event.detail.item;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/catalogos/api/${encodeURIComponent(selected)}/${item.id}`, {
-        method: "DELETE",
-      });
+      const res = await fetch(
+        `/api/v1/catalogos/${encodeURIComponent(selected)}/${encodeURIComponent(item.id)}`,
+        {
+          method: "DELETE",
+        },
+      );
       if (res.status === 204 || res.ok) {
         items = items.filter((i) => i.id !== item.id);
         notifySuccess("Item de catálogo eliminado.");

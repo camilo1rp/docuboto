@@ -22,8 +22,8 @@
     que el usuario perdió el permiso entre sesiones (ver favorites.js).
 -->
 <script>
-  import { page } from "$app/stores";
-  import { browser } from "$app/environment";
+  import { page } from "$app/state";
+  import { browser } from "$app/env";
   import {
     permissions,
     permissionLevels,
@@ -74,8 +74,8 @@
 
   /** Determina si una ruta está activa */
   function isActive(href) {
-    if (href === ROUTES.dashboard) return $page.url.pathname === href;
-    return $page.url.pathname.startsWith(href);
+    if (href === ROUTES.dashboard) return page.url.pathname === href;
+    return page.url.pathname.startsWith(href);
   }
 
   /** Al hacer clic en un enlace en móvil, cerrar el drawer */

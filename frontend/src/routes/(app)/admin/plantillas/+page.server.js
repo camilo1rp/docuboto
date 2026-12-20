@@ -13,16 +13,16 @@
  * Carga la lista completa de plantillas (sin filtro de activo para que el admin
  * vea también las inactivas).
  *
- * El cuerpo HTML de cada plantilla se SANEA con `attachSafeCuerpo` (D-05, T-12c).
- * El campo `cuerpo_html` es el único que puede usarse con {@html} en la vista.
+ * El cuerpo HTML de cada plantilla llega ya saneado: la app lo sanea al
+ * guardarlo y al leerlo (`document.core.html_sanitizer`, ADR-056).
  *
  * Acceso: requiere USUA_PERM_ADMIN (el backend gatéa; la UI refleja el permiso).
- * El access_token NO se expone — las llamadas cliente usan /admin/plantillas/api/* (D-05).
+ * El access_token NO se expone — las llamadas cliente van a /api/v1/… por el
+ * proxy BFF único (ADR-056, D-05).
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
 import { API_V1 } from "$lib/utils/config.server.js";
-import { attachSafeCuerpo } from "$lib/server/sanitizeHtml.js";
 import { mensajeError } from "$lib/utils/apiError.js";
 
 /** @param {import('@sveltejs/kit').ServerLoadEvent} event */
@@ -48,10 +48,7 @@ export async function load({ cookies, parent, fetch }) {
 
     if (res.ok) {
       const raw = await res.json().catch(() => []);
-      if (Array.isArray(raw)) {
-        raw.forEach(attachSafeCuerpo);
-        plantillas = raw;
-      }
+      if (Array.isArray(raw)) plantillas = raw;
     } else {
       const body = await res.json().catch(() => ({}));
       loadError = mensajeError(body, `Error ${res.status}`);

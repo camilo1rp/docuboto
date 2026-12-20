@@ -162,8 +162,8 @@ async def verificar_publica(
         vigente = await repo.artefacto_vigente(firma_id)
     except asyncpg.UndefinedTableError:
         vigente = None
-    minio_key = vigente["minio_key"] if vigente else row.get("minio_key_firmado")
-    if not minio_key:
+    xml_file_id = vigente["xml_file_id"] if vigente else row.get("firmado_file_id")
+    if not xml_file_id:
         return PublicSignatureVerification(
             **comun,
             valida=False,
@@ -172,7 +172,7 @@ async def verificar_publica(
             acreditado=False,
         )
     try:
-        xml = await storage_api.read_object(tenant_slug=tenant, object_key=minio_key)
+        xml = await storage_api.read_object(tenant_slug=tenant, file_id=xml_file_id)
     except storage_api.StorageError as exc:
         # Storage caído no es «firma inválida»: se dice que no se pudo comprobar.
         logger.warning("Verificación pública: no se pudo descargar el XML de %s", firma_id)

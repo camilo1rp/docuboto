@@ -15,7 +15,7 @@ o el sello institucional estaba ausente en ese instante) pidiendo el sello a
 firma en proceso (`signature_api.sign_as_system`, atribuido a
 `SYSTEM_RECONCILER_ID`) con backoff exponencial por índice.
 
-Espejo de `signature-service/signature/jobs/deadletter_retention.py`: mismo patrón
+Mismo patrón que las retenciones por entidad del barrido:
 per-tenant (`list_active_tenants` desde `public.tenants`), aislamiento de
 fallos por-tenant/por-índice (WARNING, no aborta el resto), `run_once()` +
 entry-point standalone `python -m app.jobs.indice_reconciliation`.
@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
@@ -43,11 +44,9 @@ from orpycamcp_common.database import acquire_tenant, close_pool, create_pool, g
 import signature.api as signature_api
 from archive.core.constants import SYSTEM_RECONCILER_ID
 from archive.core.disposition import CT_DISPOSITION_CODES
-from archive.repositories.aip_repository import AipRepository
 from archive.repositories.archive_repository import ArchiveRepository
 from archive.repositories.index_repository import IndexRepository
 from archive.repositories.transferencia_repository import TransferenciaRepository
-from archive.services.aip_wiring_service import AipWiringService
 from archive.services.archive_service import ArchiveService
 from archive.services.backoff import next_backoff_seconds
 from archive.services.index_service import IndexService
@@ -72,7 +71,7 @@ async def list_active_tenants(pool: asyncpg.Pool) -> list[str]:
 
 
 async def list_tenants_conservacion(pool: asyncpg.Pool) -> list[str]:
-    """Entidades para las fases de CONSERVACIÓN (WORM, renovación, fixity).
+    """Entidades para las fases de CONSERVACIÓN (sellos, renovación, fixity).
 
     Sin estados (ADR-047 §3) es la misma lista que `list_active_tenants`; se
     conserva el nombre porque nombra a quién sirve.
@@ -88,7 +87,7 @@ def _next_backoff_seconds(intentos_tras_este_fallo: int) -> int:
     """`min(cap, base * 2**intentos)` — mismo patrón de backoff exponencial
     documentado en el contrato (E06/ADR-021 Fase 4 usa la misma fórmula para
     el DLQ). Delgado sobre `app.services.backoff.next_backoff_seconds`
-    (extraído para que `IndexService.proteger_worm_indice` también la use,
+    (extraído para que `IndexService.sellar_expediente` también la use,
     ver ese módulo) con los settings de ESTE job."""
     return next_backoff_seconds(
         intentos_tras_este_fallo,
@@ -127,7 +126,7 @@ async def _reconciliar_indice(
     if outcome is not None and outcome.signed is not None:
         async with conn.transaction():
             affected = await repo.mark_signed(
-                row["id"], outcome.signed.firma_id, outcome.signed.minio_key_firmado
+                row["id"], outcome.signed.firma_id, outcome.signed.firmado_file_id
             )
             # `affected == 0`: otra conexión (otra instancia del job, o un
             # reintento manual concurrente vía POST /indice/firmar) ya firmó
@@ -395,7 +394,7 @@ async def _reconciliar_acta(conn: asyncpg.Connection, slug: str, row: asyncpg.Re
             affected = await repo.mark_acta_firmada(
                 row["transferencia_id"],
                 firma_id=outcome.signed.firma_id,
-                minio_key=outcome.signed.minio_key_firmado,
+                xml_file_id=outcome.signed.firmado_file_id,
                 xades_level=outcome.signed.xades_level,
                 acreditado=outcome.signed.acreditado,
             )
@@ -533,79 +532,63 @@ async def run_once_actas() -> dict[str, int]:
 
 
 # ---------------------------------------------------------------------------
-# Tercera fase — cableado WORM/Object-Lock del ÍNDICE (E10 Inc.1)
+# Tercera fase — petición del sello del cierre (ADR-050 §1)
 # ---------------------------------------------------------------------------
 #
-# Converge los índices que quedaron 'firmado' (E06 Inc.1) sin que su copia
-# WORM en storage-service se haya confirmado todavía (el disparo síncrono
-# tras el sellado, dentro de `IndexService.firmar_indice_close`, es
-# best-effort y puede fallar por lo mismo que cualquier llamada HTTP:
-# storage-service inalcanzable, PRESERVATION_ENABLED=false en ese instante,
-# TRD sin retención resoluble). Independiente de `run_once()` (fase del
-# SELLADO): un índice puede estar 'firmado' y con
-# `reconcile_agotado=TRUE` del sellado sin que eso afecte esta fase —
-# `worm_reconcile_*` es un eje de backoff completamente aparte
-# (`worm_protegido_at`/`worm_reconcile_*`, migración 029).
-#
-# Reutiliza `IndexService.proteger_worm_indice` (el MISMO método que usa el
-# disparo síncrono del cierre, con `origen="reconciliation"`) para no
-# duplicar la derivación de retención TRD ni la marca atómica+asiento —
-# `_reconciliar_worm` es un adaptador delgado que solo interpreta el
-# resultado devuelto para el `summary` del barrido, mismo rol que
-# `_reconciliar_indice`/`_reconciliar_acta` arriba.
+# Converge los índices que quedaron 'firmado' sin que el sello del cierre se haya
+# pedido (el disparo síncrono del cierre es best-effort: TRD sin retención
+# resoluble, document no responde…). Independiente de `run_once()` (fase del
+# SELLADO XAdES): `seal_request_*` es un eje de backoff aparte. Reutiliza
+# `IndexService.sellar_expediente` (el MISMO método del cierre, con
+# `origen="reconciliation"`); el sellado en la nube lo completa storage.
 
 
-async def _reconciliar_worm(conn: asyncpg.Connection, slug: str, row: asyncpg.Record) -> str:
-    """Intenta proteger bajo WORM UN índice 'firmado' pendiente. Devuelve
-    'protegido', 'fallido'/'pendiente' (backoff programado) o 'agotado'
-    (`worm_reconcile_agotado=TRUE`, permanece sin proteger hasta
-    intervención manual — NUNCA se inventa conformidad)."""
-    index = IndexService(conn, slug)
-    resultado = await index.proteger_worm_indice(
+async def _reconciliar_seal_request(conn: asyncpg.Connection, slug: str, row: asyncpg.Record) -> str:
+    """Pide el sello del cierre de UN índice 'firmado' que aún no lo tiene (ADR-050).
+    Devuelve 'pedido', 'pendiente' (backoff programado) o 'agotado'."""
+    return await IndexService(conn, slug).sellar_expediente(
         row["expediente_id"], row["id"], actor_id=None, origen="reconciliation"
     )
-    return resultado
 
 
-async def run_once_worm() -> dict[str, int]:
-    """Una barrida completa: por cada tenant activo, hasta
-    `indice_reconciliation_batch_size` índices 'firmado' sin proteger bajo
-    WORM. Fallos por-tenant o por-índice quedan aislados (WARNING, no
-    abortan el resto de la barrida) — mismo patrón que `run_once()`."""
+async def run_once_seal_request() -> dict[str, int]:
+    """Una barrida: por cada tenant, hasta `indice_reconciliation_batch_size` índices
+    'firmado' cuyo sello del cierre aún no se pidió (el disparo del cierre es
+    best-effort). Fallos por tenant o por índice quedan aislados."""
     pool = get_pool()
     slugs = await list_tenants_conservacion(pool)
-    summary = {"pendientes_vistos": 0, "protegidos": 0, "fallidos": 0, "agotados": 0}
+    summary = {"pendientes_vistos": 0, "pedidos": 0, "fallidos": 0, "agotados": 0}
 
     for slug in slugs:
         try:
             async with acquire_tenant(slug) as conn:
-                # Namespace de advisory lock PROPIO (`worm_reconcile`, distinto
+                # Namespace de advisory lock PROPIO (`seal_request`, distinto
                 # de `indice_reconcile`/`acta_reconcile`) — esta fase puede
                 # correr en el mismo ciclo que `run_once()` sin competir por
                 # el mismo lock.
                 got_lock = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock(hashtext('orpycamcp:archive:worm_reconcile'), "
+                    "SELECT pg_try_advisory_lock(hashtext('orpycamcp:archive:seal_request'), "
                     "hashtext($1))",
                     slug,
                 )
                 if not got_lock:
                     logger.debug(
-                        "Reconciliación WORM: tenant=%s ya está siendo procesado "
+                        "Petición de sellos: tenant=%s ya está siendo procesado "
                         "por otra instancia, se omite esta barrida",
                         slug,
                     )
                     continue
                 try:
-                    rows = await IndexRepository(conn).list_worm_pending(
+                    rows = await IndexRepository(conn).list_seal_request_pending(
                         settings.indice_reconciliation_batch_size
                     )
                     for row in rows:
                         summary["pendientes_vistos"] += 1
                         try:
-                            resultado = await _reconciliar_worm(conn, slug, row)
+                            resultado = await _reconciliar_seal_request(conn, slug, row)
                         except Exception:
                             logger.warning(
-                                "Fallo reconciliando WORM indice_id=%s (expediente_id=%s) "
+                                "Fallo pidiendo el sello indice_id=%s (expediente_id=%s) "
                                 "tenant=%s — se omite este índice en esta barrida",
                                 row["id"],
                                 row["expediente_id"],
@@ -614,31 +597,31 @@ async def run_once_worm() -> dict[str, int]:
                             )
                             summary["fallidos"] += 1
                             continue
-                        if resultado == "protegido":
-                            summary["protegidos"] += 1
+                        if resultado == "pedido":
+                            summary["pedidos"] += 1
                         elif resultado == "agotado":
                             summary["agotados"] += 1
-                        else:
+                        elif resultado != "omitido":
                             summary["fallidos"] += 1
                 finally:
                     await conn.execute(
-                        "SELECT pg_advisory_unlock(hashtext('orpycamcp:archive:worm_reconcile'), "
+                        "SELECT pg_advisory_unlock(hashtext('orpycamcp:archive:seal_request'), "
                         "hashtext($1))",
                         slug,
                     )
         except Exception:
             logger.warning(
-                "Fallo en la barrida de reconciliación WORM para tenant=%s "
+                "Fallo en la barrida de petición de sellos para tenant=%s "
                 "— se omite este tenant en esta barrida",
                 slug,
                 exc_info=True,
             )
 
     logger.info(
-        "Reconciliación WORM del índice completada: "
-        "pendientes_vistos=%d protegidos=%d fallidos=%d agotados=%d tenants=%d",
+        "Petición de sellos del cierre completada: "
+        "pendientes_vistos=%d pedidos=%d fallidos=%d agotados=%d tenants=%d",
         summary["pendientes_vistos"],
-        summary["protegidos"],
+        summary["pedidos"],
         summary["fallidos"],
         summary["agotados"],
         len(slugs),
@@ -647,112 +630,95 @@ async def run_once_worm() -> dict[str, int]:
 
 
 # ---------------------------------------------------------------------------
-# Cuarta fase — cableado WORM/Object-Lock del ACTA (E10 Inc.2 wiring)
+# Petición de los sellos de la transferencia (ADR-050)
 # ---------------------------------------------------------------------------
 #
-# Converge las actas que quedaron 'firmado' (H-H, E06/F4) sin que su copia
-# WORM en storage-service se haya confirmado todavía (el disparo síncrono tras
-# el sellado, dentro de `TransferenciaService._sellar_acta_post_commit`, es
-# best-effort y puede fallar por lo mismo que cualquier llamada HTTP:
-# storage-service inalcanzable, PRESERVATION_ENABLED=false en ese instante,
-# TRD sin retención resoluble). Gemela EXACTA de la tercera fase
-# (`run_once_worm`, índice) para `transferencia_acta_firma` (migración 030)
-# en vez de `expediente_indice` — fast-follow declarado en el diseño de
-# Inc.1 ("Acta = generalizar"). Se agenda en el MISMO ciclo/cadencia que
-# `run_once_actas` (`archive/main.py::_acta_reconciliation_loop`,
-# `settings.acta_reconciliation_interval_seconds`) — mismo criterio que ató
-# `run_once_worm` al ciclo del índice: tan estrechamente acoplada a "el acta
-# ya quedó 'firmado'" que no amerita kill-switch/intervalo propio.
-#
-# Reutiliza `TransferenciaService.proteger_worm_acta` (el MISMO método que
-# usa el disparo síncrono post-commit, con `origen="reconciliation"`) para no
-# duplicar la derivación de retención TRD ni la marca atómica+asiento —
-# `_reconciliar_worm_acta` es un adaptador delgado, mismo rol que
-# `_reconciliar_worm` arriba.
+# Cada acto firmado de la transferencia pide su sello después de su commit, best-effort:
+# el acta firmada (`transfer_received`), cada firma personal (`transfer_signature`) y cada
+# constancia de firma inobtenible o revocación (`transfer_exception`). Esta fase repite con
+# backoff lo que el disparo no pudo pedir (TRD sin resolver, petición rechazada, proceso
+# caído). Reutiliza los MISMOS métodos del disparo, con `origen="reconciliation"`.
 
 
-async def _reconciliar_worm_acta(conn: asyncpg.Connection, slug: str, row: asyncpg.Record) -> str:
-    """Intenta proteger bajo WORM UNA acta 'firmado' pendiente. Devuelve
-    'protegido', 'fallido'/'pendiente' (backoff programado) o 'agotado'
-    (`worm_reconcile_agotado=TRUE`, permanece sin proteger hasta
-    intervención manual — NUNCA se inventa conformidad)."""
-    service = TransferenciaService(conn, slug)
-    return await service.proteger_worm_acta(
-        row["transferencia_id"], actor_id=None, origen="reconciliation"
-    )
+async def _barrida_con_lock(nombre: str, slug: str, cuerpo) -> None:
+    """Corre `cuerpo(conn)` para el tenant con un advisory lock de sesión PROPIO de la
+    fase: dos réplicas no barren el mismo tenant a la vez."""
+    async with acquire_tenant(slug) as conn:
+        got_lock = await conn.fetchval(
+            "SELECT pg_try_advisory_lock(hashtext($1), hashtext($2))",
+            f"orpycamcp:archive:{nombre}",
+            slug,
+        )
+        if not got_lock:
+            logger.debug("%s: tenant=%s ya está siendo procesado, se omite", nombre, slug)
+            return
+        try:
+            await cuerpo(conn)
+        finally:
+            await conn.execute(
+                "SELECT pg_advisory_unlock(hashtext($1), hashtext($2))",
+                f"orpycamcp:archive:{nombre}",
+                slug,
+            )
 
 
-async def run_once_actas_worm() -> dict[str, int]:
-    """Una barrida completa: por cada tenant activo, hasta
-    `indice_reconciliation_batch_size` actas 'firmado' sin proteger bajo
-    WORM. Fallos por-tenant o por-acta quedan aislados (WARNING, no abortan
-    el resto de la barrida) — mismo patrón que `run_once_worm`."""
+def _contar(summary: dict[str, int], resultado: str) -> None:
+    summary["pendientes_vistos"] += 1
+    if resultado == "pedido":
+        summary["pedidos"] += 1
+    elif resultado == "agotado":
+        summary["agotados"] += 1
+    elif resultado != "omitido":
+        summary["fallidos"] += 1
+
+
+async def run_once_transfer_seal_request() -> dict[str, int]:
+    """Una barrida: por cada tenant, hasta `indice_reconciliation_batch_size` actas firmadas
+    y otros tantos actos firmados de transferencias cuyo sello aún no se pidió. Fallos por
+    tenant o por acto quedan aislados."""
     pool = get_pool()
     slugs = await list_tenants_conservacion(pool)
-    summary = {"pendientes_vistos": 0, "protegidos": 0, "fallidos": 0, "agotados": 0}
+    summary = {"pendientes_vistos": 0, "pedidos": 0, "fallidos": 0, "agotados": 0}
+    lote = settings.indice_reconciliation_batch_size
 
     for slug in slugs:
-        try:
-            async with acquire_tenant(slug) as conn:
-                # Namespace de advisory lock PROPIO (`acta_worm_reconcile`,
-                # distinto de `indice_reconcile`/`acta_reconcile`/
-                # `worm_reconcile`) — esta fase puede correr en el mismo ciclo
-                # que `run_once_actas()` sin competir por el mismo lock.
-                got_lock = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock(hashtext('orpycamcp:archive:acta_worm_reconcile'), "
-                    "hashtext($1))",
-                    slug,
+
+        async def cuerpo(conn: asyncpg.Connection, slug: str = slug) -> None:
+            repo = TransferenciaRepository(conn, slug)
+            service = TransferenciaService(conn, slug)
+            for row in await repo.list_acta_seal_request_pending(lote):
+                _contar(
+                    summary,
+                    await service.sellar_acta(
+                        row["transferencia_id"], actor_id=None, origen="reconciliation"
+                    ),
                 )
-                if not got_lock:
-                    logger.debug(
-                        "Reconciliación WORM del acta: tenant=%s ya está siendo procesado "
-                        "por otra instancia, se omite esta barrida",
-                        slug,
-                    )
-                    continue
-                try:
-                    rows = await TransferenciaRepository(conn, slug).list_worm_pending_actas(
-                        settings.indice_reconciliation_batch_size
-                    )
-                    for row in rows:
-                        summary["pendientes_vistos"] += 1
-                        try:
-                            resultado = await _reconciliar_worm_acta(conn, slug, row)
-                        except Exception:
-                            logger.warning(
-                                "Fallo reconciliando WORM acta de transferencia_id=%s "
-                                "tenant=%s — se omite esta acta en esta barrida",
-                                row["transferencia_id"],
-                                slug,
-                                exc_info=True,
-                            )
-                            summary["fallidos"] += 1
-                            continue
-                        if resultado == "protegido":
-                            summary["protegidos"] += 1
-                        elif resultado == "agotado":
-                            summary["agotados"] += 1
-                        else:
-                            summary["fallidos"] += 1
-                finally:
-                    await conn.execute(
-                        "SELECT pg_advisory_unlock(hashtext('orpycamcp:archive:acta_worm_reconcile'), "
-                        "hashtext($1))",
-                        slug,
-                    )
+            for row in await repo.list_seal_request_pending(lote):
+                _contar(
+                    summary,
+                    await service.sellar_acto_transferencia(
+                        row["event"],
+                        row["owner_type"],
+                        row["owner_id"],
+                        actor_id=None,
+                        origen="reconciliation",
+                    ),
+                )
+
+        try:
+            await _barrida_con_lock("transfer_seal_request", slug, cuerpo)
         except Exception:
             logger.warning(
-                "Fallo en la barrida de reconciliación WORM del acta para tenant=%s "
+                "Fallo en la barrida de sellos de la transferencia para tenant=%s "
                 "— se omite este tenant en esta barrida",
                 slug,
                 exc_info=True,
             )
-
     logger.info(
-        "Reconciliación WORM del acta completada: "
-        "pendientes_vistos=%d protegidos=%d fallidos=%d agotados=%d tenants=%d",
+        "Petición de sellos de la transferencia completada: pendientes_vistos=%d pedidos=%d "
+        "fallidos=%d agotados=%d tenants=%d",
         summary["pendientes_vistos"],
-        summary["protegidos"],
+        summary["pedidos"],
         summary["fallidos"],
         summary["agotados"],
         len(slugs),
@@ -805,133 +771,12 @@ async def run_once_origen_legado() -> dict[str, int]:
 
 
 # ---------------------------------------------------------------------------
-# WORM de las firmas PERSONALES del acta (AREA-07-10)
-# ---------------------------------------------------------------------------
-#
-# Gemela de `run_once_actas_worm` para `transferencia_acta_firma_personal_worm` (migración
-# 057): lo que `firmar_personal` no pudo proteger post-commit (storage caído, retención TRD sin
-# resolver) se repite con backoff. Reutiliza `proteger_worm_firma_personal`.
-
-
-async def run_once_firmas_personales_worm() -> dict[str, int]:
-    pool = get_pool()
-    slugs = await list_tenants_conservacion(pool)
-    summary = {"pendientes_vistos": 0, "protegidos": 0, "fallidos": 0, "agotados": 0}
-
-    for slug in slugs:
-        try:
-            async with acquire_tenant(slug) as conn:
-                got_lock = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock(hashtext('orpycamcp:archive:firma_personal_worm'), "
-                    "hashtext($1))",
-                    slug,
-                )
-                if not got_lock:
-                    continue
-                try:
-                    rows = await TransferenciaRepository(conn, slug).list_firma_personal_worm_pending(
-                        settings.indice_reconciliation_batch_size
-                    )
-                    service = TransferenciaService(conn, slug)
-                    for row in rows:
-                        summary["pendientes_vistos"] += 1
-                        resultado = await service.proteger_worm_firma_personal(
-                            row["firma_personal_id"], actor_id=None, origen="reconciliation"
-                        )
-                        if resultado == "protegido":
-                            summary["protegidos"] += 1
-                        elif resultado == "agotado":
-                            summary["agotados"] += 1
-                        else:
-                            summary["fallidos"] += 1
-                finally:
-                    await conn.execute(
-                        "SELECT pg_advisory_unlock(hashtext('orpycamcp:archive:firma_personal_worm'), "
-                        "hashtext($1))",
-                        slug,
-                    )
-            # Constancias de «firma inobtenible» (migración 061): sello y firma personal del
-            # declarante, mismo ciclo y mismo tipo de reintento. Lock con namespace propio.
-            async with acquire_tenant(slug) as conn:
-                got_lock_exc = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock(hashtext('orpycamcp:archive:firma_excepcion_worm'), "
-                    "hashtext($1))",
-                    slug,
-                )
-                if not got_lock_exc:
-                    continue
-                try:
-                    repo = TransferenciaRepository(conn, slug)
-                    service = TransferenciaService(conn, slug)
-                    rows = await repo.list_firma_excepcion_worm_pending(
-                        settings.indice_reconciliation_batch_size
-                    )
-                    for row in rows:
-                        summary["pendientes_vistos"] += 1
-                        resultado = await service.proteger_worm_firma_excepcion(
-                            row["excepcion_id"],
-                            row["artefacto"],
-                            actor_id=None,
-                            origen="reconciliation",
-                        )
-                        if resultado == "protegido":
-                            summary["protegidos"] += 1
-                        elif resultado == "agotado":
-                            summary["agotados"] += 1
-                        else:
-                            summary["fallidos"] += 1
-                    # Revocaciones de la constancia (migración 062): mismo ciclo y mismo lock.
-                    # De esta barrida depende que una constancia se pueda RE-DECLARAR: el
-                    # trigger exige la revocación sellada y protegida.
-                    rows_rev = await repo.list_firma_excepcion_worm_pending(
-                        settings.indice_reconciliation_batch_size, acto="revocacion"
-                    )
-                    for row in rows_rev:
-                        summary["pendientes_vistos"] += 1
-                        resultado = await service.proteger_worm_revocacion(
-                            row["revocacion_id"],
-                            row["artefacto"],
-                            actor_id=None,
-                            origen="reconciliation",
-                        )
-                        if resultado == "protegido":
-                            summary["protegidos"] += 1
-                        elif resultado == "agotado":
-                            summary["agotados"] += 1
-                        else:
-                            summary["fallidos"] += 1
-                    # Sobres de revelación huérfanos (064): el sobre se subió pero la fila nunca lo
-                    # referenció y la purga inmediata falló.
-                    barrido = await service.purgar_sobres_huerfanos(
-                        limite=settings.indice_reconciliation_batch_size
-                    )
-                    if barrido["purgados"]:
-                        summary["sobres_huerfanos_purgados"] = (
-                            summary.get("sobres_huerfanos_purgados", 0) + barrido["purgados"]
-                        )
-                finally:
-                    await conn.execute(
-                        "SELECT pg_advisory_unlock(hashtext('orpycamcp:archive:firma_excepcion_worm'), "
-                        "hashtext($1))",
-                        slug,
-                    )
-        except Exception:
-            logger.warning(
-                "Fallo en la barrida WORM de las firmas personales para tenant=%s "
-                "— se omite este tenant en esta barrida",
-                slug,
-                exc_info=True,
-            )
-    return summary
-
-
-# ---------------------------------------------------------------------------
 # Evento PREMIS del fixity-check de la recepción (AREA-07-05)
 # ---------------------------------------------------------------------------
 #
 # `recibir()` registra el evento en storage-service post-commit y best-effort; esta fase lo
-# repite con backoff cuando falló (storage caído en ese instante). Mismo ciclo/cadencia que el
-# WORM del acta. Reutiliza `TransferenciaService.registrar_fixity_premis`, el MISMO método del
+# repite con backoff cuando falló (storage caído en ese instante). Mismo ciclo/cadencia que la
+# petición de los sellos de la transferencia. Reutiliza `TransferenciaService.registrar_fixity_premis`, el MISMO método del
 # disparo síncrono, así que no duplica la lógica de reintento ni la idempotencia (`dedup_key`).
 
 
@@ -985,692 +830,107 @@ async def run_once_fixity_premis() -> dict[str, int]:
 
 
 # ---------------------------------------------------------------------------
-# WORM del ACTA DE ELIMINACIÓN (AREA-06-02)
+# Petición de los sellos de la eliminación (ADR-050)
 # ---------------------------------------------------------------------------
 #
-# Gemela de `run_once_actas_worm` para el acta del lote de eliminación
-# (RF-TRD-07, fase 4). Existía el índice parcial
-# `ix_eliminacion_acta_firma_worm_pendiente` (migración 050) y NINGÚN consumidor:
-# el cableado era de un solo intento y un fallo del almacén dejaba el acta sin
-# candado para siempre. Ahora `ejecutar_lote_eliminacion` exige el candado antes
-# de destruir, así que esta barrida es lo que desbloquea la ejecución sin
-# intervención manual. Mismo ciclo/cadencia que `run_once_actas_worm`.
+# El acta de eliminación firmada pide su sello (`elimination_act_signed`) ANTES de ejecutar
+# (la ejecución lo exige `sealed`), y el lote ejecutado el de sus lápidas
+# (`elimination_executed`). Esta fase repite con backoff lo que el disparo no pudo pedir.
 
 
-async def _reconciliar_worm_acta_eliminacion(
-    conn: asyncpg.Connection, slug: str, row: asyncpg.Record
-) -> str:
-    """Intenta proteger bajo WORM UN acta de eliminación 'firmado' pendiente.
-    Delgado a propósito: reutiliza el MISMO método del disparo síncrono, con la
-    atribución de sistema (`SYSTEM_RECONCILER_ID`)."""
-    service = ArchiveService(conn, slug)
-    return await service._proteger_worm_acta_eliminacion(
-        row["lote_id"], actor=SYSTEM_RECONCILER_ID
-    )
-
-
-async def run_once_actas_eliminacion_worm() -> dict[str, int]:
-    """Una barrida completa: por cada tenant activo, hasta
-    `indice_reconciliation_batch_size` actas de eliminación 'firmado' sin
-    proteger bajo WORM. Fallos por-tenant o por-acta quedan aislados."""
+async def run_once_elimination_seal_request() -> dict[str, int]:
+    """Una barrida: por cada tenant, actas de eliminación firmadas y lotes ejecutados cuyo
+    sello aún no se pidió. Fallos por tenant o por lote quedan aislados."""
     pool = get_pool()
     slugs = await list_tenants_conservacion(pool)
-    summary = {"pendientes_vistos": 0, "protegidos": 0, "fallidos": 0, "agotados": 0}
+    summary = {"pendientes_vistos": 0, "pedidos": 0, "fallidos": 0, "agotados": 0}
+    lote = settings.indice_reconciliation_batch_size
 
     for slug in slugs:
+
+        async def cuerpo(conn: asyncpg.Connection, slug: str = slug) -> None:
+            repo = ArchiveRepository(conn, slug)
+            service = ArchiveService(conn, slug)
+            for row in await repo.list_acta_eliminacion_seal_pending(lote):
+                _contar(summary, await service.sellar_acta_eliminacion(row["lote_id"], actor=None))
+            for row in await repo.list_tombstones_seal_pending(lote):
+                _contar(summary, await service.sellar_lapidas(row["lote_id"], actor=None))
+
         try:
-            async with acquire_tenant(slug) as conn:
-                got_lock = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock("
-                    "hashtext('orpycamcp:archive:acta_eliminacion_worm_reconcile'), "
-                    "hashtext($1))",
-                    slug,
-                )
-                if not got_lock:
-                    logger.debug(
-                        "Reconciliación WORM del acta de eliminación: tenant=%s ya está "
-                        "siendo procesado por otra instancia, se omite esta barrida",
-                        slug,
-                    )
-                    continue
-                try:
-                    rows = await ArchiveRepository(
-                        conn, slug
-                    ).list_worm_pending_actas_eliminacion(
-                        settings.indice_reconciliation_batch_size
-                    )
-                    for row in rows:
-                        summary["pendientes_vistos"] += 1
-                        try:
-                            resultado = await _reconciliar_worm_acta_eliminacion(
-                                conn, slug, row
-                            )
-                        except Exception:
-                            logger.warning(
-                                "Fallo reconciliando WORM del acta de eliminación "
-                                "lote_id=%s tenant=%s — se omite en esta barrida",
-                                row["lote_id"],
-                                slug,
-                                exc_info=True,
-                            )
-                            summary["fallidos"] += 1
-                            continue
-                        if resultado == "protegido":
-                            summary["protegidos"] += 1
-                        elif resultado == "agotado":
-                            summary["agotados"] += 1
-                        else:
-                            summary["fallidos"] += 1
-                finally:
-                    await conn.execute(
-                        "SELECT pg_advisory_unlock("
-                        "hashtext('orpycamcp:archive:acta_eliminacion_worm_reconcile'), "
-                        "hashtext($1))",
-                        slug,
-                    )
+            await _barrida_con_lock("elimination_seal_request", slug, cuerpo)
         except Exception:
             logger.warning(
-                "Fallo en la barrida de reconciliación WORM del acta de eliminación "
-                "para tenant=%s — se omite este tenant en esta barrida",
-                slug,
-                exc_info=True,
-            )
-
-    logger.info(
-        "Reconciliación WORM del acta de eliminación completada: "
-        "pendientes_vistos=%d protegidos=%d fallidos=%d agotados=%d tenants=%d",
-        summary["pendientes_vistos"],
-        summary["protegidos"],
-        summary["fallidos"],
-        summary["agotados"],
-        len(slugs),
-    )
-    return summary
-
-
-# ---------------------------------------------------------------------------
-# Quinta fase — renovación de retención WORM para series de disposición
-# Conservación Total (E10 debt)
-# ---------------------------------------------------------------------------
-#
-# Objetos bajo Object-Lock COMPLIANCE (Increment A/Inc.1/Inc.2 wiring) llevan
-# `retain_until = fecha_inicio + retención TOTAL de la TRD`. Para series de
-# disposición Conservación Total (CT) el documento debe conservarse PARA
-# SIEMPRE, pero el lock COMPLIANCE VENCE en esa fecha -- esta fase EXTIENDE
-# `retain_until` (ventana rodante `now() + total_TRD`, NUNCA una fecha
-# lejana/9999) antes de que expire, para el índice, el acta de transferencia
-# Y (E10 debt, fast-follow del cableado del AIP) el AIP OAIS -- los TRES
-# artefactos con espejo local en este servicio (`expediente_indice`/
-# `transferencia_acta_firma`/`expediente_aip`, ver `archive/core/disposition.py`).
-#
-# UNA sola función (`run_once_worm_renovacion`) cubre los TRES artefactos --
-# a diferencia de las fases 3/4/6 (`run_once_worm`/`run_once_actas_worm`/
-# `run_once_aip`, separadas porque cada una tenía su propio "artefacto recién
-# firmado/empaquetado" que disparaba la protección inicial), la renovación es
-# un barrido periódico puramente reactivo al vencimiento próximo sin un
-# evento que la dispare — no hay razón para separarla en tres funciones ni
-# darle cadencia propia. Piggyback en el MISMO ciclo/cadencia que la 3ra fase
-# (índice, `_indice_reconciliation_loop` en `archive/main.py`) — reutiliza
-# `indice_reconciliation_max_intentos`/`backoff_base_seconds`/`cap_seconds`/
-# `batch_size`, mismo criterio que ató las fases WORM anteriores al ciclo del
-# sellado (barata: el índice parcial de las migraciones 031/032/034 devuelve
-# vacío casi siempre en un tenant sin series CT próximas a vencer).
-#
-# Fail-closed por construcción (`CT_DISPOSITION_CODES`, ver
-# `archive/core/disposition.py`): el filtro CT vive EN LA CONSULTA SQL de
-# `list_worm_renovacion_pending` -- una serie E/S/M jamás entra al resultado,
-# sin importar cuán próxima esté a vencer (expiran y se disponen
-# legítimamente, renovarlas sería incorrecto).
-
-
-async def _reconciliar_worm_renovacion_indice(
-    conn: asyncpg.Connection, slug: str, row: asyncpg.Record
-) -> str:
-    """Intenta renovar la retención WORM de UN índice CT próximo a vencer.
-    Devuelve 'renovado', 'omitido' (llamada confirmada pero sin extensión
-    real -- no-op idempotente), 'pendiente'/'fallido' (backoff programado) o
-    'agotado' (`worm_renovacion_agotado=TRUE`, requiere intervención manual
-    URGENTE — riesgo de vencimiento del lock COMPLIANCE sobre un registro de
-    conservación permanente)."""
-    index = IndexService(conn, slug)
-    return await index.renovar_worm_indice(
-        row["expediente_id"],
-        row["id"],
-        intentos_previos=int(row["worm_renovacion_intentos"]),
-    )
-
-
-async def _reconciliar_worm_renovacion_acta(
-    conn: asyncpg.Connection, slug: str, row: asyncpg.Record
-) -> str:
-    """Intenta renovar la retención WORM de UNA acta CT próxima a vencer --
-    gemela EXACTA de `_reconciliar_worm_renovacion_indice`."""
-    service = TransferenciaService(conn, slug)
-    return await service.renovar_worm_acta(
-        row["transferencia_id"],
-        row["expediente_id"],
-        intentos_previos=int(row["worm_renovacion_intentos"]),
-    )
-
-
-async def _reconciliar_worm_renovacion_firma_personal(
-    conn: asyncpg.Connection, slug: str, row: asyncpg.Record
-) -> str:
-    """Renueva la retención WORM del XML de UNA firma personal del acta (E10 debt,
-    AREA-07-10) -- gemela de `_reconciliar_worm_renovacion_acta`."""
-    service = TransferenciaService(conn, slug)
-    return await service.renovar_worm_firma_personal(
-        row["firma_personal_id"],
-        row["transferencia_id"],
-        row["expediente_id"],
-        row["rol"],
-        intentos_previos=int(row["worm_renovacion_intentos"]),
-    )
-
-
-async def _reconciliar_worm_renovacion_aip(
-    conn: asyncpg.Connection, slug: str, row: asyncpg.Record
-) -> str:
-    """Intenta renovar la retención WORM del AIP de UN expediente CT próximo
-    a vencer (E10 debt, fast-follow del cableado del AIP) -- gemela EXACTA de
-    `_reconciliar_worm_renovacion_indice`."""
-    service = AipWiringService(conn, slug)
-    return await service.renovar_worm_aip(
-        row["expediente_id"],
-        intentos_previos=int(row["worm_renovacion_intentos"]),
-    )
-
-
-async def run_once_worm_renovacion() -> dict[str, int]:
-    """Una barrida completa: por cada tenant activo, renueva hasta
-    `indice_reconciliation_batch_size` índices Y hasta ese mismo cupo de
-    actas de series CT próximas a vencer (`worm_renovacion_ventana_dias`).
-    Fallos por-tenant o por-artefacto quedan aislados (WARNING, no abortan el
-    resto de la barrida) — mismo patrón que `run_once_worm`/
-    `run_once_actas_worm`.
-
-    CUATRO advisory locks POR TENANT en esta barrida (`worm_renovacion_indice`/
-    `worm_renovacion_acta`/`worm_renovacion_aip`/`worm_renovacion_firma_personal`,
-    namespaces propios) --
-    índice, acta y AIP son artefactos independientes, no deben serializarse
-    entre sí; cada uno SÍ se serializa contra otra instancia de ESTA MISMA
-    fase vía su propio lock (mismo criterio que las fases 3/4/6)."""
-    pool = get_pool()
-    slugs = await list_tenants_conservacion(pool)
-    summary = {"pendientes_vistos": 0, "renovados": 0, "fallidos": 0, "agotados": 0}
-    ct_codes = list(CT_DISPOSITION_CODES)
-
-    for slug in slugs:
-        try:
-            async with acquire_tenant(slug) as conn:
-                got_lock = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock("
-                    "hashtext('orpycamcp:archive:worm_renovacion_indice'), hashtext($1))",
-                    slug,
-                )
-                if got_lock:
-                    try:
-                        rows = await IndexRepository(conn).list_worm_renovacion_pending(
-                            ventana_dias=settings.worm_renovacion_ventana_dias,
-                            ct_codes=ct_codes,
-                            limit=settings.indice_reconciliation_batch_size,
-                        )
-                        for row in rows:
-                            summary["pendientes_vistos"] += 1
-                            try:
-                                resultado = await _reconciliar_worm_renovacion_indice(
-                                    conn, slug, row
-                                )
-                            except Exception:
-                                logger.warning(
-                                    "Fallo renovando retención WORM indice_id=%s "
-                                    "(expediente_id=%s) tenant=%s — se omite en esta barrida",
-                                    row["id"],
-                                    row["expediente_id"],
-                                    slug,
-                                    exc_info=True,
-                                )
-                                summary["fallidos"] += 1
-                                continue
-                            if resultado == "renovado":
-                                summary["renovados"] += 1
-                            elif resultado == "agotado":
-                                summary["agotados"] += 1
-                            else:
-                                summary["fallidos"] += 1
-                    finally:
-                        await conn.execute(
-                            "SELECT pg_advisory_unlock("
-                            "hashtext('orpycamcp:archive:worm_renovacion_indice'), "
-                            "hashtext($1))",
-                            slug,
-                        )
-                else:
-                    logger.debug(
-                        "Renovación WORM del índice: tenant=%s ya está siendo procesado "
-                        "por otra instancia, se omite esta barrida",
-                        slug,
-                    )
-
-                got_lock_acta = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock("
-                    "hashtext('orpycamcp:archive:worm_renovacion_acta'), hashtext($1))",
-                    slug,
-                )
-                if got_lock_acta:
-                    try:
-                        rows = await TransferenciaRepository(
-                            conn, slug
-                        ).list_worm_renovacion_pending(
-                            ventana_dias=settings.worm_renovacion_ventana_dias,
-                            ct_codes=ct_codes,
-                            limit=settings.indice_reconciliation_batch_size,
-                        )
-                        for row in rows:
-                            summary["pendientes_vistos"] += 1
-                            try:
-                                resultado = await _reconciliar_worm_renovacion_acta(
-                                    conn, slug, row
-                                )
-                            except Exception:
-                                logger.warning(
-                                    "Fallo renovando retención WORM transferencia_id=%s "
-                                    "(expediente_id=%s) tenant=%s — se omite en esta barrida",
-                                    row["transferencia_id"],
-                                    row["expediente_id"],
-                                    slug,
-                                    exc_info=True,
-                                )
-                                summary["fallidos"] += 1
-                                continue
-                            if resultado == "renovado":
-                                summary["renovados"] += 1
-                            elif resultado == "agotado":
-                                summary["agotados"] += 1
-                            else:
-                                summary["fallidos"] += 1
-                    finally:
-                        await conn.execute(
-                            "SELECT pg_advisory_unlock("
-                            "hashtext('orpycamcp:archive:worm_renovacion_acta'), "
-                            "hashtext($1))",
-                            slug,
-                        )
-                else:
-                    logger.debug(
-                        "Renovación WORM del acta: tenant=%s ya está siendo procesado "
-                        "por otra instancia, se omite esta barrida",
-                        slug,
-                    )
-
-                got_lock_aip = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock("
-                    "hashtext('orpycamcp:archive:worm_renovacion_aip'), hashtext($1))",
-                    slug,
-                )
-                if got_lock_aip:
-                    try:
-                        rows = await AipRepository(conn).list_worm_renovacion_pending(
-                            ventana_dias=settings.worm_renovacion_ventana_dias,
-                            ct_codes=ct_codes,
-                            limit=settings.indice_reconciliation_batch_size,
-                        )
-                        for row in rows:
-                            summary["pendientes_vistos"] += 1
-                            try:
-                                resultado = await _reconciliar_worm_renovacion_aip(
-                                    conn, slug, row
-                                )
-                            except Exception:
-                                logger.warning(
-                                    "Fallo renovando retención WORM del AIP "
-                                    "expediente_id=%s tenant=%s — se omite en esta barrida",
-                                    row["expediente_id"],
-                                    slug,
-                                    exc_info=True,
-                                )
-                                summary["fallidos"] += 1
-                                continue
-                            if resultado == "renovado":
-                                summary["renovados"] += 1
-                            elif resultado == "agotado":
-                                summary["agotados"] += 1
-                            else:
-                                summary["fallidos"] += 1
-                    finally:
-                        await conn.execute(
-                            "SELECT pg_advisory_unlock("
-                            "hashtext('orpycamcp:archive:worm_renovacion_aip'), "
-                            "hashtext($1))",
-                            slug,
-                        )
-                else:
-                    logger.debug(
-                        "Renovación WORM del AIP: tenant=%s ya está siendo procesado "
-                        "por otra instancia, se omite esta barrida",
-                        slug,
-                    )
-
-                # Firmas PERSONALES del acta (E10 debt, AREA-07-10): lock con namespace propio,
-                # independiente del del sello institucional (artefactos distintos).
-                got_lock_firma_personal = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock("
-                    "hashtext('orpycamcp:archive:worm_renovacion_firma_personal'), "
-                    "hashtext($1))",
-                    slug,
-                )
-                if got_lock_firma_personal:
-                    try:
-                        rows = await TransferenciaRepository(
-                            conn, slug
-                        ).list_firma_personal_renovacion_pending(
-                            ventana_dias=settings.worm_renovacion_ventana_dias,
-                            ct_codes=ct_codes,
-                            limit=settings.indice_reconciliation_batch_size,
-                        )
-                        for row in rows:
-                            summary["pendientes_vistos"] += 1
-                            try:
-                                resultado = await _reconciliar_worm_renovacion_firma_personal(
-                                    conn, slug, row
-                                )
-                            except Exception:
-                                logger.warning(
-                                    "Fallo renovando retención WORM firma_personal_id=%s "
-                                    "(expediente_id=%s) tenant=%s — se omite en esta barrida",
-                                    row["firma_personal_id"],
-                                    row["expediente_id"],
-                                    slug,
-                                    exc_info=True,
-                                )
-                                summary["fallidos"] += 1
-                                continue
-                            if resultado == "renovado":
-                                summary["renovados"] += 1
-                            elif resultado == "agotado":
-                                summary["agotados"] += 1
-                            else:
-                                summary["fallidos"] += 1
-                    finally:
-                        await conn.execute(
-                            "SELECT pg_advisory_unlock("
-                            "hashtext('orpycamcp:archive:worm_renovacion_firma_personal'), "
-                            "hashtext($1))",
-                            slug,
-                        )
-                else:
-                    logger.debug(
-                        "Renovación WORM de firmas personales: tenant=%s ya está siendo "
-                        "procesado por otra instancia, se omite esta barrida",
-                        slug,
-                    )
-                # Constancias de «firma inobtenible» (migración 061): lock propio; sello y
-                # firma personal del declarante, un `tipo` de storage por rol y artefacto.
-                got_lock_exc = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock("
-                    "hashtext('orpycamcp:archive:worm_renovacion_firma_excepcion'), "
-                    "hashtext($1))",
-                    slug,
-                )
-                if got_lock_exc:
-                    try:
-                        repo_exc = TransferenciaRepository(conn, slug)
-                        # Constancia y revocación comparten ciclo: se barren las dos listas con
-                        # el mismo código, cambiando solo la clave de la fila y el método.
-                        for acto, clave, renovar in (
-                            ("excepcion", "excepcion_id", "renovar_worm_firma_excepcion"),
-                            ("revocacion", "revocacion_id", "renovar_worm_revocacion"),
-                        ):
-                            rows = await repo_exc.list_firma_excepcion_renovacion_pending(
-                                ventana_dias=settings.worm_renovacion_ventana_dias,
-                                ct_codes=ct_codes,
-                                limit=settings.indice_reconciliation_batch_size,
-                                acto=acto,
-                            )
-                            for row in rows:
-                                summary["pendientes_vistos"] += 1
-                                try:
-                                    resultado = await getattr(
-                                        TransferenciaService(conn, slug), renovar
-                                    )(
-                                        row[clave],
-                                        row["artefacto"],
-                                        row["transferencia_id"],
-                                        row["expediente_id"],
-                                        row["rol"],
-                                        intentos_previos=int(row["worm_renovacion_intentos"]),
-                                        minio_key_firmado=row["minio_key_firmado"],
-                                    )
-                                except Exception:
-                                    logger.warning(
-                                        "Fallo renovando retención WORM %s=%s artefacto=%s "
-                                        "(expediente_id=%s) tenant=%s — se omite en esta barrida",
-                                        clave,
-                                        row[clave],
-                                        row["artefacto"],
-                                        row["expediente_id"],
-                                        slug,
-                                        exc_info=True,
-                                    )
-                                    summary["fallidos"] += 1
-                                    continue
-                                if resultado == "renovado":
-                                    summary["renovados"] += 1
-                                elif resultado == "agotado":
-                                    summary["agotados"] += 1
-                                else:
-                                    summary["fallidos"] += 1
-                    finally:
-                        await conn.execute(
-                            "SELECT pg_advisory_unlock("
-                            "hashtext('orpycamcp:archive:worm_renovacion_firma_excepcion'), "
-                            "hashtext($1))",
-                            slug,
-                        )
-        except Exception:
-            logger.warning(
-                "Fallo en la barrida de renovación de retención WORM para tenant=%s "
+                "Fallo en la barrida de sellos de la eliminación para tenant=%s "
                 "— se omite este tenant en esta barrida",
                 slug,
                 exc_info=True,
             )
-
     logger.info(
-        "Renovación de retención WORM (series CT) completada: "
-        "pendientes_vistos=%d renovados=%d fallidos=%d agotados=%d tenants=%d",
-        summary["pendientes_vistos"],
-        summary["renovados"],
-        summary["fallidos"],
-        summary["agotados"],
-        len(slugs),
-    )
-    return summary
-
-
-# ---------------------------------------------------------------------------
-# Sexta fase — cableado del AIP OAIS al cierre del expediente (E10 debt "AIP
-# sin-wiring")
-# ---------------------------------------------------------------------------
-#
-# Converge los expedientes `closed`/`transferred`, con índice electrónico
-# VIGENTE `estado='firmado'` y `worm_protegido_at IS NOT NULL` (E10 Inc.1),
-# cuyo AIP OAIS (`POST /preservacion/aip[-internal]`, storage-service
-# Increment B) todavía no se empaquetó — RECONCILIACIÓN-ONLY (diseño
-# ratificado por `orfeo-architect`): a diferencia del sellado/cableado WORM
-# del índice (fases 1/3, baratas: firman/protegen un XML ya en `files`), el
-# AIP DESCARGA los bytes reales de cada anexo digital + arma un ZIP
-# server-side — demasiado caro para intentarse síncronamente en el path de
-# la petición de cierre del expediente. Delgada sobre `AipWiringService.
-# intentar_empaquetar` (misma resolución cross-servicio de `file_id` vía
-# document-service, misma derivación de retención TRD, misma marca
-# atómica+asiento) para no duplicar esa lógica aquí — `_reconciliar_aip` solo
-# interpreta el resultado para el `summary` del barrido, mismo rol que
-# `_reconciliar_worm`.
-#
-# Piggyback en el MISMO ciclo/cadencia que la 3ra fase (índice,
-# `_indice_reconciliation_loop` en `archive/main.py`) — mismo criterio que ató
-# `run_once_worm_renovacion` a ese ciclo: tan estrechamente acoplada a "el
-# índice ya quedó firmado+protegido" que no amerita kill-switch/intervalo
-# propio, reutiliza `indice_reconciliation_batch_size`/`_max_intentos`/
-# `_backoff_base_seconds`/`_backoff_cap_seconds`.
-
-
-async def _reconciliar_aip(conn: asyncpg.Connection, slug: str, row: asyncpg.Record) -> str:
-    """Intenta empaquetar el AIP de UN expediente elegible. Devuelve
-    'empaquetado', 'omitido' (expediente 100% físico, TERMINAL),
-    'fallido'/'pendiente' (backoff programado) o 'agotado'
-    (`expediente_aip.estado='agotado'`, requiere intervención manual — NUNCA
-    se inventa conformidad)."""
-    service = AipWiringService(conn, slug)
-    return await service.intentar_empaquetar(row["expediente_id"])
-
-
-async def run_once_aip() -> dict[str, int]:
-    """Una barrida completa: por cada tenant activo, hasta
-    `indice_reconciliation_batch_size` expedientes elegibles para empaquetar
-    el AIP. Fallos por-tenant o por-expediente quedan aislados (WARNING, no
-    abortan el resto de la barrida) — mismo patrón que `run_once_worm`."""
-    pool = get_pool()
-    # Solo las ACTIVAS, a propósito (B10 R2-2): empaquetar el AIP necesita los anexos del
-    # expediente, que document-service entrega por `fetch_anexos_internal` y VETA para una
-    # entidad suspendida. Visitarla solo agotaría reintentos (`archive.aip_agotado`, terminal
-    # hasta un reintento manual). El empaquetado ESPERA a la reactivación; lo que no puede
-    # esperar es la retención del AIP ya existente (`run_once_worm_renovacion`), que sí recorre
-    # las suspendidas.
-    slugs = await list_active_tenants(pool)
-    summary = {
-        "pendientes_vistos": 0,
-        "empaquetados": 0,
-        "omitidos": 0,
-        "fallidos": 0,
-        "agotados": 0,
-    }
-
-    for slug in slugs:
-        try:
-            async with acquire_tenant(slug) as conn:
-                # Namespace de advisory lock PROPIO (`aip_reconcile`, distinto
-                # de `indice_reconcile`/`acta_reconcile`/`worm_reconcile`/
-                # `acta_worm_reconcile`/`worm_renovacion_*`) — esta fase puede
-                # correr en el mismo ciclo que las demás sin competir por el
-                # mismo lock. También reduce la ventana de doble-empaquetado
-                # del lado de storage-service (ver migración 012 de ese
-                # servicio): dos instancias de ESTE job para el mismo tenant
-                # nunca corren `run_once_aip` en paralelo.
-                got_lock = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock(hashtext('orpycamcp:archive:aip_reconcile'), "
-                    "hashtext($1))",
-                    slug,
-                )
-                if not got_lock:
-                    logger.debug(
-                        "Cableado AIP: tenant=%s ya está siendo procesado "
-                        "por otra instancia, se omite esta barrida",
-                        slug,
-                    )
-                    continue
-                try:
-                    rows = await AipRepository(conn).list_pending(
-                        settings.indice_reconciliation_batch_size
-                    )
-                    for row in rows:
-                        summary["pendientes_vistos"] += 1
-                        try:
-                            resultado = await _reconciliar_aip(conn, slug, row)
-                        except Exception:
-                            logger.warning(
-                                "Fallo empaquetando AIP expediente_id=%s tenant=%s "
-                                "— se omite este expediente en esta barrida",
-                                row["expediente_id"],
-                                slug,
-                                exc_info=True,
-                            )
-                            summary["fallidos"] += 1
-                            continue
-                        if resultado == "empaquetado":
-                            summary["empaquetados"] += 1
-                        elif resultado == "omitido":
-                            summary["omitidos"] += 1
-                        elif resultado == "agotado":
-                            summary["agotados"] += 1
-                        else:
-                            summary["fallidos"] += 1
-                finally:
-                    await conn.execute(
-                        "SELECT pg_advisory_unlock(hashtext('orpycamcp:archive:aip_reconcile'), "
-                        "hashtext($1))",
-                        slug,
-                    )
-        except Exception:
-            logger.warning(
-                "Fallo en la barrida de cableado AIP para tenant=%s "
-                "— se omite este tenant en esta barrida",
-                slug,
-                exc_info=True,
-            )
-
-    logger.info(
-        "Cableado del AIP completado: "
-        "pendientes_vistos=%d empaquetados=%d omitidos=%d fallidos=%d agotados=%d tenants=%d",
-        summary["pendientes_vistos"],
-        summary["empaquetados"],
-        summary["omitidos"],
-        summary["fallidos"],
-        summary["agotados"],
-        len(slugs),
-    )
-    return summary
-
-
-async def run_once_aip_reempaquetado() -> dict[str, int]:
-    """Fase 11 (C-6, ADR-042): reempaqueta los AIP cuyo índice embebido ya no es el vigente.
-
-    Barrido de CONCILIACIÓN contra `firma_artefacto_vigente` de signature-service (no consume
-    `firma.lta_renovada`: ese evento es best-effort y sin outbox). Recorre entidades `active` y
-    `suspended` -- reempaquetar es CONSERVACIÓN (el plazo del sello corre aunque la entidad esté
-    suspendida, ADR-035 §8) y storage reconstruye desde su propio bag, sin tocar document-service.
-    Cadencia propia: `aip_reempaquetado_intervalo_s` (`0` apaga la fase)."""
-    summary = {"revisados": 0, "reempaquetados": 0, "sin_cambio": 0, "fallidos": 0, "agotados": 0}
-    if settings.aip_reempaquetado_intervalo_s <= 0:
-        return summary
-    pool = get_pool()
-    slugs = await list_tenants_conservacion(pool)
-    for slug in slugs:
-        try:
-            async with acquire_tenant(slug) as conn:
-                got_lock = await conn.fetchval(
-                    "SELECT pg_try_advisory_lock(hashtext('orpycamcp:archive:aip_reempaquetado'), "
-                    "hashtext($1))",
-                    slug,
-                )
-                if not got_lock:
-                    continue
-                try:
-                    parcial = await AipWiringService(conn, slug).barrer_reempaquetado(
-                        settings.indice_reconciliation_batch_size
-                    )
-                    for k, v in parcial.items():
-                        summary[k] += v
-                finally:
-                    await conn.execute(
-                        "SELECT pg_advisory_unlock(hashtext('orpycamcp:archive:aip_reempaquetado'), "
-                        "hashtext($1))",
-                        slug,
-                    )
-        except Exception:
-            logger.warning(
-                "Fallo en la barrida de reempaquetado del AIP para tenant=%s", slug, exc_info=True
-            )
-    logger.info(
-        "Reempaquetado del AIP completado: revisados=%d reempaquetados=%d sin_cambio=%d "
+        "Petición de sellos de la eliminación completada: pendientes_vistos=%d pedidos=%d "
         "fallidos=%d agotados=%d tenants=%d",
-        summary["revisados"],
-        summary["reempaquetados"],
-        summary["sin_cambio"],
+        summary["pendientes_vistos"],
+        summary["pedidos"],
         summary["fallidos"],
         summary["agotados"],
         len(slugs),
     )
+    return summary
+
+
+# ---------------------------------------------------------------------------
+# Renovación de los sellos de series CT (ADR-050)
+# ---------------------------------------------------------------------------
+#
+# storage lista los sellos de un expediente (su contenido, el acta y las firmas de su
+# transferencia, sus renovaciones LTA) que vencen dentro de la ventana; archive, dueño de la
+# TRD, decide cuáles son de conservación total y los renueva (ventana rodante
+# `hoy + total_TRD`). Lo que es de un lote de eliminación no se lista.
+
+
+async def run_once_seal_renovacion() -> dict[str, int]:
+    """Renueva los sellos de expedientes de conservación total que vencen dentro de
+    `seal_renewal_window_days` (ventana rodante desde hoy, ADR-050). Sin backoff propio:
+    un fallo se reintenta en la pasada siguiente, y la ventana es de semanas."""
+    pool = get_pool()
+    slugs = await list_tenants_conservacion(pool)
+    summary = {"vistos": 0, "renovados": 0, "fallidos": 0}
+    ct_codes = list(CT_DISPOSITION_CODES)
+    from storage import api as storage_api
+
+    for slug in slugs:
+        try:
+            sellos = await storage_api.list_seals_expiring(
+                tenant_slug=slug,
+                within_days=settings.seal_renewal_window_days,
+                limit=settings.indice_reconciliation_batch_size,
+            )
+            if not sellos:
+                continue
+            async with acquire_tenant(slug) as conn:
+                ct = await IndexRepository(conn).ct_expedientes(
+                    list({s["expediente_id"] for s in sellos}), ct_codes
+                )
+                for sello in sellos:
+                    if sello["expediente_id"] not in ct:
+                        continue  # E/S/M vencen y se disponen: no se renuevan
+                    summary["vistos"] += 1
+                    try:
+                        if await IndexService(conn, slug).renovar_sello(
+                            sello["id"], uuid.UUID(sello["expediente_id"])
+                        ):
+                            summary["renovados"] += 1
+                    except Exception:
+                        logger.warning(
+                            "No se pudo renovar el sello %s (%s, expediente %s) tenant=%s",
+                            sello["id"],
+                            sello["event"],
+                            sello["expediente_id"],
+                            slug,
+                            exc_info=True,
+                        )
+                        summary["fallidos"] += 1
+        except Exception:
+            logger.warning("Fallo renovando sellos de tenant=%s", slug, exc_info=True)
     return summary
 
 
@@ -1744,15 +1004,12 @@ async def _main() -> None:
     try:
         await run_once()
         await run_once_actas()
-        await run_once_worm()
-        await run_once_actas_worm()
-        await run_once_actas_eliminacion_worm()
-        await run_once_worm_renovacion()
-        await run_once_aip()
-        await run_once_aip_reempaquetado()
+        await run_once_seal_request()
+        await run_once_transfer_seal_request()
+        await run_once_elimination_seal_request()
+        await run_once_seal_renovacion()
         await run_once_valoracion_holds()
         await run_once_origen_legado()
-        await run_once_firmas_personales_worm()
         await run_once_fixity_premis()
     finally:
         await close_pool()

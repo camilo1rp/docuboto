@@ -43,8 +43,8 @@ dominio, más `tests/docuboto/` para la raíz de composición). Desde `services/
 
 Cada dominio corre en **su propia invocación de pytest**: los `conftest` de dominio fijan entorno
 propio, y en una sola sesión el orden de recolección decidiría el resultado. La lista de dominios
-se deriva del árbol. `integration` necesita `DATABASE_URL`, `REDIS_URL` y `RUN_INTEGRATION=1`, y
-recrea la base y vacía Redis antes de cada dominio.
+se deriva del árbol. `integration` necesita `DATABASE_URL` y `RUN_INTEGRATION=1`, y
+recrea la base antes de cada dominio.
 
 Para correr en local lo mismo que `.github/workflows/ci.yml`:
 
@@ -54,7 +54,7 @@ Para correr en local lo mismo que `.github/workflows/ci.yml`:
 ```
 
 `scripts/ci-local.sh` es un espejo de `ci.yml` (si cambia uno, cambia el otro); `integration`
-levanta un PostgreSQL y un Redis desechables. `./scripts/lint.sh` corre ruff y mypy sobre toda
+levanta un PostgreSQL desechable. `./scripts/lint.sh` corre ruff y mypy sobre toda
 la app.
 
 ## URLs de acceso / Access URLs
@@ -163,7 +163,7 @@ El cuadro **no se captura**: se deriva del organigrama y de la TRD. Pasos para t
 
 1. **Organigrama** (`/admin/dependencias`): cree las dependencias con su jerarquía (la raíz es una *sección*, cada nivel inferior una *subsección*). El organigrama no admite ciclos (`409 dependencia_ciclo`).
 2. **Nombre de la entidad** (`/admin/parametros`, `entidad_nombre`): es el *fondo*. Si está vacío el cuadro lo avisa en vez de inventarlo.
-3. **TRD** (`/admin/trd`): al crear una serie declare sus **dos fases de retención** (obligatorias; el total lo calcula el sistema) y su(s) **dependencia(s) productora(s)**. Sin productora la serie no se puede aprobar ni convalidar (`409 trd_serie_sin_productora`). Para añadir o cambiar la productora de una serie ya convalidada hay que abrir una versión nueva.
+3. **TRD** (`/admin/trd`): al crear una serie declare sus **dos fases de retención** (obligatorias; el total lo calcula el sistema) y su(s) **dependencia(s) productora(s)**. Sin productora la serie no se puede aprobar ni convalidar (`409 trd_serie_sin_productora`). Declare también la **plantilla de metadatos** de la serie y la del tipo documental: sin ella la serie no se convalida (`409 trd_serie_sin_plantilla`) y el tipo no radica (`422 metadatos_no_declarados`). Para añadir o cambiar la productora de una serie ya convalidada hay que abrir una versión nueva.
 4. **Consulta**: la pestaña «Cuadro de clasificación» de `/admin/trd` (o `GET /api/v1/trd/cuadro`) muestra fondo > sección > subsección > serie > subserie, los **avisos** (productora inactiva, organigrama reorganizado desde que se convalidó) y las series que no se pueden ubicar.
 
 **Publicar de oficio** (Ley 1712, art. 12) exige ahora que el *tipo documental* del radicado esté marcado **«Publicable»** en `/admin/trd` → Tipos documentales (requiere TRD nivel 3). Es una marca distinta de «Admite ventanilla pública»: recibir por la ventanilla no implica difundir.
@@ -188,7 +188,11 @@ curl -X POST 'http://localhost:19000/api/v1/expedientes/uuid-expediente/radicado
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"radicado_id": "uuid-radicado"}'
 
-# 3. Cerrar el expediente (genera y firma el índice electrónico, ver Ciclo de vida)
+# 3. Foliar el expediente (escribe el rango de folios; GET /foliado sin este acto responde 409)
+curl -X POST 'http://localhost:19000/api/v1/expedientes/uuid-expediente/foliado' \
+  -H "Authorization: Bearer $TOKEN"
+
+# 4. Cerrar el expediente (genera y firma el índice electrónico, ver Ciclo de vida)
 curl -X PATCH 'http://localhost:19000/api/v1/expedientes/uuid-expediente' \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"estado": "closed"}'
@@ -254,10 +258,10 @@ muestra y no deja abrir otra: hay que resolverla o rechazarla antes.
 
 ### Buscar en la capa de conocimiento (texto completo, ADR-046)
 
-> **La capa de conocimiento es opt-in por entidad (ADR-037).** Las entidades nuevas nacen con ella **apagada**: el administrador de la entidad (`USUA_PERM_ADMIN` nivel 3) la enciende en **/admin/parametros** (o con `PUT /api/v1/config/asistente {"habilitado": true}`); sin eso, las rutas de conocimiento responden `403 asistente_deshabilitado`. Además, cada persona necesita el permiso **`PERM_CONOCIMIENTO`** (nivel 1 consulta), que se reparte por grupo en **/admin/grupos**. Docuboto no llama a modelos de lenguaje: `/search` y `/antecedentes` reutilizan la búsqueda de texto completo de `document` y, con la entidad en `ppi`, se delegan al proveedor. No hay ruta de generación.
+> **La capa de conocimiento es opt-in por entidad (ADR-037).** Las entidades nuevas nacen con ella **apagada**: el administrador de la entidad (`USUA_PERM_ADMIN` nivel 3) la enciende en **/admin/parametros** (o con `PUT /api/v1/config/asistente {"habilitado": true}`); sin eso, las rutas de conocimiento responden `403 asistente_deshabilitado`. Además, cada persona necesita el permiso **`PERM_CONOCIMIENTO`** (nivel 1 consulta), que se reparte por grupo en **/admin/grupos**. Docuboto no llama a modelos de lenguaje: `/api/v1/search/semantic` y `/api/v1/search/precedents` reutilizan la búsqueda de texto completo de `document` y, con la entidad en `ppi`, se delegan al proveedor. No hay ruta de generación.
 
 ```bash
-curl -X POST 'http://localhost:19000/api/v1/knowledge/search' \
+curl -X POST 'http://localhost:19000/api/v1/search/semantic' \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"radicados pendientes","top_k":5}'

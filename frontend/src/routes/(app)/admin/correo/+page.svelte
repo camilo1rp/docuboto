@@ -148,7 +148,7 @@
         delete cuerpo.doc_class;
         delete cuerpo.responsable_user_id;
       }
-      const res = await fetch("/admin/correo/api/cuentas", {
+      const res = await fetch("/api/v1/email/cuentas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(cuerpo),
@@ -181,7 +181,7 @@
         if (!escrita) return;
         cuerpo.password = escrita;
       }
-      const res = await fetch(`/admin/correo/api/cuentas/${cuenta.id}/probar`, {
+      const res = await fetch(`/api/v1/email/cuentas/${encodeURIComponent(cuenta.id)}/probar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(cuerpo),
@@ -204,11 +204,14 @@
 
   async function autorizar(cuenta) {
     try {
-      const res = await fetch(`/admin/correo/api/cuentas/${cuenta.id}/oauth/iniciar`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
+      const res = await fetch(
+        `/api/v1/email/cuentas/${encodeURIComponent(cuenta.id)}/oauth/iniciar`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        },
+      );
       const datos = await res.json().catch(() => ({}));
       if (!res.ok) {
         notifyError(
@@ -231,7 +234,7 @@
   async function guardarApp() {
     guardando = true;
     try {
-      const res = await fetch("/admin/correo/api/apps-oauth", {
+      const res = await fetch("/api/v1/email/apps-oauth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formApp),

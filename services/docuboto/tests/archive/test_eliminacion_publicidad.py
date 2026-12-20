@@ -32,6 +32,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from docuboto.core.local_time import local_today
 from tests.archive.conftest import TENANT_HEADERS
 
 
@@ -48,7 +49,7 @@ def _entidad_operativa():
 
 LOTE = uuid.uuid4()
 PUBLICO = "/api/v1/public/archive/eliminacion/demo/lotes"
-MANANA = (date.today() + timedelta(days=30)).isoformat()
+MANANA = (local_today() + timedelta(days=30)).isoformat()
 
 
 def _lote_row(estado="publicado") -> dict:

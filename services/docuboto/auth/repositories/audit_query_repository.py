@@ -40,12 +40,11 @@ _FILTERABLE = ("action", "object_type", "object_ref", "actor")
 #
 # `object_ref` no es homogéneo entre servicios: para radicados casi siempre es el
 # número de radicado, pero workflow-service escribe el UUID en el visto bueno; para
-# expedientes es el `code`, salvo el AIP y algunas entradas de índice que escriben
-# el UUID. Por eso cada resolución compara contra la identidad natural **y** contra
-# el id, y por eso lo que no resuelve queda FUERA (fail-closed): una referencia que
+# expedientes es el `code`, salvo algunas entradas de índice que escriben el UUID.
+# Por eso cada resolución compara contra la identidad natural **y** contra el id, y por eso lo que no resuelve queda FUERA (fail-closed): una referencia que
 # no podemos clasificar no se puede declarar pública.
 _RADICADO_TYPES = ("radicado",)
-_EXPEDIENTE_TYPES = ("expediente", "expediente_indice", "expediente_aip", "aip")
+_EXPEDIENTE_TYPES = ("expediente", "expediente_indice")
 
 # LISTA DE ADMISIÓN, no de denegación — y la diferencia es todo el control.
 #

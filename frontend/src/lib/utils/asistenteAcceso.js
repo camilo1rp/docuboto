@@ -25,7 +25,6 @@ import { codigoError, mensajeError } from "$lib/utils/apiError.js";
 
 export const PERM_CONOCIMIENTO = "PERM_CONOCIMIENTO";
 export const NIVEL_CONOCIMIENTO_CONSULTAR = 1;
-export const NIVEL_CONOCIMIENTO_ACEPTAR = 2;
 
 /** Pestañas de /busqueda que llaman al servicio de conocimiento. */
 export const TABS_CONOCIMIENTO = ["semantica", "antecedentes"];
@@ -49,11 +48,6 @@ export function puedeUsarConocimiento(user, minimo = NIVEL_CONOCIMIENTO_CONSULTA
   return (user?.permission_levels?.[PERM_CONOCIMIENTO] ?? 0) >= minimo;
 }
 
-/** Aceptar una sugerencia exige nivel 2 (editar), no solo consultar. */
-export function puedeAceptarSugerencia(user) {
-  return puedeUsarConocimiento(user, NIVEL_CONOCIMIENTO_ACEPTAR);
-}
-
 /**
  * Pestañas de /busqueda disponibles para esta sesión.
  * @param {Parameters<typeof puedeUsarConocimiento>[0]} user
@@ -64,7 +58,8 @@ export function tabsBusquedaPermitidas(user) {
 }
 
 /**
- * Mensaje legible para los errores de `/knowledge/*`.
+ * Mensaje legible para los errores de buscar asistido y antecedentes
+ * (`/search/semantic`, `/search/precedents`) y de la ingesta (`/knowledge/ingesta`).
  * @param {any} data cuerpo de la respuesta (plano o anidado en `detail`)
  * @param {string} porDefecto
  */

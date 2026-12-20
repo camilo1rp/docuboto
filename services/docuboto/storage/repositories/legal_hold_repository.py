@@ -10,12 +10,11 @@
 """
 Registro de retenciones legales por MOTIVO (C-5/C7, ADR-043, migración 024).
 
-Una fila de ``preservacion_legal_hold`` por acto de fijar. El estado S3 de un objeto («hold puesto»)
-es «el expediente tiene >= 1 hold activo»; este repositorio solo escribe el registro, el
-``PreservacionWormRepository`` escribe el espejo en cada fila de objeto y el servicio libera S3
-únicamente cuando el recuento llega a cero.
+Una fila de ``preservacion_legal_hold`` por acto de fijar. Un sello del expediente lleva hold
+mientras «el expediente tiene >= 1 hold activo» (o su retención es diferida); este repositorio solo
+escribe el registro, ``SealService.sync_legal_hold`` lo lleva a los sellos.
 
-search_path al tenant en cada método (gemelo de ``PreservacionWormRepository``).
+search_path al tenant en cada método.
 """
 
 from __future__ import annotations
@@ -92,6 +91,17 @@ class LegalHoldRepository:
             hold_id,
         )
         return len(rows)
+
+    async def activo_del_expediente(self, expediente_id: str) -> asyncpg.Record | None:
+        """Un hold ACTIVO del expediente, si hay. El gate de purga lo consulta aunque el
+        expediente no tenga ningún sello (H2): no puede depender de que exista uno."""
+        await self._sp()
+        rows = await self._conn.fetch(
+            "SELECT id, motivo_tipo FROM preservacion_legal_hold "
+            "WHERE expediente_id = $1 AND levantado_at IS NULL LIMIT 1",
+            expediente_id,
+        )
+        return rows[0] if rows else None
 
     async def levantar(
         self,

@@ -353,6 +353,32 @@ async def test_un_formato_no_admitido_se_rechaza_y_NO_se_radica(client_with_conn
 
 
 @pytest.mark.asyncio
+async def test_un_docx_que_se_dice_pdf_por_nombre_y_por_tipo_se_rechaza(client_with_conn) -> None:
+    """Extensión `.pdf` y `Content-Type: application/pdf`, contenido `.docx`:
+    ninguna de las dos declaraciones cuenta (ADR-052 PR 2, con `filetype`)."""
+    client, conn = client_with_conn
+    conn.fetchval.side_effect = _fetchval_por_consulta("Petición", "cod")
+    conn.fetchrow.side_effect = _fetchrow_por_consulta()
+    docx = b"PK\x03\x04\x14\x00\x06\x00\x08\x00[Content_Types].xml"
+
+    with (
+        patch("storage.api.upload_public_annex", AsyncMock()) as mock_up,
+        patch(
+            "document.services.document_service.DocumentService.create", AsyncMock()
+        ) as mock_create,
+    ):
+        resp = await client.post(
+            BASE, **_multipart(_cuerpo(), [("soporte.pdf", docx, "application/pdf")])
+        )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "anexo_rechazado"
+    assert "se comprueba su contenido" in resp.text
+    mock_up.assert_not_awaited()
+    mock_create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_mas_anexos_de_la_cuenta_se_rechazan_ANTES_de_leerlos(client_with_conn) -> None:
     from document.core.anexos_publicos import MAX_ANEXOS
 

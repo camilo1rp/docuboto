@@ -12,8 +12,8 @@ ADR-043, enmienda de ADR-026 D4.4).
 
 Flujo:
 
-1. Al proteger el contenido (índice, AIP) de un fondo cuyo calendario ya venció,
-   `retention_math.base_worm` devuelve `RetencionDiferida`. `resolver_diferida` ASEGURA PRIMERO el
+1. Al sellar el contenido (índice y anexos, ADR-050) de un fondo cuyo calendario ya venció,
+   `retention_math.base_retencion` devuelve `RetencionDiferida`. `resolver_diferida` ASEGURA PRIMERO el
    hold `valoracion_pendiente` en storage y lo amarra a la versión de TVD
    (`expediente_valoracion_hold`); solo DESPUÉS el llamador protege con `retencion_diferida`.
    Orden conservador: si el hold falla no hay objeto sin protección, hay objeto sin crear.
@@ -59,6 +59,7 @@ from archive.schemas.retencion_legal import (
 from archive.services.backoff import next_backoff_seconds
 from archive.services.retention_math import RetencionDiferida, total_trd_years
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_today
 from storage import api as storage_api
 
 logger = logging.getLogger(__name__)
@@ -123,7 +124,7 @@ class ValoracionService:
                 return RetencionDiferida()
             if hold["resultado"] == "retencion_ct":
                 total = total_trd_years(serie.archivo_gestion_years, serie.archivo_central_years)
-                return (total, datetime.now(tz=UTC).date()) if total is not None else None
+                return (total, local_today()) if total is not None else None
             return None
 
         try:
@@ -337,17 +338,13 @@ class ValoracionService:
                     return await self._fallo(fila, "trd_sin_retencion")
                 # PRIMERO la retención, DESPUÉS el levantamiento: invertir el orden y fallar el
                 # segundo paso dejaría el contenido sin ninguna protección.
-                fijada = await storage_api.set_deferred_retention(
+                # storage fija la fecha en los sellos diferidos del expediente.
+                await storage_api.set_deferred_retention(
                     tenant_slug=self._tenant_slug,
                     expediente_id=str(expediente_id),
                     retencion_anios=total,
-                    fecha_inicio=datetime.now(tz=UTC).date(),
+                    fecha_inicio=local_today(),
                 )
-                retain_until = fijada.get("retain_until")
-                if retain_until:
-                    await self._repo.propagar_espejo_retencion(
-                        expediente_id, datetime.fromisoformat(str(retain_until))
-                    )
             try:
                 levantado = await storage_api.lift_legal_hold(
                     tenant_slug=self._tenant_slug,

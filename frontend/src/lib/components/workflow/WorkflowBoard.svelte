@@ -12,9 +12,9 @@
 <!--
   WorkflowBoard.svelte — Tablero de distribución de flujos (T-Fase1, RF-FLU-03).
 
-  Fuente de datos: `GET /bandeja/api/inbox` (pasos activos asignados a mí/mi
-  dependencia) o `GET /bandeja/api/pending` (pasos pendientes del equipo,
-  `source="pending"`). Ambos devuelven `FlowStepResponse[]` — NO metadatos
+  Fuente de datos: `GET /api/v1/workflows/inbox` (pasos activos asignados a mí/mi
+  dependencia) o `GET /api/v1/workflows/pending` (pasos pendientes del equipo,
+  `source="pending"`). Ambos devuelven `FlowStepResponse[]` (total en `X-Total-Count`) — NO metadatos
   completos del documento (no hay `subject`/asunto en este contrato; ver
   `workflow-service/app/schemas/workflow.py::FlowStepResponse`). Las tarjetas
   muestran lo que el contrato realmente ofrece: número de radicado, tipo,
@@ -98,7 +98,7 @@
   // colega ve la tarjeta pero no la acciona (el backend da 404).
   $: misDependencias = codigosDeDependenciasDelUsuario($sessionUser);
 
-  const ENDPOINT = { inbox: "/bandeja/api/inbox", pending: "/bandeja/api/pending" };
+  const ENDPOINT = { inbox: "/api/v1/workflows/inbox", pending: "/api/v1/workflows/pending" };
   // Límite pedido a /inbox|/pending (A4, revisión UX): esta vista NO pagina —
   // si el backend tiene más pasos que este tamaño de página, se avisa en vez
   // de fingir que el tablero está completo (ver `truncated` más abajo).
@@ -160,8 +160,8 @@
       const res = await fetch(`${ENDPOINT[source]}?${params}`);
       const result = await res.json();
       if (!res.ok) throw result;
-      items = result.items ?? [];
-      total = result.total ?? items.length;
+      items = Array.isArray(result) ? result : [];
+      total = Number(res.headers.get("X-Total-Count") ?? items.length);
     } catch (err) {
       items = [];
       loadError = mensajeError(err, "No se pudo cargar el tablero de distribución.");
@@ -251,7 +251,8 @@
     if (busyStepId) return;
     busyStepId = step.id;
     try {
-      const res = await fetch(`/bandeja/api/steps/${encodeURIComponent(step.id)}/complete`, {
+      // La entidad es el PASO (`step.id`), no el radicado: `/workflows/{step_id}/complete`.
+      const res = await fetch(`/api/v1/workflows/${encodeURIComponent(step.id)}/complete`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -276,22 +277,25 @@
     if (busyStepId) return;
     busyStepId = step.id;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(step.radicado_id)}/transactions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tipo_tx: "marcar_leido" }),
-      });
-      const result = await res.json();
+      const res = await fetch(
+        `/api/v1/workflows/${encodeURIComponent(step.radicado_id)}/transactions`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tipo_tx: "marcar_leido" }),
+        },
+      );
+      const result = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        notifyError("No tiene permiso para marcar este radicado en trámite.");
+        return;
+      }
       if (!res.ok) throw result;
       notifySuccess(`${step.tracking_number} pasó a "En trámite".`);
       announce(`Radicado ${step.tracking_number} movido a En trámite.`);
       await refreshAndFocus(step.radicado_id);
     } catch (err) {
-      if (err?.status === 403) {
-        notifyError("No tiene permiso para marcar este radicado en trámite.");
-      } else {
-        notifyError(mensajeError(err, "No se pudo mover el radicado a En trámite."));
-      }
+      notifyError(mensajeError(err, "No se pudo mover el radicado a En trámite."));
     } finally {
       busyStepId = "";
     }

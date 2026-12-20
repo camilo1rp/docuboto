@@ -13,12 +13,16 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from archive.schemas.archive import validar_forma_fondo_acumulado
 
 
 class BatchExpedienteCreate(BaseModel):
+    # Un nombre hecho de espacios cumplía `min_length` contado en crudo: solo el
+    # proxy de la pantalla lo recortaba (ADR-056).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     name: str = Field(..., min_length=1, max_length=500)
     description: str | None = None
     trd_serie_id: UUID | None = None

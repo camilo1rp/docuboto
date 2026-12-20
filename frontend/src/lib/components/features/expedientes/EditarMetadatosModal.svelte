@@ -101,8 +101,8 @@
       return;
     }
 
-    // Solo se envían los campos que cambiaron — allowlist ya aplicada por el
-    // proxy, aquí se evita mandar ruido innecesario.
+    // Solo se envían los campos que cambiaron: el backend actualiza las claves
+    // presentes y rechaza cualquier otra (`extra="forbid"`).
     /** @type {Record<string, unknown>} */
     const payload = {};
     if (name.trim() !== (expediente.name ?? "")) payload.name = name.trim();
@@ -119,8 +119,8 @@
 
     saving = true;
     try {
-      const res = await fetch(`/expedientes/${expediente.id}/api/metadata`, {
-        method: "POST",
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });

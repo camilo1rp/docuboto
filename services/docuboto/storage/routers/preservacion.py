@@ -21,7 +21,7 @@ from orpycamcp_common.database import get_vetted_conn as get_db_conn
 from orpycamcp_common.usuario import id_opcional, username_de
 
 from docuboto.config import storage as settings
-from storage.core.minio_client import get_minio
+from storage.core import blobs
 from storage.repositories.preservacion_repository import PreservacionRepository
 from storage.schemas.preservacion import (
     EstadoResponse,
@@ -38,9 +38,9 @@ from storage.services.format_migration_service import (
     MigradorNoDisponibleError,
 )
 from storage.services.format_migration_service import (
-    # Alias explícito: `preservation_worm_service` exporta otra excepción con
-    # el MISMO nombre, y dejar que una tape a la otra haría que un `except`
-    # capturara la equivocada sin que nada avisara.
+    # Alias explícito: el nombre es genérico y otros servicios tienen el suyo;
+    # que una excepción tape a otra haría que un `except` capturara la
+    # equivocada sin que nada avisara.
     FixityMismatchError as MigracionFixityMismatchError,
 )
 from storage.services.storage_service import StorageService
@@ -115,10 +115,10 @@ async def get_estado() -> EstadoResponse:
     Es un dato de INSTANCIA (`PRESERVATION_ENABLED`), no de un expediente: no
     consulta ni filtra nada por expediente, así que no abre un oráculo
     no-read-up. Existe para que la pestaña Preservación de la UI diga «está
-    desactivada en esta instalación» en vez de «sin AIP o sin visibilidad», que
+    desactivada en esta instalación» en vez de «sin sello o sin visibilidad», que
     es lo que un 404 neutro hace pasar por normal cuando en realidad nada se
     empaqueta jamás. Mismo gate de lectura que `GET /plan` y que el mediador de
-    archive-service para el AIP."""
+    archive-service para los sellos."""
     return EstadoResponse(enabled=settings.preservation_enabled)
 
 
@@ -220,14 +220,7 @@ async def migrar_formato(
     storage = StorageService(conn, tenant_slug)
 
     async def _descargar(record) -> bytes:
-        minio = get_minio()
-        respuesta = await minio.get_object(record.bucket, record.object_key)
-        try:
-            return await respuesta.read()
-        finally:
-            close = getattr(respuesta, "close", None)
-            if close:
-                close()
+        return await blobs.get(record.sha256, slug=tenant_slug)
 
     async def _subir(origen, contenido: bytes, formato: str) -> uuid.UUID:
         # El derivado entra como ARTEFACTO DE SISTEMA, no como anexo: nadie lo

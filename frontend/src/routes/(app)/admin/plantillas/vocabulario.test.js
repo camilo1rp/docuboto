@@ -22,7 +22,6 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("$lib/utils/config.server.js", () => ({ API_V1: "http://gw:8080/api/v1" }));
-vi.mock("$lib/server/sanitizeHtml.js", () => ({ attachSafeCuerpo: () => {} }));
 vi.mock("$lib/services/auth.server.js", () => ({ COOKIE_ACCESS_TOKEN: "access_token" }));
 
 const { load } = await import("./+page.server.js");

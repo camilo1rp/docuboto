@@ -19,7 +19,7 @@
  * propio estado de error (ADR-011 / spec E22 §R4).
  *
  * El access_token NO se expone en $page.data — nunca alcanza el JS del cliente (D-05).
- * Las acciones cliente usan /archivo-fisico/api/* que leen la cookie httpOnly.
+ * Las acciones cliente llaman a /api/v1/* por el proxy BFF único (ADR-056).
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
@@ -191,6 +191,6 @@ export async function load({ cookies, parent, fetch }) {
       catalogoUbicaciones: settle(catalogoUbicacionesResult),
       catalogoSeries: settle(catalogoSeriesResult),
     },
-    // token, tenant y userId NO se exponen: las acciones cliente usan /archivo-fisico/api/* (D-05)
+    // token, tenant y userId NO se exponen: las acciones cliente van por el proxy BFF (D-05, ADR-056)
   };
 }

@@ -34,7 +34,7 @@
   de seguridad.
 
   Paginación: `GET /audit` SÍ pagina con `X-Total-Count` real — los filtros y
-  el cambio de página se resuelven contra el servidor (`admin/auditoria/api`),
+  el cambio de página se resuelven contra el servidor (`GET /api/v1/audit`),
   no localmente sobre la página visible.
 -->
 <script>
@@ -84,7 +84,7 @@
     verifyState = "checking";
     verifyDetail = "";
     try {
-      const res = await fetch("/admin/auditoria/api/verify");
+      const res = await fetch("/api/v1/audit/verify");
       const body = await res.json().catch(() => null);
       if (res.ok && body) {
         verifyState = body.ok ? "ok" : "broken";
@@ -126,7 +126,7 @@
     params.set("size", String(pageSize));
 
     try {
-      const res = await fetch(`/admin/auditoria/api?${params}`);
+      const res = await fetch(`/api/v1/audit?${params}`);
       const body = await res.json().catch(() => []);
       if (res.ok) {
         entries = Array.isArray(body) ? body : [];

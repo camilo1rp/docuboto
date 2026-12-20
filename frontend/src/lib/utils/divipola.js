@@ -29,7 +29,7 @@ async function pedir(url) {
 /** Los 33 departamentos, una sola vez por carga de página. */
 export async function cargarDepartamentos() {
   if (cacheDepartamentos) return cacheDepartamentos;
-  const datos = await pedir("/radicar/api/divipola");
+  const datos = await pedir("/api/v1/terceros/divipola/departamentos");
   cacheDepartamentos = datos;
   return datos;
 }
@@ -41,7 +41,7 @@ export async function cargarDepartamentos() {
  */
 export async function cargarMunicipios(departamentoCodigo) {
   return await pedir(
-    `/radicar/api/divipola?departamento=${encodeURIComponent(departamentoCodigo)}`,
+    `/api/v1/terceros/divipola/municipios?departamento=${encodeURIComponent(departamentoCodigo)}`,
   );
 }
 

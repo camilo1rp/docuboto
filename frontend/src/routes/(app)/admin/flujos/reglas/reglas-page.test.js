@@ -167,6 +167,27 @@ describe("/admin/flujos/reglas — dependencia por código (ADR-032)", () => {
     expect(enviado.assign_to_dept).toBeUndefined();
   });
 
+  it("crea por el proxy único y convierte el valor de cada condición al tipo del motor", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ id: "r-1" }), { status: 201 }),
+    );
+    globalThis.fetch = fetchMock;
+    render(ReglasPage, {
+      props: { data: { reglas: [], loadError: null, dependencias: DEPENDENCIAS } },
+    });
+    await openCreateModal();
+    await fireEvent.click(screen.getByRole("button", { name: "Agregar condición" }));
+    await fireEvent.change(screen.getByLabelText("Campo"), { target: { value: "pages" } });
+    await fireEvent.change(screen.getByLabelText("Operador"), { target: { value: "gte" } });
+    await fireEvent.input(screen.getByLabelText("Valor"), { target: { value: " 10 " } });
+    await fireEvent.click(screen.getByRole("button", { name: "Crear regla" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/v1/workflow/rules");
+    expect(JSON.parse(init.body).conditions).toEqual([{ field: "pages", op: "gte", value: 10 }]);
+  });
+
   it("la tabla muestra el nombre vigente por código, no la instantánea", () => {
     render(ReglasPage, {
       props: {

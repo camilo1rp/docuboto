@@ -34,8 +34,9 @@ const cargar = (user, search) =>
     url: new URL(`http://localhost/busqueda${search}`),
   });
 
+// Buscar asistido y antecedentes viven en document desde ADR-055 §7.
 const llamadasAKnowledge = (f) =>
-  f.mock.calls.filter(([u]) => String(u).includes("/knowledge/")).length;
+  f.mock.calls.filter(([u]) => /\/search\/(semantic|precedents)$/.test(String(u))).length;
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -632,3 +632,75 @@ async def test_delete_not_found(client_conn: tuple[AsyncClient, AsyncMock]) -> N
     resp = await client.delete(f"/api/v1/dependencias/{uuid.uuid4()}", headers=_HDRS)
     assert resp.status_code == 404
     client.audit_append.assert_not_awaited()
+
+
+# --- reglas que antes solo aplicaba el proxy de admin (ADR-056 PR 6) --------
+
+
+@pytest.mark.asyncio
+async def test_create_recorta_sigla_y_nombre(client_conn: tuple[AsyncClient, AsyncMock]) -> None:
+    client, conn = client_conn
+    conn.fetchrow.return_value = _dep(codigo=100, sigla="DG")
+    conn.fetchval.side_effect = [True, False]  # RBAC, código no retirado
+    resp = await client.post(
+        "/api/v1/dependencias",
+        json={"codigo": 100, "sigla": "  DG ", "nombre": " Dirección General  "},
+        headers=_HDRS,
+    )
+    assert resp.status_code == 201
+    args = conn.fetchrow.await_args.args
+    assert "DG" in args and "Dirección General" in args
+    assert "  DG " not in args
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("campo", ["sigla", "nombre"])
+async def test_create_sigla_o_nombre_en_blanco_422(
+    client_conn: tuple[AsyncClient, AsyncMock], campo: str
+) -> None:
+    client, conn = client_conn
+    body = {"codigo": 100, "sigla": "DG", "nombre": "Dirección General", campo: "   "}
+    resp = await client.post("/api/v1/dependencias", json=body, headers=_HDRS)
+    assert resp.status_code == 422
+    conn.fetchrow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("campo", ["sigla", "nombre", "activo", "depe_rad_tp2"])
+async def test_update_null_en_columna_obligatoria_422_sin_tocar_nada(
+    client_conn: tuple[AsyncClient, AsyncMock], campo: str
+) -> None:
+    # Antes el `null` llegaba al UPDATE y la columna NOT NULL lo convertía en 500.
+    client, conn = client_conn
+    resp = await client.patch(
+        f"/api/v1/dependencias/{uuid.uuid4()}", json={campo: None}, headers=_HDRS
+    )
+    assert resp.status_code == 422
+    conn.fetchrow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_motivo_de_relleno_422(client_conn: tuple[AsyncClient, AsyncMock]) -> None:
+    # El mínimo de 10 se cuenta sin los espacios de los lados.
+    client, conn = client_conn
+    resp = await client.patch(
+        f"/api/v1/dependencias/{uuid.uuid4()}",
+        json={"nombre": "Otro nombre", "motivo": "  corto     "},
+        headers=_HDRS,
+    )
+    assert resp.status_code == 422
+    conn.fetchrow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_parent_id_null_sigue_desanidando(
+    client_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    client, conn = client_conn
+    dep_id = uuid.uuid4()
+    conn.fetchrow.side_effect = [_dep(dep_id=dep_id), _dep(dep_id=dep_id)]
+    conn.fetchval.side_effect = [True, None, None]
+    resp = await client.patch(
+        f"/api/v1/dependencias/{dep_id}", json={"parent_id": None}, headers=_HDRS
+    )
+    assert resp.status_code == 200

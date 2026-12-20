@@ -29,32 +29,43 @@ function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
 
+/** Un precedente radicado cuyo tipo documental es CDP. */
+function precedenteCdp() {
+  return vi.fn(async (url) =>
+    url === "/api/v1/search/precedents"
+      ? jsonResponse({
+          antecedentes: [
+            {
+              source_type: "radicado",
+              source_ref: "2024-ICETEX-E-000001",
+              snippet: "s",
+              score: 0.9,
+            },
+          ],
+          advisory: "aviso",
+        })
+      : jsonResponse({ doc_class: "CDP" }),
+  );
+}
+
 describe("TrdSuggestChips", () => {
-  it("con query corta no llama al proxy y no muestra chips", async () => {
+  it("con query corta no llama a la app y no muestra chips", async () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock;
-    render(TrdSuggestChips, { props: { endpoint: "/radicar/api/rag/antecedentes", query: "ab" } });
+    render(TrdSuggestChips, { props: { query: "ab" } });
     // Da tiempo a que el debounce (si se disparara) se resuelva.
     await new Promise((r) => setTimeout(r, 500));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("renderiza chips a partir de `suggestions` y NUNCA aplica sola la sugerencia", async () => {
-    globalThis.fetch = vi.fn(async () =>
-      jsonResponse({
-        suggestions: [
-          { doc_class: "CDP", count: 3, best_score: 0.9, example_ref: "2024-ICETEX-E-000001" },
-        ],
-        antecedentes: [],
-        advisory: "aviso",
-      }),
-    );
+    globalThis.fetch = precedenteCdp();
 
     let applied = null;
-    const { component } = render(TrdSuggestChips, {
-      props: { endpoint: "/radicar/api/rag/antecedentes", query: "asunto de prueba largo" },
+    render(TrdSuggestChips, {
+      events: { apply: (e) => (applied = e.detail) },
+      props: { query: "asunto de prueba largo" },
     });
-    component.$on("apply", (e) => (applied = e.detail));
 
     const chip = await waitFor(() => screen.getByRole("button", { name: /CDP/ }));
     // Solo por haberse renderizado la sugerencia, no debe haberse aplicado nada.
@@ -67,17 +78,9 @@ describe("TrdSuggestChips", () => {
   // Revisión UX lote 2, punto 5: los chips aparecen tras el debounce sin
   // anuncio a lector de pantalla — necesitan aria-live="polite".
   it('el contenedor de chips es una región aria-live="polite"', async () => {
-    globalThis.fetch = vi.fn(async () =>
-      jsonResponse({
-        suggestions: [
-          { doc_class: "CDP", count: 3, best_score: 0.9, example_ref: "2024-ICETEX-E-000001" },
-        ],
-        antecedentes: [],
-        advisory: "aviso",
-      }),
-    );
+    globalThis.fetch = precedenteCdp();
     render(TrdSuggestChips, {
-      props: { endpoint: "/radicar/api/rag/antecedentes", query: "asunto de prueba largo" },
+      props: { query: "asunto de prueba largo" },
     });
     const group = await waitFor(() =>
       screen.getByRole("group", { name: /tipo documental sugerido/i }),
@@ -85,10 +88,10 @@ describe("TrdSuggestChips", () => {
     expect(group).toHaveAttribute("aria-live", "polite");
   });
 
-  it("un fallo del proxy no muestra chips ni lanza (feature decorativa/opcional)", async () => {
-    globalThis.fetch = vi.fn(async () => jsonResponse({ error: "connection_error" }, 503));
+  it("un fallo de la app no muestra chips ni lanza (feature decorativa/opcional)", async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ error: "app_unavailable" }, 502));
     render(TrdSuggestChips, {
-      props: { endpoint: "/radicar/api/rag/antecedentes", query: "asunto de prueba largo" },
+      props: { query: "asunto de prueba largo" },
     });
     await new Promise((r) => setTimeout(r, 500));
     expect(screen.queryByRole("button")).toBeNull();

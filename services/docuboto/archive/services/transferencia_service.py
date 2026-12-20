@@ -24,7 +24,7 @@ import logging
 import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import asyncpg
 from fastapi import HTTPException, status
@@ -35,7 +35,6 @@ from archive.core.actor import Actor
 from archive.core.constants import SYSTEM_RECONCILER_ID
 from archive.core.http_errors import motivo_de
 from archive.core.params_entidad import gate_xades_activo, modo_xades_de_la_entidad
-from archive.repositories.aip_repository import AipRepository
 from archive.repositories.archive_repository import ArchiveRepository
 from archive.repositories.fisico_repository import FisicoRepository
 from archive.repositories.index_repository import IndexRepository
@@ -56,7 +55,6 @@ from archive.schemas.transferencia import (
     TransferenciaCreate,
     TransferenciaRechazo,
     TransferenciaResponse,
-    WormReintentoResponse,
 )
 from archive.services.backoff import next_backoff_seconds
 from archive.services.constancia_firma_excepcion import (
@@ -81,7 +79,7 @@ from archive.services.constancia_firma_excepcion import (
 # canónica (C14N) -- es el mismo cuerpo que congela el acta de entrega.
 from archive.services.fisico_service import FisicoService, _fuid_to_xml
 from archive.services.index_service import IndexService
-from archive.services.retention_math import RetencionDiferida, base_worm, total_trd_years
+from archive.services.retention_math import RetencionDiferida, base_retencion, total_trd_years
 from docuboto.config import archive as settings
 from document import api as document_api
 
@@ -181,7 +179,6 @@ class TransferenciaService:
         self._repo = TransferenciaRepository(conn, tenant_slug)
         self._archive = ArchiveRepository(conn, tenant_slug)
         self._index_repo = IndexRepository(conn)
-        self._aip_repo = AipRepository(conn)
         # Fixity en la recepción (E12 H-G): reusa `IndexService.fixity`, el
         # mismo tramo puro-BD que `verify()` -- se conserva `self._index_repo`
         # aparte para el gate `firmado` (pre-flight barato, una fila, FUERA de
@@ -1244,7 +1241,7 @@ class TransferenciaService:
         anclado. Idempotente: el `dedup_key` es la transferencia, así un reintento de la
         reconciliación no duplica el evento. `omitido` = no hay detalle guardado (recepción
         anterior a la migración 056) o ya estaba registrado. Un fallo reprograma con backoff
-        (mismo patrón que el WORM del acta) y, agotado, deja asiento."""
+        (mismo patrón que la petición del sello del acta) y, agotado, deja asiento."""
         from storage import api as storage_api
 
         try:
@@ -1372,7 +1369,7 @@ class TransferenciaService:
                     affected = await self._repo.mark_acta_firmada(
                         transferencia_id,
                         firma_id=outcome.signed.firma_id,
-                        minio_key=outcome.signed.minio_key_firmado,
+                        xml_file_id=outcome.signed.firmado_file_id,
                         xades_level=outcome.signed.xades_level,
                         acreditado=outcome.signed.acreditado,
                     )
@@ -1399,18 +1396,12 @@ class TransferenciaService:
                             canal=audit.CANAL_PETICION,
                         )
                 if affected:
-                    # E10 Inc.2 wiring: cableado WORM del acta recién firmada,
-                    # FUERA de la tx que acaba de comprometerse arriba (mismo
-                    # motivo que el propio sellado corre fuera de la tx de
-                    # recepción/cierre -- ver `IndexService.
-                    # firmar_indice_close`, cuyo cableado del índice sigue
-                    # exactamente este mismo patrón). Cubre AMBOS llamadores de
-                    # este método (`recibir()` y `firmar_acta_retry()`), ambos
-                    # con un actor humano real. Si `affected` es 0 (carrera
-                    # perdida, ver arriba), NO se dispara aquí:
-                    # `run_once_actas_worm` (4ª fase de reconciliación)
-                    # converge de todos modos.
-                    await self.proteger_worm_acta(
+                    # ADR-050: pide el sello del acta recién firmada, FUERA de la
+                    # tx que acaba de comprometerse. Cubre AMBOS llamadores de
+                    # este método (`recibir()` y `firmar_acta_retry()`). Si
+                    # `affected` es 0 (carrera perdida, ver arriba), no se pide
+                    # aquí: `run_once_transfer_seal_request` converge igual.
+                    await self.sellar_acta(
                         transferencia_id, actor_id=actor.audit_actor, origen="close"
                     )
                 return
@@ -1729,10 +1720,10 @@ class TransferenciaService:
         from storage import api as storage_api
 
         signed_xml: str | None = None
-        if firma_row["minio_key_firmado"]:
+        if firma_row["firmado_file_id"]:
             signed_xml = await storage_api.read_signed_xml(
                 tenant_slug=self._tenant,
-                object_key=firma_row["minio_key_firmado"],
+                file_id=firma_row["firmado_file_id"],
             )
         if signed_xml is None:
             info.valida = False
@@ -2094,8 +2085,8 @@ class TransferenciaService:
         rol: str,
         signed: SignedPersonal,
     ) -> TransferenciaActaFirmaPersonalResponse:
-        """Tramo de persistencia de `firmar_personal` (INSERT + bookkeeping WORM + asiento en
-        UNA tx, WORM post-commit). Separado para poder mapear el `CheckViolationError` del
+        """Tramo de persistencia de `firmar_personal` (INSERT + petición de sello + asiento en
+        UNA tx, el sello se pide post-commit). Separado para poder mapear el `CheckViolationError` del
         trigger de exclusión firma<->excepción sin envolver la llamada HTTP a signature."""
         async with self._conn.transaction():
             inserted = await self._repo.insert_acta_firma_personal(
@@ -2104,15 +2095,21 @@ class TransferenciaService:
                     "rol": rol,
                     "firmante_id": actor.id,
                     "firma_id": signed.firma_id,
-                    "minio_key_firmado": signed.minio_key_firmado,
+                    "firmado_file_id": signed.firmado_file_id,
                     "xades_level": signed.xades_level,
                     "ca_fingerprint": None,
                     "acreditado": signed.acreditado,
                 }
             )
             if inserted is not None:
-                # AREA-07-10: la fila de bookkeeping WORM, en la MISMA tx que la firma.
-                await self._repo.insert_firma_personal_worm_pendiente(inserted["id"])
+                # ADR-050: la petición del sello, en la MISMA tx que la firma.
+                await self._repo.insert_seal_request(
+                    event="transfer_signature",
+                    owner_type="transferencia",
+                    owner_id=f"{transferencia_id}:{rol}",
+                    transferencia_id=transferencia_id,
+                    firma_personal_id=inserted["id"],
+                )
                 # H5 (atomicidad efecto<->asiento): solo la escritura GANADORA
                 # de la carrera (ver docstring de `insert_acta_firma_personal`)
                 # deja asiento — nunca un `archive.acta_firmada_personal`
@@ -2135,10 +2132,10 @@ class TransferenciaService:
                 )
 
         if inserted is not None:
-            # AREA-07-10: Object-Lock del XML de la firma, post-commit y best-effort (nunca
-            # lanza); la reconciliación lo repite si falla.
-            await self.proteger_worm_firma_personal(
-                inserted["id"], actor_id=actor.audit_actor, origen="close"
+            # ADR-050: el sello del XML de la firma, post-commit y best-effort (nunca lanza);
+            # la reconciliación lo repite si falla.
+            await self.sellar_firma_personal(
+                transferencia_id, rol, actor_id=actor.audit_actor, origen="close"
             )
 
         if inserted is None:
@@ -2238,13 +2235,11 @@ class TransferenciaService:
             firma_personal=row.get("firma_personal_id") is not None,
             xades_level_personal=row.get("xades_level_personal"),
             firma_personal_requerida=bool(row.get("firma_personal_requerida")),
-            worm_protegido=row.get("worm_protegido"),
-            worm_personal_protegido=row.get("worm_personal_protegido"),
-            worm_retain_until=row.get("worm_retain_until"),
-            sobre=row.get("sobre_minio_key") is not None,
+            seal_requested_at=row.get("seal_requested_at"),
+            seal_request_agotado=row.get("seal_request_agotado"),
+            sobre=row.get("sobre_file_id") is not None,
             sobre_sha256=row.get("sobre_sha256"),
             sobre_xades_level=row.get("sobre_xades_level"),
-            worm_sobre_protegido=row.get("worm_sobre_protegido"),
             enlace_valido=enlace_valido,
             enlace_motivo=enlace_motivo,
             sello_valida=sello_valida,
@@ -2268,13 +2263,11 @@ class TransferenciaService:
             revocacion_sha256=row.get("revocacion_sha256"),
             revocacion_xades_level=row.get("revocacion_xades_level"),
             revocacion_firma_personal=row.get("revocacion_firma_personal_id") is not None,
-            revocacion_worm_protegido=row.get("revocacion_worm_protegido"),
-            revocacion_worm_personal_protegido=row.get("revocacion_worm_personal_protegido"),
-            revocacion_worm_retain_until=row.get("revocacion_worm_retain_until"),
-            revocacion_sobre=row.get("revocacion_sobre_minio_key") is not None,
+            revocacion_seal_requested_at=row.get("revocacion_seal_requested_at"),
+            revocacion_seal_request_agotado=row.get("revocacion_seal_request_agotado"),
+            revocacion_sobre=row.get("revocacion_sobre_file_id") is not None,
             revocacion_sobre_sha256=row.get("revocacion_sobre_sha256"),
             revocacion_sobre_xades_level=row.get("revocacion_sobre_xades_level"),
-            revocacion_worm_sobre_protegido=row.get("revocacion_worm_sobre_protegido"),
             revocacion_sello_valida=revocacion_sello_valida,
             revocacion_firma_personal_valida=revocacion_firma_personal_valida,
             # Una constancia recién declarada (RETURNING, sin el JOIN del soporte) con anexo es
@@ -2505,21 +2498,11 @@ class TransferenciaService:
 
     @staticmethod
     def _revocacion_protegida(ultima) -> bool:
-        """¿La revocación de este eslabón está SELLADA y con TODOS sus artefactos bajo
-        Object-Lock confirmado? Solo entonces la cadena admite una nueva constancia."""
+        """¿La revocación de este eslabón está FIRMADA y con su sello pedido (ADR-050)? Solo
+        entonces la cadena admite una nueva constancia."""
         if ultima.get("revocada_en") is None or ultima.get("revocacion_firma_id") is None:
             return False
-        if ultima.get("revocacion_worm_protegido") is not True:
-            return False
-        if (
-            ultima.get("revocacion_sobre_minio_key") is not None
-            and ultima.get("revocacion_worm_sobre_protegido") is not True
-        ):
-            return False
-        return (
-            ultima.get("revocacion_firma_personal_id") is None
-            or ultima.get("revocacion_worm_personal_protegido") is True
-        )
+        return ultima.get("revocacion_seal_requested_at") is not None
 
     @staticmethod
     def _fallo_firma_personal(outcome, *, rol_opcional: bool) -> bool:
@@ -2610,7 +2593,7 @@ class TransferenciaService:
         return (
             {
                 "sobre_firma_id": sello.signed.firma_id,
-                "sobre_minio_key": sello.signed.minio_key_firmado,
+                "sobre_file_id": sello.signed.firmado_file_id,
                 "sobre_sha256": sha256_c14n(sobre_xml),
                 "sobre_xades_level": sello.signed.xades_level,
             },
@@ -2621,12 +2604,12 @@ class TransferenciaService:
         """Best-effort, NUNCA lanza: el sobre ya está en el almacén pero la fila que lo referencia
         no se escribió (TOTP ya validado, trigger, carrera perdida, fallo del asiento). Lo purga
         por `/internal/purgar-huerfanos` de storage (que decide por referencias, `subido_desde` y
-        WORM, y deja su propio asiento `file.purgado_huerfano`). Si falla, el barrido
+        sellos, y deja su propio asiento `file.purgado_huerfano`). Si falla, el barrido
         `purgar_sobres_huerfanos` lo recoge por el nombre del fichero."""
         try:
             from storage import api as storage_api
 
-            file_id = uuid.UUID(str(sobre["sobre_minio_key"]).split("/", 1)[0])
+            file_id = sobre["sobre_file_id"]
             resultados = await storage_api.purge_orphans(
                 tenant_slug=self._tenant,
                 file_ids=[file_id],
@@ -2642,8 +2625,8 @@ class TransferenciaService:
     async def purgar_sobres_huerfanos(self, *, limite: int = 50) -> dict[str, int]:
         """Barrido de reconciliación: ficheros del almacén con el nombre de un sobre
         (`acta-transferencia-sobre-…-firmado.xml`), más viejos que la gracia y que NINGUNA
-        constancia ni revocación referencia en `sobre_minio_key`. La purga la decide storage
-        (referencias del tenant, WORM); aquí solo se recogen los candidatos."""
+        constancia ni revocación referencia en `sobre_file_id`. La purga la decide storage
+        (referencias del tenant, sellos); aquí solo se recogen los candidatos."""
         from storage import api as storage_api
 
         filas = await self._repo.list_sobres_huerfanos(
@@ -2697,7 +2680,7 @@ class TransferenciaService:
           radicado y el SHA-256 del anexo;
         - CADENA: sobre una excepción VIGENTE es 409 `excepcion_vigente`; tras revocarla se
           puede declarar de nuevo (`ordinal` n+1, `sustituye_a`) solo si la revocación está
-          sellada y TODOS sus artefactos protegidos WORM (409 `revocacion_sin_proteger`); y si
+          firmada y con su sello pedido (409 `revocacion_sin_proteger`); y si
           la parte firmó personalmente (también en la ventana revocada) la cadena está cerrada
           (409 `parte_ya_firmo`: la firma prevalece). El motor lo repite con un trigger;
         - el fundamento se huella con un compromiso con sal por registro, SHA-256(sal || texto),
@@ -2924,10 +2907,10 @@ class TransferenciaService:
             # `constancia_xml` YA es la C14N exclusiva: es lo que se firma y lo que se huella (A2).
             "constancia_sha256": sha256_c14n(constancia_xml),
             "firma_id": sello.signed.firma_id,
-            "minio_key_firmado": sello.signed.minio_key_firmado,
+            "firmado_file_id": sello.signed.firmado_file_id,
             "xades_level": sello.signed.xades_level,
             "firma_personal_id": personal.firma_id if personal else None,
-            "minio_key_firmado_personal": personal.minio_key_firmado if personal else None,
+            "firmado_personal_file_id": personal.firmado_file_id if personal else None,
             "xades_level_personal": personal.xades_level if personal else None,
             "firma_personal_requerida": personal_requerida,
             **sobre,
@@ -2966,18 +2949,15 @@ class TransferenciaService:
                     )
                 inserted = await self._repo.insert_acta_firma_excepcion(data)
                 if inserted is not None:
-                    # Bookkeeping WORM en la MISMA tx: toda constancia tiene su fila aunque el
-                    # proceso muera antes del disparo post-commit y la reconciliación la recoge.
-                    await self._repo.insert_firma_excepcion_worm_pendiente(
-                        inserted["id"], "sello"
+                    # La petición del sello en la MISMA tx: toda constancia tiene su fila aunque
+                    # el proceso muera antes del disparo post-commit y la reconciliación la recoge.
+                    await self._repo.insert_seal_request(
+                        event="transfer_exception",
+                        owner_type="acto",
+                        owner_id=str(inserted["id"]),
+                        transferencia_id=transferencia_id,
+                        excepcion_id=inserted["id"],
                     )
-                    await self._repo.insert_firma_excepcion_worm_pendiente(
-                        inserted["id"], "sobre"
-                    )
-                    if personal is not None:
-                        await self._repo.insert_firma_excepcion_worm_pendiente(
-                            inserted["id"], "personal"
-                        )
                     # H5: asiento atómico con la constancia, solo de la escritura ganadora. El
                     # texto del fundamento NO viaja al asiento (el audit_log es permanente y
                     # puede referir salud/fallecimiento): va su compromiso y la referencia.
@@ -3029,7 +3009,7 @@ class TransferenciaService:
                     rol=payload.rol,
                     accion="archive.acta_firma_inobtenible_denegada",
                 ) from None
-            if exc.constraint_name == "ck_firma_excepcion_revocacion_sin_proteger":
+            if exc.constraint_name == "ck_firma_excepcion_revocacion_sin_sello":
                 raise self._revocacion_sin_proteger(payload.rol) from None
             if exc.constraint_name == "ck_firma_excepcion_cadena_invalida":
                 raise HTTPException(
@@ -3074,28 +3054,14 @@ class TransferenciaService:
                 },
             )
 
-        # Object-Lock post-commit y best-effort (nunca lanza); la reconciliación lo repite. La
-        # respuesta dice el estado REAL de cada artefacto al terminar (`None` = no existe).
+        # El sello post-commit y best-effort (nunca lanza); la reconciliación lo repite. La
+        # respuesta dice el estado REAL de la petición al terminar.
         vista = dict(inserted)
-        vista["worm_protegido"] = (
-            await self.proteger_worm_firma_excepcion(
-                inserted["id"], "sello", actor_id=actor.audit_actor, origen="close"
-            )
-            == "protegido"
+        resultado = await self.sellar_acto(
+            "excepcion", inserted["id"], actor_id=actor.audit_actor, origen="close"
         )
-        if personal is not None:
-            vista["worm_personal_protegido"] = (
-                await self.proteger_worm_firma_excepcion(
-                    inserted["id"], "personal", actor_id=actor.audit_actor, origen="close"
-                )
-                == "protegido"
-            )
-        vista["worm_sobre_protegido"] = (
-            await self.proteger_worm_firma_excepcion(
-                inserted["id"], "sobre", actor_id=actor.audit_actor, origen="close"
-            )
-            == "protegido"
-        )
+        vista["seal_requested_at"] = datetime.now(tz=UTC) if resultado == "pedido" else None
+        vista["seal_request_agotado"] = resultado == "agotado"
         # El declarante acaba de ver el soporte (se resolvió con su clearance): sin segunda ronda.
         return self._vista_excepcion(vista, ver_fundamento=True)
 
@@ -3106,9 +3072,9 @@ class TransferenciaService:
             detail={
                 "error": "revocacion_sin_proteger",
                 "detail": (
-                    f"La revocación anterior del rol '{rol}' aún no está sellada y protegida "
-                    "(Object-Lock): la constancia sustituida es prueba y su baja también. "
-                    "Reintente cuando la protección se confirme"
+                    f"La revocación anterior del rol '{rol}' aún no está firmada "
+                    "con su sello pedido: la constancia sustituida es prueba y su baja también. "
+                    "Reintente cuando el sello esté pedido"
                 ),
                 "status": 409,
             },
@@ -3128,7 +3094,7 @@ class TransferenciaService:
         huella de la constancia que revoca, con su `causa` de vocabulario cerrado, sello
         institucional XAdES-T y —si quien revoca tiene un certificado de firma activo— su firma
         personal, con instantánea de su identidad y compromiso con sal del fundamento. Es una fila NUEVA append-only (`..._excepcion_revocacion`), nunca un
-        UPDATE de la constancia, con su asiento en la MISMA tx y su Object-Lock post-commit. Sin
+        UPDATE de la constancia, con su asiento en la MISMA tx y su sello pedido post-commit. Sin
         sello no hay revocación (503 y NADA escrito: ni fila ni asiento). Con ella el trigger de
         exclusión mutua deja de contar la excepción y la parte puede volver a firmar; o se puede
         declarar de nuevo cuando la revocación esté protegida.
@@ -3276,10 +3242,10 @@ class TransferenciaService:
             "revocacion_sha256": sha256_c14n(revocacion_xml),
             "causa": payload.causa,
             "firma_id": sello.signed.firma_id,
-            "minio_key_firmado": sello.signed.minio_key_firmado,
+            "firmado_file_id": sello.signed.firmado_file_id,
             "xades_level": sello.signed.xades_level,
             "firma_personal_id": personal.firma_id if personal else None,
-            "minio_key_firmado_personal": personal.minio_key_firmado if personal else None,
+            "firmado_personal_file_id": personal.firmado_file_id if personal else None,
             "xades_level_personal": personal.xades_level if personal else None,
             "revocante_nombre": revocante.nombre,
             "revocante_cargo": revocante.cargo,
@@ -3293,16 +3259,13 @@ class TransferenciaService:
             async with self._conn.transaction():
                 revocacion = await self._repo.insert_acta_firma_excepcion_revocacion(data)
                 if revocacion is not None:
-                    await self._repo.insert_firma_excepcion_worm_pendiente(
-                        revocacion_id, "sello", acto="revocacion"
+                    await self._repo.insert_seal_request(
+                        event="transfer_exception",
+                        owner_type="acto",
+                        owner_id=f"revocacion:{revocacion_id}",
+                        transferencia_id=transferencia_id,
+                        revocacion_id=revocacion_id,
                     )
-                    await self._repo.insert_firma_excepcion_worm_pendiente(
-                        revocacion_id, "sobre", acto="revocacion"
-                    )
-                    if personal is not None:
-                        await self._repo.insert_firma_excepcion_worm_pendiente(
-                            revocacion_id, "personal", acto="revocacion"
-                        )
                     await audit.append(
                         self._conn,
                         tenant_slug=self._tenant,
@@ -3382,7 +3345,7 @@ class TransferenciaService:
                     "fundamento_compromiso_algoritmo"
                 ],
                 "revocacion_sobre_firma_id": revocacion["sobre_firma_id"],
-                "revocacion_sobre_minio_key": revocacion["sobre_minio_key"],
+                "revocacion_sobre_file_id": revocacion["sobre_file_id"],
                 "revocacion_sobre_sha256": revocacion["sobre_sha256"],
                 "revocacion_sobre_xades_level": revocacion["sobre_xades_level"],
                 # Item 2 (Baja, seguridad): la respuesta de REVOCAR no devuelve el fundamento ni
@@ -3392,26 +3355,14 @@ class TransferenciaService:
                 "fundamento_sal": None,
             }
         )
-        # Object-Lock post-commit y best-effort; la respuesta dice el estado REAL.
-        merged["revocacion_worm_protegido"] = (
-            await self.proteger_worm_revocacion(
-                revocacion_id, "sello", actor_id=actor.audit_actor, origen="close"
-            )
-            == "protegido"
+        # El sello post-commit y best-effort; la respuesta dice el estado REAL de la petición.
+        resultado = await self.sellar_acto(
+            "revocacion", revocacion_id, actor_id=actor.audit_actor, origen="close"
         )
-        if personal is not None:
-            merged["revocacion_worm_personal_protegido"] = (
-                await self.proteger_worm_revocacion(
-                    revocacion_id, "personal", actor_id=actor.audit_actor, origen="close"
-                )
-                == "protegido"
-            )
-        merged["revocacion_worm_sobre_protegido"] = (
-            await self.proteger_worm_revocacion(
-                revocacion_id, "sobre", actor_id=actor.audit_actor, origen="close"
-            )
-            == "protegido"
+        merged["revocacion_seal_requested_at"] = (
+            datetime.now(tz=UTC) if resultado == "pedido" else None
         )
+        merged["revocacion_seal_request_agotado"] = resultado == "agotado"
         visibles = await self._referencias_visibles([merged], caller_clearance)
         return self._vista_excepcion(
             merged,
@@ -3473,12 +3424,12 @@ class TransferenciaService:
             valida: bool | None = None
             revocacion_status: str | None = None
             avisos: list[str] = []
-            if pr["minio_key_firmado"]:
+            if pr["firmado_file_id"]:
                 import signature.api as signature_api
                 from storage import api as storage_api
 
                 signed_xml = await storage_api.read_signed_xml(
-                    tenant_slug=self._tenant, object_key=pr["minio_key_firmado"]
+                    tenant_slug=self._tenant, file_id=pr["firmado_file_id"]
                 )
                 if signed_xml is not None:
                     resultado = await signature_api.verify(
@@ -3574,7 +3525,7 @@ class TransferenciaService:
                     constancias_ok = False
             else:
                 sello_ok, aviso_s, huellas_firmadas["sello"] = await self._verificar_xml_firmado(
-                    e.get("minio_key_firmado"), e["firma_id"]
+                    e.get("firmado_file_id"), e["firma_id"]
                 )
                 avisos_e += aviso_s
                 constancias_ok = constancias_ok and bool(sello_ok)
@@ -3584,7 +3535,7 @@ class TransferenciaService:
                         aviso_p,
                         huellas_firmadas["personal"],
                     ) = await self._verificar_xml_firmado(
-                        e.get("minio_key_firmado_personal"), e["firma_personal_id"]
+                        e.get("firmado_personal_file_id"), e["firma_personal_id"]
                     )
                     avisos_e += aviso_p
                     constancias_ok = constancias_ok and bool(personal_ok)
@@ -3594,7 +3545,7 @@ class TransferenciaService:
                     aviso_rs,
                     huellas_firmadas["rev_sello"],
                 ) = await self._verificar_xml_firmado(
-                    e.get("revocacion_minio_key_firmado"), e["revocacion_firma_id"]
+                    e.get("revocacion_firmado_file_id"), e["revocacion_firma_id"]
                 )
                 avisos_e += aviso_rs
                 constancias_ok = constancias_ok and bool(rev_sello_ok)
@@ -3604,7 +3555,7 @@ class TransferenciaService:
                         aviso_rp,
                         huellas_firmadas["rev_personal"],
                     ) = await self._verificar_xml_firmado(
-                        e.get("revocacion_minio_key_firmado_personal"),
+                        e.get("revocacion_firmado_personal_file_id"),
                         e["revocacion_firma_personal_id"],
                     )
                     avisos_e += aviso_rp
@@ -3680,20 +3631,20 @@ class TransferenciaService:
         )
 
     async def _verificar_xml_firmado(
-        self, minio_key_firmado: str | None, firma_id: uuid.UUID
+        self, firmado_file_id: uuid.UUID | None, firma_id: uuid.UUID
     ) -> tuple[bool, builtins.list[str], str | None]:
         """Descarga el XML firmado y lo verifica contra signature-service (on-demand). Devuelve
         `(valida, advertencias, huella)`; `huella` es la C14N-SHA256 del contenido firmado sin la
         firma envolvente (A2), `None` si no se pudo obtener. Todo lo que no se pudo comprobar (sin
         XML, servicio caído) es `valida=False`: nunca se declara conforme lo que no se verificó
         (RF-FIR-15)."""
-        if not minio_key_firmado:
+        if not firmado_file_id:
             return False, [], None
         import signature.api as signature_api
         from storage import api as storage_api
 
         signed_xml = await storage_api.read_signed_xml(
-            tenant_slug=self._tenant, object_key=minio_key_firmado
+            tenant_slug=self._tenant, file_id=firmado_file_id
         )
         if signed_xml is None:
             return False, [], None
@@ -3766,8 +3717,8 @@ class TransferenciaService:
                     motivos.append("sustituida_no_revocada")
                 elif enl["revocacion_sha256"] != previo.get("revocacion_sha256"):
                     motivos.append("revocacionSha256_no_coincide")
-                if previo.get("revocacion_worm_protegido") is not True:
-                    motivos.append("revocacion_sustituida_sin_worm")
+                if previo.get("revocacion_seal_requested_at") is None:
+                    motivos.append("revocacion_sustituida_sin_sello")
         if e.get("revocada_en") is not None and int(e.get("revocacion_version") or 1) >= 3:
             if not rxml:
                 motivos.append("revocacion_xml_ausente")
@@ -3793,44 +3744,42 @@ class TransferenciaService:
                         motivos.append("compromiso_revocacion_xml_distinto")
         return (not motivos), motivos
 
-    # -- E10 Inc.2 wiring: cableado WORM/Object-Lock del acta -----------
+    # -- ADR-050: un sello por cada artefacto firmado de la transferencia -----------------------
     #
-    # Espejo EXACTO de `IndexService.proteger_worm_indice` (E10 Inc.1, ver ese
-    # docstring para el contrato completo) -- fast-follow declarado en el
-    # diseño de Inc.1 ("Acta = generalizar"). Reusa la ruta generalizada de
-    # storage-service (`POST /proteger-artefacto[-internal]`, `tipo=
-    # 'acta_transferencia'`) vía `app.clients.storage_api.
-    # proteger_artefacto_worm[_internal]`.
+    # Cada acto firmado pide su propio sello después de su commit, best-effort; la fila de la
+    # petición (`transferencia_acta_firma.seal_*` para el acta, `transferencia_seal_request` para
+    # el resto) nace con el acto, y `run_once_transfer_seal_request` reintenta con backoff:
+    #
+    # - el acta FUID firmada por el sello institucional: `transfer_received`,
+    #   dueño `transferencia`/`{transferencia_id}`;
+    # - cada firma personal: `transfer_signature`, dueño `transferencia`/`{transferencia_id}:{rol}`;
+    # - cada constancia de firma inobtenible y cada revocación, con su firma personal y su sobre:
+    #   `transfer_exception`, dueño `acto`/`{excepcion_id}` o `acto`/`revocacion:{revocacion_id}`.
+    #
+    # Todos llevan `expediente_id`: un hold del expediente los alcanza. La retención es la de la
+    # TRD del expediente con base en el acto (instrumento de control: no espera a la valoración de
+    # un fondo acumulado), y la renueva `run_once_seal_renovacion` si la serie es de conservación
+    # total. Solo se PIDE el sello: storage lo completa en su bucle `seal-pending`.
 
-    async def _resolve_worm_retention_acta(
+    async def _resolve_seal_retention_acta(
         self,
         transferencia_id: uuid.UUID,
         expediente_id: uuid.UUID,
         *,
         firmado_at: datetime | None,
     ) -> tuple[int, date] | None:
-        """Deriva ``(retencion_anios_total, fecha_inicio)`` de la TRD del
-        EXPEDIENTE de la transferencia para el cableado WORM del acta (E10
-        Inc.2 wiring, AGN 001/2024 Art. 4.3.2.6) -- MISMA fórmula que
-        `IndexService._resolve_worm_retention` (suma de las dos fases,
-        `archivo_gestion_years` + `archivo_central_years`), pero con
-        ``fecha_inicio`` = la fecha de FIRMA del acta (``firmado_at``), NO la
-        de cierre del expediente: el acta puede sellarse mucho después del
-        cierre (transferencia primaria/secundaria, Ley 594/2000 art. 23) --
-        anclar la retención al cierre del expediente subestimaría el plazo
-        real de custodia de ESTE artefacto derivado.
+        """Deriva ``(retencion_anios_total, fecha_inicio)`` de la TRD del EXPEDIENTE de la
+        transferencia para el sello de un artefacto del acta -- la MISMA fórmula que
+        `IndexService._resolve_seal_retention` (suma de las dos fases), pero con ``fecha_inicio``
+        = el instante del ACTO (``firmado_at``), no el cierre del expediente: el acta puede
+        firmarse mucho después del cierre (transferencia primaria/secundaria, Ley 594/2000 art.
+        23), y anclarla al cierre subestimaría la custodia de este artefacto.
 
-        Fail-closed (``None``) en cualquier caso dudoso: ``firmado_at``
-        ausente (no debería ocurrir con `estado='firmado'`, ver
-        `TransferenciaRepository.mark_acta_firmada`, pero no se asume),
-        expediente inexistente, sin `trd_serie_id`, serie no encontrada, o el
-        total fuera del rango ``[1, 100]`` años que exige `RetentionMixin` del
-        lado de storage-service -- misma defensa en profundidad que su gemela
-        del índice.
+        Fail-closed (``None``) en cualquier caso dudoso: sin ``firmado_at``, expediente
+        inexistente, sin `trd_serie_id`, serie no encontrada o total fuera de ``[1, 100]``.
 
-        ADR-043 (enmienda de ADR-026 D4.4): la base del acta es SIEMPRE `firmado_at`
-        (`base_worm(..., tipo="instrumento")`), también para un fondo acumulado.
-        """
+        ADR-043 (enmienda de ADR-026 D4.4): la base es SIEMPRE el acto
+        (`base_retencion(..., tipo="instrumento")`), también para un fondo acumulado."""
         if firmado_at is None:
             return None
         exp = await self._archive.get_expediente_by_id(
@@ -3844,920 +3793,346 @@ class TransferenciaService:
         total = total_trd_years(serie.archivo_gestion_years, serie.archivo_central_years)
         if total is None:
             return None
-        # ADR-043: el acta es un INSTRUMENTO de control, no contenido. Su base es el ACTO
-        # (`firmado_at`) también en un fondo acumulado: no pospone la disposición del contenido y
-        # debe sobrevivirle como prueba; con la regla del contenido (hold sin retención) una
-        # valoración «E» la dejaría sin protección.
-        inicio = base_worm(
+        # ADR-043: el acta es un INSTRUMENTO de control, no contenido. Su base es el ACTO también
+        # en un fondo acumulado: no pospone la disposición del contenido y debe sobrevivirle como
+        # prueba; con la regla del contenido (hold sin retención) una valoración «E» la dejaría
+        # sin protección.
+        inicio = base_retencion(
             origen=exp.origen,
             closed_at=firmado_at,
             fecha_extrema_final=exp.fecha_extrema_final,
             total_years=total,
-            margen_dias=settings.worm_piso_margen_dias,
+            margen_dias=settings.seal_floor_margin_days,
             tipo="instrumento",
         )
         if inicio is None or isinstance(inicio, RetencionDiferida):
             return None
         return total, inicio
 
-    async def _resolve_ct_retencion_anios_acta(self, expediente_id: uuid.UUID) -> int | None:
-        """Total TRD (ambas fases) del EXPEDIENTE de una transferencia --
-        versión de RENOVACIÓN (E10 debt) de `_resolve_worm_retention_acta`:
-        la ventana rodante de renovación SIEMPRE usa `fecha_inicio=hoy` (no
-        `firmado_at`), así que este helper no exige ese parámetro.
-
-        ADR-026 (Increment 3, D4): sin guard para fondo acumulado (la ventana
-        rodante parte de hoy)."""
-        exp = await self._archive.get_expediente_by_id(
-            expediente_id, max_clearance=CLEARANCE_SIN_RESTRICCION
-        )
-        if exp is None or exp.trd_serie_id is None:
-            return None
-        serie = await self._archive.get_trd_serie_by_id(exp.trd_serie_id)
-        if serie is None:
-            return None
-        return total_trd_years(serie.archivo_gestion_years, serie.archivo_central_years)
-
-    async def _bump_worm_backoff_acta(
-        self, transferencia_id: uuid.UUID, *, intentos_previos: int, motivo: str
-    ) -> Literal["pendiente", "agotado"]:
-        """Registra un intento fallido de cableado WORM del acta (backoff
-        exponencial, MISMO umbral `indice_reconciliation_max_intentos` que el
-        índice -- eje independiente, ver migración 030) -- gemelo de
-        `IndexService._bump_worm_backoff`. `intentos_previos` viene del `row`
-        YA leído por el llamador (`worm_reconcile_intentos`) -- no se
-        re-consulta."""
-        intentos_tras_este = intentos_previos + 1
-        agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
+    def _seal_backoff(self, intentos_previos: int) -> tuple[int, bool, datetime | None]:
+        """``(intentos_tras_este, agotado, proximo_at)`` con el MISMO umbral y backoff que el
+        sellado XAdES (`indice_reconciliation_*`)."""
+        intentos = intentos_previos + 1
+        agotado = intentos >= settings.indice_reconciliation_max_intentos
         proximo_at = (
             None
             if agotado
             else datetime.now(tz=UTC)
             + timedelta(
                 seconds=next_backoff_seconds(
-                    intentos_tras_este,
+                    intentos,
                     base=settings.indice_reconciliation_backoff_base_seconds,
                     cap=settings.indice_reconciliation_backoff_cap_seconds,
                 )
             )
         )
-        await self._repo.bump_acta_worm_reconcile_intento(
-            transferencia_id, proximo_at=proximo_at, ultimo_error=motivo, agotado=agotado
-        )
-        if agotado:
-            # Best-effort (mismo patrón que `audit.append_denial`): la
-            # visibilidad operacional de un agotamiento nunca debe convertir
-            # un fallo de cableado (ya de por sí best-effort) en un 500.
-            try:
-                await audit.append(
-                    self._conn,
-                    tenant_slug=self._tenant,
-                    service=_SERVICE,
-                    action="archive.acta_worm_reconcile_agotado",
-                    object_type="transferencia_acta",
-                    object_ref=str(transferencia_id),
-                    # Acto de sistema (reconciliación): principal de sistema, no
-                    # `None` (deuda E10, unificación de actor).
-                    actor=str(SYSTEM_RECONCILER_ID),
-                    canal="system",
-                    payload={"reconcile_intentos": intentos_tras_este, "motivo": motivo},
-                )
-            except Exception:  # noqa: BLE001 — best-effort: nunca degrada el resultado.
-                logger.warning(
-                    "audit.append(archive.acta_worm_reconcile_agotado) failed", exc_info=True
-                )
-            return "agotado"
-        return "pendiente"
+        return intentos, agotado, proximo_at
 
-    async def proteger_worm_acta(
-        self,
-        transferencia_id: uuid.UUID,
-        *,
-        actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
-    ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
-        """Cableado WORM/Object-Lock del acta de transferencia YA FIRMADA (E10
-        Inc.2 wiring, AGN 001/2024 Art. 4.3.2.6) — espejo EXACTO de
-        `IndexService.proteger_worm_indice` (ver ese docstring para el
-        contrato completo): tras confirmarse el sellado XAdES del acta —
-        síncronamente dentro de `_sellar_acta_post_commit` (`origen="close"`,
-        cubre TANTO el camino automático de `recibir()` como el reintento
-        manual `firmar_acta_retry()`, que comparten ese único método) o vía
-        la 4ª fase de reconciliación (`run_once_actas_worm`,
-        `app/jobs/indice_reconciliation.py`, `origen="reconciliation"`).
-
-        Best-effort, NUNCA lanza — mismo patrón que su gemelo del índice: el
-        sellado del acta ya es un hecho consumado, este cableado NUNCA lo
-        bloquea ni lo revierte. Fuera de cualquier `conn.transaction()` del
-        llamador — la llamada HTTP a storage-service no debe correr dentro de
-        una tx.
-
-        Frontera de confianza (D-02, igual que el índice): `file_id` se
-        deriva SIEMPRE de `transferencia_acta_firma.minio_key_firmado`
-        (formato ``"{file_id}/{filename}"``), nunca de una entrada externa.
-
-        Devuelve el desenlace para que el llamador (job de reconciliación)
-        lleve su propio resumen; el disparo síncrono ignora el valor de
-        retorno (mismo criterio que `firmar_indice_close`).
-        """
+    async def _asentar_seal_agotado(
+        self, *, action: str, object_type: str, object_ref: str, payload: dict[str, Any]
+    ) -> None:
+        """Asiento del agotamiento. Best-effort: la visibilidad de un agotamiento nunca
+        convierte un fallo (ya de por sí best-effort) en un 500."""
         try:
-            firma_row = await self._repo.get_acta_firma_worm(transferencia_id)
-            if firma_row is None or firma_row["estado"] != "firmado":
-                return "omitido"
-            if firma_row["worm_protegido_at"] is not None:
-                return "omitido"
-            if not firma_row["minio_key_firmado"]:
-                logger.warning(
-                    "Cableado WORM: acta de transferencia_id=%s sin minio_key_firmado, "
-                    "se omite",
-                    transferencia_id,
-                )
-                return "omitido"
-            file_id = firma_row["minio_key_firmado"].split("/", 1)[0]
-
-            transferencia = await self._repo.get(transferencia_id)
-            if transferencia is None:
-                return "omitido"
-
-            retention = await self._resolve_worm_retention_acta(
-                transferencia_id,
-                transferencia["expediente_id"],
-                firmado_at=firma_row["firmado_at"],
-            )
-            if retention is None:
-                return await self._bump_worm_backoff_acta(
-                    transferencia_id,
-                    intentos_previos=int(firma_row["worm_reconcile_intentos"]),
-                    motivo="trd_sin_retencion",
-                )
-            retencion_anios, fecha_inicio = retention
-
-            from storage import api as storage_api
-
-            expediente_id_str = str(transferencia["expediente_id"])
-            if origen == "close" and actor_id:
-                outcome = await storage_api.protect_artifact(
-                    tenant_slug=self._tenant,
-                    actor_id=actor_id,
-                    file_id=file_id,
-                    expediente_id=expediente_id_str,
-                    tipo="acta_transferencia",
-                    retencion_anios=retencion_anios,
-                    fecha_inicio=fecha_inicio,
-                )
-            else:
-                outcome = await storage_api.protect_artifact_as_system(
-                    tenant_slug=self._tenant,
-                    file_id=file_id,
-                    expediente_id=expediente_id_str,
-                    tipo="acta_transferencia",
-                    retencion_anios=retencion_anios,
-                    fecha_inicio=fecha_inicio,
-                )
-
-            if outcome.ok:
-                async with self._conn.transaction():
-                    affected = await self._repo.mark_acta_worm_protegido(
-                        transferencia_id,
-                        outcome.protected_object_id,
-                        worm_retain_until=outcome.retain_until,
-                    )
-                    # Idempotencia real (mismo patrón S1 que `mark_acta_firmada`):
-                    # `affected == 0` -> otra llamada concurrente (el disparo
-                    # síncrono post-commit corriendo en paralelo con esta
-                    # barrida, o dos barridas solapadas) ya marcó protegido
-                    # ESTA misma acta. NO se escribe un asiento fantasma sobre
-                    # un efecto que esta llamada no produjo.
-                    if affected:
-                        await audit.append(
-                            self._conn,
-                            tenant_slug=self._tenant,
-                            service=_SERVICE,
-                            action="archive.acta_worm_protegido",
-                            object_type="transferencia_acta",
-                            object_ref=str(transferencia_id),
-                            actor=actor_id,
-                            canal="system" if origen == "reconciliation" else "api",
-                            payload={
-                                "transferencia_id": str(transferencia_id),
-                                "expediente_id": expediente_id_str,
-                                "worm_object_id": (
-                                    str(outcome.worm_object_id)
-                                    if outcome.worm_object_id
-                                    else None
-                                ),
-                                "retencion_anios": retencion_anios,
-                                "origen": origen,
-                            },
-                        )
-                return "protegido" if affected else "omitido"
-
-            motivo = "worm_disabled" if outcome.disabled else "worm_no_confirmado"
-            return await self._bump_worm_backoff_acta(
-                transferencia_id,
-                intentos_previos=int(firma_row["worm_reconcile_intentos"]),
-                motivo=motivo,
-            )
-        except Exception:
-            logger.warning(
-                "Cableado WORM del acta falló (best-effort), transferencia_id=%s origen=%s",
-                transferencia_id,
-                origen,
-                exc_info=True,
-            )
-            return "pendiente"
-
-    # -- AREA-07-10: WORM de las firmas PERSONALES del acta ----------------
-
-    async def _bump_worm_backoff_firma_personal(
-        self, firma_personal_id: uuid.UUID, *, intentos_previos: int, motivo: str
-    ) -> Literal["pendiente", "agotado"]:
-        """Gemelo de `_bump_worm_backoff_acta` para el eje de la firma personal."""
-        intentos_tras_este = intentos_previos + 1
-        agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
-        proximo_at = (
-            None
-            if agotado
-            else datetime.now(tz=UTC)
-            + timedelta(
-                seconds=next_backoff_seconds(
-                    intentos_tras_este,
-                    base=settings.indice_reconciliation_backoff_base_seconds,
-                    cap=settings.indice_reconciliation_backoff_cap_seconds,
-                )
-            )
-        )
-        await self._repo.bump_firma_personal_worm_intento(
-            firma_personal_id, proximo_at=proximo_at, ultimo_error=motivo, agotado=agotado
-        )
-        if agotado:
-            try:
-                await audit.append(
-                    self._conn,
-                    tenant_slug=self._tenant,
-                    service=_SERVICE,
-                    action="archive.acta_firma_personal_worm_reconcile_agotado",
-                    object_type="transferencia_acta_firma_personal",
-                    object_ref=str(firma_personal_id),
-                    actor=str(SYSTEM_RECONCILER_ID),
-                    canal="system",
-                    payload={"reconcile_intentos": intentos_tras_este, "motivo": motivo},
-                )
-            except Exception:  # noqa: BLE001 — best-effort: nunca degrada el resultado.
-                logger.warning(
-                    "audit.append(acta_firma_personal_worm_reconcile_agotado) failed",
-                    exc_info=True,
-                )
-            return "agotado"
-        return "pendiente"
-
-    async def proteger_worm_firma_personal(
-        self,
-        firma_personal_id: uuid.UUID,
-        *,
-        actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
-    ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
-        """Object-Lock del XML de UNA firma personal del acta (AREA-07-10) — gemelo de
-        `proteger_worm_acta`: best-effort, NUNCA lanza, fuera de toda `conn.transaction()`
-        (HTTP), `file_id` derivado SIEMPRE de `minio_key_firmado` (nunca de una entrada
-        externa) y `tipo` = `acta_firma_<rol>` (storage, migración 018: un tipo por rol, porque
-        la protección es singleton por (expediente, tipo)).
-
-        La retención se resuelve como la del acta (misma serie TRD, mismo clamp para un fondo
-        acumulado) con la fecha de la propia firma (`creada_en`) como base.
-
-        No toca la excepción «firma inobtenible» (`declarar_firma_inobtenible`): esto solo
-        protege lo que SÍ se firmó."""
-        try:
-            fila = await self._repo.get_firma_personal_worm(firma_personal_id)
-            if fila is None or fila["worm_protegido_at"] is not None:
-                return "omitido"
-            if not fila["minio_key_firmado"]:
-                logger.warning(
-                    "WORM de firma personal %s sin minio_key_firmado, se omite", firma_personal_id
-                )
-                return "omitido"
-            file_id = fila["minio_key_firmado"].split("/", 1)[0]
-            retention = await self._resolve_worm_retention_acta(
-                fila["transferencia_id"], fila["expediente_id"], firmado_at=fila["creada_en"]
-            )
-            intentos = int(fila["worm_reconcile_intentos"] or 0)
-            if retention is None:
-                return await self._bump_worm_backoff_firma_personal(
-                    firma_personal_id, intentos_previos=intentos, motivo="trd_sin_retencion"
-                )
-            retencion_anios, fecha_inicio = retention
-
-            from storage import api as storage_api
-
-            expediente_id_str = str(fila["expediente_id"])
-            tipo = f"acta_firma_{fila['rol']}"
-            if origen == "close" and actor_id:
-                outcome = await storage_api.protect_artifact(
-                    tenant_slug=self._tenant,
-                    actor_id=actor_id,
-                    file_id=file_id,
-                    expediente_id=expediente_id_str,
-                    tipo=tipo,
-                    retencion_anios=retencion_anios,
-                    fecha_inicio=fecha_inicio,
-                )
-            else:
-                outcome = await storage_api.protect_artifact_as_system(
-                    tenant_slug=self._tenant,
-                    file_id=file_id,
-                    expediente_id=expediente_id_str,
-                    tipo=tipo,
-                    retencion_anios=retencion_anios,
-                    fecha_inicio=fecha_inicio,
-                )
-
-            if outcome.ok:
-                async with self._conn.transaction():
-                    affected = await self._repo.mark_firma_personal_worm_protegido(
-                        firma_personal_id,
-                        outcome.protected_object_id,
-                        worm_retain_until=outcome.retain_until,
-                    )
-                    if affected:
-                        await audit.append(
-                            self._conn,
-                            tenant_slug=self._tenant,
-                            service=_SERVICE,
-                            action="archive.acta_firma_personal_worm_protegido",
-                            object_type="transferencia_acta_firma_personal",
-                            object_ref=str(firma_personal_id),
-                            actor=actor_id,
-                            canal="system" if origen == "reconciliation" else "api",
-                            payload={
-                                "transferencia_id": str(fila["transferencia_id"]),
-                                "expediente_id": expediente_id_str,
-                                "rol": fila["rol"],
-                                "worm_object_id": (
-                                    str(outcome.worm_object_id) if outcome.worm_object_id else None
-                                ),
-                                "retencion_anios": retencion_anios,
-                                "origen": origen,
-                            },
-                        )
-                return "protegido" if affected else "omitido"
-
-            motivo = "worm_disabled" if outcome.disabled else "worm_no_confirmado"
-            return await self._bump_worm_backoff_firma_personal(
-                firma_personal_id, intentos_previos=intentos, motivo=motivo
-            )
-        except Exception:
-            logger.warning(
-                "WORM de la firma personal falló (best-effort), firma_personal_id=%s origen=%s",
-                firma_personal_id,
-                origen,
-                exc_info=True,
-            )
-            return "pendiente"
-
-    # -- E10 debt: renovación de retención WORM del acta para series CT --
-    #
-    # Espejo EXACTO de `IndexService._bump_worm_renovacion_backoff`/
-    # `renovar_worm_indice` -- ver esos docstrings para el contrato completo.
-
-    async def _bump_worm_renovacion_backoff_acta(
-        self, transferencia_id: uuid.UUID, *, intentos_previos: int, motivo: str
-    ) -> Literal["pendiente", "agotado"]:
-        intentos_tras_este = intentos_previos + 1
-        agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
-        proximo_at = (
-            None
-            if agotado
-            else datetime.now(tz=UTC)
-            + timedelta(
-                seconds=next_backoff_seconds(
-                    intentos_tras_este,
-                    base=settings.indice_reconciliation_backoff_base_seconds,
-                    cap=settings.indice_reconciliation_backoff_cap_seconds,
-                )
-            )
-        )
-        await self._repo.bump_acta_worm_renovacion_intento(
-            transferencia_id, proximo_at=proximo_at, ultimo_error=motivo, agotado=agotado
-        )
-        if agotado:
-            try:
-                await audit.append(
-                    self._conn,
-                    tenant_slug=self._tenant,
-                    service=_SERVICE,
-                    action="archive.acta_worm_renovacion_agotado",
-                    object_type="transferencia_acta",
-                    object_ref=str(transferencia_id),
-                    actor=str(SYSTEM_RECONCILER_ID),
-                    canal="system",
-                    payload={"renovacion_intentos": intentos_tras_este, "motivo": motivo},
-                )
-            except Exception:  # noqa: BLE001 — best-effort: nunca degrada el resultado.
-                logger.warning(
-                    "audit.append(archive.acta_worm_renovacion_agotado) failed", exc_info=True
-                )
-            return "agotado"
-        return "pendiente"
-
-    async def renovar_worm_acta(
-        self,
-        transferencia_id: uuid.UUID,
-        expediente_id: uuid.UUID,
-        *,
-        intentos_previos: int,
-    ) -> Literal["renovado", "omitido", "pendiente", "agotado"]:
-        """Extiende (E10 debt) la retención WORM del acta de un expediente de
-        serie CT ANTES de que su `retain_until` vigente venza -- gemelo
-        EXACTO de `IndexService.renovar_worm_indice`. `expediente_id` llega
-        YA resuelto por el llamador (`TransferenciaRepository.
-        list_worm_renovacion_pending` lo proyecta vía el JOIN a
-        `transferencias`) -- no se re-consulta aquí."""
-        try:
-            retencion_anios = await self._resolve_ct_retencion_anios_acta(expediente_id)
-            if retencion_anios is None:
-                return await self._bump_worm_renovacion_backoff_acta(
-                    transferencia_id, intentos_previos=intentos_previos, motivo="trd_sin_retencion"
-                )
-
-            from storage import api as storage_api
-
-            outcome = await storage_api.renew_retention(
-                tenant_slug=self._tenant,
-                expediente_id=str(expediente_id),
-                tipo="acta_transferencia",
-                retencion_anios=retencion_anios,
-                fecha_inicio=datetime.now(tz=UTC).date(),
-            )
-
-            if outcome.ok:
-                assert outcome.retain_until is not None
-                async with self._conn.transaction():
-                    await self._repo.mark_acta_worm_renovado(
-                        transferencia_id, worm_retain_until=outcome.retain_until
-                    )
-                    if outcome.renovado:
-                        await audit.append(
-                            self._conn,
-                            tenant_slug=self._tenant,
-                            service=_SERVICE,
-                            action="archive.acta_worm_retencion_renovada",
-                            object_type="transferencia_acta",
-                            object_ref=str(transferencia_id),
-                            actor=str(SYSTEM_RECONCILER_ID),
-                            canal="system",
-                            payload={
-                                "transferencia_id": str(transferencia_id),
-                                "expediente_id": str(expediente_id),
-                                "retencion_anios": retencion_anios,
-                                "retain_until": outcome.retain_until.isoformat(),
-                            },
-                        )
-                return "renovado" if outcome.renovado else "omitido"
-
-            motivo = (
-                "worm_disabled"
-                if outcome.disabled
-                else "worm_object_not_found"
-                if outcome.not_found
-                else "worm_no_confirmado"
-            )
-            return await self._bump_worm_renovacion_backoff_acta(
-                transferencia_id, intentos_previos=intentos_previos, motivo=motivo
-            )
-        except Exception:
-            logger.warning(
-                "Renovación de retención WORM del acta falló (best-effort), "
-                "transferencia_id=%s expediente_id=%s",
-                transferencia_id,
-                expediente_id,
-                exc_info=True,
-            )
-            return "pendiente"
-    async def _bump_worm_renovacion_backoff_firma_personal(
-        self, firma_personal_id: uuid.UUID, *, intentos_previos: int, motivo: str
-    ) -> Literal["pendiente", "agotado"]:
-        intentos_tras_este = intentos_previos + 1
-        agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
-        proximo_at = (
-            None
-            if agotado
-            else datetime.now(tz=UTC)
-            + timedelta(
-                seconds=next_backoff_seconds(
-                    intentos_tras_este,
-                    base=settings.indice_reconciliation_backoff_base_seconds,
-                    cap=settings.indice_reconciliation_backoff_cap_seconds,
-                )
-            )
-        )
-        await self._repo.bump_firma_personal_worm_renovacion_intento(
-            firma_personal_id, proximo_at=proximo_at, ultimo_error=motivo, agotado=agotado
-        )
-        if agotado:
-            try:
-                await audit.append(
-                    self._conn,
-                    tenant_slug=self._tenant,
-                    service=_SERVICE,
-                    action="archive.acta_firma_personal_worm_renovacion_agotado",
-                    object_type="transferencia_acta_firma_personal",
-                    object_ref=str(firma_personal_id),
-                    actor=str(SYSTEM_RECONCILER_ID),
-                    canal="system",
-                    payload={"renovacion_intentos": intentos_tras_este, "motivo": motivo},
-                )
-            except Exception:  # noqa: BLE001 — best-effort: nunca degrada el resultado.
-                logger.warning(
-                    "audit.append(archive.acta_firma_personal_worm_renovacion_agotado) failed",
-                    exc_info=True,
-                )
-            return "agotado"
-        return "pendiente"
-
-    async def renovar_worm_firma_personal(
-        self,
-        firma_personal_id: uuid.UUID,
-        transferencia_id: uuid.UUID,
-        expediente_id: uuid.UUID,
-        rol: str,
-        *,
-        intentos_previos: int,
-    ) -> Literal["renovado", "omitido", "pendiente", "agotado"]:
-        """Extiende (E10 debt, AREA-07-10) la retención WORM del XML de UNA firma personal del
-        acta de un expediente de serie CT antes de que venza — gemelo de `renovar_worm_acta`
-        con `tipo='acta_firma_<rol>'` (storage identifica la fila por `(expediente_id, tipo)`;
-        la protección es singleton por ese par, migración 018 de storage). Monotónica: storage
-        solo extiende si la fecha resuelta supera la vigente (si no, `omitido`) y el espejo local
-        usa `GREATEST`. Cada extensión real deja asiento (actor SISTEMA) atómico con el espejo."""
-        try:
-            retencion_anios = await self._resolve_ct_retencion_anios_acta(expediente_id)
-            if retencion_anios is None:
-                return await self._bump_worm_renovacion_backoff_firma_personal(
-                    firma_personal_id,
-                    intentos_previos=intentos_previos,
-                    motivo="trd_sin_retencion",
-                )
-
-            from storage import api as storage_api
-
-            outcome = await storage_api.renew_retention(
-                tenant_slug=self._tenant,
-                expediente_id=str(expediente_id),
-                tipo=f"acta_firma_{rol}",
-                retencion_anios=retencion_anios,
-                fecha_inicio=datetime.now(tz=UTC).date(),
-            )
-
-            if outcome.ok:
-                assert outcome.retain_until is not None
-                async with self._conn.transaction():
-                    await self._repo.mark_firma_personal_worm_renovado(
-                        firma_personal_id, worm_retain_until=outcome.retain_until
-                    )
-                    if outcome.renovado:
-                        await audit.append(
-                            self._conn,
-                            tenant_slug=self._tenant,
-                            service=_SERVICE,
-                            action="archive.acta_firma_personal_worm_retencion_renovada",
-                            object_type="transferencia_acta_firma_personal",
-                            object_ref=str(firma_personal_id),
-                            actor=str(SYSTEM_RECONCILER_ID),
-                            canal="system",
-                            payload={
-                                "transferencia_id": str(transferencia_id),
-                                "expediente_id": str(expediente_id),
-                                "rol": rol,
-                                "retencion_anios": retencion_anios,
-                                "retain_until": outcome.retain_until.isoformat(),
-                            },
-                        )
-                return "renovado" if outcome.renovado else "omitido"
-
-            motivo = (
-                "worm_disabled"
-                if outcome.disabled
-                else "worm_object_not_found"
-                if outcome.not_found
-                else "worm_no_confirmado"
-            )
-            return await self._bump_worm_renovacion_backoff_firma_personal(
-                firma_personal_id, intentos_previos=intentos_previos, motivo=motivo
-            )
-        except Exception:
-            logger.warning(
-                "Renovación de retención WORM de la firma personal falló (best-effort), "
-                "firma_personal_id=%s expediente_id=%s",
-                firma_personal_id,
-                expediente_id,
-                exc_info=True,
-            )
-            return "pendiente"
-
-    # -- AREA-07-10 / FIRMA-2: WORM de la CONSTANCIA de «firma inobtenible» y de su REVOCACIÓN --
-    #
-    # Dos artefactos por acto (`artefacto`): el XML sellado por la entidad ('sello') y el firmado
-    # por quien actúa ('personal'). Tipos en storage (migraciones 019/020):
-    # `acta_firma_excepcion[_personal]_<rol>` y `acta_firma_revocacion[_personal]_<rol>`. Espejo
-    # EXACTO de `proteger_worm_firma_personal` / `renovar_worm_firma_personal`, con una diferencia
-    # que importa: son tipos MULTI-ARTEFACTO (una cadena de constancias y revocaciones por rol),
-    # así que en storage se identifican por `(expediente, tipo, file_id)` y el `file_id` viaja
-    # siempre —también en la renovación—, derivado de `minio_key_firmado`.
-
-    @staticmethod
-    def _tipo_worm_excepcion(artefacto: str, rol: str, acto: str = "excepcion") -> str:
-        prefijo = f"acta_firma_{acto}_" + {"personal": "personal_", "sobre": "sobre_"}.get(
-            artefacto, ""
-        )
-        return f"{prefijo}{rol}"
-
-    @staticmethod
-    def _meta_acto(acto: str) -> dict[str, str]:
-        """Nombres de asiento y tipo de objeto por acto (constancia / revocación)."""
-        if acto == "revocacion":
-            return {
-                "object_type": "transferencia_acta_firma_excepcion_revocacion",
-                "prefijo": "archive.acta_firma_revocacion_worm",
-            }
-        return {
-            "object_type": "transferencia_acta_firma_excepcion",
-            "prefijo": "archive.acta_firma_excepcion_worm",
-        }
-
-    async def _bump_worm_backoff_firma_excepcion(
-        self,
-        acto_id: uuid.UUID,
-        artefacto: str,
-        *,
-        intentos_previos: int,
-        motivo: str,
-        acto: str = "excepcion",
-    ) -> Literal["pendiente", "agotado"]:
-        intentos_tras_este = intentos_previos + 1
-        agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
-        proximo_at = (
-            None
-            if agotado
-            else datetime.now(tz=UTC)
-            + timedelta(
-                seconds=next_backoff_seconds(
-                    intentos_tras_este,
-                    base=settings.indice_reconciliation_backoff_base_seconds,
-                    cap=settings.indice_reconciliation_backoff_cap_seconds,
-                )
-            )
-        )
-        kw = {} if acto == "excepcion" else {"acto": acto}
-        await self._repo.bump_firma_excepcion_worm_intento(
-            acto_id, artefacto, proximo_at=proximo_at, ultimo_error=motivo, agotado=agotado, **kw
-        )
-        if agotado:
-            meta = self._meta_acto(acto)
-            try:
-                await audit.append(
-                    self._conn,
-                    tenant_slug=self._tenant,
-                    service=_SERVICE,
-                    action=f"{meta['prefijo']}_reconcile_agotado",
-                    object_type=meta["object_type"],
-                    object_ref=str(acto_id),
-                    actor=str(SYSTEM_RECONCILER_ID),
-                    canal="system",
-                    payload={
-                        "artefacto": artefacto,
-                        "reconcile_intentos": intentos_tras_este,
-                        "motivo": motivo,
-                    },
-                )
-            except Exception:  # noqa: BLE001 — best-effort: nunca degrada el resultado.
-                logger.warning(
-                    "audit.append(%s_reconcile_agotado) failed", meta["prefijo"], exc_info=True
-                )
-            return "agotado"
-        return "pendiente"
-
-    async def proteger_worm_firma_excepcion(
-        self,
-        excepcion_id: uuid.UUID,
-        artefacto: Literal["sello", "personal", "sobre"],
-        *,
-        actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
-    ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
-        """Object-Lock del XML firmado de UNA constancia (sello o firma personal del
-        declarante). Ver `_proteger_worm_acto`."""
-        return await self._proteger_worm_acto(
-            "excepcion", excepcion_id, artefacto, actor_id=actor_id, origen=origen
-        )
-
-    async def proteger_worm_revocacion(
-        self,
-        revocacion_id: uuid.UUID,
-        artefacto: Literal["sello", "personal", "sobre"],
-        *,
-        actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
-    ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
-        """Object-Lock del XML firmado de UNA revocación (FIRMA-2). Ver `_proteger_worm_acto`."""
-        return await self._proteger_worm_acto(
-            "revocacion", revocacion_id, artefacto, actor_id=actor_id, origen=origen
-        )
-
-    async def _proteger_worm_acto(
-        self,
-        acto: Literal["excepcion", "revocacion"],
-        acto_id: uuid.UUID,
-        artefacto: Literal["sello", "personal", "sobre"],
-        *,
-        actor_id: str | None,
-        origen: Literal["close", "reconciliation"],
-    ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
-        """Gemelo de `proteger_worm_firma_personal`: best-effort, NUNCA lanza, fuera de toda
-        `conn.transaction()` (HTTP), `file_id` derivado SIEMPRE de `minio_key_firmado`. La
-        retención es la del acta (misma serie TRD, mismo clamp para un fondo acumulado) con la
-        fecha del acto (declaración o revocación) como base."""
-        kw = {} if acto == "excepcion" else {"acto": acto}
-        meta = self._meta_acto(acto)
-        try:
-            fila = await self._repo.get_firma_excepcion_worm(acto_id, artefacto, **kw)
-            if fila is None or fila["worm_protegido_at"] is not None:
-                return "omitido"
-            if not fila["minio_key_firmado"]:
-                logger.warning(
-                    "WORM de %s %s (%s) sin minio_key_firmado, se omite", acto, acto_id, artefacto
-                )
-                return "omitido"
-            file_id = fila["minio_key_firmado"].split("/", 1)[0]
-            intentos = int(fila["worm_reconcile_intentos"] or 0)
-            # A3: ancla COMÚN de la cadena del rol (el mayor entre el sellado del acta y el último
-            # acto de la cadena), no la fecha de este acto: así ningún eslabón vence antes que el
-            # último de los que lo siguen.
-            ancla = await self._ancla_cadena(
-                fila["transferencia_id"], fila["rol"], fila["actuada_en"]
-            )
-            retention = await self._resolve_worm_retention_acta(
-                fila["transferencia_id"], fila["expediente_id"], firmado_at=ancla
-            )
-            if retention is None:
-                return await self._bump_worm_backoff_firma_excepcion(
-                    acto_id,
-                    artefacto,
-                    intentos_previos=intentos,
-                    motivo="trd_sin_retencion",
-                    acto=acto,
-                )
-            retencion_anios, fecha_inicio = retention
-
-            from storage import api as storage_api
-
-            expediente_id_str = str(fila["expediente_id"])
-            tipo = self._tipo_worm_excepcion(artefacto, fila["rol"], acto)
-            if origen == "close" and actor_id:
-                outcome = await storage_api.protect_artifact(
-                    tenant_slug=self._tenant,
-                    actor_id=actor_id,
-                    file_id=file_id,
-                    expediente_id=expediente_id_str,
-                    tipo=tipo,
-                    retencion_anios=retencion_anios,
-                    fecha_inicio=fecha_inicio,
-                )
-            else:
-                outcome = await storage_api.protect_artifact_as_system(
-                    tenant_slug=self._tenant,
-                    file_id=file_id,
-                    expediente_id=expediente_id_str,
-                    tipo=tipo,
-                    retencion_anios=retencion_anios,
-                    fecha_inicio=fecha_inicio,
-                )
-
-            if outcome.ok:
-                async with self._conn.transaction():
-                    affected = await self._repo.mark_firma_excepcion_worm_protegido(
-                        acto_id,
-                        artefacto,
-                        outcome.protected_object_id,
-                        worm_retain_until=outcome.retain_until,
-                        **kw,
-                    )
-                    if affected:
-                        await audit.append(
-                            self._conn,
-                            tenant_slug=self._tenant,
-                            service=_SERVICE,
-                            action=f"{meta['prefijo']}_protegido",
-                            object_type=meta["object_type"],
-                            object_ref=str(acto_id),
-                            actor=actor_id,
-                            canal="system" if origen == "reconciliation" else "api",
-                            payload={
-                                "transferencia_id": str(fila["transferencia_id"]),
-                                "expediente_id": expediente_id_str,
-                                "rol": fila["rol"],
-                                "artefacto": artefacto,
-                                "tipo": tipo,
-                                "file_id": file_id,
-                                "worm_object_id": (
-                                    str(outcome.worm_object_id) if outcome.worm_object_id else None
-                                ),
-                                "retencion_anios": retencion_anios,
-                                "origen": origen,
-                            },
-                        )
-                if affected:
-                    # Un eslabón nuevo (o recién protegido) sube la ancla de la cadena: los
-                    # anteriores se alinean a ella (monotónico, con asiento).
-                    await self._alinear_cadena(
-                        fila["transferencia_id"],
-                        fila["expediente_id"],
-                        fila["rol"],
-                        retencion_anios=retencion_anios,
-                        fecha_inicio=fecha_inicio,
-                        retain_until=outcome.retain_until,
-                        excluir=(acto, acto_id, artefacto),
-                        actor_id=actor_id if origen == "close" else None,
-                    )
-                return "protegido" if affected else "omitido"
-
-            motivo = "worm_disabled" if outcome.disabled else "worm_no_confirmado"
-            return await self._bump_worm_backoff_firma_excepcion(
-                acto_id, artefacto, intentos_previos=intentos, motivo=motivo, acto=acto
-            )
-        except Exception:
-            logger.warning(
-                "WORM de %s falló (best-effort), id=%s artefacto=%s origen=%s",
-                acto,
-                acto_id,
-                artefacto,
-                origen,
-                exc_info=True,
-            )
-            return "pendiente"
-
-    async def reintentar_worm_firma_excepcion(
-        self,
-        transferencia_id: uuid.UUID,
-        excepcion_id: uuid.UUID,
-        actor: Actor,
-        *,
-        acto: Literal["excepcion", "revocacion"],
-    ) -> WormReintentoResponse:
-        """A4 — salida de `agotado` del Object-Lock de la constancia (`acto='excepcion'`) o de su
-        revocación (`acto='revocacion'`). Admin nivel 3 (router); 404 neutro por no-read-up del
-        expediente. Repone a pendiente los artefactos agotados (protección o renovación) y deja
-        su asiento en la MISMA tx; después reintenta la protección de los que siguen sin proteger
-        (post-commit, best-effort) y devuelve el estado REAL de cada artefacto. Si el almacén
-        sigue sin responder (p. ej. preservación apagada) vuelven a quedar pendientes/agotados:
-        es lo correcto."""
-        await self._cargar_acta_recibida(transferencia_id, actor.id)
-        e = await self._repo.get_excepcion_por_id(transferencia_id, excepcion_id)
-        if e is None or (acto == "revocacion" and e.get("revocacion_id") is None):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail={
-                    "error": "excepcion_not_found" if e is None else "revocacion_not_found",
-                    "detail": str(excepcion_id),
-                    "status": 404,
-                },
-            )
-        acto_id = e["revocacion_id"] if acto == "revocacion" else e["id"]
-        meta = self._meta_acto(acto)
-        async with self._conn.transaction():
-            repuestos = await self._repo.reset_firma_excepcion_worm_agotado(acto_id, acto=acto)
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant,
                 service=_SERVICE,
-                action=f"{meta['prefijo']}_reintento_manual",
-                object_type=meta["object_type"],
-                object_ref=str(acto_id),
-                actor=actor.audit_actor,
-                payload={
-                    "transferencia_id": str(transferencia_id),
-                    "excepcion_id": str(excepcion_id),
-                    "rol": e["rol"],
-                    "acto": acto,
-                    "repuestos": sorted(r["artefacto"] for r in repuestos),
-                },
-                canal=audit.CANAL_PETICION,
+                action=action,
+                object_type=object_type,
+                object_ref=object_ref,
+                actor=str(SYSTEM_RECONCILER_ID),
+                canal="system",
+                payload=payload,
             )
-        proteger = (
-            self.proteger_worm_revocacion if acto == "revocacion" else self.proteger_worm_firma_excepcion
+        except Exception:  # noqa: BLE001 — best-effort: nunca degrada el resultado.
+            logger.warning("audit.append(%s) failed", action, exc_info=True)
+
+    async def _request_seal(
+        self,
+        *,
+        event: str,
+        owner_type: str,
+        owner_id: str,
+        expediente_id: uuid.UUID,
+        artefactos: builtins.list[Any],
+        retention: tuple[int, date],
+        metadata: dict[str, str],
+        actor_id: str | None,
+    ) -> Any:
+        """La petición a storage. Lanza `storage_api.SealInvalidError` si la rechaza."""
+        from storage import api as storage_api
+
+        retencion_anios, fecha_inicio = retention
+        return await storage_api.seal(
+            tenant_slug=self._tenant,
+            event=event,
+            owner_type=owner_type,
+            owner_id=owner_id,
+            artifacts=artefactos,
+            retencion_anios=retencion_anios,
+            fecha_inicio=fecha_inicio,
+            metadata={"transferencia_id": metadata.get("transferencia_id", ""), **metadata},
+            requested_by=actor_id or str(SYSTEM_RECONCILER_ID),
+            expediente_id=str(expediente_id),
         )
-        estados: dict[str, str] = {}
-        for fila in await self._repo.list_firma_excepcion_worm_artefactos(acto_id, acto=acto):
-            if fila["protegido"]:
-                estados[fila["artefacto"]] = "protegido"
-                continue
-            estados[fila["artefacto"]] = await proteger(
-                acto_id, fila["artefacto"], actor_id=actor.audit_actor, origen="close"
+
+    async def _bump_acta_seal(
+        self, transferencia_id: uuid.UUID, *, intentos_previos: int, motivo: str
+    ) -> Literal["pendiente", "agotado"]:
+        intentos, agotado, proximo_at = self._seal_backoff(intentos_previos)
+        await self._repo.bump_acta_seal_request(
+            transferencia_id, proximo_at=proximo_at, ultimo_error=motivo, agotado=agotado
+        )
+        if not agotado:
+            return "pendiente"
+        await self._asentar_seal_agotado(
+            action="archive.acta_seal_request_agotado",
+            object_type="transferencia_acta",
+            object_ref=str(transferencia_id),
+            payload={"seal_request_intentos": intentos, "motivo": motivo},
+        )
+        return "agotado"
+
+    async def sellar_acta(
+        self,
+        transferencia_id: uuid.UUID,
+        *,
+        actor_id: str | None,
+        origen: Literal["close", "reconciliation", "manual"],
+    ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
+        """Pide el sello `transfer_received` del acta YA FIRMADA por el sello institucional:
+        tras confirmarse su sellado XAdES (`_sellar_acta_post_commit`, `origen="close"`, que
+        cubre `recibir()` y el reintento manual) o desde `run_once_transfer_seal_request`.
+
+        Best-effort, NUNCA lanza; fuera de cualquier transacción del llamador. El `file_id`
+        sale SIEMPRE de `transferencia_acta_firma.firmado_file_id`, nunca de una entrada
+        externa."""
+        try:
+            fila = await self._repo.get_acta_firma_seal(transferencia_id)
+            if fila is None or fila["estado"] != "firmado" or fila["seal_requested_at"] is not None:
+                return "omitido"
+            if not fila["firmado_file_id"]:
+                logger.warning(
+                    "Sello del acta: transferencia_id=%s sin firmado_file_id, se omite",
+                    transferencia_id,
+                )
+                return "omitido"
+            transferencia = await self._repo.get(transferencia_id)
+            if transferencia is None:
+                return "omitido"
+            intentos = int(fila["seal_request_intentos"])
+            retention = await self._resolve_seal_retention_acta(
+                transferencia_id, transferencia["expediente_id"], firmado_at=fila["firmado_at"]
             )
-        return WormReintentoResponse(
-            excepcion_id=excepcion_id, acto=acto, repuestos=len(repuestos), artefactos=estados
+            if retention is None:
+                return await self._bump_acta_seal(
+                    transferencia_id, intentos_previos=intentos, motivo="trd_sin_retencion"
+                )
+            from storage import api as storage_api
+
+            try:
+                outcome = await self._request_seal(
+                    event="transfer_received",
+                    owner_type="transferencia",
+                    owner_id=str(transferencia_id),
+                    expediente_id=transferencia["expediente_id"],
+                    artefactos=[
+                        storage_api.SealArtifactInput(fila["firmado_file_id"], "acta", "acta-fuid.xml")
+                    ],
+                    retention=retention,
+                    metadata={"transferencia_id": str(transferencia_id)},
+                    actor_id=actor_id,
+                )
+            except storage_api.SealInvalidError as exc:
+                logger.warning("Sello del acta rechazado (transferencia_id=%s): %s", transferencia_id, exc)
+                return await self._bump_acta_seal(
+                    transferencia_id, intentos_previos=intentos, motivo="sello_invalido"
+                )
+            except Exception:  # noqa: BLE001 — fallo transitorio del almacén: cuenta como intento.
+                logger.warning(
+                    "Sello del acta no pedido (transferencia_id=%s)", transferencia_id, exc_info=True
+                )
+                return await self._bump_acta_seal(
+                    transferencia_id, intentos_previos=intentos, motivo="storage_error"
+                )
+            async with self._conn.transaction():
+                affected = await self._repo.mark_acta_seal_requested(transferencia_id, outcome.seal_id)
+                # `affected == 0`: otra llamada concurrente (el disparo post-commit y una barrida)
+                # ya lo anotó; no se escribe un asiento fantasma.
+                if affected:
+                    await audit.append(
+                        self._conn,
+                        tenant_slug=self._tenant,
+                        service=_SERVICE,
+                        action="archive.acta_seal_requested",
+                        object_type="transferencia_acta",
+                        object_ref=str(transferencia_id),
+                        actor=actor_id or str(SYSTEM_RECONCILER_ID),
+                        canal="system" if origen == "reconciliation" else "api",
+                        payload={
+                            "transferencia_id": str(transferencia_id),
+                            "expediente_id": str(transferencia["expediente_id"]),
+                            "seal_id": str(outcome.seal_id),
+                            "retencion_anios": retention[0],
+                            "origen": origen,
+                        },
+                    )
+            return "pedido" if affected else "omitido"
+        except Exception:
+            logger.warning(
+                "Sello del acta falló (best-effort), transferencia_id=%s origen=%s",
+                transferencia_id,
+                origen,
+                exc_info=True,
+            )
+            return "pendiente"
+
+    async def sellar_firma_personal(
+        self,
+        transferencia_id: uuid.UUID,
+        rol: str,
+        *,
+        actor_id: str | None,
+        origen: Literal["close", "reconciliation", "manual"],
+    ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
+        """Pide el sello `transfer_signature` del XML de UNA firma personal del acta."""
+        return await self.sellar_acto_transferencia(
+            "transfer_signature",
+            "transferencia",
+            f"{transferencia_id}:{rol}",
+            actor_id=actor_id,
+            origen=origen,
         )
+
+    async def sellar_acto(
+        self,
+        acto: Literal["excepcion", "revocacion"],
+        acto_id: uuid.UUID,
+        *,
+        actor_id: str | None,
+        origen: Literal["close", "reconciliation", "manual"],
+    ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
+        """Pide el sello `transfer_exception` de UNA constancia de firma inobtenible (o de su
+        revocación): su XML sellado, la firma personal de quien actúa y el sobre."""
+        owner_id = str(acto_id) if acto == "excepcion" else f"revocacion:{acto_id}"
+        return await self.sellar_acto_transferencia(
+            "transfer_exception", "acto", owner_id, actor_id=actor_id, origen=origen
+        )
+
+    async def sellar_acto_transferencia(
+        self,
+        event: str,
+        owner_type: str,
+        owner_id: str,
+        *,
+        actor_id: str | None,
+        origen: Literal["close", "reconciliation", "manual"],
+    ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
+        """Pide el sello de un acto con fila en `transferencia_seal_request` (firma personal,
+        constancia o revocación). Best-effort, NUNCA lanza; fuera de toda transacción.
+
+        La retención de una constancia o revocación se ancla al último acto de la cadena del
+        rol (A3): ningún eslabón vence antes que los que lo siguen, y al pedir uno nuevo los
+        anteriores se extienden a su retención."""
+        try:
+            fila = await self._repo.get_seal_request(event, owner_type, owner_id)
+            if fila is None or fila["seal_requested_at"] is not None:
+                return "omitido"
+            intentos = int(fila["seal_request_intentos"])
+            archivos = await self._repo.seal_request_files(fila)
+            if not archivos:
+                logger.warning("Sello de %s %s sin XML firmado, se omite", event, owner_id)
+                return "omitido"
+            es_acto = event == "transfer_exception"
+            base = fila["actuada_en"]
+            if es_acto:
+                base = await self._ancla_cadena(fila["transferencia_id"], fila["rol"], base)
+            retention = await self._resolve_seal_retention_acta(
+                fila["transferencia_id"], fila["expediente_id"], firmado_at=base
+            )
+            if retention is None:
+                return await self._bump_seal_request(fila, intentos, "trd_sin_retencion")
+            from storage import api as storage_api
+
+            try:
+                outcome = await self._request_seal(
+                    event=event,
+                    owner_type=owner_type,
+                    owner_id=owner_id,
+                    expediente_id=fila["expediente_id"],
+                    artefactos=[storage_api.SealArtifactInput(f, r, n) for f, r, n in archivos],
+                    retention=retention,
+                    metadata={"transferencia_id": str(fila["transferencia_id"]), "rol": fila["rol"] or ""},
+                    actor_id=actor_id,
+                )
+            except storage_api.SealInvalidError as exc:
+                logger.warning("Sello de %s %s rechazado: %s", event, owner_id, exc)
+                return await self._bump_seal_request(fila, intentos, "sello_invalido")
+            except Exception:  # noqa: BLE001 — fallo transitorio del almacén: cuenta como intento.
+                logger.warning("Sello de %s %s no pedido", event, owner_id, exc_info=True)
+                return await self._bump_seal_request(fila, intentos, "storage_error")
+            async with self._conn.transaction():
+                affected = await self._repo.mark_seal_requested(
+                    event, owner_type, owner_id, outcome.seal_id
+                )
+                if affected:
+                    await audit.append(
+                        self._conn,
+                        tenant_slug=self._tenant,
+                        service=_SERVICE,
+                        action="archive.transferencia_seal_requested",
+                        object_type="transferencia",
+                        object_ref=str(fila["transferencia_id"]),
+                        actor=actor_id or str(SYSTEM_RECONCILER_ID),
+                        canal="system" if origen == "reconciliation" else "api",
+                        payload={
+                            "event": event,
+                            "owner_id": owner_id,
+                            "expediente_id": str(fila["expediente_id"]),
+                            "seal_id": str(outcome.seal_id),
+                            "objects": len(archivos),
+                            "retencion_anios": retention[0],
+                            "origen": origen,
+                        },
+                    )
+            if affected and es_acto:
+                await self._alinear_cadena(
+                    fila["transferencia_id"], fila["rol"], retention, excluir=owner_id
+                )
+            return "pedido" if affected else "omitido"
+        except Exception:
+            logger.warning(
+                "Sello de %s %s falló (best-effort), origen=%s", event, owner_id, origen, exc_info=True
+            )
+            return "pendiente"
+
+    async def _bump_seal_request(
+        self, fila: Any, intentos_previos: int, motivo: str
+    ) -> Literal["pendiente", "agotado"]:
+        intentos, agotado, proximo_at = self._seal_backoff(intentos_previos)
+        await self._repo.bump_seal_request(
+            fila["event"],
+            fila["owner_type"],
+            fila["owner_id"],
+            proximo_at=proximo_at,
+            ultimo_error=motivo,
+            agotado=agotado,
+        )
+        if not agotado:
+            return "pendiente"
+        await self._asentar_seal_agotado(
+            action="archive.transferencia_seal_request_agotado",
+            object_type="transferencia",
+            object_ref=str(fila["transferencia_id"]),
+            payload={
+                "event": fila["event"],
+                "owner_id": fila["owner_id"],
+                "seal_request_intentos": intentos,
+                "motivo": motivo,
+            },
+        )
+        return "agotado"
 
     async def _ancla_cadena(
         self, transferencia_id: uuid.UUID, rol: str, propio: datetime | None
@@ -4771,7 +4146,7 @@ class TransferenciaService:
         ultimo = await self._repo.get_ancla_cadena(transferencia_id, rol)
         if isinstance(ultimo, datetime):
             candidatos.append(ultimo)
-        acta_firma = await self._repo.get_acta_firma_worm(transferencia_id)
+        acta_firma = await self._repo.get_acta_firma_seal(transferencia_id)
         firmado = acta_firma.get("firmado_at") if acta_firma is not None else None
         if isinstance(firmado, datetime):
             candidatos.append(firmado)
@@ -4780,264 +4155,35 @@ class TransferenciaService:
     async def _alinear_cadena(
         self,
         transferencia_id: uuid.UUID,
-        expediente_id: uuid.UUID,
         rol: str,
+        retention: tuple[int, date],
         *,
-        retencion_anios: int,
-        fecha_inicio: date,
-        retain_until: datetime | None,
-        excluir: tuple[str, uuid.UUID, str],
-        actor_id: str | None,
+        excluir: str,
     ) -> None:
-        """A3 — alinea la retención WORM de TODOS los artefactos ya protegidos de la cadena del
-        rol (constancias y revocaciones, sello y personal) con la del eslabón recién protegido:
-        mismos años y misma fecha de inicio que él. Storage solo extiende (nunca acorta) y el
-        espejo local usa `GREATEST`; cada extensión real deja su asiento. Best-effort: nunca
-        lanza (la reconciliación de renovación CT sigue siendo la red de seguridad)."""
+        """A3 — extiende los sellos ya pedidos de la cadena del rol (constancias y revocaciones)
+        a la retención del eslabón recién sellado. Storage solo extiende, nunca acorta, y deja
+        su asiento. Best-effort: la renovación CT sigue siendo la red de seguridad."""
+        from storage import api as storage_api
+
+        retencion_anios, fecha_inicio = retention
         try:
-            for p in await self._repo.list_cadena_worm_protegidos(transferencia_id, rol):
-                if (p["acto"], p["acto_id"], p["artefacto"]) == excluir:
+            for p in await self._repo.list_cadena_seals(transferencia_id, rol):
+                if p["owner_id"] == excluir:
                     continue
-                if (
-                    retain_until is not None
-                    and p["worm_retain_until"] is not None
-                    and p["worm_retain_until"] >= retain_until
-                ):
-                    continue  # ya llega al menos tan lejos
-                await self._renovar_worm_acto(
-                    p["acto"],
-                    p["acto_id"],
-                    p["artefacto"],
-                    transferencia_id,
-                    expediente_id,
-                    rol,
-                    intentos_previos=int(p["worm_renovacion_intentos"] or 0),
-                    minio_key_firmado=p["minio_key_firmado"],
-                    alineacion=(retencion_anios, fecha_inicio),
-                    actor_id=actor_id,
+                await storage_api.renew_seal(
+                    tenant_slug=self._tenant,
+                    seal_id=p["seal_id"],
+                    retencion_anios=retencion_anios,
+                    fecha_inicio=fecha_inicio,
                 )
-        except Exception:  # noqa: BLE001 — best-effort, la protección ya es un hecho.
+        except Exception:  # noqa: BLE001 — best-effort, la petición ya es un hecho.
             logger.warning(
-                "alineación de retención de la cadena falló (best-effort), transferencia_id=%s "
+                "alineación de la retención de la cadena falló (best-effort), transferencia_id=%s "
                 "rol=%s",
                 transferencia_id,
                 rol,
                 exc_info=True,
             )
-
-    async def _bump_worm_renovacion_backoff_firma_excepcion(
-        self,
-        acto_id: uuid.UUID,
-        artefacto: str,
-        *,
-        intentos_previos: int,
-        motivo: str,
-        acto: str = "excepcion",
-    ) -> Literal["pendiente", "agotado"]:
-        intentos_tras_este = intentos_previos + 1
-        agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
-        proximo_at = (
-            None
-            if agotado
-            else datetime.now(tz=UTC)
-            + timedelta(
-                seconds=next_backoff_seconds(
-                    intentos_tras_este,
-                    base=settings.indice_reconciliation_backoff_base_seconds,
-                    cap=settings.indice_reconciliation_backoff_cap_seconds,
-                )
-            )
-        )
-        kw = {} if acto == "excepcion" else {"acto": acto}
-        await self._repo.bump_firma_excepcion_worm_renovacion_intento(
-            acto_id, artefacto, proximo_at=proximo_at, ultimo_error=motivo, agotado=agotado, **kw
-        )
-        if agotado:
-            meta = self._meta_acto(acto)
-            try:
-                await audit.append(
-                    self._conn,
-                    tenant_slug=self._tenant,
-                    service=_SERVICE,
-                    action=f"{meta['prefijo']}_renovacion_agotado",
-                    object_type=meta["object_type"],
-                    object_ref=str(acto_id),
-                    actor=str(SYSTEM_RECONCILER_ID),
-                    canal="system",
-                    payload={
-                        "artefacto": artefacto,
-                        "renovacion_intentos": intentos_tras_este,
-                        "motivo": motivo,
-                    },
-                )
-            except Exception:  # noqa: BLE001 — best-effort: nunca degrada el resultado.
-                logger.warning(
-                    "audit.append(%s_renovacion_agotado) failed", meta["prefijo"], exc_info=True
-                )
-            return "agotado"
-        return "pendiente"
-
-    async def renovar_worm_firma_excepcion(
-        self,
-        excepcion_id: uuid.UUID,
-        artefacto: str,
-        transferencia_id: uuid.UUID,
-        expediente_id: uuid.UUID,
-        rol: str,
-        *,
-        intentos_previos: int,
-        minio_key_firmado: str | None,
-    ) -> Literal["renovado", "omitido", "pendiente", "agotado"]:
-        """Extiende la retención WORM CT del XML de UNA constancia antes de que venza. Ver
-        `_renovar_worm_acto`."""
-        return await self._renovar_worm_acto(
-            "excepcion",
-            excepcion_id,
-            artefacto,
-            transferencia_id,
-            expediente_id,
-            rol,
-            intentos_previos=intentos_previos,
-            minio_key_firmado=minio_key_firmado,
-        )
-
-    async def renovar_worm_revocacion(
-        self,
-        revocacion_id: uuid.UUID,
-        artefacto: str,
-        transferencia_id: uuid.UUID,
-        expediente_id: uuid.UUID,
-        rol: str,
-        *,
-        intentos_previos: int,
-        minio_key_firmado: str | None,
-    ) -> Literal["renovado", "omitido", "pendiente", "agotado"]:
-        """Extiende la retención WORM CT del XML de UNA revocación. Ver `_renovar_worm_acto`."""
-        return await self._renovar_worm_acto(
-            "revocacion",
-            revocacion_id,
-            artefacto,
-            transferencia_id,
-            expediente_id,
-            rol,
-            intentos_previos=intentos_previos,
-            minio_key_firmado=minio_key_firmado,
-        )
-
-    async def _renovar_worm_acto(
-        self,
-        acto: Literal["excepcion", "revocacion"],
-        acto_id: uuid.UUID,
-        artefacto: str,
-        transferencia_id: uuid.UUID,
-        expediente_id: uuid.UUID,
-        rol: str,
-        *,
-        intentos_previos: int,
-        minio_key_firmado: str | None,
-        alineacion: tuple[int, date] | None = None,
-        actor_id: str | None = None,
-    ) -> Literal["renovado", "omitido", "pendiente", "agotado"]:
-        """Gemelo de `renovar_worm_firma_personal` con `tipo='acta_firma_<acto>[_personal]_<rol>'`.
-        Monotónica; cada extensión real deja asiento (actor SISTEMA, o el de la persona cuyo acto
-        provocó la alineación de la cadena, A3) atómico con el espejo. Con `alineacion=(años,
-        fecha_inicio)` usa ESA retención (la del eslabón recién protegido) en vez de la ventana
-        rodante desde hoy. El
-        `file_id` (de `minio_key_firmado`) es OBLIGATORIO: hay N objetos por (expediente, tipo)
-        y sin él storage extendería solo el más reciente, dejando las demás constancias vencer."""
-        kw = {} if acto == "excepcion" else {"acto": acto}
-        meta = self._meta_acto(acto)
-        try:
-            file_id = (minio_key_firmado or "").split("/", 1)[0]
-            if not file_id:
-                return await self._bump_worm_renovacion_backoff_firma_excepcion(
-                    acto_id,
-                    artefacto,
-                    intentos_previos=intentos_previos,
-                    motivo="sin_minio_key_firmado",
-                    acto=acto,
-                )
-            anios: int | None
-            if alineacion is not None:
-                anios, fecha_inicio_renovacion = alineacion
-            else:
-                anios = await self._resolve_ct_retencion_anios_acta(expediente_id)
-                fecha_inicio_renovacion = datetime.now(tz=UTC).date()
-            if anios is None:
-                return await self._bump_worm_renovacion_backoff_firma_excepcion(
-                    acto_id,
-                    artefacto,
-                    intentos_previos=intentos_previos,
-                    motivo="trd_sin_retencion",
-                    acto=acto,
-                )
-            retencion_anios = anios
-
-            from storage import api as storage_api
-
-            tipo = self._tipo_worm_excepcion(artefacto, rol, acto)
-            outcome = await storage_api.renew_retention(
-                tenant_slug=self._tenant,
-                expediente_id=str(expediente_id),
-                tipo=tipo,
-                retencion_anios=retencion_anios,
-                fecha_inicio=fecha_inicio_renovacion,
-                file_id=file_id,
-            )
-
-            if outcome.ok:
-                assert outcome.retain_until is not None
-                async with self._conn.transaction():
-                    await self._repo.mark_firma_excepcion_worm_renovado(
-                        acto_id, artefacto, worm_retain_until=outcome.retain_until, **kw
-                    )
-                    if outcome.renovado:
-                        await audit.append(
-                            self._conn,
-                            tenant_slug=self._tenant,
-                            service=_SERVICE,
-                            action=f"{meta['prefijo']}_retencion_renovada",
-                            object_type=meta["object_type"],
-                            object_ref=str(acto_id),
-                            actor=actor_id or str(SYSTEM_RECONCILER_ID),
-                            canal=audit.CANAL_PETICION if actor_id else "system",
-                            payload={
-                                "transferencia_id": str(transferencia_id),
-                                "expediente_id": str(expediente_id),
-                                "rol": rol,
-                                "artefacto": artefacto,
-                                "tipo": tipo,
-                                "file_id": file_id,
-                                "retencion_anios": retencion_anios,
-                                "retain_until": outcome.retain_until.isoformat(),
-                                "origen": (
-                                    "alineacion_cadena" if alineacion is not None else "ventana_ct"
-                                ),
-                            },
-                        )
-                return "renovado" if outcome.renovado else "omitido"
-
-            motivo = (
-                "worm_disabled"
-                if outcome.disabled
-                else "worm_object_not_found"
-                if outcome.not_found
-                else "worm_no_confirmado"
-            )
-            return await self._bump_worm_renovacion_backoff_firma_excepcion(
-                acto_id, artefacto, intentos_previos=intentos_previos, motivo=motivo, acto=acto
-            )
-        except Exception:
-            logger.warning(
-                "Renovación de retención WORM de %s falló (best-effort), id=%s artefacto=%s "
-                "expediente_id=%s",
-                acto,
-                acto_id,
-                artefacto,
-                expediente_id,
-                exc_info=True,
-            )
-            return "pendiente"
 
     # -- FIRMA-2: verificación del fundamento -------------------------------------------------
 
@@ -5128,7 +4274,7 @@ class TransferenciaService:
         await self._cargar_acta_recibida(transferencia_id, actor.id)  # 404 neutros
         e = await self._repo.get_excepcion_por_id(transferencia_id, excepcion_id)
         clave = "revocacion_sobre" if acto == "revocacion" else "sobre"
-        if e is None or e.get(f"{clave}_minio_key") is None:
+        if e is None or e.get(f"{clave}_file_id") is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={
@@ -5140,7 +4286,7 @@ class TransferenciaService:
         from storage import api as storage_api
 
         xml = await storage_api.read_signed_xml(
-            tenant_slug=self._tenant, object_key=e[f"{clave}_minio_key"]
+            tenant_slug=self._tenant, file_id=e[f"{clave}_file_id"]
         )
         if xml is None:
             raise HTTPException(
@@ -5154,13 +4300,13 @@ class TransferenciaService:
         await self._asentar_lectura_fundamento(
             transferencia_id, actor.id, [e], via="sobre", extra={"acto": acto}
         )
-        protegido = e.get("revocacion_worm_sobre_protegido" if acto == "revocacion" else "worm_sobre_protegido")
+        pedido = e.get("revocacion_seal_requested_at" if acto == "revocacion" else "seal_requested_at")
         return SobreFundamentoResponse(
             excepcion_id=excepcion_id,
             acto=acto,
             sobre_sha256=e.get(f"{clave}_sha256"),
             xades_level=e.get(f"{clave}_xades_level"),
-            worm_protegido=protegido,
+            seal_requested=pedido is not None,
             xml_firmado=xml,
         )
 
@@ -5212,46 +4358,44 @@ class TransferenciaService:
         self, transferencia_id: uuid.UUID, acta, expediente_id: uuid.UUID
     ) -> builtins.list[dict]:
         """Qué debe llevar el paquete de entrega y de dónde sale cada componente. Cada
-        especificación: `ruta`, `key` (clave en el almacén, o None si no existe), `protegido`
-        (¿Object-Lock confirmado?), y la metadata de la nota. El acta FUID en sí viaja desde la
-        base (es el XML congelado, ya anclado por su huella) y no pasa por aquí."""
+        especificación: `ruta`, `key` (`files.id`, o None si no existe), `protegido` (¿es objeto
+        de un sello ya `sealed`, bajo Object Lock? ADR-050), y la metadata de la nota. El acta
+        FUID en sí viaja desde la base (es el XML congelado, ya anclado por su huella) y no pasa
+        por aquí. El índice lo protege el sello del cierre; el acta firmada, cada firma personal
+        y cada constancia o revocación (con su sobre), el sello de su acto."""
+        from storage import api as storage_api
+
         specs: builtins.list[dict] = []
-        af = await self._repo.get_acta_firma_worm(transferencia_id)
+        af = await self._repo.get_acta_firma_seal(transferencia_id)
         sello_key: str | None = None
-        sello_lock = False
         if af is not None and af["estado"] == "firmado":
-            sello_key = af["minio_key_firmado"]
-            sello_lock = af["worm_protegido_at"] is not None
+            sello_key = af["firmado_file_id"]
         specs.append(
             {
                 "ruta": "acta/acta-fuid.xades.xml",
                 "key": sello_key,
-                "protegido": sello_lock,
                 "acto": "sello_acta",
             }
         )
-        # Índice electrónico FIRMADO de la versión que el acta entregó, y su copia bajo Object-Lock.
+        # Índice electrónico FIRMADO de la versión que el acta entregó, sellado con el cierre.
         fi = (
             await self._index_repo.get_version(expediente_id, acta["indice_version"])
             if acta["indice_version"] is not None
             else None
         )
-        fiw = await self._index_repo.get_by_id(fi["id"]) if fi is not None else None
+        indice_key = fi["firmado_file_id"] if fi is not None and fi["estado"] == "firmado" else None
         specs.append(
             {
                 "ruta": "indice/indice-electronico.xades.xml",
-                "key": fi["minio_key_firmado"] if fi is not None and fi["estado"] == "firmado" else None,
-                "protegido": bool(fiw is not None and fiw["worm_protegido_at"] is not None),
+                "key": indice_key,
                 "acto": "indice_electronico",
             }
         )
         for fp in await self._repo.list_acta_firma_personal(transferencia_id):
-            w = await self._repo.get_firma_personal_worm(fp["id"])
             specs.append(
                 {
                     "ruta": f"acta/firma-personal-{fp['rol']}.xml",
-                    "key": fp["minio_key_firmado"],
-                    "protegido": bool(w is not None and w["worm_protegido_at"] is not None),
+                    "key": fp["firmado_file_id"],
                     "acto": "firma_personal_acta",
                     "rol": fp["rol"],
                 }
@@ -5264,28 +4408,18 @@ class TransferenciaService:
             ):
                 if not existe:
                     continue
-                sello = e["revocacion_minio_key_firmado"] if acto == "revocacion" else e["minio_key_firmado"]
+                sello = e["revocacion_firmado_file_id"] if acto == "revocacion" else e["firmado_file_id"]
                 personal = (
-                    e["revocacion_minio_key_firmado_personal"]
+                    e["revocacion_firmado_personal_file_id"]
                     if acto == "revocacion"
-                    else e["minio_key_firmado_personal"]
+                    else e["firmado_personal_file_id"]
                 )
-                sobre = e.get("revocacion_sobre_minio_key") if acto == "revocacion" else e.get("sobre_minio_key")
-                protegidos = (
-                    (
-                        e["revocacion_worm_protegido"],
-                        e["revocacion_worm_personal_protegido"],
-                        e.get("revocacion_worm_sobre_protegido"),
-                    )
-                    if acto == "revocacion"
-                    else (e["worm_protegido"], e["worm_personal_protegido"], e.get("worm_sobre_protegido"))
-                )
+                sobre = e.get("revocacion_sobre_file_id") if acto == "revocacion" else e.get("sobre_file_id")
                 comunes = {"rol": e["rol"], "ordinal": e["ordinal"], "clasificado": True}
                 specs.append(
                     {
                         "ruta": f"clasificado/{carpeta}/{base}.xml",
                         "key": sello,
-                        "protegido": protegidos[0] is True,
                         "acto": acto,
                         "sobre": "presente" if sobre else "ausente",
                         **comunes,
@@ -5296,7 +4430,6 @@ class TransferenciaService:
                         {
                             "ruta": f"clasificado/{carpeta}/{base}-personal.xml",
                             "key": personal,
-                            "protegido": protegidos[1] is True,
                             "acto": f"{acto}_personal",
                             **comunes,
                         }
@@ -5306,13 +4439,16 @@ class TransferenciaService:
                         {
                             "ruta": f"clasificado/sobres/{base}-{acto}.xml",
                             "key": sobre,
-                            "protegido": protegidos[2] is True,
                             "acto": "sobre",
                             "excepcion": e,
                             "acto_origen": acto,
                             **comunes,
                         }
                     )
+        claves = [uuid.UUID(str(sp["key"])) for sp in specs if sp["key"] is not None]
+        sellados = await storage_api.sealed_files(tenant_slug=self._tenant, file_ids=claves)
+        for sp in specs:
+            sp["protegido"] = sp["key"] is not None and uuid.UUID(str(sp["key"])) in sellados
         return specs
 
     async def paquete_entrega(self, transferencia_id: uuid.UUID, actor: Actor):
@@ -5321,8 +4457,9 @@ class TransferenciaService:
 
         404 neutro por no-read-up (el gate de clearance va en el WHERE del expediente); 409
         `paquete_solo_secundaria_recibida` si no es secundaria o no está recibida; 409
-        `componentes_sin_object_lock` si algún componente no está bajo Object-Lock (fail-closed,
-        sin descargar nada); 503 si el almacén no entrega un componente. Los asientos
+        `componentes_sin_object_lock` si algún componente no está bajo Object-Lock y 409
+        `expediente_sin_sello` si el sello del cierre del expediente (ADR-050) no está `sealed`
+        (fail-closed, sin descargar nada); 503 si el almacén no entrega un componente. Los asientos
         —`transferencia.acta_fundamento_leido` (via=`paquete`) por cada constancia cuyo
         fundamento viaja en un sobre, y `transferencia.paquete_entrega_generado`— se escriben en
         UNA transacción y ANTES de servir el primer byte: sin asiento no hay paquete.
@@ -5351,36 +4488,51 @@ class TransferenciaService:
                 motivo="acta_fuid_xml_distinta_de_su_huella",
                 esperado=acta["acta_fuid_sha256"], observado=hashlib.sha256(acta_bytes).hexdigest(),
             )
-        specs = await self._especificar_paquete(transferencia_id, acta, row["expediente_id"])
-        aip_row = await self._aip_repo.get_empaquetado(row["expediente_id"])
         try:
-            aip = await storage_api.get_aip(
-                tenant_slug=self._tenant, expediente_id=str(row["expediente_id"])
+            sellos = await storage_api.get_seals(
+                tenant_slug=self._tenant,
+                owner_type="expediente",
+                owner_id=str(row["expediente_id"]),
             )
-        except storage_api.StorageError as exc:
+        except Exception as exc:  # noqa: BLE001 — cualquier fallo del almacén es un 503
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail={
                     "error": "componente_no_disponible",
-                    "detail": "No se pudo consultar el AIP en el almacén; reintente",
+                    "detail": "No se pudo consultar el sello del expediente en el almacén; reintente",
                     "status": 503,
                 },
             ) from exc
-        aip_protegido = bool(
-            aip_row is not None
-            and aip_row["estado"] == "empaquetado"
-            and aip_row["aip_worm_object_id"] is not None
-            and aip is not None
-            and aip.get("object_key")
-            and aip.get("retention_mode")
-            and aip.get("aip_sha256")
+        # El sello del cierre (ADR-050 §1): el índice firmado y los anexos bajo retención,
+        # enumerados por un manifiesto firmado. Solo `sealed` cuenta: uno `pending` aún no
+        # está en la nube.
+        sello = next(
+            (
+                x
+                for x in sellos
+                if x.get("event") == "expediente_closed"
+                and x.get("status") == "sealed"
+                and x.get("manifest_sha256")
+            ),
+            None,
         )
+        if sello is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "expediente_sin_sello",
+                    "detail": (
+                        "El sello del cierre del expediente aún no está confirmado en la nube; "
+                        "el paquete no se genera hasta que lo esté"
+                    ),
+                    "status": 409,
+                },
+            )
+        specs = await self._especificar_paquete(transferencia_id, acta, row["expediente_id"])
         # Aviso: la lista NO enumera las rutas `clasificado/...` (revelaría cuántas excepciones
         # tiene la transferencia); se agregan en un recuento.
         sin_lock = [sp for sp in specs if not (sp["key"] and sp["protegido"])]
         faltan = [sp["ruta"] for sp in sin_lock if not sp.get("clasificado")]
-        if not aip_protegido:
-            faltan.append("aip")
         n_clasificados = sum(1 for sp in sin_lock if sp.get("clasificado"))
         if faltan or n_clasificados:
             raise HTTPException(
@@ -5402,7 +4554,7 @@ class TransferenciaService:
         # certificarían la copia que se entrega, no el original.
         capturas = await storage_api.get_file_hashes(
             tenant_slug=self._tenant,
-            file_ids=sorted({sp["key"].split("/", 1)[0] for sp in specs}),
+            file_ids=sorted({str(sp["key"]) for sp in specs}),
         )
         if not capturas:
             raise HTTPException(
@@ -5416,7 +4568,7 @@ class TransferenciaService:
         componentes = [pe.Componente(ruta="acta/acta-fuid.xml", contenido=acta_bytes, acto="acta")]
         for sp in specs:
             contenido = await storage_api.read_signed_bytes(
-                tenant_slug=self._tenant, object_key=sp["key"]
+                tenant_slug=self._tenant, file_id=sp["key"]
             )
             if contenido is None:
                 raise HTTPException(
@@ -5432,7 +4584,7 @@ class TransferenciaService:
                     },
                 )
             observado = hashlib.sha256(contenido).hexdigest()
-            esperado = capturas.get(sp["key"].split("/", 1)[0])
+            esperado = capturas.get(str(sp["key"]))
             if esperado != observado:
                 await self._incidente_paquete(
                     transferencia_id, actor, ruta=sp["ruta"], clasificado=bool(sp.get("clasificado")),
@@ -5440,7 +4592,7 @@ class TransferenciaService:
                     esperado=esperado, observado=observado,
                 )
             if sp["acto"] == "sello_acta":
-                # Copia WORM del acta: lo que firma el sello institucional debe ser el acta
+                # Acta firmada: lo que firma el sello institucional debe ser el acta
                 # congelada (misma C14N-SHA256 de su contenido sin la firma envolvente).
                 try:
                     firmado = huella_de_firmado(contenido.decode("utf-8"))
@@ -5464,17 +4616,16 @@ class TransferenciaService:
                     sobre=sp.get("sobre"),
                 )
             )
-        assert aip is not None  # garantizado por aip_protegido
-        aip_ref = {
-            "bucket": aip.get("bucket"),
-            "object_key": aip.get("object_key"),
-            "sha256": aip.get("aip_sha256"),
-            "bytes": aip.get("aip_bytes"),
-            "formato": aip.get("formato"),
-            "retain_until": aip.get("retain_until"),
-            "retention_mode": aip.get("retention_mode"),
-            "num_documentos": aip.get("num_documentos"),
-            "indice_sha256": aip.get("indice_sha256"),
+        def _iso(v: object) -> object:
+            return v.isoformat() if isinstance(v, datetime) else v
+
+        sello_ref = {
+            "id": sello["id"],
+            "evento": sello["event"],
+            "manifest_sha256": sello["manifest_sha256"],
+            "retain_until": _iso(sello.get("retain_until")),
+            "sealed_at": _iso(sello.get("sealed_at")),
+            "objetos": len(sello.get("objects") or []),
         }
         nota = pe.construir_nota(
             transferencia_id=str(transferencia_id),
@@ -5482,7 +4633,7 @@ class TransferenciaService:
             expediente_code=exp.code,
             acta_fuid_sha256=acta["acta_fuid_sha256"],
             componentes=componentes,
-            aip=aip_ref,
+            sello=sello_ref,
         )
         paquete, tamano = pe.empaquetar(componentes, nota)
         try:
@@ -5512,7 +4663,7 @@ class TransferenciaService:
                         "acta_fuid_sha256": acta["acta_fuid_sha256"],
                         "nota_sha256": hashlib.sha256(nota).hexdigest(),
                         "componentes": {c.ruta: c.sha256 for c in componentes},
-                        "aip": {k: aip_ref[k] for k in ("bucket", "object_key", "sha256")},
+                        "sello": {k: str(sello_ref[k]) for k in ("id", "manifest_sha256")},
                     },
                     canal=audit.CANAL_PETICION,
                 )
@@ -5522,17 +4673,17 @@ class TransferenciaService:
         return paquete, tamano
 
     async def _cotejar_sobre(
-        self, minio_key: str | None, e, *, acto: str
+        self, xml_file_id: uuid.UUID | None, e, *, acto: str
     ) -> bool | None:
         """Cuarta copia del fundamento: el sobre sellado y bajo Object-Lock. `None` si el acto no
         tiene sobre (anterior a la 064) o no se pudo descargar; `True`/`False` si el texto, la sal
         y el compromiso del sobre coinciden con la fila."""
-        if not minio_key:
+        if not xml_file_id:
             return None
         from storage import api as storage_api
 
         xml = await storage_api.read_signed_xml(
-            tenant_slug=self._tenant, object_key=minio_key
+            tenant_slug=self._tenant, file_id=xml_file_id
         )
         campos = leer_sobre(xml)
         if campos is None:
@@ -5631,13 +4782,13 @@ class TransferenciaService:
             comparables += [rev_col, rev_xml, rev_asiento]
         # Cuarta copia (064): solo se exige si el acto TIENE sobre; si existe y no se pudo leer o
         # no coincide, no hay coincidencia.
-        sobre = await self._cotejar_sobre(e.get("sobre_minio_key"), e, acto="constancia")
-        if e.get("sobre_minio_key") is not None:
+        sobre = await self._cotejar_sobre(e.get("sobre_file_id"), e, acto="constancia")
+        if e.get("sobre_file_id") is not None:
             comparables.append(sobre)
         rev_sobre = None
-        if e.get("revocacion_sobre_minio_key") is not None:
+        if e.get("revocacion_sobre_file_id") is not None:
             rev_sobre = await self._cotejar_sobre(
-                e.get("revocacion_sobre_minio_key"), e, acto="revocacion"
+                e.get("revocacion_sobre_file_id"), e, acto="revocacion"
             )
             comparables.append(rev_sobre)
         return FundamentoVerificacion(

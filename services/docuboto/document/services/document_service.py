@@ -26,18 +26,18 @@ from __future__ import annotations
 import builtins
 import logging
 import uuid
-from datetime import UTC, date, datetime, timedelta, tzinfo
+from datetime import date, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import asyncpg
-from fastapi import HTTPException
-from orpycamcp_common import audit
+from fastapi import HTTPException, status
+from orpycamcp_common import audit, events
 from orpycamcp_common.rbac import resolve_caller_clearance
 
-from docuboto.config import document as settings
+from docuboto.core.local_time import local_date, local_now
 from document.api import abrir_flujo_si_hay
 from document.core.causales_reserva import CAUSALES, NIVEL_DOBLE_FIRMA, tope_reserva
+from document.core.constants import RECLASIFICADO, VENCIMIENTO_CAMBIADO
 from document.core.datos_minimos import exigir_o_422
 from document.core.dependencias import normalizar_dependencia
 from document.core.tipos import exigir_tipo_documental, plazo_por_defecto
@@ -61,7 +61,6 @@ from document.schemas.document import (
     IndiceClasificadosResponse,
 )
 from document.schemas.respuesta import RespuestaItem, RespuestaRapidaCreate
-from document.services import outbox
 from document.services.metadata_service import validate_metadata
 from document.services.tercero_service import TerceroService
 
@@ -149,33 +148,12 @@ class InvalidDependenciaError(Exception):
     """El radicado referencia una dependencia inexistente o inactiva."""
 
 
-def _zona_de_radicacion() -> tzinfo:
-    """Zona horaria con la que se decide el año del radicado y la fecha base.
-
-    Un nombre inválido no puede tumbar la radicación —es un dato de despliegue,
-    no del documento—, así que se degrada a UTC dejando constancia. Lo que no se
-    hace es fallar en silencio con una zona equivocada.
-    """
-    nombre = settings.tz_radicacion
-    try:
-        return ZoneInfo(nombre)
-    except Exception:  # noqa: BLE001 — cualquier nombre inválido es el mismo caso
-        logger.warning(
-            "TZ_RADICACION=%r no es una zona horaria válida; se usa UTC. "
-            "El año del número de radicado se decidirá en UTC.",
-            nombre,
-        )
-        return UTC
-
-
 def _dia_de_radicacion(valor: datetime | date | None) -> date | None:
     """Día de calendario del instante, en la zona de radicación."""
     if valor is None:
         return None
     if isinstance(valor, datetime):
-        if valor.tzinfo is None:
-            valor = valor.replace(tzinfo=UTC)
-        return valor.astimezone(_zona_de_radicacion()).date()
+        return local_date(valor)
     return valor
 
 
@@ -230,7 +208,6 @@ class DocumentService:
         conn: asyncpg.Connection,
         tenant_slug: str,
         tenant_client: Any = None,
-        redis: Any | None = None,
     ) -> None:
         try:
             self._repo = DocumentRepository(conn, tenant_slug)
@@ -239,7 +216,6 @@ class DocumentService:
         self._conn = conn
         self._slug = tenant_slug
         self._tenant_client = tenant_client
-        self._redis = redis
         self._metadata_repo = MetadataRepository(conn)
 
     async def _rechazar_anexos_fuera_de_alcance(
@@ -278,7 +254,9 @@ class DocumentService:
     ) -> uuid.UUID | None:
         """Tipo en el catálogo + metadatos contra la plantilla activa del tipo.
 
-        Devuelve el id de la plantilla usada (o `None` si el tipo no tiene).
+        Devuelve el id de la plantilla usada. Sin `doc_class` no hay tipo que
+        declarar. Un tipo sin plantilla activa responde `422 metadatos_no_declarados`
+        (ADR-055 §4): ya no se guarda metadata sin validar.
         Sin efectos: lo llama `create` y también quien, como el borrador, quiere
         fallar ANTES de producir artefactos (render, subida) que quedarían huérfanos.
         """
@@ -287,7 +265,17 @@ class DocumentService:
         await exigir_tipo_documental(self._conn, doc_class)
         template = await self._metadata_repo.get_active_template(doc_class)
         if template is None:
-            return None
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "error": "metadatos_no_declarados",
+                    "detail": (
+                        f"El tipo documental '{doc_class}' aún no tiene plantilla "
+                        "de metadatos. Un administrador debe declararla antes de radicar."
+                    ),
+                    "status": 422,
+                },
+            )
         validate_metadata(metadata, template["json_schema"])
         return template["id"]
 
@@ -312,7 +300,7 @@ class DocumentService:
         # `Settings.tz_radicacion`. `now` sigue siendo consciente de zona, así
         # que lo que se guarda como instante no cambia; lo que cambia es qué día
         # y qué año se consideran, que es lo que ve quien recibe el acuse.
-        now = datetime.now(tz=_zona_de_radicacion())
+        now = local_now()
         year = now.year
 
         # No-write-up al radicar (RF-SEG-08, espejo del M3 de archive y de la
@@ -400,10 +388,8 @@ class DocumentService:
                 business_days=dias,
             )
 
-        # Metadatos (E03, ADR-007): si el tipo documental (doc_class) tiene una
-        # plantilla activa, los valores se validan contra su JSON Schema antes de
-        # radicar; se guarda la versión de plantilla usada. Sin plantilla, los
-        # metadatos se almacenan tal cual (plantillas opt-in por tipo en F1).
+        # Metadatos (E03, ADR-007, ADR-055 §4): el tipo documental tiene que
+        # declarar su plantilla. Sin ella no se radica (`422 metadatos_no_declarados`).
         # El tipo tiene que existir y estar activo en el catálogo (422 antes de
         # consumir el consecutivo): sin serie TRD no hay retención.
         metadata_template_id = await self.validar_tipo_y_metadata(
@@ -569,19 +555,14 @@ class DocumentService:
                     provisionales_permitidas=provisionales,
                 )
 
-            # OUTBOX (AREA-09-05): el evento nace en la MISMA transacción que el
-            # radicado y su asiento. Antes se publicaba después del commit y un
-            # fallo de Redis lo perdía en silencio.
+            # El evento nace en la MISMA transacción que el radicado y su asiento
+            # (ADR-049): si la tx revierte, el evento no existe.
             payload_evento = self._payload_created(radicado)
             # Misma conexión: si la primera asignación falla, el consecutivo
-            # no se consume. En la imagen split el hook no está ligado y el
-            # consumidor Redis cubre ese despliegue. El envío del outbox sigue
-            # después del commit.
+            # no se consume. Sin el hook ligado, el consumidor de workflow cubre la
+            # distribución desde el evento.
             await abrir_flujo_si_hay(self._conn, self._slug, payload_evento)
-            pendiente = await self._encolar_created(radicado, actor, payload_evento)
-
-        # Camino rápido tras el commit; si falla, el relé del barrido lo reenvía.
-        await outbox.enviar(self._conn, self._redis, pendiente)
+            await self._encolar_created(radicado, actor, payload_evento)
 
         return _to_response(radicado)
 
@@ -611,7 +592,7 @@ class DocumentService:
         actor: str | None,
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        return await outbox.encolar(
+        return await events.emit(
             self._conn,
             stream=_STREAM,
             event_type="document.radicado.created",
@@ -903,7 +884,7 @@ class DocumentService:
                 filename=filename,
                 file_size=file_size,
             )
-            pendiente = await outbox.encolar(
+            await events.emit(
                 self._conn,
                 stream=_STREAM,
                 event_type="document.anexo.added",
@@ -912,7 +893,6 @@ class DocumentService:
                 dedup_key=f"{radicado_id}:anexo:{file_id}",
                 payload={"id": str(radicado_id), "file_id": str(file_id)},
             )
-        await outbox.enviar(self._conn, self._redis, pendiente)
 
     async def list_anexos(
         self, document_id: uuid.UUID, max_clearance: int
@@ -1244,10 +1224,10 @@ class DocumentService:
                     "origen": origen,
                 },
             )
-            pendiente = await outbox.encolar(
+            await events.emit(
                 self._conn,
                 stream=_STREAM,
-                event_type=outbox.VENCIMIENTO_CAMBIADO,
+                event_type=VENCIMIENTO_CAMBIADO,
                 tenant_slug=self._slug,
                 actor=actor_str,
                 dedup_key=f"{fila['tracking_number']}:{nueva.isoformat()}:{str(sello)[:16]}",
@@ -1260,7 +1240,6 @@ class DocumentService:
                 },
             )
 
-        await outbox.enviar(self._conn, self._redis, pendiente)
         return {
             "id": fila["id"],
             "tracking_number": fila["tracking_number"],
@@ -1316,8 +1295,7 @@ class DocumentService:
           `document.radicado_remotivado`, sin evento: el acceso no cambia, y
           `clasificado_at` NO se reinicia).
 
-        El asiento y el UPDATE son atómicos, y el evento `reclassified` entra por
-        outbox en la misma transacción.
+        El asiento, el UPDATE y el evento `reclassified` van en la misma transacción.
         """
         actor_str = str(actor) if actor else None
 
@@ -1425,15 +1403,15 @@ class DocumentService:
                 },
                 canal=audit.CANAL_PETICION,
             )
-            # OUTBOX (AREA-09-05): el evento se inserta en la MISMA transacción que el
+            # El evento (ADR-049) se inserta en la MISMA transacción que el
             # UPDATE del nivel y el asiento. knowledge-service deriva el nivel de sus
             # fragmentos SOLO de este evento: perderlo dejaba un 1→3 sirviéndose como
             # nivel 1. Si la tx revierte, el evento tampoco existe. `dedup_key` lleva el
             # sello del asiento: un ciclo 1→3→1→3 no repite clave.
-            pendiente = await outbox.encolar(
+            await events.emit(
                 self._conn,
                 stream=_STREAM,
-                event_type=outbox.RECLASIFICADO,
+                event_type=RECLASIFICADO,
                 tenant_slug=self._slug,
                 actor=actor_str,
                 dedup_key=f"{ctx['tracking_number']}:{nuevo_nivel}:{str(sello)[:16]}",
@@ -1447,10 +1425,6 @@ class DocumentService:
                     "plazo_reserva_meses": plazo_reserva_meses,
                 },
             )
-
-        # Camino rápido tras el commit. Si falla, la fila del outbox sigue pendiente y
-        # el relé del barrido la reenvía: el 1→3 ya no se pierde con Redis caído.
-        await outbox.enviar(self._conn, self._redis, pendiente)
 
         return {
             "id": ctx["id"],
@@ -1635,7 +1609,6 @@ class DocumentService:
         misma comprobación que hace `create`, y a propósito: un radicado retipificado
         tiene que ser indistinguible de uno radicado así desde el principio.
         """
-        pendiente = None
         async with self._conn.transaction():
             previo = await self._repo.get_by_id(document_id, max_clearance)
             if previo is None:
@@ -1698,7 +1671,25 @@ class DocumentService:
                 )
                 if tipo_efectivo:
                     template = await self._metadata_repo.get_active_template(tipo_efectivo)
-                    if template is not None:
+                    if template is None:
+                        # Un radicado importado o histórico puede seguir sin
+                        # plantilla: la marca `inherited_metadata` deja la deuda
+                        # a la vista. Retipificar o corregir metadatos de un
+                        # alta nativa exige la plantilla del tipo.
+                        if not previo.inherited_metadata:
+                            raise HTTPException(
+                                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                detail={
+                                    "error": "metadatos_no_declarados",
+                                    "detail": (
+                                        f"El tipo documental '{tipo_efectivo}' aún no "
+                                        "tiene plantilla de metadatos. Un administrador "
+                                        "debe declararla antes de radicar."
+                                    ),
+                                    "status": 422,
+                                },
+                            )
+                    else:
                         validate_metadata(meta_efectiva, template["json_schema"])
                         template_id = template["id"]
 
@@ -1710,6 +1701,9 @@ class DocumentService:
                 max_clearance,
                 metadata_template_id=template_id,
                 escribir_template=escribir_template,
+                inherited_metadata=(
+                    False if template_id is not None else None
+                ),
             )
             if radicado is None:
                 # Carrera: alguien lo anuló o lo reclasificó entre la lectura y el
@@ -1738,7 +1732,7 @@ class DocumentService:
                 canal=audit.CANAL_PETICION,
             )
             if cambios:
-                pendiente = await outbox.encolar(
+                await events.emit(
                     self._conn,
                     stream=_STREAM,
                     event_type="document.radicado.updated",
@@ -1750,8 +1744,6 @@ class DocumentService:
                         "tracking_number": radicado.tracking_number,
                     },
                 )
-        if pendiente is not None:
-            await outbox.enviar(self._conn, self._redis, pendiente)
         return _to_response(radicado)
 
 

@@ -161,7 +161,7 @@
     if (!parsed.ok) return;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/parametros/api/params/${encodeURIComponent(key)}`, {
+      const res = await fetch(`/api/v1/config/params/${encodeURIComponent(key)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ value: parsed.value }),
@@ -198,14 +198,11 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch(
-        `/admin/parametros/api/params/${encodeURIComponent(CLAVE_POLITICA_XADES)}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ value: politicaNueva, ...(motivo ? { motivo } : {}) }),
-        },
-      );
+      const res = await fetch(`/api/v1/config/params/${encodeURIComponent(CLAVE_POLITICA_XADES)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value: politicaNueva, ...(motivo ? { motivo } : {}) }),
+      });
       const resData = await res.json().catch(() => ({}));
       if (!res.ok) {
         const msg = mensajeGuardar(res, resData);
@@ -284,7 +281,7 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch("/admin/parametros/api/holidays", {
+      const res = await fetch("/api/v1/config/holidays", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -313,7 +310,9 @@
   async function borrarFestivo(h) {
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/parametros/api/holidays/${h.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/v1/config/holidays/${encodeURIComponent(h.id)}`, {
+        method: "DELETE",
+      });
       if (res.status === 204 || res.ok) {
         holidays = holidays.filter((x) => x.id !== h.id);
         notifySuccess("Festivo eliminado.");
@@ -335,7 +334,7 @@
   async function precargarFestivos() {
     seedLoading = true;
     try {
-      const res = await fetch("/admin/parametros/api/holidays/seed", {
+      const res = await fetch("/api/v1/config/holidays/seed", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ year_from: Number(seedFrom), year_to: Number(seedTo) }),
@@ -414,7 +413,7 @@
     calcLoading = true;
     try {
       const params = new URLSearchParams({ from: calcFrom, days: String(days) });
-      const res = await fetch(`/admin/parametros/api/business-days?${params}`);
+      const res = await fetch(`/api/v1/business-days/calculate?${params}`);
       const resData = await res.json();
       if (!res.ok) {
         calcError = mensajeError(resData, "No se pudo calcular la fecha de vencimiento.");

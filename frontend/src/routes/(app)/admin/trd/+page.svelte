@@ -24,8 +24,8 @@
   con USUA_PERM_TRD (no USUA_PERM_ADMIN) — se usa ese permiso real para los
   botones de escritura de esta pantalla.
 
-  D-05 — access_token NUNCA en cliente: todas las escrituras van a
-  /admin/trd/api/* que leen locals.accessToken.
+  D-05 — access_token NUNCA en cliente: todas las escrituras van por el proxy
+  BFF único (`/api/v1/…`, ADR-056), que pone el token de la sesión.
 
   Nota: el backend no expone borrado de series (solo alta + PATCH, el código
   es inmutable); la tabla de series no tiene columna de borrado — no es una
@@ -43,6 +43,7 @@
   import CuadroClasificacion from "$lib/components/features/trd/CuadroClasificacion.svelte";
   import CatalogCrudPanel from "$lib/components/features/admin/CatalogCrudPanel.svelte";
   import InstrumentLifecycleActions from "$lib/components/features/admin/InstrumentLifecycleActions.svelte";
+  import TcaEditor from "$lib/components/features/trd/TcaEditor.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
@@ -131,16 +132,6 @@
     { value: "conserve", label: "Conservar" },
     { value: "digitize", label: "Digitalizar" },
     { value: "select", label: "Seleccionar" },
-  ];
-  const PDFA_PROFILES = [
-    { value: "1a", label: "PDF/A-1a" },
-    { value: "1b", label: "PDF/A-1b" },
-    { value: "2a", label: "PDF/A-2a" },
-    { value: "2b", label: "PDF/A-2b" },
-    { value: "2u", label: "PDF/A-2u" },
-    { value: "3a", label: "PDF/A-3a" },
-    { value: "3b", label: "PDF/A-3b" },
-    { value: "3u", label: "PDF/A-3u" },
   ];
 
   // ---------------------------------------------------------------------------
@@ -240,13 +231,13 @@
     enviandoLote = true;
     resultadoLote = null;
     try {
-      const res = await fetch("/admin/trd/api/eliminacion/lotes", {
+      const res = await fetch("/api/v1/eliminacion/lotes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          codigo: loteCodigo,
+          codigo: loteCodigo.trim(),
           expediente_ids: seleccionados.map((v) => v.id),
-          observaciones: loteObservaciones || undefined,
+          observaciones: loteObservaciones.trim() || undefined,
         }),
       });
       const cuerpo = await res.json().catch(() => ({}));
@@ -302,14 +293,14 @@
     enviandoDecision = true;
     try {
       const res = await fetch(
-        `/admin/trd/api/disposicion/${encodeURIComponent(decidiendo.id)}/decidir`,
+        `/api/v1/trd/disposicion-vencida/${encodeURIComponent(decidiendo.id)}/decidir`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             fase: decidiendo.fase,
             decision: decisionTipo,
-            motivo: decisionMotivo || undefined,
+            motivo: decisionMotivo.trim() || undefined,
             revisar_de_nuevo_el: decisionTipo === "aplazada" ? decisionFecha : undefined,
           }),
         },
@@ -360,7 +351,6 @@
   let sArchivoCentral = "";
   /** @type {number[]} */
   let sProductoras = [];
-  let sPdfaProfile = "";
   let sCodeError = "";
   let sNameError = "";
   let sFasesError = "";
@@ -395,7 +385,6 @@
     sArchivoGestion = "";
     sArchivoCentral = "";
     sProductoras = [];
-    sPdfaProfile = "";
     sCodeError = "";
     sNameError = "";
     sFasesError = "";
@@ -418,7 +407,7 @@
     if (sFasesError) return;
     actionLoading = true;
     try {
-      const res = await fetch("/admin/trd/api", {
+      const res = await fetch("/api/v1/trd", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -431,7 +420,6 @@
           archivo_central_years: Number(sArchivoCentral),
           // Solo series raíz: una subserie hereda la productora de su serie.
           ...(sParentId ? {} : { dependencias_productoras: sProductoras }),
-          pdfa_profile: sPdfaProfile || null,
         }),
       });
       const resData = await res.json();
@@ -457,8 +445,6 @@
   let eProductoras = [];
   let eFasesError = "";
   let eDisposition = "";
-  let ePdfaProfile = "";
-  let eIsActive = true;
 
   function openSerieEdit(serie) {
     serieEditTarget = serie;
@@ -471,8 +457,6 @@
     eProductoras = (serie.dependencias_productoras ?? []).map((d) => Number(d.dependencia_codigo));
     eFasesError = "";
     eDisposition = serie.disposition ?? "E";
-    ePdfaProfile = serie.pdfa_profile ?? "";
-    eIsActive = serie.is_active !== false;
     serieEditOpen = true;
   }
 
@@ -482,18 +466,17 @@
     if (eFasesError) return;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/trd/api/${serieEditTarget.id}`, {
+      const res = await fetch(`/api/v1/trd/${encodeURIComponent(serieEditTarget.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: eName.trim(),
+          // Un nombre en blanco no se envía: deja el que tiene.
+          ...(eName.trim() ? { name: eName.trim() } : {}),
           description: eDescription.trim() || null,
           archivo_gestion_years: Number(eArchivoGestion),
           archivo_central_years: Number(eArchivoCentral),
           ...(serieEditTarget.parent_id ? {} : { dependencias_productoras: eProductoras }),
           disposition: eDisposition,
-          pdfa_profile: ePdfaProfile || null,
-          is_active: eIsActive,
         }),
       });
       const resData = await res.json();
@@ -579,7 +562,7 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch("/admin/trd/api/tipos", {
+      const res = await fetch("/api/v1/tipos-documentales", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -646,21 +629,25 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/trd/api/tipos/${tipoEditTarget.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nombre: etNombre.trim(),
-          trd_serie_id: etSerieId || null,
-          obligatorio: etObligatorio,
-          admite_ventanilla_publica: etVentanilla,
-          // Solo si cambió: cambiarla (o reactivar un tipo publicable) exige nivel 3.
-          ...(etPublicable !== etPublicableOriginal ? { publicable: etPublicable } : {}),
-          metadata_template: etMetadataTemplate.trim() || null,
-          default_response_days: plazo,
-          activo: etActivo,
-        }),
-      });
+      const res = await fetch(
+        `/api/v1/tipos-documentales/${encodeURIComponent(tipoEditTarget.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            // Un nombre en blanco no se envía: deja el que tiene.
+            ...(etNombre.trim() ? { nombre: etNombre.trim() } : {}),
+            trd_serie_id: etSerieId || null,
+            obligatorio: etObligatorio,
+            admite_ventanilla_publica: etVentanilla,
+            // Solo si cambió: cambiarla (o reactivar un tipo publicable) exige nivel 3.
+            ...(etPublicable !== etPublicableOriginal ? { publicable: etPublicable } : {}),
+            metadata_template: etMetadataTemplate.trim() || null,
+            default_response_days: plazo,
+            activo: etActivo,
+          }),
+        },
+      );
       const resData = await res.json();
       if (!res.ok) {
         notifyError(mensajeError(resData, "No se pudo actualizar el tipo documental."));
@@ -689,7 +676,9 @@
     const tipo = event.detail.item;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/trd/api/tipos/${tipo.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/v1/tipos-documentales/${encodeURIComponent(tipo.id)}`, {
+        method: "DELETE",
+      });
       if (res.status === 204 || res.ok) {
         tipos = tipos.filter((t) => t.id !== tipo.id);
         notifySuccess("Tipo documental eliminado.");
@@ -851,10 +840,10 @@
             >Editar</Button
           >
         {/if}
+        <TcaEditor {item} canWrite={canWriteLevel3} />
         <InstrumentLifecycleActions
           {item}
           canWrite={canWriteLevel3}
-          basePath="/admin/trd/api"
           instrumentLabel="TRD"
           {dependencias}
           on:changed={onLifecycleChanged}
@@ -930,15 +919,6 @@
           {:else}
             <p class="trd-form__hint">Una subserie hereda la dependencia productora de su serie.</p>
           {/if}
-          <FormField
-            id="serie-pdfa"
-            label="Perfil PDF/A (opcional)"
-            type="select"
-            bind:value={sPdfaProfile}
-            options={PDFA_PROFILES}
-            placeholder="— usar el default global —"
-            hint="Política de preservación del AIP para esta serie (E10)."
-          />
         </form>
       </svelte:fragment>
       <svelte:fragment slot="create-footer">
@@ -995,18 +975,6 @@
             bind:value={eDisposition}
             options={DISPOSICIONES}
           />
-          <FormField
-            id="serie-edit-pdfa"
-            label="Perfil PDF/A"
-            type="select"
-            bind:value={ePdfaProfile}
-            options={PDFA_PROFILES}
-            placeholder="— usar el default global —"
-          />
-          <label class="trd-form__check">
-            <input type="checkbox" bind:checked={eIsActive} />
-            Serie activa
-          </label>
         </form>
       </svelte:fragment>
       <svelte:fragment slot="edit-footer">
@@ -1519,7 +1487,7 @@
     />
   {:else if resultadoLote.error}
     <p role="alert">
-      {resultadoLote.detail?.detail ?? "No se pudo proponer el lote."}
+      {mensajeError(resultadoLote, "No se pudo proponer el lote.")}
     </p>
     {#if resultadoLote.detail?.rechazados?.length}
       <ul class="trd-vencidos__rechazos">

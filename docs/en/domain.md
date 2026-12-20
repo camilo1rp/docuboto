@@ -198,8 +198,8 @@ The AGN Agreement 001/2024 circuit (which compiles 004/2019), modelled as the in
 |---|---|---|---|
 | `borrador` | No | No | Yes (the only state editable in place) |
 | `aprobada` | No (Committee approval, a necessary but insufficient condition) | No | No |
-| `convalidada` | Yes | Yes | No (except `pdfa_profile`; the act is immutable at engine level — migration 038) |
-| `migrada` | Yes, **declaring it** (`serie_estado: "migrada"` in the snapshot; expediente flagged `trd_revision_requerida`) | No | No (except `pdfa_profile`) |
+| `convalidada` | Yes | Yes | No (the act is immutable at engine level — migration 038) |
+| `migrada` | Yes, **declaring it** (`serie_estado: "migrada"` in the snapshot; expediente flagged `trd_revision_requerida`) | No | No |
 | `derogada` | No | Only if the frozen snapshot shows it **was validated** before being derogated (`acto_administrativo` present) — never if it derogated a `migrada` that never went through the circuit | No |
 
 `migrada` is the honest backfill state: "this serie existed before the validation model; the system does not know whether it was validated, nor under which act" — a validation nobody performed is never asserted (RF-FIR-15). **Ratification** (`migrada → convalidada`, with the real administrative act) creates no new version and clears the `trd_revision_requerida` flag from the expedientes closed under it. `aprobada` now has an honest exit besides `convalidar`: **`devolver`** (migration 038) returns it to `borrador` with a reason, for the ordinary case of "the validating body asks for adjustments" — previously the only door was to declare a validation that might not have taken place.
@@ -363,7 +363,7 @@ Per-tenant subscription to domain events: OrpycaMCP delivers the event to extern
 | 10 | Once a **transfer** is received, the expediente is **frozen** | Alteration of the transferred holdings |
 | 11 | Every radicado is born with a **document type and a department** (E/I → destination; S → origin; AGN 060 §5.2) | A document with no TRD series and no inbox |
 | 12 | Every **classified or reserved** radicado carries its legal basis (never NULL: the database enforces it) | A row with no stated basis in the art. 20 index |
-| 13 | The **level-change** event is born in the same transaction as the change (outbox) | Semantic index serving a stale level |
+| 13 | The **level-change** event is born in the same transaction as the change (`eventos` table, ADR-049) | Semantic index serving a stale level |
 | 14 | Publishing a radicado **does not publish its attachments**; what came through the public window is not published ex officio | Disclosure of third-party data (Law 1581) |
 | 15 | Public intake records the **personal-data authorisation** and is **idempotent** by key | A radicado without consent; two sequence numbers for one retry |
 

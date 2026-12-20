@@ -13,10 +13,14 @@ import uuid
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 
 class HolidayCreate(BaseModel):
+    # Una descripción hecha de espacios no nombra el día: se recorta antes de
+    # contar el mínimo (antes solo lo hacía el proxy del frontend, ADR-056).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     fecha: date
     descripcion: str = Field(..., min_length=1, max_length=200)
     tipo: Literal["festivo", "puente", "especial"] = "festivo"
@@ -62,11 +66,14 @@ class AsistenteUpdate(BaseModel):
     política de tratamiento. Apagar no pide nada.
     """
 
-    habilitado: bool
+    # Booleanos estrictos: `"false"` o `0` no encienden ni apagan nada, y la
+    # declaración legal no se da por hecha con un `"true"` de texto (antes solo
+    # lo exigía el proxy del frontend, ADR-056).
+    habilitado: StrictBool
     #: La entidad declara que la política de tratamiento publicada cubre la transmisión
     #: de datos al proveedor de inteligencia (ADR-045). Solo se exige al
     #: ENCENDER (``422 declaracion_requerida`` si falta).
-    declaracion_transmision: bool = False
+    declaracion_transmision: StrictBool = False
     motivo: str | None = Field(default=None, max_length=500)
 
 
@@ -83,6 +90,10 @@ class IntelligenceUpdate(BaseModel):
     ``send_metadata`` es el interruptor de los metadatos de plantilla.
     """
 
+    # La declaración se recorta antes de contar los 4000 (lo hacía solo el proxy
+    # de la pantalla, ADR-056; el router ya la recortaba después de validarla).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     provider: Literal["local", "ppi"] | None = None
     send_metadata: bool | None = None
     transmission_statement: str | None = Field(default=None, max_length=4000)
@@ -90,6 +101,8 @@ class IntelligenceUpdate(BaseModel):
 
 class IntelligenceLevelUpdate(BaseModel):
     """Habilita o deshabilita RESERVADA (2) o CLASIFICADA (3)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     level: Literal[2, 3]
     enabled: bool

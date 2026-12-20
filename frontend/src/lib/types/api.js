@@ -10,10 +10,10 @@
 /**
  * api.js — Tipos JSDoc compartidos para las respuestas del api-gateway.
  *
- * Este módulo es SOLO tipos: no importa nada de runtime ni toca el gateway.
- * Los proxies server-side (+page.server.js, api/+server.js) consumen el
- * gateway directamente a través de config.server.js; este archivo solo
- * describe la forma de los datos que devuelven.
+ * Este módulo es SOLO tipos: no importa nada de runtime ni toca la app.
+ * Las cargas SSR (+page.server.js) llaman a la app con `API_V1` de
+ * config.server.js, y las páginas por el proxy BFF único `/api/v1/…`
+ * (ADR-056); este archivo solo describe la forma de los datos que devuelven.
  *
  * Fuente de verdad: esquemas Pydantic del backend (document-service,
  * archive-service, report endpoints — todos vía api-gateway, ADR-011).
@@ -70,13 +70,14 @@
  * @property {string}              status              — 'registered'|'distributed'|'in_progress'|'closed'
  * @property {number}              pages
  * @property {string|null}         observations
- * @property {string} [observations_html] cuerpo S/I saneado server-side (T-12b)
+ * @property {string|null} [observations_html] cuerpo S/I saneado por la app al leer (T-12b); null en Entrada
  * @property {number|null}          [nivel_seguridad]   nivel de seguridad: 1=Publica 2=Reservada 3=Clasificada (Ley 1712)
  * @property {string|null}         registered_by       — UUID
  * @property {string}              registered_at       — ISO 8601
  * @property {string}              updated_at          — ISO 8601
  * @property {string|null}         due_date            — ISO date (RF-RAD-04)
  * @property {Record<string,any>}  metadata
+ * @property {boolean}             [inherited_metadata]
  * @property {AnexoResponse[]}     anexos
  */
 
@@ -169,7 +170,6 @@
  * @property {string|null}                      dest_dept
  * @property {number|null} [dest_dept_code]     código de la dependencia destino (ADR-032)
  * @property {string|null}                      cuerpo
- * @property {string} [cuerpo_html]             cuerpo saneado server-side (T-12c)
  * @property {string|null}                      plantilla_id
  * @property {'borrador'|'aprobado'|'radicado'} estado
  * @property {string|null}                      radicado_id
@@ -185,7 +185,6 @@
  * @property {string}      nombre
  * @property {string|null} tipo_documental
  * @property {string}      cuerpo
- * @property {string} [cuerpo_html]       cuerpo saneado server-side (T-12c)
  * @property {boolean}     activo
  * @property {string}      created_at
  */
@@ -228,24 +227,14 @@
 
 /**
  * Cuerpo para crear un nuevo envío.
- * `radicado_id` (= document_id) va en la ruta del endpoint, no en el body del gateway.
- * Se usa en el proxy frontend para saber a qué documento asociar el envío.
+ * `radicado_id` (= document_id) va en la ruta del endpoint
+ * (`POST /api/v1/documents/{id}/envios`), no en el cuerpo.
  *
  * @typedef {object} ShipmentCreate
  * @property {string}                          radicado_id    — UUID del documento de salida
  * @property {'4-72'|'servientrega'|'otro'}    operador
  * @property {string|null} [destinatario]
  * @property {string|null} [direccion]
- */
-
-/**
- * Cuerpo para cambiar el estado de un envío.
- * Para registrar una devolución con causal, el campo `descripcion` lleva el prefijo
- * "Causal: <causal> — <nota>" (T-12e). La causal estructurada en catálogo es roadmap backend.
- *
- * @typedef {object} ShipmentStatusUpdate
- * @property {'registrado'|'en_transito'|'entregado'|'devuelto'|'fallido'} estado
- * @property {string|null} [descripcion]
  */
 
 /**
@@ -341,13 +330,6 @@
  * @property {string|null}                           decidido_por   — UUID
  * @property {string|null}                           decidido_at    — ISO 8601 UTC
  * @property {string|null}                           observacion    — de la decisión
- */
-
-/**
- * Cuerpo para firma en lote.
- *
- * @typedef {object} SignatureBatchBody
- * @property {string[]} solicitud_ids  — UUIDs de las solicitudes a firmar
  */
 
 /**
@@ -598,16 +580,6 @@
  * @property {string} creado_at — ISO 8601 UTC
  */
 
-/**
- * Precedente citado, sin generación (knowledge-service POST /antecedentes, Patrón A).
- *
- * @typedef {object} Antecedente
- * @property {string} source_type
- * @property {string} source_ref
- * @property {string} snippet
- * @property {number} score
- */
-
 // ---------------------------------------------------------------------------
 // Interoperabilidad: export/import ZIP + carga masiva (E11, Fase 8)
 // ---------------------------------------------------------------------------
@@ -693,6 +665,8 @@ export {};
  * @property {string|null} formato
  * @property {number|null} tamano_bytes
  * @property {number|null} folios
+ * @property {number|null} [folio_from]
+ * @property {number|null} [folio_to]
  * @property {'vinculado'|'excluido'|null} estado — `excluido` es el hueco trazable
  * @property {number|null} nivel_seguridad
  * @property {number|null} dependencia_productora_codigo
@@ -718,4 +692,24 @@ export {};
  * @property {string|null} firma_id
  * @property {string}      generado_ts
  * @property {IndiceItem[]} items
+ */
+
+/**
+ * Foliación escrita de un expediente (GET /api/v1/expedientes/{id}/foliado).
+ *
+ * @typedef {object} FoliadoItem
+ * @property {number} folio
+ * @property {number} folio_from
+ * @property {number} folio_to
+ * @property {number|null} folios
+ * @property {string} radicado_id
+ * @property {string} tracking_number
+ * @property {string} added_at
+ *
+ * @typedef {object} ExpedienteFoliado
+ * @property {string} expediente_id
+ * @property {string} code
+ * @property {number} total_folios
+ * @property {string|null} foliated_at
+ * @property {FoliadoItem[]} items
  */

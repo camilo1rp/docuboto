@@ -7,7 +7,7 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""The one `/metrics` of the process (ADR-047): DLQ, audit chain, WORM, intelligence.
+"""The one `/metrics` of the process (ADR-047): DLQ, audit chain, seal requests, intelligence.
 
 Not routed by `edge` (it answers 404 there) and it rejects any request with proxy
 headers. See `orpycamcp_common.metricas`.
@@ -24,6 +24,7 @@ from auth.core.medidor import _FAMILIAS as _FAMILIAS_AUDIT
 from auth.core.medidor import medir_audit_chain
 from knowledge.core.medidor import FAMILIAS as _FAMILIAS_INTELIGENCIA
 from knowledge.core.medidor import medir as medir_inteligencia
+from knowledge.workers.intelligence_consumer import GROUP as _DLQ_INTELIGENCIA
 from notification.core.constants import DLQ_GROUP as _DLQ_NOTIFICATION
 from signature.core.constants import DLQ_GROUP as _DLQ_SIGNATURE
 from workflow.core.constants import DLQ_GROUP as _DLQ_WORKFLOW
@@ -31,10 +32,10 @@ from workflow.core.constants import DLQ_GROUP as _DLQ_WORKFLOW
 router = APIRouter(tags=["metrics"])
 
 
-async def _medir_worm(conn) -> list[metricas.Muestra]:
+async def _medir_sellos(conn) -> list[metricas.Muestra]:
     return await contar_agotados(conn, await metricas.esquemas_a_medir(conn))
 
-_GRUPOS_DLQ = (_DLQ_WORKFLOW, _DLQ_NOTIFICATION, _DLQ_SIGNATURE)
+_GRUPOS_DLQ = (_DLQ_WORKFLOW, _DLQ_NOTIFICATION, _DLQ_SIGNATURE, _DLQ_INTELIGENCIA)
 
 
 async def _medir_dlq(conn) -> list[metricas.Muestra]:
@@ -64,7 +65,7 @@ _SENALES = (
         ),
     ),
     metricas.Senal("audit_chain", medir_audit_chain, familias=_FAMILIAS_AUDIT),
-    metricas.Senal("worm", _medir_worm, familias=frozenset({"orpycamcp_worm_exhausted_artifacts"})),
+    metricas.Senal("seal", _medir_sellos, familias=frozenset({"orpycamcp_seal_request_exhausted"})),
     metricas.Senal("intelligence", medir_inteligencia, familias=_FAMILIAS_INTELIGENCIA),
 )
 

@@ -526,3 +526,27 @@ async def test_tvd_circuit_forbidden_without_permission(client_with_conn) -> Non
 
     assert resp.status_code == 403
     mock_conn.fetchrow.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_patch_tvd_agrupacion_borrador_vacia_la_descripcion(client_with_conn) -> None:
+    """Gemela de la TRD: `description: null` pone la columna a NULL."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True
+    agrupacion_id = uuid.uuid4()
+    existing = make_tvd_agrupacion_record(serie_id=agrupacion_id, estado="borrador")
+    updated = make_tvd_agrupacion_record(
+        serie_id=agrupacion_id, estado="borrador", description=None
+    )
+    mock_conn.fetchrow.side_effect = [existing, updated]
+
+    resp = await client.patch(
+        f"/api/v1/tvd/{agrupacion_id}", json={"description": ""}, headers=TENANT_HEADERS
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["description"] is None
+    update_call = next(
+        c for c in mock_conn.fetchrow.call_args_list if "UPDATE trd_series" in c.args[0]
+    )
+    assert "description = NULL" in update_call.args[0]

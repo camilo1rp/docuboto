@@ -14,7 +14,7 @@
  *
  * `GET /audit` (USUA_PERM_ADMIN a nivel de router) SÍ pagina con
  * `X-Total-Count`; los filtros/página posteriores del cliente van por
- * `admin/auditoria/api/*` (D-05). `GET /audit/verify` recalcula la cadena de
+ * el proxy único (`/api/v1/audit…`, ADR-056). `GET /audit/verify` recalcula la cadena de
  * hash del tenant contra Postgres — es una operación real (no un booleano
  * cacheado), así que también se pide en el `load` inicial para que la
  * pantalla nazca con un veredicto verdadero, no un placeholder optimista.

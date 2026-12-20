@@ -13,10 +13,9 @@
  * "Aceptar" no basta (Sistema de Diseño §confirmación destructiva); el
  * administrador debe TECLEAR esta frase.
  *
- * Compartido entre `/admin/flujos/reasignacion/+page.svelte` (habilita el
- * botón de ejecución solo cuando coincide) y su proxy
- * `api/+server.js` (segunda barrera server-side — el cliente es
- * potencialmente hostil, D-05).
+ * `/admin/flujos/reasignacion/+page.svelte` habilita el botón de ejecución
+ * solo cuando coincide. La segunda barrera es la app: `CascadeReassignRequest.confirm`
+ * (`services/docuboto/workflow/schemas/workflow.py`) exige la misma frase.
  */
 
 export const REASSIGN_CONFIRM_PHRASE = "REASIGNAR";

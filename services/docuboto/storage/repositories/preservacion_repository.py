@@ -29,14 +29,6 @@ _PLAN_COLS = (
     "periodicidad_fixity_dias, politica_migracion, contingencia, creado_por, created_at"
 )
 _EVT_COLS = "id, object_ref, tipo, resultado, hash_before, hash_after, detalle, agente, ts"
-# E10 Increment B: `bagit` (columna legacy del stub) queda fuera — ya no se
-# lee ni se escribe; el AIP real vive como ZIP en el bucket WORM (bucket +
-# object_key), no como texto en esta tabla.
-_AIP_COLS = (
-    "id, expediente_id, premis_xml, aip_sha256, indice_sha256, num_documentos, "
-    "estado, created_at, bucket, object_key, aip_bytes, formato, retain_until, "
-    "retention_mode, legal_hold, version, sustituye_a, motivo"
-)
 
 
 class PreservacionRepository:
@@ -63,26 +55,10 @@ class PreservacionRepository:
             f"SELECT {_PLAN_COLS} FROM preservacion_plan ORDER BY version DESC LIMIT 1"
         )
 
-    async def current_num_copias(self) -> int | None:
-        """``num_copias`` del plan vigente, o ``None`` si no hay plan.
-
-        Usa ``fetchval`` (no ``fetchrow``/``current_plan``) DELIBERADAMENTE:
-        ``empaquetar_aip`` ya consume una secuencia fija de ``fetchrow`` (doc(s)
-        + índice opcional + INSERT RETURNING de `aip`) que los tests fijan con
-        ``side_effect`` — leer aquí con ``fetchrow`` desplazaría esa lista y
-        rompería todos los tests existentes de AIP. El llamador trata ``None``
-        (sin plan) como ``num_copias=1`` (copia única, sin réplica).
-        """
-        await self._sp()
-        return await self._conn.fetchval(
-            "SELECT num_copias FROM preservacion_plan ORDER BY version DESC LIMIT 1"
-        )
-
     async def current_formatos_origen(self) -> list[str]:
         """Los tipos MIME que la entidad declara en riesgo, del plan VIGENTE.
 
-        Lee con ``fetchval`` y no reutiliza ``current_plan`` por la misma razón
-        que ``current_num_copias``: el barrido consume una secuencia fija de
+        Lee con ``fetchval`` y no reutiliza ``current_plan``: el barrido consume una secuencia fija de
         ``fetchrow`` que los tests fijan con ``side_effect``, y leer aquí con
         ``fetchrow`` la desplazaría.
 
@@ -263,139 +239,6 @@ class PreservacionRepository:
             object_ref,
             tipo,
             dedup_key,
-        )
-
-    async def insert_aip(self, data: dict) -> asyncpg.Record:
-        """Inserta el AIP real (E10 Increment B).
-
-        `id` se genera en la capa de servicio (no se deja el `DEFAULT
-        gen_random_uuid()` de la tabla) porque `object_key` del ZIP subido a
-        MinIO se deriva de ese mismo id — necesita conocerse ANTES del INSERT.
-
-        `bagit` (columna legacy del stub del Increment A, ahora NULLABLE tras
-        la migración 007) deliberadamente NO se escribe: el Bag real es un ZIP
-        binario que vive en el bucket WORM, no un texto en esta tabla.
-        """
-        await self._sp()
-        row = await self._conn.fetchrow(
-            f"""
-            INSERT INTO aip (id, expediente_id, premis_xml, aip_sha256,
-                             indice_sha256, num_documentos, bucket, object_key,
-                             aip_bytes, formato, retain_until, retention_mode,
-                             legal_hold, version, sustituye_a, motivo)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                    $14, $15, $16)
-            RETURNING {_AIP_COLS}
-            """,
-            data["id"],
-            data["expediente_id"],
-            data["premis_xml"],
-            data["aip_sha256"],
-            data.get("indice_sha256"),
-            data["num_documentos"],
-            data["bucket"],
-            data["object_key"],
-            data["aip_bytes"],
-            data["formato"],
-            data["retain_until"],
-            data["retention_mode"],
-            data["legal_hold"],
-            data.get("version", 1),
-            data.get("sustituye_a"),
-            data.get("motivo", "ingesta"),
-        )
-        assert row is not None
-        return row
-
-    async def latest_aip(self, expediente_id: str) -> asyncpg.Record | None:
-        await self._sp()
-        return await self._conn.fetchrow(
-            f"SELECT {_AIP_COLS} FROM aip "
-            "WHERE expediente_id = $1 ORDER BY version DESC, created_at DESC LIMIT 1",
-            expediente_id,
-        )
-
-    async def get_aip_cabeza(self, expediente_id: str) -> asyncpg.Record | None:
-        """La versión VIGENTE del AIP (C-6): la cabeza de la cadena `sustituye_a`, es decir, la
-        que ningún otro AIP sustituye. Es la de consulta; la RAÍZ (versión 1) es la de retención."""
-        await self._sp()
-        return await self._conn.fetchrow(
-            f"SELECT {_AIP_COLS} FROM aip a WHERE a.expediente_id = $1 "
-            "AND NOT EXISTS (SELECT 1 FROM aip s WHERE s.sustituye_a = a.id) "
-            "ORDER BY a.version DESC LIMIT 1",
-            expediente_id,
-        )
-
-    async def get_aip(self, aip_id: uuid.UUID) -> asyncpg.Record | None:
-        await self._sp()
-        return await self._conn.fetchrow(f"SELECT {_AIP_COLS} FROM aip WHERE id = $1", aip_id)
-
-    async def get_aip_sucesor(self, aip_id: uuid.UUID) -> asyncpg.Record | None:
-        """El AIP que sustituye a `aip_id`, si lo hay (a lo sumo uno: `ux_aip_sustituye_a`)."""
-        await self._sp()
-        return await self._conn.fetchrow(
-            f"SELECT {_AIP_COLS} FROM aip WHERE sustituye_a = $1", aip_id
-        )
-
-    async def listar_versiones_aip(self, expediente_id: str) -> list[asyncpg.Record]:
-        """Toda la cadena de versiones del AIP de un expediente, de la primera a la última."""
-        await self._sp()
-        return list(
-            await self._conn.fetch(
-                f"SELECT {_AIP_COLS} FROM aip WHERE expediente_id = $1 ORDER BY version ASC",
-                expediente_id,
-            )
-        )
-
-    async def existe_aip(self, expediente_id: str) -> bool:
-        """¿Hay algún AIP para el expediente? (`fetch` y no `fetchval`: el empaquetado inicial
-        ya consume una secuencia fija de `fetchrow` que los tests fijan.)"""
-        await self._sp()
-        rows = await self._conn.fetch(
-            "SELECT 1 FROM aip WHERE expediente_id = $1 LIMIT 1", expediente_id
-        )
-        return len(list(rows)) > 0
-
-    async def aip_vigente_id(self, expediente_id: str) -> uuid.UUID | None:
-        """`id` del AIP vigente (la versión más reciente) del expediente, o `None`. `fetch` y no
-        `fetchrow`, por la misma razón que `existe_aip`."""
-        await self._sp()
-        rows = list(
-            await self._conn.fetch(
-                "SELECT id FROM aip WHERE expediente_id = $1 ORDER BY version DESC, created_at DESC LIMIT 1",
-                expediente_id,
-            )
-        )
-        return rows[0]["id"] if rows else None
-
-    async def get_aip_by_expediente_and_sha256(
-        self, expediente_id: str, aip_sha256: str
-    ) -> asyncpg.Record | None:
-        """Fila `aip` para `(expediente_id, aip_sha256)` EXACTO — respaldo en
-        código, bajo el advisory lock de sesión, del índice único parcial
-        `ux_preservacion_worm_objeto_expediente_aip_sha256` (migración 012,
-        sobre `preservacion_worm_objeto`, no sobre esta tabla).
-
-        `AipService.empaquetar_aip` la consulta DESPUÉS de construir el Bag
-        (solo entonces se conoce el `aip_sha256` real del ZIP completo) y
-        ANTES de `put_object` — remediación de auditoría (Media, cierre de la
-        carrera de doble-empaquetado): si ya existe una fila con el MISMO
-        contenido para este expediente, la llamada es idempotente (corte-
-        circuito, sin re-subir nada al bucket WORM), mismo criterio que
-        `PreservacionWormRepository.get_by_expediente_and_tipo` para
-        `proteger_indice` — pero contra `aip` (que sí tiene todas las
-        columnas necesarias para reconstruir `AipResponse` directamente,
-        a diferencia de `preservacion_worm_objeto`, que no persiste
-        `premis_xml`/`num_documentos`/etc.). Contenido DISTINTO (`aip_sha256`
-        distinto) no encuentra nada aquí y procede a un nuevo empaquetado
-        legítimo (ver migración 012: el AIP admite N versiones por
-        expediente)."""
-        await self._sp()
-        return await self._conn.fetchrow(
-            f"SELECT {_AIP_COLS} FROM aip WHERE expediente_id = $1 AND aip_sha256 = $2 "
-            "ORDER BY created_at DESC LIMIT 1",
-            expediente_id,
-            aip_sha256,
         )
 
     async def list_eventos(self, object_ref: str | list[str] | None) -> list[asyncpg.Record]:

@@ -16,6 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from archive.schemas.retencion_legal import SoporteCitado
+from docuboto.core.local_time import local_today
 
 
 def validar_forma_fondo_acumulado(
@@ -46,14 +47,14 @@ def validar_forma_fondo_acumulado(
                 "fecha_extrema_final es obligatoria cuando origen='fondo_acumulado' "
                 "(ADR-026 D4: es la fecha base del calendario de retención)."
             )
-        if fecha_extrema_final > date.today():
+        if fecha_extrema_final > local_today():
             # Un fondo acumulado es documentación PASADA. Esta fecha es la base de un
             # Object-Lock COMPLIANCE irreversible que fija el cliente (en un corriente la
             # base es `closed_at`, del servidor): una fecha futura bloquearía la disposición
             # final del acervo por décadas (`retain_until` = base + total TRD).
             raise ValueError(
                 "fecha_extrema_final no puede ser futura: un fondo acumulado documenta "
-                "lo que ya existe (es la base de una retención WORM irreversible)."
+                "lo que ya existe (es la base de una retención irreversible del sellado)."
             )
         if fecha_extrema_inicial is not None and fecha_extrema_inicial > fecha_extrema_final:
             raise ValueError("fecha_extrema_inicial no puede ser posterior a fecha_extrema_final.")
@@ -116,11 +117,15 @@ class ExpedienteUpdate(BaseModel):
     expediente sin haberlo hecho (fail-open semántico, peor que el bug
     original). Con `forbid`, cualquier intento de enviar `status` (incluido
     `null`) responde 422 ANTES de tocar la base de datos — oracle-free: no
-    revela si el expediente existe ni su clearance."""
+    revela si el expediente existe ni su clearance.
 
-    model_config = ConfigDict(extra="forbid")
+    Los textos llegan sin los blancos de los extremos, y un `name` presente no
+    puede quedar vacío ni pasar de 500 (el mismo tope que al crear): el `UPDATE`
+    hace `COALESCE`, así que una cadena vacía SÍ sobrescribiría el nombre."""
 
-    name: str | None = None
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=500)
     description: str | None = None
     trd_serie_id: uuid.UUID | None = None
 
@@ -262,8 +267,11 @@ class PublicacionRequest(BaseModel):
     fundamento es obligatorio en AMBOS sentidos: difundir un expediente y dejar
     de difundirlo son dos decisiones que la entidad tiene que poder explicar ante
     quien las revise. Un campo obligatorio solo en un sentido invita a usar el
-    otro para deshacer sin dar cuentas.
+    otro para deshacer sin dar cuentas. Se mide sin los blancos de los extremos:
+    un fundamento de solo espacios no explica nada.
     """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     publicar: bool
     fundamento: str = Field(..., min_length=1, max_length=500)
@@ -303,24 +311,12 @@ class ExpedienteDisposicionResult(BaseModel):
 # Disposición: códigos AGN (CT/E/S/M) + valores antiguos por compatibilidad.
 _DISPOSITION = Literal["CT", "E", "S", "M", "eliminate", "conserve", "digitize", "select"]
 
-# E10 debt "perfil PDF/A por serie": MISMA whitelist que `_VALID_FLAVOURS`
-# (`storage-service/archive/services/pdfa/subprocess_verapdf.py`) -- duplicada a
-# propósito (servicios independientes, archive-service no importa de
-# storage-service). Defensa Pydantic (422 legible) ANTES del CHECK de BD
-# (migración 035), que es la última línea fail-closed.
-_PDFA_PROFILES = frozenset({"1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u"})
-
-
-def _validate_pdfa_profile(value: str | None) -> str | None:
-    if value is not None and value not in _PDFA_PROFILES:
-        raise ValueError(f"pdfa_profile debe ser uno de {sorted(_PDFA_PROFILES)} o null")
-    return value
-
-
 # C-4/C6 (ADR-040): los esquemas de ESCRITURA del instrumento rechazan lo que no
 # conocen. Un cliente viejo que mande `retention_years`/`total_retention` recibe
 # 422 `extra_forbidden`, no un silencio que le haga creer que fijó una retención.
-_ESCRITURA_ESTRICTA = ConfigDict(extra="forbid")
+# Los textos llegan sin los blancos de los extremos: un código o un nombre hecho
+# de espacios no cumple el mínimo (antes lo recortaba solo el proxy de la pantalla).
+_ESCRITURA_ESTRICTA = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 # Tope razonable de dependencias productoras por serie (T4: la misma serie en
 # varias oficinas). Defensa contra una lista desbocada, no una regla de negocio.
@@ -339,6 +335,13 @@ def _validate_productoras(value: list[int] | None) -> list[int] | None:
     return value
 
 
+def _descripcion_vacia_es_null(value: str | None) -> str | None:
+    """En el PATCH, `description` vacía o `null` BORRA la descripción (la columna
+    admite NULL): se normaliza a `None` y el servicio la distingue de «no enviada»
+    por `model_fields_set`. Sin esto, el `UPDATE` dinámico ignoraba el `null`."""
+    return value or None
+
+
 class TrdSerieCreate(BaseModel):
     """`POST /api/v1/trd`. La retención son DOS fases OBLIGATORIAS (C-4/C6): sin
     default, porque un 0 silencioso es retención cero. `retention_years` /
@@ -354,17 +357,9 @@ class TrdSerieCreate(BaseModel):
     parent_id: uuid.UUID | None = None
     archivo_gestion_years: int = Field(..., ge=0)
     archivo_central_years: int = Field(..., ge=0)
-    # E10 debt: perfil PDF/A de la serie (RF-FIR-15) -- NULL = sin política
-    # propia, el AIP cae al default global de storage-service.
-    pdfa_profile: str | None = None
     # C-4/C8: dependencia(s) productora(s), por `dependencias.codigo` (ADR-032).
     # Solo en la SERIE (no en subseries); obligatoria para aprobar/convalidar.
     dependencias_productoras: list[int] | None = None
-
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
 
     @field_validator("dependencias_productoras")
     @classmethod
@@ -386,9 +381,7 @@ class TrdSerieUpdate(BaseModel):
     """`PATCH /api/v1/trd/{serie_id}` (ADR-025, Increment 1): solo aplicable EN
     SITIO cuando la versión está en `borrador` -- cualquier otro estado
     responde `409 trd_version_inmutable` (una modificación sustantiva exige
-    `POST /trd/{code}/versiones`). `pdfa_profile` es la ÚNICA excepción: sigue
-    aceptándose en cualquier estado (D1, política de preservación técnica, no
-    contenido convalidado). `is_active` YA NO se acepta -- la baja de una
+    `POST /trd/{code}/versiones`). `is_active` YA NO se acepta -- la baja de una
     versión es `derogar` (Increment 2), nunca un efecto colateral del PATCH.
 
     C-4/C6: el juego legado (`retention_years`/`total_retention`) ya no se acepta
@@ -397,23 +390,24 @@ class TrdSerieUpdate(BaseModel):
 
     model_config = _ESCRITURA_ESTRICTA
 
-    name: str | None = None
+    # El UPDATE hace `COALESCE`: un nombre vacío SÍ sobrescribiría el actual, y
+    # una disposición fuera de la lista cerrada quedaría escrita tal cual.
+    name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     archivo_gestion_years: int | None = Field(default=None, ge=0)
     archivo_central_years: int | None = Field(default=None, ge=0)
-    disposition: str | None = None
-    pdfa_profile: str | None = None
+    disposition: _DISPOSITION | None = None
     dependencias_productoras: list[int] | None = None
-
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
 
     @field_validator("dependencias_productoras")
     @classmethod
     def _check_productoras(cls, value: list[int] | None) -> list[int] | None:
         return _validate_productoras(value)
+
+    @field_validator("description")
+    @classmethod
+    def _description_vacia(cls, value: str | None) -> str | None:
+        return _descripcion_vacia_es_null(value)
 
 
 class TrdSerieVersionCreate(BaseModel):
@@ -431,13 +425,7 @@ class TrdSerieVersionCreate(BaseModel):
     parent_id: uuid.UUID | None = None
     archivo_gestion_years: int | None = Field(default=None, ge=0)
     archivo_central_years: int | None = Field(default=None, ge=0)
-    pdfa_profile: str | None = None
     dependencias_productoras: list[int] | None = None
-
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
 
     @field_validator("dependencias_productoras")
     @classmethod
@@ -454,7 +442,10 @@ class TrdSerieAprobar(BaseModel):
     `fecha_aprobacion_comite` existía en el modelo desde la 037 pero ningún
     camino de código la escribía. Ambos campos son obligatorios: una
     aprobación sin acta ni fecha es la misma afirmación no verificada que
-    este proyecto rechaza en la convalidación (RF-FIR-15)."""
+    este proyecto rechaza en la convalidación (RF-FIR-15). Un acta hecha de
+    espacios no identifica nada: los textos llegan recortados."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     acta_comite: str = Field(..., min_length=1)
     fecha_aprobacion_comite: date
@@ -467,7 +458,9 @@ class TrdSerieDevolver(BaseModel):
     observaciones para ajustes -- paso ORDINARIO del procedimiento (Ac. AGN
     001/2024), no una excepción. `motivo` es obligatorio: sin él, el asiento
     `archive.trd_version_devuelta` no explicaría por qué un instrumento
-    aprobado volvió a edición."""
+    aprobado volvió a edición. Se mide sin los blancos de los extremos."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     motivo: str = Field(..., min_length=1)
 
@@ -480,7 +473,10 @@ class TrdSerieRegistrarRusd(BaseModel):
     en que el sistema los aceptaba era `POST .../convalidar`, y luego el
     `PATCH` queda cerrado para cualquier estado que no sea `borrador`
     (append-only, D1). Al menos un campo debe venir; ambos quedan opcionales
-    entre sí porque el RUSD y la publicación no siempre llegan juntos."""
+    entre sí porque el RUSD y la publicación no siempre llegan juntos. Un
+    radicado hecho de espacios no es un radicado: llega recortado."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     rusd_radicado: str | None = Field(default=None, min_length=1)
     fecha_publicacion: date | None = None
@@ -501,12 +497,15 @@ class TrdSerieConvalidar(BaseModel):
     Postgres. `rusd_radicado`/`fecha_publicacion` quedan opcionales: el
     registro RUSD (Ac. AGN 001/2024, que compila el 004/2019) puede llegar
     después de la convalidación del Consejo -- ver `TrdSerieRegistrarRusd`
-    para el camino que lo captura cuando llega tarde (hallazgo #4)."""
+    para el camino que lo captura cuando llega tarde (hallazgo #4). Los
+    textos del acto llegan recortados: espacios no son un acto ni una instancia."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     acto_administrativo: str = Field(..., min_length=1)
     fecha_convalidacion: date
     instancia_convalidante: str = Field(..., min_length=1)
-    rusd_radicado: str | None = None
+    rusd_radicado: str | None = Field(default=None, min_length=1)
     fecha_publicacion: date | None = None
     # C-4/A1: SOLO en la ratificación de una versión `migrada` (backfill sin productora): captura
     # de un dato preexistente, una sola vez, en la misma transacción y antes del gate. En el
@@ -517,6 +516,17 @@ class TrdSerieConvalidar(BaseModel):
     @classmethod
     def _check_productoras(cls, value: list[int] | None) -> list[int] | None:
         return _validate_productoras(value)
+
+
+def _validar_orden_fechas_extremas(inicial: date | None, final: date | None) -> None:
+    """Espejo de `trd_series_tvd_forma_check` cuando el cuerpo trae las dos fechas:
+    un 422 legible en vez del 23514 crudo de Postgres. Si solo viene una, la otra
+    sale de la fila y el CHECK de la base es quien decide."""
+    if inicial is not None and final is not None and final < inicial:
+        raise ValueError(
+            "fecha_extrema_final debe ser >= fecha_extrema_inicial "
+            "(trd_series_tvd_forma_check, ADR-026)"
+        )
 
 
 class TvdAgrupacionCreate(BaseModel):
@@ -542,49 +552,42 @@ class TvdAgrupacionCreate(BaseModel):
     # valía 10 por omisión y el calendario salía en 0). `total_retention` ya no se
     # acepta: la respuesta lo deriva.
     archivo_central_years: int = Field(..., ge=0)
-    pdfa_profile: str | None = None
     fondo_nombre: str = Field(..., min_length=1)
     fecha_extrema_inicial: date
     fecha_extrema_final: date
     justificacion_valoracion: str = Field(..., min_length=1)
 
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
-
     @model_validator(mode="after")
     def _fechas_extremas_coherentes(self) -> TvdAgrupacionCreate:
-        if self.fecha_extrema_final < self.fecha_extrema_inicial:
-            raise ValueError(
-                "fecha_extrema_final debe ser >= fecha_extrema_inicial "
-                "(trd_series_tvd_forma_check, ADR-026)"
-            )
+        _validar_orden_fechas_extremas(self.fecha_extrema_inicial, self.fecha_extrema_final)
         return self
 
 
 class TvdAgrupacionUpdate(BaseModel):
     """`PATCH /api/v1/tvd/{id}` (ADR-026): solo aplicable EN SITIO cuando la
-    versión está en `borrador` (+ `pdfa_profile` en cualquier estado), mismo
-    gate que `TrdSerieUpdate`. `retention_years`/`archivo_gestion_years`
+    versión está en `borrador`, mismo gate que `TrdSerieUpdate`. `retention_years`/`archivo_gestion_years`
     quedan fuera a propósito: son 0/NULL por construcción para TVD."""
 
     model_config = _ESCRITURA_ESTRICTA
 
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     archivo_central_years: int | None = Field(default=None, ge=0)
-    disposition: str | None = None
-    pdfa_profile: str | None = None
+    disposition: _DISPOSITION | None = None
     fondo_nombre: str | None = Field(default=None, min_length=1)
     fecha_extrema_inicial: date | None = None
     fecha_extrema_final: date | None = None
     justificacion_valoracion: str | None = Field(default=None, min_length=1)
 
-    @field_validator("pdfa_profile")
+    @field_validator("description")
     @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
+    def _description_vacia(cls, value: str | None) -> str | None:
+        return _descripcion_vacia_es_null(value)
+
+    @model_validator(mode="after")
+    def _fechas_extremas_coherentes(self) -> TvdAgrupacionUpdate:
+        _validar_orden_fechas_extremas(self.fecha_extrema_inicial, self.fecha_extrema_final)
+        return self
 
 
 class TvdAgrupacionVersionCreate(BaseModel):
@@ -600,16 +603,15 @@ class TvdAgrupacionVersionCreate(BaseModel):
     disposition: _DISPOSITION | None = None
     parent_id: uuid.UUID | None = None
     archivo_central_years: int | None = Field(default=None, ge=0)
-    pdfa_profile: str | None = None
     fondo_nombre: str | None = Field(default=None, min_length=1)
     fecha_extrema_inicial: date | None = None
     fecha_extrema_final: date | None = None
     justificacion_valoracion: str | None = Field(default=None, min_length=1)
 
-    @field_validator("pdfa_profile")
-    @classmethod
-    def _check_pdfa_profile(cls, value: str | None) -> str | None:
-        return _validate_pdfa_profile(value)
+    @model_validator(mode="after")
+    def _fechas_extremas_coherentes(self) -> TvdAgrupacionVersionCreate:
+        _validar_orden_fechas_extremas(self.fecha_extrema_inicial, self.fecha_extrema_final)
+        return self
 
 
 class ExpedienteRevisionPendienteResponse(BaseModel):
@@ -635,7 +637,11 @@ class ExpedienteRevisionPendienteResponse(BaseModel):
 
 
 class LoteEliminacionCreate(BaseModel):
-    """`POST /api/v1/eliminacion/lotes` (RF-TRD-07). Propone un lote."""
+    """`POST /api/v1/eliminacion/lotes` (RF-TRD-07). Propone un lote. El código
+    identifica el lote en el acta: su mínimo se cuenta sin los blancos de los
+    extremos (antes lo recortaba solo el proxy de la pantalla)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     codigo: str = Field(min_length=3, max_length=60)
     expediente_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
@@ -657,7 +663,8 @@ class LoteEliminacionItem(BaseModel):
     fecha_extrema_final: date | None
     nivel_seguridad: int
     radicados_incluidos: int | None
-    worm_retain_until: datetime | None
+    # Retención del sello del contenido al proponer (ADR-050); NULL = sin sello con fecha.
+    seal_retain_until: datetime | None
 
 
 class LoteEliminacionRechazo(BaseModel):
@@ -724,7 +731,7 @@ class LotePublicar(BaseModel):
 
     @model_validator(mode="after")
     def _plazo_util(self) -> LotePublicar:
-        if self.publicado_hasta <= date.today():
+        if self.publicado_hasta <= local_today():
             raise ValueError(
                 "El plazo de publicidad debe terminar después de hoy: publicar con "
                 "el plazo ya vencido no da a nadie ocasión de oponerse."
@@ -743,7 +750,11 @@ class LoteAval(BaseModel):
     migración 047 las exige también en la base, no solo aquí.
 
     El sistema **no decide**: registra que un Comité decidió, y con qué acto.
+    Los mínimos se cuentan sin los blancos de los extremos: tres espacios no
+    identifican un acta (antes lo recortaba solo el proxy de la pantalla).
     """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     acta_comite: str = Field(min_length=3, max_length=200)
     fecha_aval: date
@@ -751,7 +762,7 @@ class LoteAval(BaseModel):
 
     @model_validator(mode="after")
     def _fecha_no_futura(self) -> LoteAval:
-        if self.fecha_aval > date.today():
+        if self.fecha_aval > local_today():
             raise ValueError(
                 "La fecha del aval no puede ser futura: se registra un acta que ya "
                 "existe, no una reunión que aún no ha ocurrido."
@@ -765,7 +776,10 @@ class LoteAnulacion(BaseModel):
     Retirar un lote del procedimiento. El motivo es obligatorio y de longitud
     mínima porque es la constancia de por qué NO se eliminó -- y si el lote
     llegó a publicarse, esa constancia queda a la vista de quien leyó el
-    inventario y pudo estar esperando la oposición que presentó."""
+    inventario y pudo estar esperando la oposición que presentó. Se mide sin
+    los blancos de los extremos: diez espacios no son un motivo."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     motivo: str = Field(min_length=10, max_length=500)
 
@@ -818,10 +832,20 @@ class ActaEliminacionCreate(BaseModel):
     `metodo_borrado` es **obligatorio y sin valor por defecto**: el acta debe
     decir cómo se destruye (Ac. AGN 001/2024 art. 4.3.2.5), y una frase
     inventada por el sistema sería una afirmación que nadie hizo sobre un acto
-    irreversible. Lo declara quien genera el acta."""
+    irreversible. Lo declara quien genera el acta. Los textos llegan sin los
+    blancos de los extremos (el mínimo de `metodo_borrado` no se cumple con
+    espacios) y unas observaciones vacías son ninguna: el acta queda congelada
+    y un campo en blanco en ella no dice nada."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     metodo_borrado: str = Field(min_length=10, max_length=1000)
     observaciones: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("observaciones")
+    @classmethod
+    def _observaciones_vacias(cls, v: str | None) -> str | None:
+        return v or None
 
 
 class ActaEliminacionResponse(BaseModel):
@@ -847,12 +871,12 @@ class ActaEliminacionResponse(BaseModel):
     # acta «pendiente de firma» sin decir por qué deja a quien mira sin saber
     # si esperar o llamar a alguien.
     last_error: str | None
-    # Candado WORM/Object-Lock del acta (E10 + RF-TRD-07, 2026-08-29). Se
-    # expone porque durante una fase entera estuvo declarado como pendiente:
-    # quien mira tiene derecho a ver si el acta que sobrevive a lo eliminado
-    # está de verdad protegida contra borrado, o solo firmada.
-    worm_protegido_at: datetime | None = None
-    worm_retain_until: datetime | None = None
+    # El sello `elimination_act_signed` del acta (ADR-050), tal como lo ve storage:
+    # quien mira tiene derecho a ver si el acta que sobrevive a lo eliminado está
+    # de verdad protegida contra borrado (`sealed`), o solo firmada. `None` = el
+    # sello aún no se pidió.
+    seal_status: Literal["pending", "sealed"] | None = None
+    seal_retain_until: datetime | None = None
 
 
 class EjecucionFallo(BaseModel):
@@ -915,7 +939,12 @@ class DisposicionDecisionCreate(BaseModel):
     **Lo que NO se acepta del cliente** es tan importante como lo que sí: la
     fecha del vencimiento y el código de disposición NO viajan aquí, salen del
     snapshot congelado en la base. Si viajaran, confirmar una eliminación sería
-    cuestión de mandar la fecha adecuada."""
+    cuestión de mandar la fecha adecuada.
+
+    El motivo llega recortado, y uno vacío es ninguno: al confirmar es opcional
+    y un texto en blanco no remite a nada."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     fase: Literal["gestion", "central"]
     decision: Literal["confirmada", "aplazada"]
@@ -924,6 +953,11 @@ class DisposicionDecisionCreate(BaseModel):
     # regreso no es una decisión, es quitar el expediente de la vista.
     motivo: str | None = Field(default=None, max_length=2000)
     revisar_de_nuevo_el: date | None = None
+
+    @field_validator("motivo")
+    @classmethod
+    def _motivo_vacio(cls, v: str | None) -> str | None:
+        return v or None
 
     @model_validator(mode="after")
     def _aplazar_exige_motivo_y_fecha(self) -> DisposicionDecisionCreate:
@@ -939,7 +973,7 @@ class DisposicionDecisionCreate(BaseModel):
                 "Aplazar exige una fecha para volver a revisarlo: un "
                 "aplazamiento sin fecha de regreso es un olvido con mejor nombre."
             )
-        if self.revisar_de_nuevo_el <= date.today():
+        if self.revisar_de_nuevo_el <= local_today():
             raise ValueError("La fecha de revisión debe ser posterior a hoy.")
         return self
 
@@ -1059,7 +1093,6 @@ class TrdSerieResponse(BaseModel):
     archivo_central_years: int | None = None
     version: int = 1
     valid_from: date | None = None
-    pdfa_profile: str | None = None
     # ADR-025 (Increment 1): `version`/`valid_from` dejan de ser vestigiales
     # (RF-FIR-15) -- `estado` es la fuente de verdad del ciclo de vida del
     # instrumento; los campos del acto son NULL salvo en `convalidada`.
@@ -1086,6 +1119,9 @@ class TrdSerieResponse(BaseModel):
 
 class IndiceItem(BaseModel):
     folio: int
+    folio_from: int
+    folio_to: int
+    folios: int | None = None
     radicado_id: uuid.UUID
     tracking_number: str
     added_at: datetime
@@ -1095,6 +1131,7 @@ class ExpedienteIndice(BaseModel):
     expediente_id: uuid.UUID
     code: str
     total_folios: int
+    foliated_at: datetime | None = None
     items: list[IndiceItem]
 
 
@@ -1113,6 +1150,8 @@ class IndiceItemResponse(BaseModel):
     formato: str | None = None
     tamano_bytes: int | None = None
     folios: int | None = None
+    folio_from: int | None = None
+    folio_to: int | None = None
     # v3 (E15 finalización RT-15): visibilidad del hueco trazable + ACL en la
     # vista consultable JSON — antes solo el XML probatorio los mostraba, y
     # `num_documentos` (solo vigentes) quedaba sin explicación frente a
@@ -1262,7 +1301,7 @@ class IndiceFirmarResult(BaseModel):
 
     firma_id: uuid.UUID
     estado: str = "firmado"
-    minio_key_firmado: str | None = None
+    firmado_file_id: uuid.UUID | None = None
     nivel_conformidad: str | None = None
     xades_level: str | None = None
     acreditado: bool = False
@@ -1280,56 +1319,6 @@ class IndicePendienteFirma(BaseModel):
     reconcile_intentos: int
     reconcile_agotado: bool
     reconcile_ultimo_error: str | None = None
-
-
-class IndicePendienteRenovacion(BaseModel):
-    """Fila de `GET /expedientes/indices/pendientes-renovacion` (E10 debt --
-    renovación de retención WORM para series CT, AGN 001/2024 Art. 4.3.2.6)
-    -- visibilidad operacional gemela de `IndicePendienteFirma`, para que
-    ningún artefacto CT (índice, acta de transferencia o AIP) quede
-    silenciado en `audit_log` mientras su renovación está AGOTADA o EN
-    RIESGO de vencer sin renovar.
-
-    `tipo` distingue el artefacto (`indice` | `acta_transferencia` | `aip` --
-    este último, E10 debt, fast-follow del cableado del AIP -- y `acta_firma_<rol>`, el XML
-    de cada firma personal del acta, AREA-07-10) -- UN endpoint
-    combinado en vez de tres gemelos, mismo criterio de no proliferación que
-    `POST /proteger-artefacto` (storage-service, E10 Inc.2 wiring) generalizó
-    sobre `POST /proteger-indice`."""
-
-    expediente_id: uuid.UUID
-    expediente_code: str
-    tipo: Literal[
-        "indice",
-        "acta_transferencia",
-        "aip",
-        "acta_firma_elabora",
-        "acta_firma_entrega",
-        "acta_firma_recibe",
-        # Constancia de «firma inobtenible» (AREA-07-10): sello y firma personal del declarante.
-        "acta_firma_excepcion_elabora",
-        "acta_firma_excepcion_entrega",
-        "acta_firma_excepcion_recibe",
-        "acta_firma_excepcion_personal_elabora",
-        "acta_firma_excepcion_personal_entrega",
-        "acta_firma_excepcion_personal_recibe",
-        "acta_firma_revocacion_elabora",
-        "acta_firma_revocacion_entrega",
-        "acta_firma_revocacion_recibe",
-        "acta_firma_revocacion_personal_elabora",
-        "acta_firma_revocacion_personal_entrega",
-        "acta_firma_revocacion_personal_recibe",
-        "acta_firma_excepcion_sobre_elabora",
-        "acta_firma_excepcion_sobre_entrega",
-        "acta_firma_excepcion_sobre_recibe",
-        "acta_firma_revocacion_sobre_elabora",
-        "acta_firma_revocacion_sobre_entrega",
-        "acta_firma_revocacion_sobre_recibe",
-    ]
-    worm_retain_until: datetime | None
-    worm_renovacion_intentos: int
-    worm_renovacion_agotado: bool
-    worm_renovacion_ultimo_error: str | None = None
 
 
 class RetentionSchedule(BaseModel):
@@ -1375,6 +1364,10 @@ class RetentionSchedule(BaseModel):
 
 
 class TipoDocumentalCreate(BaseModel):
+    # Código y nombre de espacios no cumplen el mínimo (antes lo recortaba solo el
+    # proxy de la pantalla).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     code: str = Field(..., min_length=1, max_length=50)
     nombre: str = Field(..., min_length=1)
     trd_serie_id: uuid.UUID | None = None
@@ -1399,7 +1392,10 @@ class TipoDocumentalCreate(BaseModel):
 
 
 class TipoDocumentalUpdate(BaseModel):
-    nombre: str | None = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    # Un nombre vacío dejaría el tipo sin nombre en el catálogo.
+    nombre: str | None = Field(default=None, min_length=1)
     trd_serie_id: uuid.UUID | None = None
     obligatorio: bool | None = None
     metadata_template: str | None = None
@@ -1488,61 +1484,35 @@ class RolAutorizado(BaseModel):
     crud: int
 
 
-class AipVersionItem(BaseModel):
-    """Una versión del AIP (C-6): la 1 es la ingesta; las siguientes, renovaciones del sello."""
+class SealObjectResponse(BaseModel):
+    """Un artefacto de un sello: su papel (`index`, `document`, `acta`, `tombstones`,
+    `manifest`), nombre, huella y cuándo quedó bajo retención en la nube."""
 
-    version: int
-    aip_id: uuid.UUID
-    sustituye_a_aip_id: uuid.UUID | None = None
-    motivo: str
-    firma_ordinal: int | None = None
-    created_at: datetime
+    role: str
+    name: str
+    sha256: str
+    size: int
+    sealed_at: datetime | None = None
 
 
-class AipResponse(BaseModel):
-    """Espejo del `AipResponse` de storage-service (E10), reexpuesto por el
-    endpoint mediado `GET /expedientes/{id}/aip` — único punto de acceso
-    EXTERNO al AIP tras el cierre del no-read-up (RF-SEG-08, E10 Increment C):
-    `GET /preservacion/aip/{id}` en storage-service ahora exige
-    `X-Internal-Token` y ya no es alcanzable desde el gateway.
+class SealResponse(BaseModel):
+    """Un sello del expediente (ADR-050 §1 y §4), de `GET /expedientes/{id}/seals`.
 
-    Mismos campos que `storage-service.app.schemas.preservacion.AipResponse`
-    (deserializados del JSON que devuelve `storage.api.get_aip`) —
-    duplicado deliberadamente (no se comparte el paquete de schemas entre
-    servicios, ADR-002) en vez de reexportar `dict[str, Any]` sin tipar, para
-    que un cambio de forma en storage-service rompa la validación aquí en vez
-    de filtrarse silenciosamente al cliente del gateway.
-    """
+    `status` es `pending` (registrado, el bucle `seal-pending` aún no lo completó) o
+    `sealed` (todos sus objetos y el manifiesto bajo retención). `retain_until` es
+    `None` con la retención diferida (`deferred_reason`, valoración pendiente)."""
 
     id: uuid.UUID
-    expediente_id: str
-    aip_sha256: str
-    indice_sha256: str | None = None
-    num_documentos: int
-    estado: str
-    created_at: datetime
-    premis_xml: str
-    bucket: str | None = None
-    object_key: str | None = None
-    aip_bytes: int | None = None
-    formato: str
+    event: str
+    status: str
     retain_until: datetime | None = None
-    retention_mode: str | None = None
     legal_hold: bool
-    # C-6 (ADR-042): versión de la CABEZA que devuelve storage y la historia completa
-    # (`expediente_aip_version`, más reciente primero). Solo lectura.
-    version: int | None = None
-    sustituye_a: uuid.UUID | None = None
-    motivo: str | None = None
-    versiones: list[AipVersionItem] = Field(default_factory=list)
-
-
-class AipReintentoResponse(BaseModel):
-    """Respuesta de `POST /expedientes/{id}/aip/reintentar` (AREA-07-14): el AIP vuelve a
-    `pendiente` y la siguiente barrida de reconciliación lo empaqueta."""
-
-    expediente_id: uuid.UUID
-    estado: str
+    deferred_reason: str | None = None
+    manifest_sha256: str | None = None
+    sealed_at: datetime | None = None
+    created_at: datetime
+    last_error: str | None = None
+    objects: list[SealObjectResponse] = Field(default_factory=list)
 
 
 class EventoPreservacionResponse(BaseModel):
@@ -1557,7 +1527,7 @@ class EventoPreservacionResponse(BaseModel):
     (deserializados del JSON que devuelve
     `storage.api.list_events`) — duplicado deliberadamente
     (no se comparte el paquete de schemas entre servicios, ADR-002), mismo
-    criterio que `AipResponse`."""
+    criterio que `SealResponse`."""
 
     id: uuid.UUID
     object_ref: str

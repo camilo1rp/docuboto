@@ -91,7 +91,7 @@ async def test_sin_tipo_documental_es_422(client_with_conn, doc_type: str) -> No
 @pytest.mark.asyncio
 async def test_con_los_datos_mínimos_se_radica(client_with_conn) -> None:
     client, mock_conn = client_with_conn
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, make_radicado_record()]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, make_radicado_record()]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
     resp = await client.post(
@@ -203,7 +203,7 @@ async def test_la_respuesta_rapida_hereda_origen_y_tipo_del_antecedente(client_w
             insertados.append(a)
             return salida
         if "FROM metadata_templates" in query:
-            return None
+            return {"id": uuid.uuid4(), "json_schema": {"type": "object"}}
         if "SELECT code" in query:
             return {"code": "DEMO"}
         if "is_root" in query:

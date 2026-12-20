@@ -10,25 +10,24 @@
 """
 Tests for storage-service endpoints.
 
-DB and MinIO are fully mocked — no real infrastructure required.
+DB is mocked; the bytes go to a per-test DATA_DIR on disk (ADR-050).
 
 Repository call sequence for UPLOAD (new file):
   1. execute  — SET search_path (find_by_sha256)
   2. fetchrow — SELECT sha256 → None (no duplicate)
-  3. [MinIO]  bucket_exists → True
-  4. [MinIO]  put_object
-  5. execute  — SET search_path (create)
-  6. fetchrow — INSERT INTO files RETURNING ...
+  3. [disco]  blobs.put → {DATA_DIR}/{slug}/{aa}/{sha256} (ADR-050)
+  4. execute  — SET search_path (create)
+  5. fetchrow — INSERT INTO files RETURNING ...
 
 Repository call sequence for UPLOAD (duplicate):
   1. execute  — SET search_path (find_by_sha256)
   2. fetchrow — SELECT sha256 → existing record (deduplication short-circuits)
 
-Repository call sequence for GET metadata / presigned URL:
+Repository call sequence for GET metadata:
   1. execute  — SET search_path (get_by_id)
   2. fetchrow — SELECT file
 
-Repository call sequence for DELETE (soft-delete D-04 — NO MinIO call; C-5/C14):
+Repository call sequence for DELETE (soft-delete D-04 — bytes untouched; C-5/C14):
   1. execute  — SET search_path (lock_any_state)
   2. fetchrow — SELECT file ... FOR UPDATE
   3. execute/fetchval/fetch — SET search_path + to_regclass + SELECT FROM v_anexo_citado_vigente
@@ -36,7 +35,9 @@ Repository call sequence for DELETE (soft-delete D-04 — NO MinIO call; C-5/C14
   5. [audit]  conn.transaction + advisory lock + fetchval + INSERT
 """
 
+import hashlib
 import uuid
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -44,9 +45,9 @@ from httpx import AsyncClient
 
 from docuboto import config as cfg_module
 from storage import api as storage_api
+from storage.core import blobs
 from storage.services.storage_service import (
     AnexoCitadoPorConstanciaError,
-    NotCurrentVersionError,
     StorageService,
 )
 from tests.storage.conftest import (
@@ -55,7 +56,6 @@ from tests.storage.conftest import (
     TENANT_SLUG,
     conceder_permisos,
     make_file_record,
-    minio_get_object_stream,
     vista_de_citas,
 )
 
@@ -65,9 +65,17 @@ _FILENAME = "carta.pdf"
 _MIME_TYPE = "application/pdf"
 
 
+_SHA = hashlib.sha256(_FILE_CONTENT).hexdigest()
+
+
+def _blobs_en_disco() -> list[Path]:
+    raiz = Path(cfg_module.storage.data_dir)
+    return sorted(raiz.glob("*/??/*")) if raiz.exists() else []
+
+
 def _svc(mock_conn: AsyncMock) -> StorageService:
-    """Las capacidades sin ruta propia (metadata, presigned, baja, verificación,
-    versiones) se prueban sobre el servicio, que es donde viven."""
+    """Las capacidades sin ruta propia (metadata, baja) se prueban sobre el
+    servicio, que es donde viven."""
     return StorageService(mock_conn, TENANT_SLUG)
 
 
@@ -101,7 +109,8 @@ async def test_upload_file_success(
     assert body["file_size"] == record["file_size"]
     assert len(body["sha256"]) == 64
     assert "uploaded_at" in body
-    mock_minio.put_object.assert_awaited_once()
+    # El blob queda en disco, direccionado por su huella (ADR-050).
+    assert _blobs_en_disco() == [Path(cfg_module.storage.data_dir) / TENANT_SLUG / _SHA[:2] / _SHA]
 
 
 # ---------------------------------------------------------------------------
@@ -130,7 +139,7 @@ async def test_upload_file_deduplication(
     assert response.status_code == 200
     body = response.json()
     assert body["id"] == str(existing["id"])
-    mock_minio.put_object.assert_not_awaited()
+    assert _blobs_en_disco() == []
 
 
 @pytest.mark.asyncio
@@ -166,7 +175,6 @@ async def test_upload_deduplicado_cuya_fila_se_purgo_entre_medias_sube_de_nuevo(
     conceder_permisos(mock_conn)
     existing = make_file_record(file_id=FILE_ID, uploaded_by=_MISMO_AUTOR)
     nuevo = make_file_record(file_id=uuid.uuid4())
-    mock_minio.bucket_exists.return_value = True
     # búsqueda -> existe; marca -> ya no está; INSERT -> fila nueva
     mock_conn.fetchrow.side_effect = [existing, None, nuevo]
 
@@ -178,7 +186,7 @@ async def test_upload_deduplicado_cuya_fila_se_purgo_entre_medias_sube_de_nuevo(
 
     assert response.status_code == 201
     assert response.json()["id"] == str(nuevo["id"])
-    mock_minio.put_object.assert_awaited_once()
+    assert len(_blobs_en_disco()) == 1
 
 
 @pytest.mark.asyncio
@@ -194,7 +202,6 @@ async def test_upload_mismo_contenido_de_otro_autor_no_se_deduplica(
     ajeno = make_file_record(file_id=FILE_ID)  # uploaded_by aleatorio != el del header
     ajeno["filename"] = "ASUNTO-RESERVADO-denuncia.pdf"
     propio = make_file_record(file_id=uuid.uuid4())
-    mock_minio.bucket_exists.return_value = True
     # Aunque la búsqueda devolviera la fila ajena (consulta aflojada), el servicio la descarta.
     mock_conn.fetchrow.side_effect = [ajeno, propio]
 
@@ -208,7 +215,7 @@ async def test_upload_mismo_contenido_de_otro_autor_no_se_deduplica(
     body = response.json()
     assert body["id"] != str(ajeno["id"])
     assert "RESERVADO" not in response.text
-    mock_minio.put_object.assert_awaited_once()
+    assert len(_blobs_en_disco()) == 1
     sqls = [c.args[0] for c in mock_conn.fetchrow.await_args_list]
     assert not any("SET dedup_hit_at" in q for q in sqls)  # no marcó la fila ajena
 
@@ -220,7 +227,6 @@ async def test_upload_la_busqueda_de_dedup_filtra_por_autor(
     """La consulta de dedup lleva `uploaded_by = $2` con el autor de la petición."""
     client, mock_conn, mock_minio = client_with_conn
     conceder_permisos(mock_conn)
-    mock_minio.bucket_exists.return_value = True
     mock_conn.fetchrow.side_effect = [None, make_file_record(file_id=uuid.uuid4())]
 
     await client.post(
@@ -241,7 +247,6 @@ async def test_anexo_anonimo_nunca_se_deduplica(
     """Ventanilla pública (sin autor): no se busca dedup -- ni lee ni marca la fila de
     otro, aunque el contenido coincida con uno existente."""
     client, mock_conn, mock_minio = client_with_conn
-    mock_minio.bucket_exists.return_value = True
     mock_conn.fetchrow.side_effect = [make_file_record(file_id=uuid.uuid4())]
 
     await storage_api.upload_public_annex(
@@ -250,7 +255,7 @@ async def test_anexo_anonimo_nunca_se_deduplica(
 
     sqls = [c.args[0] for c in mock_conn.fetchrow.await_args_list]
     assert not any("FROM files WHERE sha256" in q for q in sqls)
-    mock_minio.put_object.assert_awaited_once()
+    assert len(_blobs_en_disco()) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -314,29 +319,6 @@ async def test_get_file_not_found(
 
 
 # ---------------------------------------------------------------------------
-# GET /api/v1/storage/files/{file_id}/download — presigned URL
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_get_presigned_url(
-    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
-) -> None:
-    client, mock_conn, mock_minio = client_with_conn
-    conceder_permisos(mock_conn)  # `/upload` exige PERM_RADI
-    record = make_file_record(file_id=FILE_ID)
-    mock_conn.fetchrow.return_value = record
-    mock_minio.presigned_get_object.return_value = "http://minio/presigned-url"
-
-    url = await _svc(mock_conn).get_presigned_url(FILE_ID, cfg_module.storage.presigned_url_expiry)
-
-    assert url is not None
-    assert url.url == "http://minio/presigned-url"
-    assert url.expires_in == 3600
-    mock_minio.presigned_get_object.assert_awaited_once()
-
-
-# ---------------------------------------------------------------------------
 # GET /api/v1/storage/files/{file_id}/content — internal byte stream (D-02)
 # ---------------------------------------------------------------------------
 
@@ -348,16 +330,15 @@ async def test_get_file_content_streams_bytes(
     """El mediador (document-service) pide los BYTES, no una presigned URL."""
     client, mock_conn, mock_minio = client_with_conn
     conceder_permisos(mock_conn)  # `/upload` exige PERM_RADI
-    record = make_file_record(file_id=FILE_ID)
+    record = make_file_record(file_id=FILE_ID, sha256=_SHA)
     mock_conn.fetchrow.return_value = record
-    mock_minio.get_object = minio_get_object_stream(_FILE_CONTENT)
+    await blobs.put(_FILE_CONTENT, slug=TENANT_SLUG)
 
     stream = await storage_api.open_file_stream(tenant_slug=TENANT_SLUG, file_id=FILE_ID)
 
     assert stream is not None
     assert b"".join([t async for t in stream.aiter_bytes()]) == _FILE_CONTENT
     assert stream.content_type == record["mime_type"]
-    mock_minio.get_object.assert_awaited_once_with(record["bucket"], record["object_key"])
 
 
 @pytest.mark.asyncio
@@ -395,16 +376,17 @@ async def test_delete_file_soft_deletes_not_purges(
     client, mock_conn, mock_minio = client_with_conn
     conceder_permisos(mock_conn)  # `/upload` exige PERM_RADI
     vista_de_citas(mock_conn)  # C-5/C14: la vista contrato existe y nadie cita el anexo
-    record = make_file_record(file_id=FILE_ID)
+    record = make_file_record(file_id=FILE_ID, sha256=_SHA)
+    await blobs.put(_FILE_CONTENT, slug=TENANT_SLUG)
 
     mock_conn.fetchrow.return_value = record
     # audit.append also calls fetchval for prev_hash → already returns None by default.
     mock_conn.execute.side_effect = _execute_con_update_1
 
     assert await _svc(mock_conn).delete(FILE_ID, deleted_by=_MISMO_AUTOR) is True
-    # Soft-delete MUST NOT call remove_object (MinIO object is preserved until
-    # TRD final disposition explicitly purges it — D-04, constitución inv. 12).
-    mock_minio.remove_object.assert_not_awaited()
+    # Soft-delete MUST NOT touch the bytes: the blob is preserved until the
+    # TRD final disposition explicitly purges it — D-04, constitución inv. 12.
+    assert len(_blobs_en_disco()) == 1
 
 
 @pytest.mark.asyncio
@@ -480,160 +462,7 @@ async def test_upload_unsupported_format_is_415(
 
     assert response.status_code == 415
     assert response.json()["detail"]["error"] == "unsupported_media_type"
-    mock_minio.put_object.assert_not_awaited()
-
-
-# ---------------------------------------------------------------------------
-# GET /files/{id}/verify — reverificación de integridad (RF-DIG-02)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_verify_integrity_ok(
-    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
-) -> None:
-    import hashlib
-
-    client, mock_conn, mock_minio = client_with_conn
-    conceder_permisos(mock_conn)  # `/upload` exige PERM_RADI
-    content = b"verified content"
-    real_sha = hashlib.sha256(content).hexdigest()
-    mock_conn.fetchrow.return_value = make_file_record(file_id=FILE_ID, sha256=real_sha)
-
-    obj = MagicMock()
-    obj.read = AsyncMock(return_value=content)
-    obj.close = MagicMock()
-    mock_minio.get_object = AsyncMock(return_value=obj)
-
-    result = await _svc(mock_conn).verify_integrity(FILE_ID)
-
-    assert result is not None
-    assert result.integrity_ok is True
-    assert result.expected_sha256 == real_sha
-    assert result.actual_sha256 == real_sha
-
-
-@pytest.mark.asyncio
-async def test_verify_integrity_mismatch_lo_detecta(
-    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
-) -> None:
-    client, mock_conn, mock_minio = client_with_conn
-    conceder_permisos(mock_conn)  # `/upload` exige PERM_RADI
-    # El registro dice "a"*64 pero el objeto en MinIO es otro contenido.
-    mock_conn.fetchrow.return_value = make_file_record(file_id=FILE_ID, sha256="a" * 64)
-
-    obj = MagicMock()
-    obj.read = AsyncMock(return_value=b"tampered bytes")
-    obj.close = MagicMock()
-    mock_minio.get_object = AsyncMock(return_value=obj)
-
-    result = await _svc(mock_conn).verify_integrity(FILE_ID)
-
-    assert result is not None and result.integrity_ok is False
-
-
-@pytest.mark.asyncio
-async def test_verify_integrity_not_found(
-    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
-) -> None:
-    client, mock_conn, _ = client_with_conn
-    mock_conn.fetchrow.return_value = None
-
-    assert await _svc(mock_conn).verify_integrity(uuid.uuid4()) is None
-
-
-# ---------------------------------------------------------------------------
-# POST /files/{id}/replace — versionado (RF-DIG-01)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_replace_creates_new_version(
-    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
-) -> None:
-    client, mock_conn, mock_minio = client_with_conn
-    conceder_permisos(mock_conn)  # `/upload` exige PERM_RADI
-    current = make_file_record(file_id=FILE_ID)  # v1, sha = "a"*64
-    v2 = make_file_record(file_id=uuid.uuid4(), version=2, root_id=FILE_ID, replaces_id=FILE_ID)
-    # get_by_id → current; create_version INSERT RETURNING → v2
-    mock_conn.fetchrow.side_effect = [current, v2]
-
-    result = await _svc(mock_conn).replace(
-        FILE_ID,
-        filename="carta_v2.pdf",
-        mime_type="application/pdf",
-        content=b"nuevo contenido distinto",
-        uploaded_by=_MISMO_AUTOR,
-    )
-
-    assert result is not None
-    response, created = result
-    assert created is True and response.version == 2
-    mock_minio.put_object.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_replace_same_content_no_new_version(
-    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
-) -> None:
-    import hashlib
-
-    client, mock_conn, mock_minio = client_with_conn
-    conceder_permisos(mock_conn)  # `/upload` exige PERM_RADI
-    content = b"contenido identico"
-    sha = hashlib.sha256(content).hexdigest()
-    mock_conn.fetchrow.return_value = make_file_record(file_id=FILE_ID, sha256=sha)
-
-    result = await _svc(mock_conn).replace(
-        FILE_ID, filename="carta.pdf", mime_type="application/pdf", content=content,
-        uploaded_by=_MISMO_AUTOR,
-    )
-
-    assert result is not None and result[1] is False  # sin versión nueva
-    mock_minio.put_object.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_replace_not_current_se_rechaza(
-    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
-) -> None:
-    client, mock_conn, _ = client_with_conn
-    mock_conn.fetchrow.return_value = make_file_record(file_id=FILE_ID, is_current=False)
-
-    with pytest.raises(NotCurrentVersionError):
-        await _svc(mock_conn).replace(
-            FILE_ID, filename="c.pdf", mime_type="application/pdf", content=b"x", uploaded_by=None
-        )
-
-
-@pytest.mark.asyncio
-async def test_replace_not_found_es_none(
-    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
-) -> None:
-    client, mock_conn, _ = client_with_conn
-    mock_conn.fetchrow.return_value = None
-
-    result = await _svc(mock_conn).replace(
-        uuid.uuid4(), filename="c.pdf", mime_type="application/pdf", content=b"x", uploaded_by=None
-    )
-    assert result is None
-
-
-@pytest.mark.asyncio
-async def test_list_versions(
-    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
-) -> None:
-    client, mock_conn, _ = client_with_conn
-    root = FILE_ID
-    v1 = make_file_record(file_id=root, version=1, root_id=root)
-    v2 = make_file_record(file_id=uuid.uuid4(), version=2, root_id=root, replaces_id=root)
-    mock_conn.fetchrow.return_value = v2  # get_by_id
-    mock_conn.fetch.return_value = [v1, v2]  # list_versions
-
-    versiones = await _svc(mock_conn).list_versions(root)
-
-    assert versiones is not None
-    assert [v.version for v in versiones] == [1, 2]
+    assert _blobs_en_disco() == []
 
 
 # ---------------------------------------------------------------------------
@@ -671,7 +500,7 @@ async def test_upload_por_encima_del_tope_es_413(
     assert response.status_code == 413
     assert response.json()["detail"]["error"] == "file_too_large"
     # Ni un byte llegó al almacén: el rechazo ocurre antes de leer y de subir.
-    mock_minio.put_object.assert_not_awaited()
+    assert _blobs_en_disco() == []
 
 
 @pytest.mark.asyncio
@@ -761,7 +590,7 @@ async def test_artefacto_del_sistema_admite_xml(
         uploaded_by=_MISMO_AUTOR,
     )
 
-    mock_minio.put_object.assert_awaited_once()
+    assert len(_blobs_en_disco()) == 1
 
 
 @pytest.mark.asyncio
@@ -785,7 +614,7 @@ async def test_el_endpoint_de_anexos_sigue_rechazando_xml(
 
     assert response.status_code == 415
     assert response.json()["detail"]["error"] == "unsupported_media_type"
-    mock_minio.put_object.assert_not_awaited()
+    assert _blobs_en_disco() == []
 
 
 @pytest.mark.asyncio
@@ -803,7 +632,7 @@ async def test_artefacto_del_sistema_no_es_puerta_franca(
             data=b"MZ...",
         )
 
-    mock_minio.put_object.assert_not_awaited()
+    assert _blobs_en_disco() == []
 
 
 # ---------------------------------------------------------------------------

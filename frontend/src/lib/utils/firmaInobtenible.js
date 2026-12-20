@@ -114,7 +114,7 @@ export function excepcionVigenteDelRol(excepciones, rol) {
 /**
  * Roles para los que se puede DECLARAR: sin firma personal y sin excepción
  * VIGENTE —una revocada admite declarar de nuevo (ordinal n+1, FIRMA-2); si el
- * servidor la rechaza por WORM pendiente o firma previa lo dice— y solo con el
+ * servidor la rechaza por sello sin pedir o firma previa lo dice— y solo con el
  * acta ya recibida. Sin verificación cargada no se ofrece nada.
  *
  * @param {{transferencia: any, verificacion: any, acta: any}} p
@@ -184,39 +184,6 @@ export const CAUSAS_REVOCACION = [
   { value: "otro", label: "Otra causa" },
 ];
 export const ETIQUETA_CAUSA = Object.fromEntries(CAUSAS_REVOCACION.map((c) => [c.value, c.label]));
-
-/**
- * ¿Ofrecer «Reintentar protección»? Solo a administración 3 y cuando el Object-Lock del
- * eslabón NO está confirmado (`false`; `null` = no hay artefacto o no se sabe). El backend
- * repone solo los artefactos `agotado` y dice el estado real al terminar.
- *
- * @param {Record<string, number>|undefined} levels
- * @param {any} e constancia
- * @param {string} acto
- */
-export function puedeReintentarWorm(levels, e, acto) {
-  if (!puedeVerificarFundamento(levels) || !e?.id) return false;
-  if (acto === "revocacion") {
-    return (
-      !!e.revocada &&
-      (e.revocacion_worm_protegido === false || e.revocacion_worm_sobre_protegido === false)
-    );
-  }
-  return e.worm_protegido === false || e.worm_sobre_protegido === false;
-}
-
-/** @param {any} r respuesta de `WormReintentoResponse` */
-export function resumenReintento(r) {
-  const art = Object.entries(r?.artefactos ?? {});
-  const pendientes = art.filter(([, v]) => v === "pendiente" || v === "agotado");
-  return {
-    ok: pendientes.length === 0,
-    texto:
-      pendientes.length === 0
-        ? `Protección confirmada.`
-        : `Quedan sin proteger: ${pendientes.map(([k, v]) => etiquetaArtefacto(k, v)).join("; ")}.`,
-  };
-}
 
 /** Texto para una referencia documental recortada por el nivel del lector (`null`). */
 export const SOPORTE_NO_VISIBLE = "Soporte no visible con su nivel de acceso";
@@ -418,7 +385,7 @@ export const ETIQUETA_MOTIVO_CADENA = {
   sustituida_inexistente: "la declaración que sustituye no existe",
   sustituida_no_revocada: "la declaración que sustituye no está revocada",
   revocacionSha256_no_coincide: "la huella de la revocación anterior no coincide",
-  revocacion_sustituida_sin_worm: "la revocación anterior no está protegida en el almacén",
+  revocacion_sustituida_sin_sello: "la revocación anterior no tiene su sello pedido",
   revocacion_xml_ausente: "falta el documento firmado de la revocación",
   revocacion_xml_ilegible: "el documento firmado de la revocación no se puede leer",
   revocacion_huella_distinta: "la huella de la revocación no coincide con la guardada",
@@ -461,20 +428,4 @@ export function etiquetaCadenaMotivo(m) {
   const rol = ROL_LABELS[mt[1]] ?? mt[1];
   const razon = etiquetaMotivoEnlace(mt[3]);
   return `${rol}, declaración ${mt[2]}: ${razon}`;
-}
-
-export const ETIQUETA_ARTEFACTO = {
-  sello: "sello institucional",
-  personal: "firma personal",
-  sobre: "sobre firmado",
-};
-const ETIQUETA_ESTADO_ARTEFACTO = {
-  protegido: "protegido",
-  pendiente: "en espera de protección",
-  agotado: "se agotaron los reintentos automáticos",
-  omitido: "no aplica",
-};
-/** @param {string} nombre @param {string} estado */
-export function etiquetaArtefacto(nombre, estado) {
-  return `${ETIQUETA_ARTEFACTO[nombre] ?? nombre}: ${ETIQUETA_ESTADO_ARTEFACTO[estado] ?? estado}`;
 }

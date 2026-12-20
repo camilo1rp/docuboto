@@ -12,7 +12,7 @@
  * La pestaña Foliado leía el contrato del ÍNDICE ELECTRÓNICO.
  *
  * `GET /expedientes/{id}/foliado` responde `ExpedienteIndice`, cuyos ítems son
- * `{folio, radicado_id, tracking_number, added_at}`. La tabla leía
+ * `{folio, folio_from, folio_to, radicado_id, tracking_number, added_at}`. La tabla leía
  * `{orden, titulo, document_id, tipologia, fecha_incorporacion, valor_huella}`,
  * que son los de `IndiceItemResponse` — otro esquema, de otra pestaña (E15).
  * Ninguno de esos campos existe en la respuesta, así que la foliación —el orden
@@ -41,12 +41,16 @@ const TABLA = (() => {
 })();
 
 // Campos que SÍ trae `ExpedienteIndice.items` (archive/schemas/archive.py: IndiceItem).
-const DEL_CONTRATO = ["folio", "radicado_id", "tracking_number", "added_at"];
+const DEL_CONTRATO = ["folio_from", "folio_to", "radicado_id", "tracking_number", "added_at"];
 // Campos de `IndiceItemResponse` — otro endpoint, otra pestaña.
 const DE_OTRO_CONTRATO = ["orden", "titulo", "document_id", "tipologia", "valor_huella"];
 
 describe("pestaña Foliado — contrato de la respuesta", () => {
   it.each(DEL_CONTRATO)("usa el campo real «%s»", (campo) => {
+    if (campo === "folio_from" || campo === "folio_to") {
+      expect(VISTA).toContain(`item.${campo}`);
+      return;
+    }
     expect(TABLA).toContain(`item.${campo}`);
   });
 

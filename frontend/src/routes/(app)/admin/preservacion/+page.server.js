@@ -11,22 +11,14 @@
  * admin/preservacion/+page.server.js — Carga SSR de la administración de
  * preservación digital (Fase 4, cierre de desfase API↔UI, E10).
  *
- * Cuatro facetas INDEPENDIENTES (`Promise.allSettled`, nunca un error
- * global): plan vigente, historial de versiones del plan, índices
- * pendientes de sellado XAdES, y artefactos WORM pendientes de renovación
- * de retención (Conservación Total). Quinta, solo USUA_PERM_ADMIN >= 3: sellos de
- * archivo (C-6).
+ * Tres facetas INDEPENDIENTES (`Promise.allSettled`, nunca un error
+ * global): plan vigente, historial de versiones del plan e índices
+ * pendientes de sellado XAdES. Solo con USUA_PERM_ADMIN >= 3: sellos de
+ * archivo (C-6) y archivo sellado (ADR-050).
  *
  * Endpoints reales verificados en `services/storage-service/app/routers/
- * preservacion.py` y `services/archive-service/app/routers/indice.py` — NO
- * se incluyen aquí el empaquetado manual de AIP (`POST /preservacion/aip`)
- * ni la protección WORM manual (`POST /preservacion/proteger-artefacto`):
- * ambos requieren un `file_id`/inventario de documentos que solo
- * archive-service conoce (y que esta pantalla, fuera del contexto de un
- * expediente concreto, no puede reconstruir sin inventar datos) — ver la
- * nota completa en `+page.svelte`. El AIP y los eventos PREMIS de UN
- * expediente concreto ya se muestran en la pestaña "Preservación" del
- * workspace de expediente (`/expedientes/[id]`).
+ * preservacion.py` y `services/archive-service/app/routers/indice.py`. Los eventos PREMIS de UN expediente concreto ya se muestran en la
+ * pestaña "Preservación" del workspace de expediente (`/expedientes/[id]`).
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
@@ -116,13 +108,11 @@ export async function load({ cookies, parent, fetch }) {
     };
   })();
 
-  const [planResult, versionsResult, pendientesFirmaResult, pendientesRenovacionResult] =
-    await Promise.allSettled([
-      fetchJson(doFetch, "/preservacion/plan"),
-      fetchJson(doFetch, "/preservacion/plan/versions"),
-      pendientesFirmaPromise,
-      fetchJson(doFetch, "/expedientes/indices/pendientes-renovacion?page=1&size=20"),
-    ]);
+  const [planResult, versionsResult, pendientesFirmaResult] = await Promise.allSettled([
+    fetchJson(doFetch, "/preservacion/plan"),
+    fetchJson(doFetch, "/preservacion/plan/versions"),
+    pendientesFirmaPromise,
+  ]);
 
   const pendientesFirma = settle(pendientesFirmaResult);
 
@@ -152,6 +142,38 @@ export async function load({ cookies, parent, fetch }) {
     sellos = { resumen: settle(resumenR), lista: settle(listaR) };
   }
 
+  // Archivo sellado (ADR-050 PR 2b-3): mismo gate que los sellos de archivo
+  // (USUA_PERM_ADMIN >= 3 en `/seals`). Sin el nivel no se pide.
+  /** @type {any} */
+  let archivoSellado = null;
+  if (veSellos) {
+    /** @param {string} path */
+    const listaPaginada = async (path) => {
+      const res = await doFetch(path);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw {
+          code: codigoError(body) ?? "upstream_error",
+          detail: mensajeError(body, `HTTP ${res.status}`),
+          status: res.status,
+        };
+      }
+      const crudo = res.headers.get("X-Total-Count");
+      const total = crudo !== null && crudo !== "" ? Number(crudo) : null;
+      return { items: await res.json(), total: Number.isFinite(total) ? total : null };
+    };
+    const [resumenR, sellosR, peticionesR] = await Promise.allSettled([
+      fetchJson(doFetch, "/seals/summary"),
+      listaPaginada("/seals?status=pending&page=1&size=20"),
+      listaPaginada("/seals/requests?page=1&size=20"),
+    ]);
+    archivoSellado = {
+      resumen: settle(resumenR),
+      sellos: settle(sellosR),
+      peticiones: settle(peticionesR),
+    };
+  }
+
   return {
     plan: settle(planResult),
     versions: settle(versionsResult),
@@ -160,8 +182,8 @@ export async function load({ cookies, parent, fetch }) {
       error: pendientesFirma.error,
     },
     selladoDiferido: pendientesFirma.data?.selladoDiferido ?? null,
-    pendientesRenovacion: settle(pendientesRenovacionResult),
     // `null` = la persona no tiene el nivel: la faceta no se ofrece.
     sellos,
+    archivoSellado,
   };
 }

@@ -15,12 +15,28 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from document.core.html_sanitizer import sanitize_html
 from document.schemas.document import rechazar_claves_reservadas
 
 
+def _cuerpo_saneado(v: str | None) -> str | None:
+    """El cuerpo rico se sanea en la PUERTA del dato, para cualquier llamante.
+
+    Antes solo lo saneaba el proxy de la pantalla de borradores; quien llamaba a
+    la API por otro camino guardaba el HTML tal cual. Un cuerpo que se queda en
+    nada es «sin cuerpo» (`None`), como lo dejaba aquel proxy.
+    """
+    return (sanitize_html(v) or None) if v else None
+
+
 class PlantillaCreate(BaseModel):
+    # Recortar y sanear vivía en el proxy de la pantalla de plantillas: quien
+    # creaba una por la API, el MCP o un script guardaba el HTML tal cual, y
+    # un nombre hecho de espacios pasaba el mínimo (ADR-056).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     nombre: str = Field(..., min_length=1, max_length=150)
     cuerpo: str = Field(..., min_length=1)
     tipo_documental: str | None = Field(default=None, max_length=100)
@@ -33,6 +49,22 @@ class PlantillaCreate(BaseModel):
     #: una plantilla retirada de circulación sin borrar su historial.
     dependencias: list[int] = Field(default_factory=list)
 
+    @field_validator("cuerpo")
+    @classmethod
+    def _sanear_cuerpo(cls, v: str) -> str:
+        # Una plantilla es el punto de partida de oficios que se envían fuera:
+        # su HTML se sanea al entrar, para cualquier llamante. Si al sanearlo
+        # no queda nada, no había contenido —solo marcado—.
+        limpio = sanitize_html(v)
+        if not limpio:
+            raise ValueError("El cuerpo de la plantilla no tiene contenido.")
+        return limpio
+
+    @field_validator("tipo_documental")
+    @classmethod
+    def _tipo_vacio_es_ninguno(cls, v: str | None) -> str | None:
+        return v or None
+
 
 class PlantillaResponse(BaseModel):
     id: uuid.UUID
@@ -44,6 +76,14 @@ class PlantillaResponse(BaseModel):
     es_global: bool = True
     creado_por: uuid.UUID | None = None
     dependencias: list[int] = Field(default_factory=list)
+
+    @field_validator("cuerpo")
+    @classmethod
+    def _sanear_al_leer(cls, v: str) -> str:
+        # Va al editor del navegador. Se sanea también al leer, como
+        # `DocumentResponse.observations_html`: una plantilla escrita antes de
+        # sanear al entrar, o por otra vía, tampoco llega a pintarse sin sanear.
+        return sanitize_html(v)
 
 
 class PlantillaAlcanceUpdate(BaseModel):
@@ -64,6 +104,13 @@ class CombinarResponse(BaseModel):
     cuerpo: str
     faltantes: list[str] = Field(default_factory=list)
 
+    @field_validator("cuerpo")
+    @classmethod
+    def _sanear(cls, v: str) -> str:
+        # Va al editor del navegador: la plantilla más los datos combinados, que
+        # vienen de terceros (el remitente de un radicado) y no son de fiar.
+        return sanitize_html(v)
+
 
 class BorradorCreate(BaseModel):
     doc_type: Literal["S", "I"] = "S"
@@ -76,6 +123,8 @@ class BorradorCreate(BaseModel):
     #: del contexto de combinación (E23, RF-PRO-02); sin él, `*RAD_E*` y
     #: `*NOM_R*` no tienen de dónde salir.
     radicado_padre_id: uuid.UUID | None = None
+
+    _sanear_cuerpo = field_validator("cuerpo")(_cuerpo_saneado)
 
 
 class BorradorRadicar(BaseModel):
@@ -107,6 +156,8 @@ class BorradorUpdate(BaseModel):
     dest_dept: str | None = Field(default=None, max_length=100)
     dest_dept_code: int | None = Field(default=None, ge=1, le=999999)
     cuerpo: str | None = None
+
+    _sanear_cuerpo = field_validator("cuerpo")(_cuerpo_saneado)
 
 
 class BorradorResponse(BaseModel):

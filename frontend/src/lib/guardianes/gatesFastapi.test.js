@@ -238,6 +238,35 @@ describe("extraerEndpointsFront", () => {
     expect(e.map((x) => `${x.metodo} ${x.ruta}`)).toEqual(["PATCH /cat/{}/{}", "GET /otra"]);
   });
 
+  it("llamadas del navegador por el proxy BFF único: `/api/v1/…` con el método de la llamada o de su ayudante", () => {
+    const e = extraerEndpointsFront(
+      [
+        "async function enviar(url, cuerpo) {",
+        '  return fetch(url, { method: "POST", body: JSON.stringify(cuerpo) });',
+        "}",
+        "fetch(`/api/v1/lotes/${id}`);",
+        'fetch("/api/v1/lotes", { method: "PUT" });',
+        "enviar(`/api/v1/lotes/${id}/avalar`, {});",
+        'mandar(`/api/v1/objetivos/${o.id}`, "PATCH", {});',
+      ].join("\n"),
+      "f.svelte",
+    );
+    expect(e.map((x) => `${x.metodo} ${x.ruta}`)).toEqual([
+      "GET /lotes/{}",
+      "PUT /lotes",
+      "POST /lotes/{}/avalar",
+      "PATCH /objetivos/{}",
+    ]);
+  });
+
+  it("las rutas citadas en comentarios no son llamadas, y la línea sigue siendo la real", () => {
+    const e = extraerEndpointsFront(
+      "<!-- usa `/api/v1/admin/x/{grupo}` -->\n// y `/api/v1/otra`\n/* `/api/v1/mas` */\nfetch(`/api/v1/real`);",
+      "f.svelte",
+    );
+    expect(e.map((x) => `${x.ruta}:${x.linea}`)).toEqual(["/real:4"]);
+  });
+
   it("`${qs}` pegado al segmento es query, no parámetro", () => {
     const e = extraerEndpointsFront('fetch(`${API_V1}/pinar/planes${qs ? `?${qs}` : ""}`)', "f.js");
     expect(e.map((x) => x.ruta)).toEqual(["/pinar/planes"]);

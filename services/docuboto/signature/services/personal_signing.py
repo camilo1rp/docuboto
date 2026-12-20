@@ -354,7 +354,7 @@ class PersonalSigningService:
         prefix = _MINIO_FILENAME_PREFIX.get(payload.objeto_tipo, payload.objeto_tipo)
         filename = f"{prefix}-{payload.objeto_id}-v{payload.version or 0}-{firma_id}-firmado.xml"
         try:
-            minio_key_firmado = await storage_api.upload_signed_xml(
+            firmado_file_id = await storage_api.upload_signed_xml(
                 tenant_slug=self._tenant_slug,
                 filename=filename,
                 content=signed.signed_xml,
@@ -388,7 +388,7 @@ class PersonalSigningService:
                     "provider": signed.provider,
                     "sello_tiempo": sello_tiempo_dt,
                     "certificado_pem": signed.certificado_pem or None,
-                    "minio_key_firmado": minio_key_firmado,
+                    "firmado_file_id": firmado_file_id,
                     "nivel_conformidad": signed.nivel_conformidad,
                     "xades_level": signed.xades_level,
                     "tipo_firma": "personal",
@@ -444,7 +444,7 @@ class PersonalSigningService:
             provider=d["provider"],
             sello_tiempo=d["sello_tiempo"],
             created_at=d["created_at"],
-            minio_key_firmado=d.get("minio_key_firmado"),
+            firmado_file_id=d.get("firmado_file_id"),
             xades_level=d.get("xades_level"),
             nivel_conformidad=d.get("nivel_conformidad"),
             tipo_firma=d.get("tipo_firma"),

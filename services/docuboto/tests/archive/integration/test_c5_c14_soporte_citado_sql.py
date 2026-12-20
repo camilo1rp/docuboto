@@ -305,8 +305,8 @@ async def test_for_share_espera_a_quien_purga(tenant_ctx: tuple[str, asyncpg.Con
     schema = tenant_schema(slug)
     await conn.execute(f'SET search_path TO "{schema}"')
     await conn.execute(
-        "INSERT INTO files (id, filename, file_size, sha256, bucket, object_key) "
-        "VALUES ($1, 'anexo.pdf', 1, repeat('0', 64), 'itest', 'anexo.pdf') "
+        "INSERT INTO files (id, filename, file_size, sha256) "
+        "VALUES ($1, 'anexo.pdf', 1, repeat('0', 64)) "
         "ON CONFLICT (id) DO NOTHING",
         ANEXO,
     )
@@ -337,8 +337,8 @@ async def test_con_el_archivo_vivo_y_sin_purga_la_constancia_procede(
     slug, conn = tenant_ctx
     await conn.execute(f'SET search_path TO "{tenant_schema(slug)}"')
     await conn.execute(
-        "INSERT INTO files (id, filename, file_size, sha256, bucket, object_key) "
-        "VALUES ($1, 'anexo.pdf', 1, repeat('0', 64), 'itest', 'anexo.pdf') "
+        "INSERT INTO files (id, filename, file_size, sha256) "
+        "VALUES ($1, 'anexo.pdf', 1, repeat('0', 64)) "
         "ON CONFLICT (id) DO NOTHING",
         ANEXO,
     )

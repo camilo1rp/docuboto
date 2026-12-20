@@ -13,13 +13,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
-vi.mock("$app/stores", () => ({
-  page: writable({ url: new URL("http://localhost/admin/preservacion") }),
-  navigating: writable(null),
-  updated: writable(false),
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/admin/preservacion") },
+  navigating: { to: null },
+  updated: { current: false },
 }));
 
 const { default: PreservacionPage } = await import("./+page.svelte");
@@ -39,7 +38,7 @@ const sesion = (adminNivel) =>
 
 const FILA = {
   firma_id: "f-1",
-  objeto_tipo: "aip",
+  objeto_tipo: "acta_transferencia",
   objeto_id: "EXP-001",
   objeto_reservado: false,
   ordinal: 2,
@@ -71,7 +70,7 @@ const sellos = (extra = {}) => ({
       por_vencer: 1,
       vencido: 1,
       sin_revocacion: 0,
-      pendiente_worm: 0,
+      pendiente_sello: 0,
       rechazado: 0,
       margen_dias: 30,
     },
@@ -118,7 +117,7 @@ describe("/admin/preservacion — pestaña Sellos de archivo", () => {
     render(PreservacionPage, { props: { data: data(sellos()) } });
     await fireEvent.click(screen.getByRole("tab", { name: /Sellos de archivo/ }));
     expect(screen.getByText("Reservado")).toBeInTheDocument();
-    expect(screen.getByText(/Paquete AIP · EXP-001/)).toBeInTheDocument();
+    expect(screen.getByText(/Acta de transferencia · EXP-001/)).toBeInTheDocument();
     expect(screen.queryByText("EXP-001", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByText("Renovación rechazada: algoritmo_no_vigente")).toBeInTheDocument();
     expect(screen.getByText(/la TSA fue revocada/)).toBeInTheDocument();
@@ -161,7 +160,7 @@ describe("/admin/preservacion — pestaña Sellos de archivo", () => {
               por_vencer: 1,
               vencido: 1,
               sin_revocacion: 0,
-              pendiente_worm: 0,
+              pendiente_sello: 0,
               rechazado: 0,
               margen_dias: 30,
             }),
@@ -174,7 +173,7 @@ describe("/admin/preservacion — pestaña Sellos de archivo", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Vencido/ }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     const url = String(globalThis.fetch.mock.calls[0][0]);
-    expect(url).toContain("/admin/preservacion/api/sellos-archivo?");
+    expect(url).toContain("/api/v1/signature/admin/sellos-archivo?");
     expect(url).toContain("situacion=vencido");
     expect(url).toContain("page=1");
   });

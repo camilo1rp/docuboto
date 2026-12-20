@@ -19,6 +19,7 @@ from orpycamcp_common.database import tenant_schema
 from orpycamcp_common.rbac import resolve_caller_clearance
 
 from archive.models.archive import Expediente, ExpedienteRadicado, TrdSerie
+from docuboto.core.local_time import local_today, local_zone
 
 
 def _noop_cte(n: int) -> str:
@@ -553,7 +554,9 @@ class ArchiveRepository:
                     added_at         = now(),
                     dependencia_productora_codigo = EXCLUDED.dependencia_productora_codigo,
                     dependencia_productora_nombre  = EXCLUDED.dependencia_productora_nombre,
-                    tipologia        = EXCLUDED.tipologia
+                    tipologia        = EXCLUDED.tipologia,
+                    folio_from       = NULL,
+                    folio_to         = NULL
                  WHERE expediente_radicados.estado = 'excluido'
                 RETURNING *
                 """,
@@ -583,6 +586,49 @@ class ArchiveRepository:
                     radicado_id,
                 )
         return _row_to_radicado(row)
+
+    async def write_folio_ranges(
+        self,
+        expediente_id: uuid.UUID,
+        ranges: list[tuple[uuid.UUID, int, int]],
+    ) -> None:
+        """Writes the foliation ranges of the vigente links and clears excluded ones."""
+        await self._set_search_path()
+        for radicado_id, folio_from, folio_to in ranges:
+            await self._conn.execute(
+                """
+                UPDATE expediente_radicados
+                   SET folio_from = $3, folio_to = $4
+                 WHERE expediente_id = $1
+                   AND radicado_id = $2
+                   AND estado = 'vinculado'
+                """,
+                expediente_id,
+                radicado_id,
+                folio_from,
+                folio_to,
+            )
+        await self._conn.execute(
+            """
+            UPDATE expediente_radicados
+               SET folio_from = NULL, folio_to = NULL
+             WHERE expediente_id = $1 AND estado = 'excluido'
+            """,
+            expediente_id,
+        )
+
+    async def mark_foliated(self, expediente_id: uuid.UUID) -> datetime:
+        await self._set_search_path()
+        stamped: datetime = await self._conn.fetchval(
+            """
+            UPDATE expedientes
+               SET foliated_at = now(), updated_at = now()
+             WHERE id = $1
+         RETURNING foliated_at
+            """,
+            expediente_id,
+        )
+        return stamped
 
     async def radicado_link_exists(self, expediente_id: uuid.UUID, radicado_id: uuid.UUID) -> bool:
         """True solo si hay un vínculo VIGENTE ('vinculado'). Un vínculo EXCLUIDO
@@ -732,7 +778,6 @@ class ArchiveRepository:
         archivo_gestion_years: int,
         archivo_central_years: int,
         parent_id: uuid.UUID | None = None,
-        pdfa_profile: str | None = None,
     ) -> TrdSerie:
         await self._set_search_path()
         # C-4/C6: las dos fases son la ÚNICA fuente de la retención (el CHECK
@@ -742,9 +787,9 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 code, name, description,
                 disposition, parent_id, archivo_gestion_years, archivo_central_years,
-                pdfa_profile
+                valid_from
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date)
             RETURNING *
             """,
             code,
@@ -754,7 +799,7 @@ class ArchiveRepository:
             parent_id,
             archivo_gestion_years,
             archivo_central_years,
-            pdfa_profile,
+            local_today(),
         )
         return _row_to_trd_serie(row)
 
@@ -931,7 +976,6 @@ class ArchiveRepository:
         fecha_extrema_final: date,
         justificacion_valoracion: str,
         archivo_central_years: int,
-        pdfa_profile: str | None,
     ) -> TrdSerie:
         """`POST /api/v1/tvd` (ADR-026, Increment 1). `tipo_instrumento='TVD'`
         fijo -- nunca tomado del payload (fijado por el router/servicio, no
@@ -945,10 +989,10 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 tipo_instrumento, code, name, description,
                 disposition, parent_id, archivo_central_years,
-                pdfa_profile, fondo_nombre, fecha_extrema_inicial,
-                fecha_extrema_final, justificacion_valoracion
+                fondo_nombre, fecha_extrema_inicial,
+                fecha_extrema_final, justificacion_valoracion, valid_from
             )
-            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date)
             RETURNING *
             """,
             code,
@@ -957,11 +1001,11 @@ class ArchiveRepository:
             disposition,
             parent_id,
             archivo_central_years,
-            pdfa_profile,
             fondo_nombre,
             fecha_extrema_inicial,
             fecha_extrema_final,
             justificacion_valoracion,
+            local_today(),
         )
         return _row_to_trd_serie(row)
 
@@ -981,7 +1025,6 @@ class ArchiveRepository:
         fecha_extrema_final: date,
         justificacion_valoracion: str,
         archivo_central_years: int,
-        pdfa_profile: str | None,
     ) -> TrdSerie:
         """Gemela de `create_trd_serie_version` (D1: fila NUEVA, nunca
         `UPDATE` de la vigente). `archivo_gestion_years` NULL, mismo motivo
@@ -992,10 +1035,10 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 tipo_instrumento, code, name, description,
                 disposition, parent_id, archivo_central_years,
-                pdfa_profile, version, supersede_a, created_by, fondo_nombre,
-                fecha_extrema_inicial, fecha_extrema_final, justificacion_valoracion
+                version, supersede_a, created_by, fondo_nombre,
+                fecha_extrema_inicial, fecha_extrema_final, justificacion_valoracion, valid_from
             )
-            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            VALUES ('TVD', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::date)
             RETURNING *
             """,
             code,
@@ -1004,7 +1047,6 @@ class ArchiveRepository:
             disposition,
             parent_id,
             archivo_central_years,
-            pdfa_profile,
             version,
             supersede_a,
             created_by,
@@ -1012,6 +1054,7 @@ class ArchiveRepository:
             fecha_extrema_inicial,
             fecha_extrema_final,
             justificacion_valoracion,
+            local_today(),
         )
         return _row_to_trd_serie(row)
 
@@ -1023,17 +1066,16 @@ class ArchiveRepository:
         description: str | None,
         archivo_central_years: int | None,
         disposition: str | None,
-        pdfa_profile: str | None,
         fondo_nombre: str | None,
         fecha_extrema_inicial: date | None,
         fecha_extrema_final: date | None,
         justificacion_valoracion: str | None,
+        clear_description: bool = False,
     ) -> TrdSerie | None:
         """`PATCH /api/v1/tvd/{id}` (ADR-026): gemela de `update_trd_serie`,
         campos propios de TVD además de los compartidos. Igual que la TRD,
-        solo llamable por el servicio sobre `borrador` (o `pdfa_profile` en
-        cualquier estado) -- el trigger append-only es el cinturón de
-        seguridad de motor."""
+        solo llamable por el servicio sobre `borrador` -- el trigger
+        append-only es el cinturón de seguridad de motor."""
         await self._set_search_path()
 
         assignments: list[str] = []
@@ -1050,12 +1092,12 @@ class ArchiveRepository:
             _add("name", name)
         if description is not None:
             _add("description", description)
+        elif clear_description:
+            assignments.append("description = NULL")
         if archivo_central_years is not None:
             _add("archivo_central_years", archivo_central_years)
         if disposition is not None:
             _add("disposition", disposition)
-        if pdfa_profile is not None:
-            _add("pdfa_profile", pdfa_profile)
         if fondo_nombre is not None:
             _add("fondo_nombre", fondo_nombre)
         if fecha_extrema_inicial is not None:
@@ -1150,7 +1192,6 @@ class ArchiveRepository:
         parent_id: uuid.UUID | None,
         archivo_gestion_years: int,
         archivo_central_years: int,
-        pdfa_profile: str | None,
     ) -> TrdSerie:
         """Inserta la versión N+1 como fila NUEVA (ADR-025 D1): nunca un
         `UPDATE` de la fila vigente. `estado` no se especifica -- cae al
@@ -1161,9 +1202,9 @@ class ArchiveRepository:
             INSERT INTO trd_series (
                 code, name, description,
                 disposition, parent_id, archivo_gestion_years, archivo_central_years,
-                pdfa_profile, version, supersede_a, created_by
+                version, supersede_a, created_by, valid_from
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date)
             RETURNING *
             """,
             code,
@@ -1173,10 +1214,10 @@ class ArchiveRepository:
             parent_id,
             archivo_gestion_years,
             archivo_central_years,
-            pdfa_profile,
             version,
             supersede_a,
             created_by,
+            local_today(),
         )
         return _row_to_trd_serie(row)
 
@@ -1187,12 +1228,12 @@ class ArchiveRepository:
         name: str | None,
         description: str | None,
         disposition: str | None,
-        pdfa_profile: str | None = None,
         archivo_gestion_years: int | None = None,
         archivo_central_years: int | None = None,
+        clear_description: bool = False,
     ) -> TrdSerie | None:
         """Edición EN SITIO. Solo llamable por el servicio sobre una fila en
-        `borrador` (o, para `pdfa_profile`, en cualquier estado -- ADR-025 D1).
+        `borrador` (ADR-025 D1).
         El trigger `trg_trd_series_append_only` es el cinturón de seguridad
         de motor; este método no repite esa validación, confía en el gate del
         servicio (`ArchiveService.update_trd_serie`) para devolver un 409
@@ -1213,6 +1254,8 @@ class ArchiveRepository:
             assignments.append(f"description = ${idx}")
             params.append(description)
             idx += 1
+        elif clear_description:
+            assignments.append("description = NULL")
         if archivo_gestion_years is not None:
             assignments.append(f"archivo_gestion_years = ${idx}")
             params.append(archivo_gestion_years)
@@ -1224,10 +1267,6 @@ class ArchiveRepository:
         if disposition is not None:
             assignments.append(f"disposition = ${idx}")
             params.append(disposition)
-            idx += 1
-        if pdfa_profile is not None:
-            assignments.append(f"pdfa_profile = ${idx}")
-            params.append(pdfa_profile)
             idx += 1
 
         if not assignments:
@@ -1285,6 +1324,77 @@ class ArchiveRepository:
                 "SELECT codigo, nombre, activo FROM dependencias WHERE codigo = ANY($1::int[]) FOR SHARE",
                 codigos,
             )
+        )
+
+    # ── TCA (ADR-055 §2) ─────────────────────────────────────────────────────
+    # Contenido de la versión: el trigger `trg_trd_tca_append_only` niega escribirla
+    # fuera de `borrador`; el servicio lo responde antes con 409.
+
+    _TCA_COLS = "trd_serie_id, access_level, reserve_cause, legal_norm, reserve_term_months, updated_at"
+
+    async def get_tca(self, serie_id: uuid.UUID) -> dict[str, Any] | None:
+        await self._set_search_path()
+        row = await self._conn.fetchrow(
+            f"SELECT {self._TCA_COLS} FROM trd_series_tca WHERE trd_serie_id = $1", serie_id
+        )
+        return dict(row) if row else None
+
+    async def get_tca_many(self, serie_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, Any]]:
+        if not serie_ids:
+            return {}
+        await self._set_search_path()
+        rows = await self._conn.fetch(
+            f"SELECT {self._TCA_COLS} FROM trd_series_tca WHERE trd_serie_id = ANY($1::uuid[])",
+            serie_ids,
+        )
+        return {r["trd_serie_id"]: dict(r) for r in rows}
+
+    async def upsert_tca(
+        self,
+        serie_id: uuid.UUID,
+        *,
+        access_level: int,
+        reserve_cause: str | None,
+        legal_norm: str | None,
+        reserve_term_months: int | None,
+    ) -> dict[str, Any]:
+        await self._set_search_path()
+        row = await self._conn.fetchrow(
+            f"""
+            INSERT INTO trd_series_tca (trd_serie_id, access_level, reserve_cause, legal_norm, reserve_term_months)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (trd_serie_id) DO UPDATE
+               SET access_level = EXCLUDED.access_level,
+                   reserve_cause = EXCLUDED.reserve_cause,
+                   legal_norm = EXCLUDED.legal_norm,
+                   reserve_term_months = EXCLUDED.reserve_term_months,
+                   updated_at = now()
+            RETURNING {self._TCA_COLS}
+            """,
+            serie_id,
+            access_level,
+            reserve_cause,
+            legal_norm,
+            reserve_term_months,
+        )
+        return dict(row)
+
+    async def delete_tca(self, serie_id: uuid.UUID) -> bool:
+        await self._set_search_path()
+        status = await self._conn.execute("DELETE FROM trd_series_tca WHERE trd_serie_id = $1", serie_id)
+        return status.endswith(" 1")
+
+    async def copy_tca(self, *, from_serie_id: uuid.UUID, to_serie_id: uuid.UUID) -> None:
+        """La versión nueva nace con la TCA de la que sustituye (es contenido de la versión)."""
+        await self._set_search_path()
+        await self._conn.execute(
+            """
+            INSERT INTO trd_series_tca (trd_serie_id, access_level, reserve_cause, legal_norm, reserve_term_months)
+            SELECT $2, access_level, reserve_cause, legal_norm, reserve_term_months
+              FROM trd_series_tca WHERE trd_serie_id = $1
+            """,
+            from_serie_id,
+            to_serie_id,
         )
 
     async def set_productoras(
@@ -1623,13 +1733,14 @@ class ArchiveRepository:
         row = await self._conn.fetchrow(
             """
             UPDATE trd_series
-               SET estado = 'derogada', valid_to = CURRENT_DATE, is_active = false
+               SET estado = 'derogada', valid_to = $3::date, is_active = false
              WHERE code = $1 AND estado IN ('convalidada', 'migrada')
                AND valid_to IS NULL AND id <> $2
             RETURNING *
             """,
             code,
             exclude_id,
+            local_today(),
         )
         return _row_to_trd_serie(row) if row is not None else None
 
@@ -1640,11 +1751,12 @@ class ArchiveRepository:
         row = await self._conn.fetchrow(
             """
             UPDATE trd_series
-               SET estado = 'derogada', valid_to = CURRENT_DATE, is_active = false
+               SET estado = 'derogada', valid_to = $2::date, is_active = false
              WHERE id = $1 AND estado IN ('convalidada', 'migrada')
             RETURNING *
             """,
             serie_id,
+            local_today(),
         )
         return _row_to_trd_serie(row) if row is not None else None
 
@@ -1786,8 +1898,9 @@ class ArchiveRepository:
         (gate del router) es ORTOGONAL al clearance, igual que en el gemelo
         `list_expedientes_revision_pendiente`.
 
-        La comparación es `<= CURRENT_DATE`: «vencido» incluye el día en que
-        vence, no solo los posteriores.
+        La comparación es `<= hoy`: «vencido» incluye el día en que vence, no
+        solo los posteriores. «Hoy» es el de Colombia (`local_today`, `$2`), no
+        el `CURRENT_DATE` de la sesión, que es UTC.
         """
         await self._set_search_path()
         # `fase` NUNCA viene cruda del cliente -- el router la restringe con un
@@ -1803,7 +1916,7 @@ class ArchiveRepository:
             # sin `archivo_central_years`, p. ej.): sin fecha no hay
             # vencimiento que afirmar, y afirmarlo sería inventarlo.
             f"e.disposition->>'{campo}' IS NOT NULL",
-            f"(e.disposition->>'{campo}')::date <= CURRENT_DATE",
+            f"(e.disposition->>'{campo}')::date <= $2::date",
             # R.4.9 (Modelo SGDEA): un vencimiento APLAZADO sale de la cola
             # activa hasta la fecha en que toca volver a mirarlo. No
             # desaparece —sigue consultable pidiendo `incluir_aplazados`— y
@@ -1811,13 +1924,13 @@ class ArchiveRepository:
             # con mejor nombre, y por eso la fecha es obligatoria en la BD.
             (
                 "(d.decision IS NULL OR d.decision <> 'aplazada'"
-                " OR d.revisar_de_nuevo_el <= CURRENT_DATE)"
+                " OR d.revisar_de_nuevo_el <= $2::date)"
                 if not incluir_aplazados
                 else "TRUE"
             ),
         ]
-        params: list[object] = [max_clearance]
-        idx = 2
+        params: list[object] = [max_clearance, local_today()]
+        idx = 3
         if disposition_code is not None:
             conditions.append(f"e.disposition->>'disposition_code' = ${idx}")
             params.append(disposition_code)
@@ -1852,7 +1965,7 @@ class ArchiveRepository:
             SELECT e.id, e.code, e.status, e.nivel_seguridad,
                    e.trd_serie_code, e.closed_at, e.disposition,
                    (e.disposition->>'{campo}')::date AS fecha_vencimiento,
-                   CURRENT_DATE - (e.disposition->>'{campo}')::date AS dias_vencido,
+                   $2::date - (e.disposition->>'{campo}')::date AS dias_vencido,
                    d.decision, d.motivo AS decision_motivo,
                    d.revisar_de_nuevo_el, d.decidido_por, d.decidido_at
               FROM expedientes e
@@ -1874,11 +1987,11 @@ class ArchiveRepository:
         lote de eliminación (E04, RF-TRD-07). No decide: reúne.
 
         Trae, por expediente: su inventario, la última decisión sobre el
-        vencimiento del archivo central, y el **candado WORM efectivo** — que
-        es el **MÁXIMO** de los tres que puede tener (índice firmado, acta de
-        transferencia y AIP). Manda el más largo: mientras UNO siga vigente no
-        se puede borrar nada, y quedarse con el primero que se encuentre daría
-        un lote que revienta al ejecutarse.
+        vencimiento del archivo central. La retención del sello del contenido
+        (ADR-050) es de storage: la añade `ArchiveService` con
+        `storage_api.seal_retention_by_owner` (la más larga de los sellos del
+        expediente). El sello del acta de transferencia no cuenta: es un
+        instrumento de control y sobrevive al contenido como prueba.
 
         Acotado por clearance (RF-SEG-08): un expediente fuera de alcance
         simplemente no aparece, igual que no aparece en la cola. Quien no puede
@@ -1917,11 +2030,6 @@ class ArchiveRepository:
                        d.decision,
                        (SELECT COUNT(*) FROM expediente_radicados er
                          WHERE er.expediente_id = e.id) AS radicados_incluidos,
-                       GREATEST(
-                           COALESCE(ei.worm_retain_until, '-infinity'::timestamptz),
-                           COALESCE(ta.worm_retain_until, '-infinity'::timestamptz),
-                           COALESCE(ap.worm_retain_until, '-infinity'::timestamptz)
-                       ) AS worm_retain_until,
                        (SELECT l.codigo
                           FROM eliminacion_lote_items li
                           JOIN eliminacion_lotes l ON l.id = li.lote_id
@@ -1939,18 +2047,6 @@ class ArchiveRepository:
                        ORDER BY dd.decidido_at DESC
                        LIMIT 1
                   ) d ON TRUE
-                  LEFT JOIN LATERAL (
-                      SELECT MAX(x.worm_retain_until) AS worm_retain_until
-                        FROM expediente_indice x WHERE x.expediente_id = e.id
-                  ) ei ON TRUE
-                  LEFT JOIN LATERAL (
-                      SELECT MAX(x.worm_retain_until) AS worm_retain_until
-                        FROM transferencia_acta_firma x WHERE x.expediente_id = e.id
-                  ) ta ON TRUE
-                  LEFT JOIN LATERAL (
-                      SELECT MAX(x.worm_retain_until) AS worm_retain_until
-                        FROM expediente_aip x WHERE x.expediente_id = e.id
-                  ) ap ON TRUE
                  WHERE e.id = ANY($1::uuid[])
                    AND e.nivel_seguridad <= $2
                 """,
@@ -1986,7 +2082,7 @@ class ArchiveRepository:
                 lote_id, expediente_id, expediente_code, expediente_nombre,
                 trd_serie_code, disposition_code, fecha_vencimiento,
                 fecha_extrema_inicial, fecha_extrema_final, nivel_seguridad,
-                radicados_incluidos, worm_retain_until
+                radicados_incluidos, seal_retain_until
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             """,
@@ -2001,7 +2097,7 @@ class ArchiveRepository:
             item["fecha_extrema_final"],
             item["nivel_seguridad"],
             item["radicados_incluidos"],
-            item["worm_retain_until"],
+            item["seal_retain_until"],
         )
 
     # -- C-5 / C14 (ADR-043): soporte documental de las constancias de firma inobtenible ---------
@@ -2191,7 +2287,7 @@ class ArchiveRepository:
         """`publicado -> avalado` (RF-TRD-07, fase 3).
 
         La condición que de verdad importa está en el `WHERE`, no en la capa de
-        servicio: **`publicado_hasta < CURRENT_DATE`**. Avalar mientras el
+        servicio: **`publicado_hasta < hoy`**. Avalar mientras el
         plazo sigue abierto vacía de sentido la publicidad previa -- se estaría
         autorizando la destrucción antes de que venza el tiempo que la propia
         entidad dio para oponerse. Va aquí, en la MISMA sentencia que la
@@ -2199,8 +2295,10 @@ class ArchiveRepository:
         deja una ventana en la que el plazo se lee abierto y se escribe cerrado
         (o al revés, en el cambio de día).
 
-        `CURRENT_DATE` y no una fecha del cliente: el plazo lo mide el
-        servidor.
+        `$7` (`local_today`) y no una fecha del cliente: el plazo lo mide el
+        servidor, en el día de Colombia — no con el `CURRENT_DATE` de la
+        sesión, que es UTC y cerraría el plazo a las 19:00. Por lo mismo, el
+        día de publicación es el de `publicado_at` en esa zona (`$8`).
 
         **Separación de funciones (AREA-06-01)**: `creado_por <> $5` -- quien
         propuso el lote no lo avala. Va en la MISMA sentencia por la misma
@@ -2227,20 +2325,21 @@ class ArchiveRepository:
                    avalado_at = now()
              WHERE l.id = $1
                AND l.estado = 'publicado'
-               AND l.publicado_hasta < CURRENT_DATE
+               AND l.publicado_hasta < $7::date
                -- ADR-035: la ventanilla es el canal de oposicion y estuvo cerrada
                -- mientras la entidad no fue operativa. El plazo se cuenta en dias
                -- OPERATIVOS: un dia tocado por una no-operatividad no corre.
                AND (
                    SELECT count(*)
                      FROM generate_series(
-                              l.publicado_at::date, CURRENT_DATE - 1, interval '1 day'
+                              (l.publicado_at AT TIME ZONE $8)::date, $7::date - 1,
+                              interval '1 day'
                           ) g(d)
                     WHERE NOT EXISTS (
                         SELECT 1 FROM noop n
                          WHERE n.desde < g.d::date + 1 AND n.hasta > g.d::date
                     )
-               ) >= l.publicado_hasta - l.publicado_at::date + 1
+               ) >= l.publicado_hasta - (l.publicado_at AT TIME ZONE $8)::date + 1
                AND l.creado_por <> $5
             RETURNING l.*
             """,
@@ -2250,6 +2349,8 @@ class ArchiveRepository:
             acto_administrativo,
             avalado_por,
             self._tenant_slug,
+            local_today(),
+            str(local_zone()),
         )
 
     async def plazo_oposicion_efectivo(self, lote_id: uuid.UUID) -> asyncpg.Record | None:
@@ -2266,8 +2367,8 @@ class ArchiveRepository:
             f"""
             WITH {_noop_cte(2)},
             l AS (
-                SELECT publicado_at::date AS d0, publicado_hasta,
-                       publicado_hasta - publicado_at::date + 1 AS plazo
+                SELECT (publicado_at AT TIME ZONE $4)::date AS d0, publicado_hasta,
+                       publicado_hasta - (publicado_at AT TIME ZONE $4)::date + 1 AS plazo
                   FROM eliminacion_lotes
                  WHERE id = $1 AND publicado_at IS NOT NULL
             ),
@@ -2278,7 +2379,7 @@ class ArchiveRepository:
                             WHERE n.desde < g.d::date + 1 AND n.hasta > g.d::date
                        ) AS operativo
                   FROM l, generate_series(
-                           l.d0, GREATEST(l.publicado_hasta, CURRENT_DATE) + l.plazo,
+                           l.d0, GREATEST(l.publicado_hasta, $3::date) + l.plazo,
                            interval '1 day'
                        ) g(d)
             ),
@@ -2294,6 +2395,8 @@ class ArchiveRepository:
             """,
             lote_id,
             self._tenant_slug,
+            local_today(),
+            str(local_zone()),
         )
 
     async def anular_lote_eliminacion(
@@ -2333,11 +2436,12 @@ class ArchiveRepository:
         return await self._conn.fetchrow(
             """
             SELECT estado, publicado_hasta, creado_por, avalado_por,
-                   (publicado_hasta IS NOT NULL AND publicado_hasta >= CURRENT_DATE)
+                   (publicado_hasta IS NOT NULL AND publicado_hasta >= $2::date)
                        AS publicidad_abierta
               FROM eliminacion_lotes WHERE id = $1
             """,
             lote_id,
+            local_today(),
         )
 
     # ------------------------------------------------------------------
@@ -2490,34 +2594,24 @@ class ArchiveRepository:
             )
         )
 
-    async def mark_acta_eliminacion_worm(
-        self,
-        lote_id: uuid.UUID,
-        *,
-        worm_object_id: uuid.UUID,
-        worm_retain_until: datetime | None,
-    ) -> int:
-        """Marca el acta como protegida bajo Object-Lock.
-
-        El `AND worm_protegido_at IS NULL` cierra la carrera entre el disparo
-        síncrono y la reconciliación: quien llega segundo afecta **cero filas**
-        y no escribe un asiento fantasma sobre una protección que no produjo."""
+    async def mark_acta_eliminacion_seal_requested(self, lote_id: uuid.UUID, seal_id: uuid.UUID) -> int:
+        """Anota el sello `elimination_act_signed` pedido. El `AND seal_requested_at IS NULL`
+        cierra la carrera entre el disparo síncrono y la reconciliación: quien llega segundo
+        afecta **cero filas** y no escribe un asiento fantasma."""
         await self._set_search_path()
         resultado: str = await self._conn.execute(
             """
             UPDATE eliminacion_acta_firma
-               SET worm_protegido_at = now(), worm_object_id = $2,
-                   worm_retain_until = $3, worm_last_error = NULL,
-                   worm_reconcile_proximo_at = NULL
-             WHERE lote_id = $1 AND worm_protegido_at IS NULL
+               SET seal_requested_at = now(), seal_id = $2,
+                   seal_request_ultimo_error = NULL, seal_request_proximo_at = NULL
+             WHERE lote_id = $1 AND seal_requested_at IS NULL
             """,
             lote_id,
-            worm_object_id,
-            worm_retain_until,
+            seal_id,
         )
         return int(resultado.rsplit(" ", 1)[-1])
 
-    async def mark_acta_eliminacion_worm_fallido(
+    async def bump_acta_eliminacion_seal_request(
         self,
         lote_id: uuid.UUID,
         *,
@@ -2525,25 +2619,17 @@ class ArchiveRepository:
         proximo_at: datetime | None,
         agotado: bool,
     ) -> None:
-        """Anota el fallo del cableado sin tocar la firma: el acta ya está
-        firmada y su sellado es un hecho consumado — lo que falló es la
-        protección, y decirlo es lo que permite reintentarla.
-
-        **Programa el reintento** (AREA-06-02): `worm_reconcile_proximo_at` y
-        `worm_reconcile_agotado` los decide el servicio (backoff exponencial,
-        mismo umbral que el índice y el acta de transferencia). Antes este
-        método solo contaba el intento: la fila quedaba con
-        `worm_reconcile_proximo_at` NULL y ningún consumidor, así que un único
-        fallo del almacén dejaba el acta sin candado para siempre."""
+        """Anota el fallo de la petición sin tocar la firma (el acta ya está firmada) y
+        programa el reintento con el backoff que decide el servicio."""
         await self._set_search_path()
         await self._conn.execute(
             """
             UPDATE eliminacion_acta_firma
-               SET worm_last_error = $2,
-                   worm_reconcile_intentos = worm_reconcile_intentos + 1,
-                   worm_reconcile_proximo_at = $3,
-                   worm_reconcile_agotado = $4
-             WHERE lote_id = $1 AND worm_protegido_at IS NULL
+               SET seal_request_ultimo_error = $2,
+                   seal_request_intentos = seal_request_intentos + 1,
+                   seal_request_proximo_at = $3,
+                   seal_request_agotado = $4
+             WHERE lote_id = $1 AND seal_requested_at IS NULL
             """,
             lote_id,
             motivo,
@@ -2551,26 +2637,86 @@ class ArchiveRepository:
             agotado,
         )
 
-    async def list_worm_pending_actas_eliminacion(
-        self, limit: int
-    ) -> list[asyncpg.Record]:
-        """Actas de eliminación 'firmado' elegibles para la reconciliación del
-        WORM (AREA-06-02): sin proteger todavía, no agotadas y con el backoff
-        cumplido. Gemela de `TransferenciaRepository.list_worm_pending_actas`;
-        el índice parcial `ix_eliminacion_acta_firma_worm_pendiente`
-        (migración 050) existía desde la fase 4 sin ningún consumidor."""
+    async def list_acta_eliminacion_seal_pending(self, limit: int) -> list[asyncpg.Record]:
+        """Actas de eliminación 'firmado' sin sello pedido, no agotadas y con el backoff
+        cumplido."""
         await self._set_search_path()
         return list(
             await self._conn.fetch(
                 """
-                SELECT lote_id, minio_key_firmado, worm_reconcile_intentos
-                  FROM eliminacion_acta_firma
-                 WHERE estado = 'firmado'
-                   AND worm_protegido_at IS NULL
-                   AND worm_reconcile_agotado = FALSE
-                   AND (worm_reconcile_proximo_at IS NULL
-                        OR worm_reconcile_proximo_at <= now())
-                 ORDER BY worm_reconcile_proximo_at ASC NULLS FIRST
+                SELECT lote_id FROM eliminacion_acta_firma
+                 WHERE estado = 'firmado' AND seal_requested_at IS NULL
+                   AND seal_request_agotado = FALSE
+                   AND (seal_request_proximo_at IS NULL OR seal_request_proximo_at <= now())
+                 ORDER BY seal_request_proximo_at ASC NULLS FIRST
+                 LIMIT $1
+                """,
+                limit,
+            )
+        )
+
+    async def set_tombstones_file(self, lote_id: uuid.UUID, file_id: uuid.UUID) -> None:
+        """Guarda el XML de lápidas del lote ejecutado (una sola vez)."""
+        await self._set_search_path()
+        await self._conn.execute(
+            "UPDATE eliminacion_lotes SET tombstones_file_id = $2 "
+            "WHERE id = $1 AND tombstones_file_id IS NULL",
+            lote_id,
+            file_id,
+        )
+
+    async def mark_tombstones_seal_requested(self, lote_id: uuid.UUID, seal_id: uuid.UUID) -> int:
+        await self._set_search_path()
+        resultado: str = await self._conn.execute(
+            """
+            UPDATE eliminacion_lotes
+               SET tombstones_seal_requested_at = now(), tombstones_seal_id = $2,
+                   tombstones_seal_request_ultimo_error = NULL,
+                   tombstones_seal_request_proximo_at = NULL
+             WHERE id = $1 AND tombstones_seal_requested_at IS NULL
+            """,
+            lote_id,
+            seal_id,
+        )
+        return int(resultado.rsplit(" ", 1)[-1])
+
+    async def bump_tombstones_seal_request(
+        self,
+        lote_id: uuid.UUID,
+        *,
+        motivo: str,
+        proximo_at: datetime | None,
+        agotado: bool,
+    ) -> None:
+        await self._set_search_path()
+        await self._conn.execute(
+            """
+            UPDATE eliminacion_lotes
+               SET tombstones_seal_request_ultimo_error = $2,
+                   tombstones_seal_request_intentos = tombstones_seal_request_intentos + 1,
+                   tombstones_seal_request_proximo_at = $3,
+                   tombstones_seal_request_agotado = $4
+             WHERE id = $1 AND tombstones_seal_requested_at IS NULL
+            """,
+            lote_id,
+            motivo,
+            proximo_at,
+            agotado,
+        )
+
+    async def list_tombstones_seal_pending(self, limit: int) -> list[asyncpg.Record]:
+        """Lotes ejecutados cuyo sello de lápidas aún no se pidió, no agotados y con el
+        backoff cumplido."""
+        await self._set_search_path()
+        return list(
+            await self._conn.fetch(
+                """
+                SELECT id AS lote_id FROM eliminacion_lotes
+                 WHERE estado = 'ejecutado' AND tombstones_seal_requested_at IS NULL
+                   AND tombstones_seal_request_agotado = FALSE
+                   AND (tombstones_seal_request_proximo_at IS NULL
+                        OR tombstones_seal_request_proximo_at <= now())
+                 ORDER BY tombstones_seal_request_proximo_at ASC NULLS FIRST
                  LIMIT $1
                 """,
                 limit,
@@ -2651,11 +2797,10 @@ class ArchiveRepository:
         await self._set_search_path()
         return await self._conn.fetchrow(
             """
-            SELECT a.*, f.estado AS firma_estado, f.firma_id, f.minio_key_firmado,
+            SELECT a.*, f.estado AS firma_estado, f.firma_id, f.firmado_file_id,
                    f.xades_level, f.acreditado, f.last_error, f.firmado_at,
-                   f.worm_protegido_at, f.worm_object_id, f.worm_retain_until,
-                   f.worm_last_error, f.worm_reconcile_intentos,
-                   f.worm_reconcile_agotado
+                   f.seal_requested_at, f.seal_id, f.seal_request_intentos,
+                   f.seal_request_ultimo_error, f.seal_request_agotado
               FROM eliminacion_acta a
               LEFT JOIN eliminacion_acta_firma f ON f.lote_id = a.lote_id
              WHERE a.lote_id = $1
@@ -2668,7 +2813,7 @@ class ArchiveRepository:
         lote_id: uuid.UUID,
         *,
         firma_id: uuid.UUID,
-        minio_key: str,
+        xml_file_id: uuid.UUID,
         xades_level: str | None,
         acreditado: bool,
     ) -> int:
@@ -2680,14 +2825,14 @@ class ArchiveRepository:
         resultado: str = await self._conn.execute(
             """
             UPDATE eliminacion_acta_firma
-               SET estado = 'firmado', firma_id = $2, minio_key_firmado = $3,
+               SET estado = 'firmado', firma_id = $2, firmado_file_id = $3,
                    xades_level = $4, acreditado = $5, firmado_at = now(),
                    last_error = NULL, reconcile_proximo_at = NULL
              WHERE lote_id = $1 AND estado <> 'firmado'
             """,
             lote_id,
             firma_id,
-            minio_key,
+            xml_file_id,
             xades_level,
             acreditado,
         )
@@ -2761,7 +2906,7 @@ class ArchiveRepository:
     async def delete_expediente(self, expediente_id: uuid.UUID) -> bool:
         """Borrado FÍSICO del expediente. El único `DELETE FROM expedientes`.
 
-        Caen en cascada su índice electrónico, su AIP, sus vínculos a radicados
+        Caen en cascada su índice electrónico, sus vínculos a radicados
         y sus ubicaciones físicas -- todo eso DESCRIBE un contenido que ya no
         existe. **No** caen la hoja de ruta (`expediente_eventos`, sin FK desde
         siempre), el inventario del lote, las decisiones de disposición ni las
@@ -2951,14 +3096,15 @@ class ArchiveRepository:
                AND e.disposition IS NOT NULL
                AND e.disposition->>'fin_archivo_central' IS NOT NULL
                AND (e.disposition->>'fin_archivo_central')::date
-                   <= CURRENT_DATE - make_interval(days => $2)
+                   <= $3::date - make_interval(days => $2)
                AND (
                     d.decision IS NULL
-                    OR (d.decision = 'aplazada' AND d.revisar_de_nuevo_el <= CURRENT_DATE)
+                    OR (d.decision = 'aplazada' AND d.revisar_de_nuevo_el <= $3::date)
                )
             """,
             max_clearance,
             dias,
+            local_today(),
         )
         return total
 
@@ -3327,6 +3473,7 @@ def _row_to_expediente(row: asyncpg.Record) -> Expediente:
         # `oai_repository._PUBLIC` lee la columna en su propio SQL.
         publicable=bool(row["publicable"]) if "publicable" in row.keys() else False,
         publicado_at=row["publicado_at"] if "publicado_at" in row.keys() else None,
+        foliated_at=row["foliated_at"] if "foliated_at" in row.keys() else None,
     )
 
 
@@ -3347,6 +3494,8 @@ def _row_to_radicado(row: asyncpg.Record) -> ExpedienteRadicado:
         dependencia_productora_codigo=row["dependencia_productora_codigo"],
         dependencia_productora_nombre=row["dependencia_productora_nombre"],
         tipologia=row["tipologia"],
+        folio_from=row["folio_from"] if "folio_from" in row.keys() else None,
+        folio_to=row["folio_to"] if "folio_to" in row.keys() else None,
     )
 
 
@@ -3367,7 +3516,6 @@ def _row_to_trd_serie(row: asyncpg.Record) -> TrdSerie:
         archivo_central_years=row["archivo_central_years"],
         version=row["version"],
         valid_from=row["valid_from"],
-        pdfa_profile=row["pdfa_profile"],
         estado=row["estado"],
         valid_to=row["valid_to"],
         acto_administrativo=row["acto_administrativo"],

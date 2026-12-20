@@ -116,7 +116,9 @@
     buscando = true;
     buscado = false;
     try {
-      const res = await fetch(`/radicar/api/terceros?q=${encodeURIComponent(consulta)}`);
+      // La app admite hasta 120 caracteres en `q`.
+      const q = encodeURIComponent(consulta.trim().slice(0, 120));
+      const res = await fetch(`/api/v1/terceros?q=${q}&limit=20`);
       const body = await res.json().catch(() => []);
       resultados = res.ok && Array.isArray(body) ? body : [];
       if (!res.ok) notifyError(mensajeError(body, "No se pudo buscar en el directorio."));
@@ -178,12 +180,12 @@
     enviando = true;
     errorModal = "";
     try {
-      const res = await fetch("/radicar/api/terceros", {
+      const res = await fetch("/api/v1/terceros", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tipo: fTipo,
-          nombre: fNombre,
+          nombre: fNombre.trim(),
           entidad: fEntidad || null,
           tipo_documento: fTipoDoc || null,
           numero_documento: fNumDoc || null,

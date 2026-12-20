@@ -424,9 +424,8 @@ describe("expedientes/+page.server.js#actions.create — fondo acumulado (ADR-02
 });
 
 describe("expedientes/+page.server.js#actions.create — allowlist anti mass-assignment", () => {
-  // El handler llama al `fetch` global (mismo patrón que los demás proxies de
-  // escritura del proyecto, p. ej. radicar/api/documents/+server.js) — se
-  // stubea globalThis.fetch en vez de pasar `fetch` por el evento.
+  // El handler llama al `fetch` global — se stubea globalThis.fetch en vez de
+  // pasar `fetch` por el evento.
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {

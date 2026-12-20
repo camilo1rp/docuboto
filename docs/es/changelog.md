@@ -16,6 +16,210 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ## [Unreleased]
 
+### Added
+
+- `feat(archive,frontend)`: **ADR-055 (PR 6) — el foliado se escribe.**
+  *Por qué*: `GET /foliado` calculaba el folio por posición. Ese número no constaba en ningún sitio y se renumeraba al excluir un documento.
+  *Qué cambia*:
+  - **`POST /foliado`** escribe `folio_from`/`folio_to` en cada vínculo vigente y marca `foliated_at`. Un conteo `folios` ausente o 0 ocupa un folio.
+  - **`GET /foliado`** lee lo escrito. Sin foliar responde `409 expediente_sin_foliar`.
+  - **`POST /foliado/refoliate`** (`crud≥3`) corrige una secuencia completa. Un vínculo nuevo deja el expediente incompleto hasta volver a foliar.
+  - El índice v4 guarda el rango y emite `<folioDesde>`/`<folioHasta>`. La pestaña Foliado ofrece foliar y re-foliar.
+  *Pruebas*: `tests/archive/test_foliado.py`, contra Postgres real `tests/archive/integration/test_foliado_integration.py`. En el frontend, `foliado-contrato.test.js`.
+  *Impacto*: columnas `folio_from`/`folio_to` y `foliated_at` (`510_expedientes.sql` y `520_expediente_indice.sql`, editados en sitio). Un expediente existente queda sin foliar hasta el acto.
+
+- `feat(document,archive,frontend)`: **ADR-055 (PR 5) — metadatos mínimos por serie.**
+  *Por qué*: las plantillas eran opt-in. Un tipo o una serie sin plantilla guardaba `metadata` sin validar, y una serie podía convalidarse sin declarar sus metadatos mínimos.
+  *Qué cambia*:
+  - **Convalidar** una serie TRD, subserie o agrupación TVD exige plantilla activa (`409 trd_serie_sin_plantilla`). El gate corre después del re-apunte, para que la versión nueva herede la de la anterior.
+  - **Radicar** y abrir expediente exigen plantilla (`422 metadatos_no_declarados`). El lote falla el ítem.
+  - **Importar** sigue admitiendo el paquete y marca `inherited_metadata`. La ficha de la bandeja lo muestra.
+  *Pruebas*: `tests/document/test_metadata.py`, `tests/archive/test_metadata.py`, contra Postgres real `tests/document/integration/test_metadatos_obligatorios_integration.py` y `tests/archive/integration/test_metadatos_obligatorios_integration.py`. En el frontend, `apiError.trd.test.js`.
+  *Impacto*: columna `radicados.inherited_metadata` (`210_radicados.sql`, editado en sitio). Un tipo o una serie sin plantilla deja de aceptar altas nativas.
+
+- `feat(archive,frontend)`: **ADR-055 (PR 4) — la tabla de control de acceso (TCA).**
+  *Por qué*: la política de acceso solo vivía, escrita por expediente, en el índice firmado. No había dónde declarar qué series son de información clasificada o reservada ni publicarlo.
+  *Qué cambia*:
+  - **`trd_series_tca`**: una fila por versión de serie o agrupación, con el nivel, la causal del catálogo de ADR-039 (art. 18 sin plazo, art. 19 con plazo de 1 a 180 meses), la norma y el plazo. Dos CHECK y un trigger: solo se escribe en borrador. Una versión nueva nace con la TCA de la vigente.
+  - **`GET`, `PUT` y `DELETE /api/v1/trd/{serie_id}/tca`** (`USUA_PERM_TRD`, nivel 3 para escribir), con su asiento de auditoría. Botón «Acceso» en `/admin/trd` y `/admin/tvd`, editable solo en borrador.
+  - **Índice firmado**: `<tablaControlAcceso>` dentro de `<listaControlAcceso>` (XSD v4), heredada por la subserie que no declara la suya. El acceso al expediente lo sigue decidiendo su `nivel_seguridad`.
+  - **Publicación**: `GET /api/v1/public/archive/instruments/{tenant}/tca` (lo que rige, sin ids), enlazada desde el índice, y la pantalla `/instrumentos/tca`.
+  *Pruebas*: `tests/archive/test_tca.py` (cada rechazo de la validación, el CHECK frente al catálogo, las rutas, el índice contra el XSD, la herencia y la publicación) y, contra Postgres real, `tests/archive/integration/test_tca_integration.py` (el trigger, los CHECK y la copia a la versión nueva). En el frontend, `TcaEditor.test.js` e `instrumentos.test.js`. Revisión visual de `/instrumentos/tca` contra un API simulado.
+  *Impacto*: tabla nueva en el esquema de la entidad (`500_trd_series.sql`, editado en sitio). Cambia el XML del índice electrónico cuando la serie tiene TCA.
+
+- `feat(frontend)`: **ADR-055 (PR 2) — la pantalla pública de los instrumentos archivísticos.**
+  *Por qué*: el PR 1 publicó los instrumentos en el API; un ciudadano necesita una página que los muestre y que la landing enlace.
+  *Qué cambia*:
+  - **`(public)/instrumentos`**, sin sesión: el índice, el cuadro de clasificación (`/ccd`, con descargas CSV y XML por el proxy único), cada serie TRD o agrupación TVD (`/trd/{code}`, `/tvd/{code}`) y el PINAR (`/pinar`). Enlace en la landing.
+  - **`$lib/server/publicInstruments.server.js`**: una lectura común que separa «sin portal», «no publicado» (404) y «no se pudo consultar» (503 o red); el índice anuncia el fallo en vez de decir que no hay instrumentos.
+  - El cuadro reutiliza `aplanarCuadro`; `[kind]` solo admite `trd` o `tvd`, y otro valor es 404 sin llamar a la app.
+  *Pruebas*: `src/routes/(public)/instrumentos/instrumentos.test.js` (la lectura común y sus tres casos, las cuatro cargas, los enlaces con el código codificado, las descargas por el proxy, la TVD con su fondo, el PINAR con objetivos en orden) y el enlace en `landing-page.test.js`. Revisión visual contra un API simulado, en escritorio y a 375 px.
+  *Impacto*: páginas públicas nuevas; sin cambio de API ni de esquema.
+
+- `feat(archive,tenant,infra)`: **ADR-055 (PR 1) — los instrumentos archivísticos se publican.**
+  *Por qué*: la Ley 1712 (arts. 9 y 13) obliga a publicar el cuadro de clasificación y las TRD, y el Decreto 1080/2015 (art. 2.8.2.5.8) el PINAR. El sistema los implementaba y no los publicaba: la TRD y el cuadro exigían sesión y el PINAR, `USUA_PERM_ADMIN`.
+  *Qué cambia*:
+  - **`/api/v1/public/archive/instruments/{tenant}`**, sin sesión ni ALTCHA: el índice, el CCD (`/ccd`, `/ccd.csv`, `/ccd.xml`), `/trd/{code}`, `/tvd/{code}` y `/pinar`.
+  - **Solo lo que rige**: la versión convalidada (o migrada) y no derogada, leída por la vista de cada instrumento; el PINAR en ejecución o, si no hay, el último aprobado. Lo demás, `404 instrument_not_published`, igual que una entidad que no existe.
+  - **Listas blancas propias** (`archive/schemas/public_instruments.py`): ni ids, ni autoría, ni el acta del Comité, ni el radicado del RUSD, ni la justificación de una TVD, ni el responsable, el recurso o el seguimiento de un proyecto del PINAR.
+  - El CCD público es el mismo cuadro de la pantalla autenticada, sin `avisos`. El CSV neutraliza fórmulas; el XML usa `urn:orpycamcp:ccd:v1`.
+  - `tenant.api.published_pinar` y `PinarRepository.get_published_plan`; `edge` limita estas rutas con el cubo de la cosecha (30/min por IP).
+  - Plan de implementación de ADR-055 (ocho PR) en el ADR. Las rutas nuevas van en inglés (CONTRIBUTING, regla 1).
+  *Pruebas*: `tests/archive/test_public_instruments.py`: las claves exactas de cada respuesta y ninguna prohibida, la condición de vigencia y la vista en cada consulta, el PINAR publicado y su lista blanca, la entidad inexistente indistinguible, el `503`, el índice, y el CCD en sus tres formatos. Contra Postgres real (`tests/archive/integration/test_public_instruments_integration.py`): solo la serie convalidada se publica, con su subserie y su productora (ni el borrador ni la aprobada, tampoco en el cuadro), la vista TVD no ve una serie TRD, y el PINAR publicado es el que ejecuta o el último aprobado.
+  *Impacto*: rutas públicas nuevas; sin cambio de esquema.
+
+- `docs(adr)`: **ADR-052 implementado — lo estándar con una librería, tras evaluarlo pieza por pieza.**
+  *Qué quedó* (#48–#52 y un sondeo):
+  - **Con librería**: el tipo por bytes de los anexos de la ventanilla (`filetype`, solo PDF, JPEG, PNG y TIFF) y el núcleo RFC 6238 del TOTP (`pyotp`: código y paso de tiempo).
+  - **En un solo módulo**: la suma de años de conservación (`orpycamcp_common.retencion`, antes cinco copias) y el dead-letter (`orpycamcp_common.deadletter`, antes dos módulos; 54 líneas menos).
+  - **Guardián** (`shared/tests/test_dependencias_fijadas_y_usadas.py`): solo `==` en requirements y Dockerfiles, `.txt` y `.lock` iguales, el lock regenerable desde el árbol y toda dependencia importada donde se declara.
+  - **Se queda propio, por la regla del §1**: el SQL a mano, la auditoría encadenada, ALTCHA y la capa XAdES (§3), como decía el ADR; y, tras evaluarlos, las métricas (`prometheus_client` solo cambiaría el pintado), BagIt (no queda bolsa escrita a mano), TSA y OCSP (`rfc3161ng` y `certvalidator` no sustituyen lo que emitimos y llevan años sin mantenimiento) e IMAP. **IMAP**: `imap-tools` 1.17.2 no trae INTERNALDATE en `fetch()` ni guarda los bytes originales, que son la fecha de recibo y el formato que exige la Ley 527/1999 art. 12; el ahorro serían unas 25–30 de 430 líneas. Evidencia en el ADR.
+  - `looks_like_pdf()` de storage y el `otpauth://` del TOTP siguen a mano: su comportamiento es distinto del de la librería a propósito.
+  *Seguimientos abiertos* (anotados en el ADR): el techo de conservación fijo de archivo (100 años) frente al configurable de storage (`PRESERVATION_MAX_RETENTION_YEARS`); los 42 errores de `ruff` que ya había en `shared/`, que el lint de CI no revisa; y el drenaje de callbacks postales diferidos con su tabla, que se pueden retirar cuando se confirme que la cola está vacía.
+
+- `refactor(docuboto,shared,document,notification,signature,workflow,knowledge)`: **ADR-052 (PR 5) — el dead-letter en un solo módulo.**
+  *Por qué*: el dead-letter vivía en dos módulos, `orpycamcp_common/deadletter.py` (el gate de clearance en el `WHERE`, la métrica y el 503) y `docuboto/core/dead_letter.py` (el repositorio, la escritura del aparcamiento y la retención). El segundo solo envolvía las lecturas del primero.
+  *Qué cambia*:
+  - **Un módulo, `orpycamcp_common/deadletter.py`**: `DeadLetterRepository`, `persistir`, `purgar_terminales` y `ReplayFallido` pasan allí; `docuboto/core/dead_letter.py` se borra. Todo lo que usan (`audit`, `database`, `tenant`) ya estaba en `shared/`.
+  - **Las lecturas con gate** (`list_visible`, `get_visible`) son ahora métodos del repositorio, su único llamante. El SQL, el gate y el 503 de `radicados` ausente no cambian.
+  - **Llamantes**: la consola (`docuboto/routers/admin_deadletter.py`), el barrido (`deadletter.purgar_terminales`), el reproceso de notificación y las pruebas importan el módulo compartido.
+  - **54 líneas menos** (589 → 535). Los dos módulos no se contradecían; ningún estado, código de error, mensaje ni respuesta de la consola cambia. El sobre y su firma (`events.py`) no se tocan.
+  *Pruebas*: las del dead-letter siguen iguales, con el import nuevo. Los guardianes de `shared/tests` apuntan al módulo compartido, y el que solo admite `transition_status` y `purge_terminal` como mutaciones de `evento_dead_letter` recorre también `shared/orpycamcp_common/`.
+  *Impacto*: sin cambio de API ni de esquema.
+
+- `refactor(archive,storage,shared)`: **ADR-052 (PR 4) — la retención suma años en una sola función.**
+  *Por qué*: sumar años de calendario a una fecha (con el 29 de febrero al 28) estaba escrito cinco veces entre archivo y storage, y el techo de 100 años en cuatro sitios. ADR-052 pide una sola función en el paquete compartido.
+  *Qué cambia*:
+  - **`orpycamcp_common.retencion`**: `sumar_anios(fecha, anios)` (fecha o `datetime`, conserva hora y zona) y las cotas `MIN_ANIOS_RETENCION` (1) y `MAX_ANIOS_RETENCION` (100).
+  - **Las cinco copias la llaman**: `base_retencion` (`archive/services/retention_math.py`), `_add_years` (borrada de `archive/services/archive_service.py`), `validate_retain_until` (`storage/services/retention_policy.py`) y las dos `resolve_retain_until` de `storage/schemas/preservacion.py`. Las copias no discrepaban: ningún resultado, código de error ni mensaje cambia.
+  - **Las cotas**: `total_trd_years`, los dos `retencion_anios` (`ge`/`le`) y el valor por omisión de `PRESERVATION_MAX_RETENTION_YEARS` usan las constantes.
+  - **Anotado y sin cambiar**: archivo acota el total de la TRD a la constante, no al techo configurable de storage; si una entidad lo baja, storage rechaza lo que archivo le envía.
+  *Pruebas*: `shared/tests/test_una_sola_aritmetica_de_retencion.py`: el guardián (falla si aparece otra suma de años, `replace(year=x.year + n)` o `timedelta(days=365 * n)`, fuera de `retencion.py`; con control positivo) y `sumar_anios` (bisiesto en medio, 29 de febrero, 100 años, hora y zona). Las pruebas de archivo y storage siguen sin cambios.
+  *Impacto*: sin cambio de API ni de esquema.
+
+- `refactor(auth)`: **ADR-052 (PR 3) — el TOTP lo calcula `pyotp`; plan de ADR-052 revisado.**
+  *Por qué*: el HOTP de RFC 4226 y el paso de tiempo de RFC 6238 estaban escritos a mano en `auth/core/totp.py`. Y al evaluar las sustituciones que quedaban, cuatro no compensaban.
+  *Qué cambia*:
+  - **`auth/core/totp.py`**: `_hotp` y la clasificación de intentos usan `pyotp` (`TOTP.timecode` y `generate_otp`). No `TOTP.verify()`: su ventana solo dice sí o no y esconde el paso que coincidió, que es el que hay que consumir. Siguen igual HMAC-SHA1, 6 dígitos, 30 s, secreto de 20 bytes, el cifrado AES-GCM con su AAD, el consumo del paso y `classify_totp_attempt` (`valid`/`replay`/`invalid`).
+  - **El `otpauth://` se sigue construyendo a mano** y sale idéntico byte a byte: el de `pyotp` omite `algorithm`/`digits`/`period`, deja el `:` sin codificar y escribe los espacios como `%20`.
+  - **`pyotp==2.12.5`** fijada en `requirements.txt` y en el lock (sin dependencias propias).
+  - **Plan revisado de ADR-052** (regla del §1): fuera `prometheus_client` (solo cambiaría `render`, ~27 líneas), `bagit` (no queda BagIt a mano), `rfc3161ng` (cliente sin versión desde 2020, con `pyasn1`, `requests` y `python-dateutil`, para ~92 líneas de las ~960 de `tsa.py`, que sobre todo emite) y `certvalidator` (de 2016, solo valida; `ocsp.py` construye respuestas con `cryptography`, y no era transitiva de `signxml`). Quedan la función de conservación, el dead-letter e `imap-tools` tras un sondeo. La batería de EU DSS deja de ser puerta de ADR-052. Las consecuencias pasan de ~12.000 líneas a unos cientos.
+  *Pruebas*: `tests/auth/test_totp.py` añade el sexto vector del apéndice B de RFC 6238, los seis por `classify_totp_attempt` (válido una vez y repetición después), `current_timestep` igual al `timecode` de `pyotp`, y un `otpauth://` fijo comparado byte a byte. Las pruebas que ya había se conservan.
+  *Impacto*: sin cambio de API ni de esquema; los enrolamientos existentes siguen valiendo.
+
+- `refactor(document)`: **ADR-052 (PR 2) — el tipo de los anexos de la ventanilla lo reconoce `filetype`.**
+  *Por qué*: `tipo_por_contenido()` llevaba su propia tabla de firmas para cuatro formatos, que es lo que hace una librería mantenida (ADR-052 §2).
+  *Qué cambia*:
+  - **`document/core/anexos_publicos.py`**: fuera `_FIRMAS` y `CABECERA`; `filetype.match()` con solo los reconocedores de PDF, JPEG, PNG y TIFF (con `filetype.guess()`, un PNG animado saldría como `image/apng` y se rechazaría). Sigue igual: el tipo sale del contenido y no del nombre ni del `Content-Type`, el MIME que se guarda es el detectado, y lo demás es `422 anexo_rechazado` con el mismo mensaje.
+  - **Diferencias aceptadas**: el PDF se reconoce por `%PDF` (antes `%PDF-`), también tras un BOM UTF-8; el PNG por 4 bytes (antes 8); el TIFF exige 10 bytes y rechaza el CR2 de Canon.
+  - **`looks_like_pdf()` de storage se queda a mano** (excepción por el §1, anotada en el ADR): busca `%PDF-` en el primer KiB (ISO 32000, anexo H) y `filetype` solo mira el principio; cambiarlo dejaría que un PDF con prefijo se saltara otra vez la validación PDF/A (AREA-08-02).
+  - **`filetype==1.2.0`** fijada en `requirements.txt` y en el lock.
+  *Pruebas*: `tests/document/test_anexos_publicos.py` (los cuatro formatos, el PNG animado, y EXE, DOCX, GIF, HTML, PDF con prefijo y vacío rechazados con el mensaje en español) y, en `test_ventanilla.py`, un `.docx` con nombre y tipo de PDF que no se radica.
+  *Impacto*: sin cambio de API ni de esquema.
+
+- `refactor(document,frontend)`: **fuera el camino de diferido del callback postal, inalcanzable desde ADR-047.**
+  *Por qué*: `apply_operator_callback` solo encolaba un callback (y respondía `503 canal_no_disponible` «La entidad está suspendida») con `suspendida=True`, y nada lo pasa desde que ADR-047 retiró el estado suspendido. Lo señaló la limpieza de ADR-056 (#46).
+  *Qué cambia*:
+  - Fuera `suspendida`, `diferir()`, el 404 neutro de la entidad suspendida, la rama `deferred`/202 del router, `insert_diferido`, `contar_diferidos_pendientes` y `POSTAL_DIFERIDOS_MAX`. El tope de 64 KiB del cuerpo se conserva.
+  - **Se conserva el drenaje** (`barrido.drenar_callbacks_diferidos`) y la tabla `postal_callback_diferido`: aplican lo que hubiera quedado en cola antes de ADR-047. Retirarlos exige una migración, una vez confirmado que la cola está vacía en cada instalación.
+  - Frontend: fuera `puedeAceptarSugerencia` y `NIVEL_CONOCIMIENTO_ACEPTAR`, que solo usaba su propia prueba.
+  *Impacto*: ninguno visible: `CallbackResult.status` ya no anuncia `deferred`, que no se emitía. Sin cambio de esquema.
+
+- `refactor(docuboto,shared,infra,ci,scripts)`: **ADR-052 (PR 1) — el guardián de dependencias y las fijaciones exactas; plan de implementación en el ADR.**
+  *Por qué*: `requirements.txt` declaraba 23 dependencias con `>=`, `pypdf` figuraba como dependencia de producción y solo lo usa una prueba, y el `requirements.lock` se había compilado contra un archivo de restricciones temporal que no está en el árbol. Nada de eso fallaba.
+  *Qué cambia*:
+  - **Guardián (ADR-052 §4)**: `shared/tests/test_dependencias_fijadas_y_usadas.py` falla si un `requirements*.txt` declara algo sin `==`, si un `pip install` de un Dockerfile usa un rango, si el `.txt` y el `.lock` discrepan, si el `.lock` cita un archivo de fuera del árbol, o si una dependencia de producción no se importa en producción (o una de pruebas en las pruebas). Las tres que se usan sin `import` (`python-multipart`, `uvicorn`, `pytest-timeout`) están exentas con la evidencia de su uso, que también se comprueba.
+  - **Fijaciones exactas**: `services/docuboto/requirements.txt` pasa a `==` en las versiones que ya tenía el lock, y el lock se regenera desde el árbol (las mismas 74 versiones). El lock es el archivo de restricciones de la imagen: `shared/` se instala con `-c requirements.lock` en `infra/Dockerfile.app` y en `test-unit-shared` (antes pip resolvía `asyncpg` y `starlette` a la última versión). La imagen de guiones y la plantilla de servicio fijan exacto, en las versiones del lock.
+  - **`pypdf`** pasa al bloque de pruebas. `argon2-cffi` se queda: lo importa `auth/core/passwords.py`.
+  - **Plan**: «Plan de implementación» en ADR-052, diez PR de menor a mayor riesgo; TSA y OCSP al final, cada uno con la batería de EU DSS como puerta.
+  *Impacto*: la imagen de guiones pasa de `asyncpg<0.31` a `asyncpg==0.31.0`, la versión de la app. Ninguna versión de la imagen `app` cambia. Sin cambio de esquema.
+
+- `refactor(frontend,document,archive,infra)`: **ADR-056 (PR 7) — las páginas públicas pasan al proxy BFF único; el ADR queda implementado.**
+  *Por qué*: cerrar ADR-056: las cinco rutas de `(public)` eran los últimos proxies por endpoint, y la ventanilla pública solo tenía límite de tasa en el host del API.
+  *Qué cambia*:
+  - **Consulta, índice de clasificados en CSV y ventanilla** llaman a `/api/v1/public/{entidad}/…`; 5 `+server.js` menos: el único que queda es `routes/api/[...ruta]`, y `bff.test.js` falla si aparece otro, también en `(public)`. El slug del portal llega a las páginas por `(public)/+layout.server.js`.
+  - **El proxy único reenvía `Idempotency-Key`**: sin ella, un reintento de red en la ventanilla gastaba otro consecutivo.
+  - **Reglas a la app**: el código de `GET /public/{tenant}/verify/{code}` son 32 hexadecimales (`400 codigo_invalido`; se aceptan mayúsculas) y el CSV del índice sale con `Cache-Control: no-store`.
+  - **`edge`**: la zona `radicacion` frena también en el host del frontend los `POST` a `/api/v1/public/{entidad}/(pqrs|ventanilla)` (un solo cubo con el del API); fuera el `location /radicacion`. El CSV del índice espera 120 s en el proxy y entra en el `location` largo.
+  - **Limpieza**: fuera `radicadoRef.js`, `parseCodigoDependencia` y tres tipos sin uso; comentarios y documentos que aún describían un proxy por área.
+  - **ADR-056 pasa a Implementado.**
+  *Impacto*: `GET /api/v1/public/{tenant}/verify/{code}` con un código mal formado es `400` (antes `404`). Sin cambio de esquema.
+
+- `refactor(frontend,auth,tenant,document,archive,workflow,notification,infra)`: **ADR-056 (PR 6) — el resto de admin pasa al proxy BFF único; las plantillas se sanean en la app.**
+  *Por qué*: terminar de retirar los proxies por endpoint de `(app)` (ADR-056 §1) y que el último saneador del frontend pase a la app.
+  *Qué cambia*:
+  - **Dieciséis áreas de admin** llaman a `/api/v1/…`; 63 `+server.js` menos: `(app)` ya no tiene ninguno y `bff.test.js` lo vigila. Se retira `todo-proxy-exige-sesion.test.js`.
+  - **Plantillas**: `PlantillaCreate` sanea y recorta, `PlantillaResponse` sanea al leer; fuera `sanitizeHtml.js`.
+  - **Reglas a la app**: recorte antes de contar mínimos en doce áreas; `null` explícito en columnas `NOT NULL` de los `PATCH` es `422`, no `500`; carga masiva con `doc_type` cerrado y sin `dest_dept`; `secret` de webhook en blanco es `null`; booleanos estrictos en el asistente; la reasignación en cascada exige `confirm: "REASIGNAR"`.
+  - **Corregido**: el ámbito de una causal no se podía fijar desde la pantalla; webhooks firmados con clave vacía; ítems de carga masiva inválidos que fallaban después; un `PATCH` de dependencia con `null` daba `500`; la etiqueta en blanco de un metadato se ignoraba; el motivo del asistente (1000 en pantalla, 500 en la app); un `PUT` válido de inteligencia bloqueado.
+  - **Rutas lentas**: reasignación en cascada, exportar, importar y verificar la auditoría esperan 600 s; probar una cuenta de correo, 95 s; en el proxy y en el `edge`.
+  *Impacto*: `POST /workflows/reassign/cascade` sin `confirm` es `422`; `POST /batch/documents` ya no acepta `dest_dept` ni un `doc_type` fuera de `E`/`S`/`I`; una plantilla sin contenido tras sanear es `422`. Sin cambio de esquema.
+
+- `refactor(frontend,archive,tenant,infra)`: **ADR-056 (PR 5) — PINAR, TRD, TVD, eliminación y preservación pasan al proxy BFF único.**
+  *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban; aquí viven los actos jurídicos de los instrumentos archivísticos.
+  *Qué cambia*:
+  - **Las cinco áreas de admin** llaman a `/api/v1/…`; 55 `+server.js` menos (quedan 63).
+  - **Reglas a la app**: los actos y motivos del circuito de TRD/TVD, la valoración, la selección, la disposición vencida, los lotes de eliminación y el PINAR no cuentan los espacios; `disposition` cerrado en el `PATCH`; nombres que no quedan vacíos; fechas en orden (`422`, no `500`).
+  - **Corregido**: la priorización y la articulación del PINAR no se guardaban nunca; los proyectos traen `aspecto_ids` para no borrar vínculos al guardar.
+  - **Ejecutar un lote de eliminación** espera 600 s en el proxy y en el `edge`.
+  - **`admin-gate-contrato.test.js`** lee también las llamadas de las páginas.
+  *Impacto*: `PUT /pinar/planes/{id}/priorizacion` y `PUT /pinar/proyectos/{id}/aspectos` reciben listas (como siempre declaró la app). Sin cambio de esquema.
+
+- `refactor(frontend,document,workflow,archive)`: **ADR-056 (PR 4) — bandeja y expedientes pasan al proxy BFF único.**
+  *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban.
+  *Qué cambia*:
+  - **Bandeja y expedientes** llaman a `/api/v1/…`; 53 `+server.js` menos (quedan los de admin).
+  - **`DocumentResponse.observations_html`**: el cuerpo de Salida/Interno saneado al leer.
+  - **Reglas a la app**: motivos y fundamentos sin relleno de espacios en bandeja, trámites, publicación y retenciones legales; desvincular un radicado exige `causal`; el nombre de un expediente no queda vacío; una cadena de visto bueno no repite revisor.
+  - **Corregido**: la disposición «eliminar» (el proxy tiraba el `fundamento` obligatorio) y los mensajes de error de cinco modales de trámite.
+  - **Rutas lentas**: migrar formato y el ZIP de exportación esperan más en el proxy, y el `edge` da 600 s a esas rutas y a extraer campos en el host del frontend.
+  *Impacto*: `DELETE /expedientes/{id}/radicados/{rid}` sin `causal` es `422`. Sin cambio de esquema.
+
+- `refactor(frontend,archive,document,signature)`: **ADR-056 (PR 3) — transferencias, firmas, archivo físico, borradores y radicación pasan al proxy BFF único.**
+  *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban.
+  *Qué cambia*:
+  - **Las cinco áreas** llaman a `/api/v1/…`; 59 `+server.js` menos.
+  - **La app sanea el HTML del editor** (`document/core/html_sanitizer.py`): `observations` de Salida/Interno al radicar y el `cuerpo` de los borradores. Antes solo lo hacían dos proxies.
+  - **Reglas a la app**: el `fundamento` de una firma inobtenible no cuenta los espacios de los lados; el `motivo` de rechazo de una firma no puede ser solo espacios.
+  - **Corregido**: la firma en lote (mandaba `solicitud_ids`, la app pide `items`) y `radicado_padre_id` al crear un borrador.
+  - **Extraer campos** espera 95 s en el proxy único (el proveedor tiene 90 s).
+  *Impacto*: un HTML con etiquetas o enlaces fuera de la allowlist se guarda reducido. Sin cambio de esquema.
+
+- `refactor(frontend,auth,document)`: **ADR-056 (PR 2) — siete áreas pasan al proxy BFF único.**
+  *Por qué*: seguir retirando proxies por endpoint (ADR-056 §1) sin perder las reglas que algunos guardaban.
+  *Qué cambia*:
+  - **Perfil, correo, envíos, anulaciones, desclasificaciones, reportes y búsqueda** llaman a `/api/v1/…`; 33 `+server.js` menos.
+  - **Reglas a la app**: aprobar o rechazar una anulación exige `observacion`; el motivo de rechazo de una desclasificación no cuenta los espacios de los lados; `GET /auth/me/totp` y `/auth/me/signing-key` con `no-store`.
+  - **El proxy único conserva el cuerpo de un `DELETE`.**
+  *Impacto*: `observacion` pasa a obligatoria en `POST /documents/{id}/anulacion/{aprobar,rechazar}` (`422` sin ella). Sin cambio de esquema.
+
+- `feat(frontend,docuboto)`: **ADR-056 (PR 1) — un proxy BFF con lista blanca generada.**
+  *Por qué*: 274 `+server.js` repetían el mismo reenvío y cada uno podía divergir en cómo trataba la sesión y los errores; añadir un endpoint obligaba a crear un archivo.
+  *Qué cambia*:
+  - **`/api/[...ruta]`** reenvía a la app solo lo que está en la lista blanca: 401 sin sesión antes de tocar nada, cuerpo y respuesta en flujo, 502/504 propios en español.
+  - **La lista se genera** desde el OpenAPI (`npm run rutas:bff`); `publica` sale de la regla de la app. Fuera: las rutas que entregan tokens y las de terceros. CI falla si la tabla no está al día.
+  - **Guardianes**: las públicas son exactamente las esperadas; toda privada exige sesión; toda llamada `/api/v1/…` del frontend está en la tabla.
+  - **Piloto**: el archivo sellado y los sellos del expediente usan el proxy; se borran sus seis proxies.
+  *Impacto*: sin cambio de esquema. Las demás áreas pasan en los PR siguientes.
+
+- `feat(archive,storage,frontend)`: **ADR-050 (PR 2b-3) — la pantalla de sellos.**
+  *Por qué*: una petición de sello agotada no tenía reintento manual (el del AIP se fue con él) y nada mostraba qué sellos seguían sin terminar.
+  *Qué cambia*:
+  - **`/api/v1/seals`** (`USUA_PERM_ADMIN` nivel 3): sellos con su estado y objetos sellados, recuentos, la cola de peticiones sin registrar (las cinco tablas de seguimiento) y dos reintentos: el de una petición (la reinicia y la repite ahora, `archive.seal_request_retried`) y el de un sello pendiente (adelanta su turno, `seal.retry_requested`). Un expediente reservado se ve sin nombre.
+  - **Interfaz.** Pestaña «Archivo sellado» en `/admin/preservacion`; la pestaña Preservación del expediente enseña sus sellos.
+  - **Fuera**: `trd_series.pdfa_profile` y la excepción que lo dejaba editar en cualquier estado (TRD y TVD).
+  *Impacto*: esquema editado en sitio (`reset-entorno.sh`) por la columna retirada.
+
+- `feat(storage,docuboto,infra)`: **ADR-050 (PR 2a) — réplica de cada blob y verificación de fixity.**
+  *Por qué*: el disco es el único lugar de los bytes de trabajo desde el PR 1, y nada comprobaba que siguieran intactos (`periodicidad_fixity_dias` se guardaba y nadie la leía).
+  *Qué cambia*:
+  - **`storage/core/cloud.py`.** Cada blob se replica al bucket versionado `orpycamcp-{slug}-blobs` (clave y metadato = sha256), por el bucle `blob-replica` (`BLOB_REPLICA_ENABLED`). `files.replicated_at` y `files.replica_version_id` dicen qué falta.
+  - **La eliminación alcanza la nube.** Recolectar un blob borra su réplica con todas sus versiones.
+  - **Bucle `fixity`** (`FIXITY_CHECK_ENABLED`): por entidad, según el plan de preservación (7 días sin plan), rehash de cada blob en disco, comprobación de la réplica (lo que falta vuelve a la cola) y barrido de lo que está en la nube sin fila. Tabla `fixity_run` y asiento `fixity.checked`.
+  - **Manifiestos.** Desarrollo enciende los dos bucles contra el RustFS local; producción enciende fixity y deja la réplica apagada hasta el PR 2b, que apunta el almacén a la nube de la entidad.
+  - **CI.** `test_cloud_real_s3.py` corre en el job `storage-worm-real` con la batería WORM.
+  *Impacto*: esquema editado en sitio (`reset-entorno.sh`).
+
 ### Changed
 
 - `feat(frontend)`: **CR-001 PR-02 — errores sin códigos del servidor, campo JSON solo para administración y «Devolver al paso anterior» (UI-02, UI-04, UI-05).**
@@ -37,6 +241,70 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   - **Limpieza**: Radicar, Bandeja, Borradores, Firmas, Envíos y Panel quedan fuera de las dos listas; también la página 403. Los mensajes de error de Radicar y Firmas que se arman en el script pasan a usted.
   *Pruebas*: los dos guardianes, con casos del extractor; se actualizan `dashboard-page.test.js` («Está al día», «Métricas de la entidad»), `firmas/rol-gate-ui.test.js` y `firmas/circuito.test.js`.
   *Impacto*: solo textos. Las excepciones de `admin/*` salen en PR-41.
+
+- `refactor(document,knowledge,frontend)!`: **ADR-055 (PR 3) — buscar asistido y antecedentes viven en `document` (§7).**
+  *Por qué*: ADR-051 dejó pendiente el destino de `/knowledge/search` y `/knowledge/antecedentes`. Su respaldo local era la búsqueda de document vista desde fuera, con un viaje de ida y vuelta por `document.api.search`.
+  *Qué cambia*:
+  - **`POST /api/v1/search/semantic`** y **`POST /api/v1/search/precedents`** sustituyen a las rutas de knowledge, con el mismo contrato y los mismos gates (bandera de la entidad, luego `PERM_CONOCIMIENTO`). Las rutas viejas responden 404.
+  - **La delegación al proveedor se conserva**: document la pide por `knowledge.api.delegated_search`, y cada cita se sigue rechequeando. Desviación declarada en el ADR: §7 llamaba a esas rutas «solo un reempaquetado» y no lo eran.
+  - `knowledge/routers/knowledge.py` se borra. El frontend (`/busqueda`, sugerencias de clase documental) cambia de ruta y la tabla del BFF se regenera.
+  - La pantalla pública del PR 2 pasa de `/instruments` a `/instrumentos`, en español como las demás páginas públicas.
+  *Pruebas*: `tests/document/test_assisted_search.py` (texto completo como el usuario, 503 sin lista vacía, antecedentes por texto y por radicado, 404 neutro, delegación de buscar y de antecedentes con el pivote excluido) y `test_assisted_search_gates.py` (los gates reales con sus controles positivos); `tests/knowledge/test_knowledge.py` comprueba que las rutas viejas no responden; los guardianes de bandera y de nivel de escritura apuntan al archivo nuevo.
+  *Impacto*: rompe a quien llame las rutas de knowledge (solo el frontend del propio repositorio); sin cambio de esquema.
+
+- `refactor(storage,archive,signature,infra,frontend)!`: **ADR-050 (PR 2b-2) — todo lo firmado se sella; el WORM desaparece.**
+  *Por qué*: tras el PR 2b-1 las actas de transferencia y eliminación, las firmas personales y las renovaciones LTA seguían bajo el WORM por objeto en un almacén de la misma máquina.
+  *Qué cambia*:
+  - **Un sello por artefacto firmado.** Eventos `transfer_received` (acta), `transfer_signature` (firma personal), `transfer_exception` (constancia o revocación, con su sobre), `elimination_act_signed` (acta de eliminación), `elimination_executed` (lápidas XML deterministas, `urn:orpycamcp:eliminacion-lapidas:v1`) y `signature_renewed` (XML renovado por LTA). `seal.expediente_id` hace que un hold del expediente alcance también su acta y sus firmas; la disposición sigue esperando solo al sello del contenido.
+  - **Eliminación.** Ejecutar un lote exige el sello del acta en `sealed` (`409 acta_sin_sello`); las actas y lápidas se retienen 100 años.
+  - **Renovación LTA.** `storage_api.seal_renewal` hereda la retención más larga y el expediente de los sellos del XML anterior; la firma queda en `pendiente_sello` hasta que storage acepta el sello.
+  - **Barridos** `run_once_transfer_seal_request` y `run_once_elimination_seal_request`; métrica `orpycamcp_seal_request_exhausted{artifact}` y alerta `SelloAgotado`. Un error inesperado de storage cuenta ya como intento (antes reintentaba sin backoff).
+  - **Fuera**: `preservacion_worm_objeto`, el servicio WORM, las tablas `*_worm` de transferencia, `/indices/pendientes-renovacion`, los dos `worm/reintentar` y la pestaña de renovación WORM.
+  - **Producción** apunta `MINIO_ENDPOINT` a la nube de la entidad (obligatorio), enciende la réplica de blobs y retira el RustFS local. El job de CI es `storage-seal-real`.
+  *Impacto*: `!` por rutas, tablas, métrica y variables retiradas; esquema editado en sitio (`reset-entorno.sh`). Los buckets `-sealed` pueden necesitar que un operador los cree con Object Lock desde la consola del proveedor.
+
+- `refactor(storage,archive,infra)!`: **ADR-050 (PR 2b-1) — el cierre del expediente se sella; el AIP desaparece.**
+  *Por qué*: ADR-050 §1 y §4 sustituyen el WORM por objeto y el AIP BagIt/PREMIS por un sello por hecho con un manifiesto firmado.
+  *Qué cambia*:
+  - **Sellado** (`seal`, `seal_object`, bucket `orpycamcp-{slug}-sealed` con Object Lock, clave sha256). `storage_api.seal` registra el sello `pending`; el bucle `seal-pending` sella los objetos, firma el manifiesto XML con el sello institucional y lo sella. El cierre no espera a la nube.
+  - **Cierre**: sella el índice firmado y los anexos de los radicados vigentes con la retención TRD; `run_once_seal_request` reintenta y `run_once_seal_renovacion` renueva las series de conservación total. `expediente_indice.worm_*` pasa a `seal_*`.
+  - **Holds y valoración** alcanzan los sellos; la disposición espera al sello del expediente; fixity verifica los objetos sellados.
+  - **Fuera**: AIP, BagIt, PREMIS, reempaquetado, `/expedientes/{id}/aip` (ahora `GET /expedientes/{id}/seals`) y el almacén secundario (`MINIO_SECONDARY_*`). El paquete de entrega exige el sello del cierre.
+  *Impacto*: `!` por rutas y tablas retiradas y esquema editado en sitio (`reset-entorno.sh`). Actas de transferencia y eliminación siguen bajo WORM hasta el PR 2b-2.
+
+- `refactor(docuboto,storage,archive,signature,infra)!`: **ADR-050 (PR 1) — los bytes de trabajo viven en disco.**
+  *Por qué*: cada anexo vivía en el bucket `orpycamcp-{slug}-documents` de un RustFS en la misma máquina; ADR-050 deja en disco el conjunto de trabajo y reserva la nube para la réplica y el sellado.
+  *Qué cambia*:
+  - **`storage/core/blobs.py`.** Los bytes en `{DATA_DIR}/{slug}/{aa}/{sha256}` (volumen `app-data`), escritos de forma atómica. Subir, leer, el stream de descarga, el export y la lectura de origen de WORM/AIP/PDF/A leen el disco; el bucket `-documents` desaparece.
+  - **Bloques compartidos.** Dos filas de `files` con el mismo contenido comparten un bloque. La purga borra la fila y recolecta el blob después, solo si ninguna fila lo nombra; el barrido recoge los huérfanos (subidas revertidas) de más de una hora.
+  - **Claves → ids.** `minio_key_firmado`, `minio_key_firmado_personal`, `sobre_minio_key` y `minio_key` pasan a `firmado_file_id`, `firmado_personal_file_id`, `sobre_file_id` y `xml_file_id` (`uuid`), y entran en las referencias que impiden purgar un archivo citado.
+  - **Respaldo.** `backup.sh` incluye `archivos.tar` y exige el directorio de cada entidad activa; `restore.sh` lo repone.
+  - **Fuera.** `files.bucket`/`object_key`, el código muerto de URL prefirmadas, reemplazo de versiones y verificación de integridad por objeto.
+  - **Corrección.** `registrar_restauracion` remapea versiones en los buckets de preservación (antes buscaba `-documents` y nunca encontraba un objeto protegido).
+  *Impacto*: `!` por esquema editado en sitio (`reset-entorno.sh`) y nombres de columnas y de parámetros de `storage_api`. La preservación sigue en S3 hasta el PR 2.
+
+- `refactor(docuboto,workflow,signature,notification,knowledge,frontend,shared)!`: **ADR-049 §4 — una implementación y una consola para el dead-letter.**
+  *Por qué*: el repositorio, la retención, la consola y la escritura del aparcamiento estaban copiados en workflow, signature y notification (y una cuarta escritura en la pasarela de inteligencia), con el mismo código y otro nombre de servicio; inteligencia no tenía consola y sus eventos aparcados no se veían.
+  *Qué cambia*:
+  - **Un módulo.** `docuboto/core/dead_letter.py`: el repositorio, `persistir` (el `on_dead_letter` de los cuatro consumidores, vía `functools.partial`) y `purgar_terminales`. Un sobre sin entidad válida se asienta bajo SYSTEM_TENANT en los cuatro grupos (signature antes solo lo registraba en el log).
+  - **Una consola.** `docuboto/routers/admin_deadletter.py`: `/api/v1/admin/deadletter/{grupo}` con `grupo` en `workflow`, `notification`, `signature` o `inteligencia`. Listar, ver y descartar son comunes; reprocesar despacha a `replay` de cada dominio en la transacción de la consola. Inteligencia no tiene reproceso: se ve y se descarta (`409 replay_no_disponible`). Reprocesar y descartar piden `PERM_DLQ_ADMIN` con nivel 2; el motivo de descarte exige 10 caracteres en los cuatro grupos.
+  - **Una retención.** El barrido purga por entidad los dead-letters resueltos o descartados con `DEADLETTER_RETENCION_DIAS` (90), para todos los grupos. Salen los tres `retention_deadletter_days` y la retención de los bucles de workflow y signature.
+  - **Métrica.** `orpycamcp_dlq_pending_events` cuenta también a `intelligence-gateway`.
+  - **Frontend.** `/admin/colas` llama a la ruta nueva y añade el grupo Inteligencia.
+  *Impacto*: `!` por cambio de rutas (`/api/v1/{workflow,signature,notification}/admin/deadletter` → `/api/v1/admin/deadletter/{grupo}`) y de ajustes; sin cambios de esquema.
+
+- `refactor(docuboto,shared,infra,ci,scripts)!`: **ADR-049 — los eventos y las colas viven en PostgreSQL: fuera Redis.**
+  *Por qué*: en el proceso único Redis solo sostenía el bus de eventos, el antirreplay de ALTCHA y una sonda; era un contenedor más que respaldar y vigilar, su contenido no entraba en el `pg_dump`, y publicar tras el commit hacía falta un outbox con relé para no perder eventos (y workflow y signature ni siquiera lo usaban).
+  *Qué cambia*:
+  - **Bus en la base (§1).** `tenant/280_eventos.sql` sustituye `eventos_salientes` por `eventos` (el sobre plano y firmado de `events.to_fields`), `evento_entregas` (una fila por grupo y evento tomado; sin confirmar = pendiente) y `evento_ultimo_error`. Publicar es `events.emit(conn, …)`: un `INSERT` en la **misma transacción** que el cambio, con `occurred_at` del reloj de la base y un `pg_notify('eventos', slug)` que solo despierta. document (los nueve tipos, purga incluida), workflow (`step.created/completed/overdue`, `radicado.estado_cambiado`) y signature (`challenge.emitido`, `indice.firmado`, `lta_renovada`) publican dentro de su transacción: un fallo al publicar revierte el acto. Se borran `document/services/outbox.py` y el relé del barrido.
+  - **Un bucle de consumo.** `docuboto/core/bus.py` (`bus.consumir`) sirve a los cuatro grupos: un `LISTEN` por proceso y sondeo de respaldo cada 5 s; por entidad toma con `INSERT … ON CONFLICT DO NOTHING`, procesa y confirma (`confirmado_en`); cada 30 s reclama lo atascado con `FOR UPDATE SKIP LOCKED` y a la quinta entrega aparca en `evento_dead_letter`, confirmando solo si el rastro durable quedó (R-4). Los workers conservan sus handlers y su `_persist_dead_letter`.
+  - **Retención.** El barrido de document purga, por entidad, lo confirmado de más de `EVENTOS_RETENCION_DIAS` (30) junto con sus entregas; lo que un grupo tiene sin confirmar no se toca. Salen `retention_dlq_days` (×3) y `retention_streams_days`.
+  - **ALTCHA (§2).** El antirreplay pasa a `altcha_usados` (`tenant/290`), en la conexión de la petición; `antirrobots_disponible` solo dice si hay clave HMAC.
+  - **Salud.** `/health/ready` decide el 503 solo con la base; cada consumidor (ahora también `intelligence-gateway`) informa `dead_letter_pendientes` desde `evento_dead_letter`.
+  - **Se retiran** el contenedor `redis` y su volumen (dev y prod), `REDIS_URL`/`REDIS_PASSWORD`, la dependencia `redis` (y `async-timeout`), los cinco `*/core/redis_client.py`, `get_redis`, el servicio Redis de la CI y lo suyo en `ci-local.sh`, `test-app.sh`, `init-tenant.sh` y `preflight-prod.sh`.
+  *Desviaciones*: no hay cursor por `seq` (una tx que confirma tarde con un `seq` menor quedaría saltada); las tablas viven en el schema de la entidad; la consolidación del dead-letter llegó en el PR siguiente (entrada de arriba).
+  *Pruebas*: `tests/document/integration/test_bus_eventos_integration.py` (rollback = sin evento, un evento por grupo, el commit tardío con `seq` menor se entrega, quinta entrega al dead-letter con su error, sin rastro durable no se confirma, la purga respeta lo pendiente); `shared/tests/test_sin_redis.py` (el nombre no vuelve, por palabra completa); las pruebas de publicadores y consumidores pasan a grabar los eventos y a comprobar el cableado con `bus.consumir`.
+  *Impacto*: `!` por retirada de un contenedor, variables y ajustes, y migraciones editadas en sitio (`tenant/280`, `tenant/290`); no hay instalaciones con datos: correr `scripts/reset-entorno.sh`. Quedan tres contenedores además de `frontend` y el almacén de objetos hasta ADR-050.
 
 - `feat(auth,docuboto,shared,frontend,infra,scripts)!`: **ADR-048 — la identidad la emite Docuboto: fuera Keycloak.**
   *Por qué*: un contenedor con JVM y 1 GB sostenía una política de contraseñas, un emisor de tokens y dos clientes muertos, con un realm que había que editar a mano y que en producción ni se importaba. La autorización ya vivía en la base (ADR-013) y el segundo factor en `auth`.
@@ -100,6 +368,29 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   *Impacto*: diferencias deliberadas en `public`: no existen `auth_audit_logs` (obsoleta desde ADR-010), `_migrations` ni `_tenant_migrations`; no se instala `pgcrypto`; `chk_audit_log_hash_forma` nace validada; todas las particiones mensuales de `audit_log` rechazan `TRUNCATE` con `reject_audit_log_mutation_d03()`. Un volumen de desarrollo existente debe recrearse con `scripts/reset-entorno.sh`.
 
 ### Fixed
+
+- `fix(document,ci,scripts)`: **Adaptador IMAP: mover ya no borra correos ajenos, LIST entiende cualquier servidor y las carpetas con tilde se abren.**
+  *Por qué*: el spike de ADR-052 contra un Dovecot real destapó tres defectos en `document/clients/imap_adaptador.py` que los dobles de pruebas no veían.
+  *Qué cambia*:
+  - **Mover nunca hace un EXPUNGE a secas.** Ese EXPUNGE borraba todos los mensajes marcados `\Deleted` de la carpeta de trabajo, también los que otra persona había marcado desde su gestor. Además MOVE no se usaba nunca: se buscaba `b"MOVE"` en capacidades que imaplib guarda como `str`, y leídas antes del login, cuando Dovecot aún no lo anuncia. Ahora las capacidades se piden tras autenticarse: `UID MOVE` si el servidor lo anuncia; si no, `UID COPY` + `\Deleted` y `UID EXPUNGE <uid>` con UIDPLUS (RFC 4315). Sin UIDPLUS no se purga nada: el original queda marcado `\Deleted` en la carpeta de trabajo, con su copia ya en el destino, hasta que alguien vacíe la carpeta desde su gestor; la bandeja no lo vuelve a traer porque ya conoce su `uid`.
+  - **LIST con o sin comillas.** El nombre se lee de la línea de LIST (RFC 3501 §7.2.2) sea átomo (Dovecot: `"." Radicados`), cadena citada con `\"` y `\\` escapados (Gmail) o literal. Antes salía `'." Radicados'`.
+  - **Nombres en UTF-7 modificado** (RFC 3501 §5.1.3) al abrir, crear, mover y listar: `Radicación` viaja como `Radicaci&APM-n` y la pantalla ve «Radicación». Antes, abrirla daba un `UnicodeEncodeError` crudo. Un nombre irrepresentable o mal codificado es `ErrorDeCorreo` con código `carpeta_invalida`; al listar, uno mal codificado por el servidor no se ofrece.
+  - Los mensajes en español y el resto del comportamiento no cambian.
+  *Pruebas*: `tests/document/test_imap_adaptador.py` (UTF-7 con el ejemplo de la RFC, LIST en sus formas, las órdenes de mover en cada camino, y un guardián contra `conn.expunge()`). `tests/document/integration/test_imap_real_integration.py` contra un Dovecot real: mover no borra otro correo ya marcado `\Deleted` en ninguno de los tres caminos, MOVE se usa cuando se anuncia, `Radicación` y `Con "comillas"` se listan, abren y mueven, XOAUTH2 y contraseña, INTERNALDATE y bytes íntegros sin marcar leído. Contra el adaptador anterior fallan siete de las nueve.
+  *Infraestructura*: el Dovecot de pruebas vive en `services/docuboto/tests/document/imap_real/` (Alpine, unos 64 MB, con un CGI de busybox para la introspección OAuth2 del XOAUTH2). Doble gate, como el sellado: `RUN_INTEGRATION=1` y `RUN_IMAP_REAL=1`. Lo corre el job nuevo `document-imap-real`, que construye la imagen desde el repo; `test-app.sh integration` lo excluye; en local, `./scripts/ci-local.sh imap`.
+  *Impacto*: sin cambio de API ni de esquema. Un `carpeta_origen` guardado con el nombre en UTF-7 crudo (`Radicaci&APM-n`) habría que volver a elegirlo; no hay despliegues.
+
+- `fix(archive,tenant,document,frontend,infra)!`: **Limpieza tras ADR-056: lo que quedó anotado durante la migración al proxy único.**
+  *Por qué*: siete arreglos y restos pequeños que los PR de ADR-056 dejaron fuera a propósito para no mezclar alcance.
+  *Qué cambia*:
+  - **TRD/TVD: la descripción se puede borrar.** El formulario mandaba `description: null` al vaciarla, pero el `UPDATE` dinámico ignoraba los `None` y la descripción vieja se quedaba. `PATCH /trd/{id}` y `PATCH /tvd/{id}` distinguen «no enviada» de «enviada vacía» (`model_fields_set`): `null` o un texto en blanco ponen la columna a `NULL`, el asiento guarda el antes, y fuera de `borrador` es `409 trd_version_inmutable` como cualquier cambio de contenido.
+  - **PINAR: fechas en orden.** `vigencia_hasta` antes de `vigencia_desde` en el plan es `422` en el esquema (antes, el `CHECK` `pinar_plan_check` salía como `500`). Un `PATCH` del plan o de un proyecto con una sola fecha se compara con la guardada: `422 fechas_invertidas`.
+  - **Desclasificación: `confirmado: true` en la app.** `POST /desclasificaciones/{id}/aprobar` exige `{confirmado: true}` (booleano estricto); antes solo lo exigía el proxy del frontend, retirado en ADR-056 PR 2, y un cliente del API aprobaba sin cuerpo. La pantalla lo manda tras su confirmación escalonada.
+  - **Fuera las ramas de `canal_no_disponible`.** Desde ADR-047 no hay entidad suspendida y las rutas públicas de la ventanilla no responden ese código: fuera `canalSuspendido` de `politicaVentanilla.js`, de la carga y la página de `/radicacion` y sus pruebas, y los docstrings de `document/routers/public.py` que aún lo describían.
+  - **`POST /public/{tenant}/pqrs` fuera del proxy del frontend.** Ninguna pantalla la llama; sigue en la app porque es API pública documentada. `rutas_bff.py` la excluye, y el `location` de altas anónimas del host del frontend en `edge` queda solo para la ventanilla.
+  - **Fuera `ProposalCard.svelte` y `marked`.** La tarjeta mostraba las propuestas firmadas del gate de escritura que retiró ADR-051; nadie la importaba, ni a `marked`.
+  - **`frontend/README.md` al día**: un proceso y cuatro contenedores (ADR-047), identidad de la app (ADR-048), el proxy único y cómo se genera su lista blanca (ADR-056).
+  *Impacto*: `!` porque `POST /desclasificaciones/{id}/aprobar` sin `{confirmado: true}` es `422` y `POST /public/{tenant}/pqrs` ya no responde en el host del frontend (sí en el del API). Sin cambio de esquema.
 
 - `fix(ci,shared,knowledge,document,archive,storage,auth,signature,workflow,mcp,frontend)`: **La CI de GitHub Actions en verde sobre `main`.**
   *Por qué*: la primera corrida de `ci.yml` en `main` salió roja, casi toda por deuda que la CI de GitLab nunca vio: lint (ruff y mypy) en ocho servicios, guardianes de `shared/` rotos y pruebas unitarias que no se habían corrido desde que el llamante sale del JWT (9c4e2613).

@@ -33,7 +33,7 @@ from orpycamcp_common.tenant import slug_valido, tenant_schema
 from storage.models.file_record import FileRecord
 
 _COLS = (
-    "id, filename, mime_type, file_size, sha256, bucket, object_key, "
+    "id, filename, mime_type, file_size, sha256, "
     "uploaded_by, uploaded_at, version, is_current, root_id, replaces_id, "
     "deleted_at, deleted_by, pdfa_status, pdfa_profile, pdfa_checked_at"
 )
@@ -50,13 +50,24 @@ REFERENCIAS_DE_ARCHIVO: tuple[tuple[str, str], ...] = (
     ("email_mensaje", "crudo_file_id"),  # document-service: correo original
     ("borrador", "documento_file_id"),  # document-service: PDF/A del borrador
     ("postal_shipment", "acuse_file_id"),  # document-service: acuse de recibo del envío (T13)
-    ("preservacion_worm_objeto", "file_id"),  # protegido bajo WORM (Object-Lock)
-    # archive-service (C-6, ADR-042): el XML del índice con el sello de archivo vigente que EMBEBE cada
-    # versión del AIP. Es parte de la procedencia de esa versión: borrarlo dejaría un AIP cuyo
-    # índice ya no existe fuera del propio ZIP.
-    ("expediente_aip_version", "indice_file_id"),
+    ("seal_object", "file_id"),  # sellado (ADR-050): artefacto de un hecho archivístico
+    ("seal", "manifest_file_id"),  # sellado (ADR-050): el manifiesto firmado del sello
     ("preservacion_migracion", "file_id_origen"),
     ("preservacion_migracion", "file_id_destino"),
+    # XML firmados que otros dominios guardan por id (ADR-050: antes, claves del almacén).
+    ("expediente_indice", "firmado_file_id"),
+    ("transferencia_acta_firma", "firmado_file_id"),
+    ("transferencia_acta_firma_personal", "firmado_file_id"),
+    ("transferencia_acta_firma_excepcion", "firmado_file_id"),
+    ("transferencia_acta_firma_excepcion", "firmado_personal_file_id"),
+    ("transferencia_acta_firma_excepcion", "sobre_file_id"),
+    ("transferencia_acta_firma_excepcion_revocacion", "firmado_file_id"),
+    ("transferencia_acta_firma_excepcion_revocacion", "firmado_personal_file_id"),
+    ("transferencia_acta_firma_excepcion_revocacion", "sobre_file_id"),
+    ("eliminacion_acta_firma", "firmado_file_id"),
+    ("eliminacion_lotes", "tombstones_file_id"),
+    ("firma", "firmado_file_id"),
+    ("firma_sello_archivo", "xml_file_id"),
     # archive-service (C-5/C14, ADR-043): vista CONTRATO con las constancias de «firma inobtenible»
     # VIGENTES que citan este archivo como anexo probatorio. La semántica de «vigente» (revocación,
     # baja avalada por el Comité) vive en su dueño; storage solo conoce este nombre y estas columnas.
@@ -163,17 +174,14 @@ class FileRepository:
         mime_type: str | None,
         file_size: int,
         sha256: str,
-        bucket: str,
-        object_key: str,
         uploaded_by: uuid.UUID | None,
     ) -> FileRecord:
         await self._set_search_path()
         row = await self._conn.fetchrow(
             f"""
-            INSERT INTO files (id, filename, mime_type, file_size, sha256,
-                               bucket, object_key, uploaded_by,
+            INSERT INTO files (id, filename, mime_type, file_size, sha256, uploaded_by,
                                version, is_current, root_id, replaces_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, true, $1, NULL)
+            VALUES ($1, $2, $3, $4, $5, $6, 1, true, $1, NULL)
             RETURNING {_COLS}
             """,
             file_id,
@@ -181,51 +189,8 @@ class FileRepository:
             mime_type,
             file_size,
             sha256,
-            bucket,
-            object_key,
             uploaded_by,
         )
-        return _row_to_file_record(row)
-
-    async def create_version(
-        self,
-        *,
-        previous: FileRecord,
-        file_id: uuid.UUID,
-        filename: str,
-        mime_type: str | None,
-        file_size: int,
-        sha256: str,
-        bucket: str,
-        object_key: str,
-        uploaded_by: uuid.UUID | None,
-    ) -> FileRecord:
-        """Crea una nueva versión sobre la cadena de `previous` (atómico)."""
-        await self._set_search_path()
-        async with self._conn.transaction():
-            await self._conn.execute(
-                "UPDATE files SET is_current = false WHERE id = $1", previous.id
-            )
-            row = await self._conn.fetchrow(
-                f"""
-                INSERT INTO files (id, filename, mime_type, file_size, sha256,
-                                   bucket, object_key, uploaded_by,
-                                   version, is_current, root_id, replaces_id)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, $10, $11)
-                RETURNING {_COLS}
-                """,
-                file_id,
-                filename,
-                mime_type,
-                file_size,
-                sha256,
-                bucket,
-                object_key,
-                uploaded_by,
-                previous.version + 1,
-                previous.root_id or previous.id,
-                previous.id,
-            )
         return _row_to_file_record(row)
 
     async def get_by_id(self, file_id: uuid.UUID) -> FileRecord | None:
@@ -302,22 +267,12 @@ class FileRepository:
         records = (_row_to_file_record(r) for r in rows)
         return {r.id: r for r in records}
 
-    async def list_versions(self, root_id: uuid.UUID) -> list[FileRecord]:
-        """Lists the version chain excluding soft-deleted entries."""
-        await self._set_search_path()
-        rows = await self._conn.fetch(
-            f"SELECT {_COLS} FROM files "
-            "WHERE root_id = $1 AND deleted_at IS NULL ORDER BY version",
-            root_id,
-        )
-        return [_row_to_file_record(r) for r in rows]
-
     async def soft_delete(
         self, file_id: uuid.UUID, deleted_by: uuid.UUID | None
     ) -> bool:
         """Marks the file as logically deleted.
 
-        Does NOT remove the row or the MinIO object. Returns True if exactly
+        Does NOT remove the row or the blob. Returns True if exactly
         one active row was updated (False means file was already soft-deleted
         or never existed).
         """
@@ -413,10 +368,7 @@ class FileRepository:
         que `pdfa_status` distinga "aún no evaluado" (NULL, gate apagado o no
         es PDF) de "evaluación en curso" (pendiente) mientras el worker
         best-effort corre. `pdfa_profile` queda fijado desde YA (el perfil
-        con el que se validará), no cuando el worker termine -- así
-        `AipService.empaquetar_aip` puede comparar perfiles aunque el worker
-        todavía no haya corrido (un `pendiente` nunca es TERMINAL, así que
-        de todos modos no se reusa, pero el perfil queda trazado).
+        con el que se validará), no cuando el worker termine.
         """
         await self._set_search_path()
         await self._conn.execute(
@@ -451,8 +403,6 @@ def _row_to_file_record(row: asyncpg.Record) -> FileRecord:
         mime_type=row["mime_type"],
         file_size=row["file_size"],
         sha256=row["sha256"],
-        bucket=row["bucket"],
-        object_key=row["object_key"],
         uploaded_by=row["uploaded_by"],
         uploaded_at=row["uploaded_at"],
         version=row["version"],

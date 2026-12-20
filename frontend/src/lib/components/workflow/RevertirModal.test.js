@@ -13,10 +13,10 @@
  * Cubre:
  *  - «Devolver al paso anterior» se corrige con otro traslado (ADR-057 §6): el
  *    texto no dice que sea irreversible y no hay casilla de «Entiendo…».
- *  - Motivo obligatorio (≥5 caracteres) antes de llamar al proxy.
+ *  - Motivo obligatorio (≥5 caracteres) antes de llamar a la app.
  *  - El botón que ejecuta usa `primary`; "Cancelar" usa `ghost`.
- *  - POST /bandeja/api/{radicado_id}/rollback con `{ motivo }` en el body (el
- *    backend ahora exige motivo — ver bandeja/api/[id]/rollback/+server.js).
+ *  - POST /api/v1/workflows/{radicado_id}/rollback con `{ motivo }` en el body (el
+ *    backend exige motivo — ver `RollbackRequest` en workflow/schemas/workflow.py).
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
@@ -64,7 +64,7 @@ describe("RevertirModal — Devolver al paso anterior (CR-001 UI-05)", () => {
     expect(screen.getByRole("button", { name: "Cancelar" }).className).toContain("op-btn--ghost");
   });
 
-  it("exige motivo de al menos 5 caracteres antes de llamar al proxy", async () => {
+  it("exige motivo de al menos 5 caracteres antes de llamar a la app", async () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock;
 
@@ -75,9 +75,9 @@ describe("RevertirModal — Devolver al paso anterior (CR-001 UI-05)", () => {
     expect(screen.getByText(/escriba el motivo de la devolución/i)).toBeTruthy();
   });
 
-  it("POST /bandeja/api/{radicado_id}/rollback con el motivo en el body", async () => {
+  it("POST /api/v1/workflows/{radicado_id}/rollback con el motivo en el body", async () => {
     const fetchMock = vi.fn(async (url, opts) => {
-      expect(url).toBe(`/bandeja/api/${RAD_ID}/rollback`);
+      expect(url).toBe(`/api/v1/workflows/${RAD_ID}/rollback`);
       expect(opts.method).toBe("POST");
       expect(opts.headers).toEqual({ "Content-Type": "application/json" });
       expect(JSON.parse(opts.body)).toEqual({

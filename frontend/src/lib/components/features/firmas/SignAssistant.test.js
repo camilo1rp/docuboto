@@ -28,17 +28,17 @@ afterEach(() => {
 describe("SignAssistant — camino rápido (sin segundo factor, objeto PUBLICA)", () => {
   it("firma en un solo paso y emite 'signed' con la solicitud actualizada", async () => {
     globalThis.fetch = vi.fn(async (input) => {
-      expect(String(input)).toContain(`/firmas/api/${SOLICITUD_ID}/sign`);
+      expect(String(input)).toContain(`/api/v1/signature/requests/${SOLICITUD_ID}/sign`);
       return new Response(JSON.stringify({ solicitud_id: SOLICITUD_ID, estado: "firmado" }), {
         status: 200,
       });
     });
 
-    const { component } = render(SignAssistant, {
+    const onSigned = vi.fn();
+    render(SignAssistant, {
+      events: { signed: onSigned },
       props: { open: true, solicitudId: SOLICITUD_ID, titulo: "Radicado 2026-1" },
     });
-    const onSigned = vi.fn();
-    component.$on("signed", onSigned);
 
     await fireEvent.click(screen.getByRole("button", { name: "Firmar" }));
 
@@ -213,11 +213,11 @@ describe("SignAssistant — segundo factor OTP (E06 Inc.2)", () => {
       throw new Error(`llamada inesperada: ${u}`);
     });
 
-    const { component } = render(SignAssistant, {
+    const onSigned = vi.fn();
+    render(SignAssistant, {
+      events: { signed: onSigned },
       props: { open: true, solicitudId: SOLICITUD_ID, titulo: "Radicado reservado" },
     });
-    const onSigned = vi.fn();
-    component.$on("signed", onSigned);
 
     await fireEvent.click(screen.getByRole("button", { name: "Firmar" }));
     await waitFor(() =>
@@ -260,11 +260,11 @@ describe("SignAssistant — segundo factor TOTP (credencial personal activa)", (
       throw new Error(`petición inesperada: ${input}`);
     });
 
-    const { component } = render(SignAssistant, {
+    const onSigned = vi.fn();
+    render(SignAssistant, {
+      events: { signed: onSigned },
       props: { open: true, solicitudId: SOLICITUD_ID, titulo: "Cierre de expediente" },
     });
-    const onSigned = vi.fn();
-    component.$on("signed", onSigned);
 
     await fireEvent.click(screen.getByRole("button", { name: "Firmar" }));
 
@@ -339,7 +339,7 @@ describe("SignAssistant — 2fa_requerido con app autenticadora activa", () => {
     globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
       llamadas.push(url);
-      if (url === "/perfil/api/totp") {
+      if (url === "/api/v1/auth/me/totp") {
         return new Response(JSON.stringify({ estado }), { status: 200 });
       }
       if (url.endsWith("/sign")) {
@@ -438,7 +438,7 @@ describe("SignAssistant — 2fa_requerido con app autenticadora activa", () => {
   it("si no se puede averiguar el estado, degrada al correo y no deja al firmante sin vía", async () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url === "/perfil/api/totp") throw new TypeError("red caída");
+      if (url === "/api/v1/auth/me/totp") throw new TypeError("red caída");
       if (url.endsWith("/sign")) {
         return new Response(JSON.stringify({ error: "2fa_requerido", status: 409 }), {
           status: 409,
@@ -466,7 +466,7 @@ describe("SignAssistant — 2fa_requerido con app autenticadora activa", () => {
   it("si el backend veta el correo (totp_requerido al emitir el reto), pide la app en vez de un error sin salida", async () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url === "/perfil/api/totp") throw new TypeError("red caída");
+      if (url === "/api/v1/auth/me/totp") throw new TypeError("red caída");
       if (url.endsWith("/sign")) {
         return new Response(JSON.stringify({ error: "2fa_requerido", status: 409 }), {
           status: 409,
@@ -491,7 +491,7 @@ describe("SignAssistant — 2fa_requerido con app autenticadora activa", () => {
   it("con credencial personal (totp_requerido) NO ofrece el correo: ahí no lo admite el backend", async () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url === "/perfil/api/totp") {
+      if (url === "/api/v1/auth/me/totp") {
         return new Response(JSON.stringify({ estado: "activo" }), {
           status: 200,
         });

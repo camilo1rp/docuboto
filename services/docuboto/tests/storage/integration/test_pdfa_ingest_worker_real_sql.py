@@ -41,13 +41,14 @@ from __future__ import annotations
 import hashlib
 import itertools
 import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import asyncpg
 import pytest
 import pytest_asyncio
 from orpycamcp_common.database import tenant_schema
 
+from storage.core import blobs
 from storage.services.pdfa_ingest_service import run_ingest_validation_background
 
 from .conftest import DSN, provision_tenant_schema
@@ -91,18 +92,17 @@ async def _seed_file(
 ) -> None:
     schema = tenant_schema(slug)
     await conn.execute(f'SET search_path = "{schema}"')
+    await blobs.put(_PDF_CONTENT, slug=slug)
     await conn.execute(
         """
-        INSERT INTO files (id, filename, mime_type, file_size, sha256, bucket, object_key, pdfa_status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        INSERT INTO files (id, filename, mime_type, file_size, sha256, pdfa_status)
+        VALUES ($1, $2, $3, $4, $5, $6)
         """,
         file_id,
         "oficio.pdf",
         "application/pdf",
         len(_PDF_CONTENT),
         _PDF_SHA256,
-        f"orpycamcp-{slug}-documents",
-        f"{file_id}/oficio.pdf",
         pdfa_status,
     )
     await conn.execute("SET search_path = public")
@@ -129,19 +129,6 @@ async def _count_pdfa_eventos(conn: asyncpg.Connection, slug: str, file_id: uuid
     return count
 
 
-def _fake_minio() -> MagicMock:
-    minio = MagicMock()
-
-    async def _get_object(_bucket: str, _key: str):
-        obj = MagicMock()
-        obj.read = AsyncMock(return_value=_PDF_CONTENT)
-        obj.close = MagicMock()
-        return obj
-
-    minio.get_object = AsyncMock(side_effect=_get_object)
-    return minio
-
-
 # ---------------------------------------------------------------------------
 # Aislamiento multi-tenant CRÍTICO
 # ---------------------------------------------------------------------------
@@ -165,9 +152,8 @@ async def test_worker_writes_only_to_the_target_tenant_schema(
 
     pool = await asyncpg.create_pool(dsn=DSN, min_size=1, max_size=2)
     try:
-        with patch("storage.services.pdfa_ingest_service.get_minio", return_value=_fake_minio()):
             # `slug_a` CRUDO, con guion -- tal cual llegaría de X-Tenant-Slug.
-            await run_ingest_validation_background(pool, slug_a, file_id)
+        await run_ingest_validation_background(pool, slug_a, file_id)
     finally:
         await pool.close()
 
@@ -187,7 +173,7 @@ async def test_worker_never_raises_with_real_pool_even_on_download_failure(
     tenant_ctx: tuple[str, asyncpg.Connection],
 ) -> None:
     """Conexión REAL adquirida de un `asyncpg.Pool` genuino (no un mock) --
-    si `get_minio()` revienta, el worker se traga la excepción (best-effort
+    si leer el blob revienta, el worker se traga la excepción (best-effort
     post-respuesta) y no deja nada persistido a medias."""
     slug, conn = tenant_ctx
     file_id = uuid.uuid4()
@@ -196,8 +182,8 @@ async def test_worker_never_raises_with_real_pool_even_on_download_failure(
     pool = await asyncpg.create_pool(dsn=DSN, min_size=1, max_size=2)
     try:
         with patch(
-            "storage.services.pdfa_ingest_service.get_minio",
-            side_effect=RuntimeError("MinIO caído (forzado, itest)"),
+            "storage.services.pdfa_ingest_service.blobs.get",
+            side_effect=RuntimeError("disco caído (forzado, itest)"),
         ):
             # `slug` CRUDO, con guion -- no debe lanzar.
             await run_ingest_validation_background(pool, slug, file_id)
@@ -223,10 +209,9 @@ async def test_worker_run_twice_same_file_id_converges_real_db(
 
     pool = await asyncpg.create_pool(dsn=DSN, min_size=1, max_size=2)
     try:
-        with patch("storage.services.pdfa_ingest_service.get_minio", return_value=_fake_minio()):
             # `slug` CRUDO, con guion.
-            await run_ingest_validation_background(pool, slug, file_id)
-            await run_ingest_validation_background(pool, slug, file_id)
+        await run_ingest_validation_background(pool, slug, file_id)
+        await run_ingest_validation_background(pool, slug, file_id)
     finally:
         await pool.close()
 
@@ -261,9 +246,8 @@ async def test_hyphenated_tenant_slug_worker_lands_verdict(
 
     pool = await asyncpg.create_pool(dsn=DSN, min_size=1, max_size=2)
     try:
-        with patch("storage.services.pdfa_ingest_service.get_minio", return_value=_fake_minio()):
             # `slug` CRUDO, con guion -- tal cual llegaría de X-Tenant-Slug.
-            await run_ingest_validation_background(pool, slug, file_id)
+        await run_ingest_validation_background(pool, slug, file_id)
     finally:
         await pool.close()
 
@@ -290,8 +274,8 @@ async def test_files_check_constraint_rejects_invalid_pdfa_status(
         with pytest.raises(asyncpg.exceptions.CheckViolationError):
             await conn.execute(
                 """
-                INSERT INTO files (id, filename, file_size, sha256, bucket, object_key, pdfa_status)
-                VALUES ($1, 'x.pdf', 10, $2, 'b', 'k', 'esto-no-es-un-estado-valido')
+                INSERT INTO files (id, filename, file_size, sha256, pdfa_status)
+                VALUES ($1, 'x.pdf', 10, $2, 'esto-no-es-un-estado-valido')
                 """,
                 uuid.uuid4(),
                 "a" * 64,

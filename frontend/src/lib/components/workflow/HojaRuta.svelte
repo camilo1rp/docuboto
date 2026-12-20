@@ -16,20 +16,15 @@
   propia. Siempre se consulta SOBRE un objeto (un radicado) sin perder la cola de
   trabajo — por eso este componente se monta dentro de un Drawer/panel contextual,
   no navega. Reutilizable: no está acoplado a /bandeja, solo necesita `radicadoId`
-  y una base de proxies SSR con la forma `{basePath}/{id}/history|events|current`
-  (D-05 — el propio componente nunca llama al gateway, solo a proxies del mismo
-  origen que ya inyectan Authorization/X-Tenant-Slug/X-User-Id server-side).
+  (D-05 — llama a /api/v1/… por el proxy BFF único, que pone el token).
 
   Props:
     radicadoId  string  — id del radicado a trazar (requerido)
-    basePath    string  — prefijo de los proxies SSR (default: '/bandeja/api').
-                          Al reutilizar en expedientes/[id] pasar el basePath de
-                          los proxies equivalentes de esa ruta cuando existan.
 
   Combina tres fuentes en un único timeline cronológico:
-    - GET {basePath}/{id}/history  → pasos de flujo (FlowStepResponse[])
-    - GET {basePath}/{id}/events   → eventos de trámite append-only (FlowEventResponse[])
-    - GET {basePath}/{id}/current  → paso activo (o 404 no_active_step)
+    - GET /api/v1/workflows/{id}/history  → pasos de flujo (FlowHistoryResponse)
+    - GET /api/v1/workflows/{id}/events   → eventos de trámite append-only (FlowEventResponse[])
+    - GET /api/v1/workflows/{id}/current  → paso activo (o 404 no_active_step)
 
   Las tres cargan en paralelo con Promise.allSettled: el fallo de una NO tumba las
   otras — se muestra qué parte no se pudo cargar en vez de fingir que está vacía.
@@ -47,7 +42,6 @@
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
 
   export let radicadoId;
-  export let basePath = "/bandeja/api";
 
   // Traducción de `action` (pasos de flujo) a copy en español (fallback: valor crudo).
   const ACTION_LABELS = {
@@ -117,7 +111,7 @@
   ].sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
 
   /**
-   * Envuelve un fetch a un proxy SSR: convierte una respuesta no-ok en un
+   * Envuelve un fetch: convierte una respuesta no-ok en un
    * rechazo, así Promise.allSettled distingue "cargó vacío" de "falló".
    * @param {string} path
    */
@@ -134,9 +128,9 @@
     loading = true;
     const encoded = encodeURIComponent(id);
     const [h, e, c] = await Promise.allSettled([
-      fetchOrThrow(`${basePath}/${encoded}/history`),
-      fetchOrThrow(`${basePath}/${encoded}/events`),
-      fetchOrThrow(`${basePath}/${encoded}/current`),
+      fetchOrThrow(`/api/v1/workflows/${encoded}/history`),
+      fetchOrThrow(`/api/v1/workflows/${encoded}/events`),
+      fetchOrThrow(`/api/v1/workflows/${encoded}/current`),
     ]);
     historyResult = h;
     eventsResult = e;

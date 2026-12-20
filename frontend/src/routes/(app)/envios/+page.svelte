@@ -26,8 +26,8 @@
     El backend re-valida; la UI solo filtra visibilidad.
 
   D-05 — access_token NUNCA en cliente:
-    Todas las llamadas van a /envios/api[/id/accion] que leen locals.accessToken
-    en el servidor. El token nunca llega al JS del cliente.
+    Todas las llamadas van a /api/v1/* por el proxy BFF (ADR-056), que pone el
+    token en el servidor. El token nunca llega al JS del cliente.
 
   Planilla de despacho (CSV):
     Generada completamente en el cliente vía Blob/URL.createObjectURL.
@@ -50,6 +50,7 @@
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import { mensajeError } from "$lib/utils/apiError.js";
+  import { UUID_RE, resolverRadicado } from "./radicadoPorNumero.js";
 
   /** @type {import('./$types').PageData} */
   export let data;
@@ -181,7 +182,7 @@
     // Refrescar el detalle para obtener eventos actualizados
     detailLoading = true;
     try {
-      const res = await fetch(`/envios/api/${shipment.id}`);
+      const res = await fetch(`/api/v1/envios/${encodeURIComponent(shipment.id)}`);
       const data = await res.json();
       if (res.ok) selectedShipment = data;
     } catch {
@@ -209,7 +210,7 @@
     trackingLoading = true;
     trackingError = "";
     try {
-      const res = await fetch(`/envios/api/${selectedShipment.id}/tracking`);
+      const res = await fetch(`/api/v1/envios/${encodeURIComponent(selectedShipment.id)}/tracking`);
       const result = await res.json();
       if (!res.ok) {
         // Distinguir "no se pudo consultar" de "sin novedades": nunca se
@@ -242,14 +243,14 @@
   let fAcuseArchivos = null;
 
   /**
-   * Sube el acuse al almacén (mismo proxy que los anexos de radicación) y devuelve su
+   * Sube el acuse al almacén (como los anexos de radicación) y devuelve su
    * identificador y huella. Lanza con un mensaje legible si falla.
    * @param {File} archivo
    */
   async function subirAcuse(archivo) {
     const form = new FormData();
     form.append("file", archivo);
-    const res = await fetch("/radicar/api/storage", { method: "POST", body: form });
+    const res = await fetch("/api/v1/storage/upload", { method: "POST", body: form });
     const datos = await res.json().catch(() => null);
     if (!res.ok || !datos?.id || !datos?.sha256) {
       throw new Error(mensajeError(datos, "No se pudo subir el acuse de recibo."));
@@ -310,7 +311,7 @@
           return;
         }
       }
-      const res = await fetch(`/envios/api/${selectedShipment.id}/estado`, {
+      const res = await fetch(`/api/v1/envios/${encodeURIComponent(selectedShipment.id)}/estado`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -385,7 +386,7 @@
 
     actionLoading = true;
     try {
-      const res = await fetch(`/envios/api/${selectedShipment.id}/estado`, {
+      const res = await fetch(`/api/v1/envios/${encodeURIComponent(selectedShipment.id)}/estado`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // La causal va también en su propio campo, no solo dentro del texto:
@@ -448,9 +449,11 @@
     // Solo con el identificador interno: el endpoint de actores va por UUID, y
     // el campo admite también el número de radicado. Quien teclea el número
     // sigue rellenando a mano, que es lo que hacía antes — no se pierde nada.
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+    if (!UUID_RE.test(id)) return;
     try {
-      const res = await fetch(`/envios/api/actores?radicado=${encodeURIComponent(id)}`);
+      // La copia CONGELADA del radicado, no la ficha vigente del catálogo: la
+      // pregunta es «a dónde iba este radicado», no «dónde vive hoy esa persona».
+      const res = await fetch(`/api/v1/terceros/radicado/${encodeURIComponent(id)}/actores`);
       if (!res.ok) return;
       const actores = await res.json();
       if (!Array.isArray(actores)) return;
@@ -487,11 +490,19 @@
 
     crearLoading = true;
     try {
-      const res = await fetch("/envios/api/crear", {
+      // El backend crea el envío por el UUID del radicado; la persona escribe su
+      // número. Sin coincidencia EXACTA no se registra nada: correo físico no se
+      // manda por parecido.
+      const numero = fRadicadoId.trim();
+      const radicadoId = await resolverRadicado(fetch, numero);
+      if (!radicadoId) {
+        fRadicadoIdError = `No se encontró ningún radicado de salida con el número «${numero}».`;
+        return;
+      }
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(radicadoId)}/envios`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          radicado_id: fRadicadoId.trim(),
           operador: fOperador,
           destinatario: fDestinatario.trim() || null,
           direccion: fDireccion.trim() || null,
@@ -527,11 +538,12 @@
       });
       if (filterEstado) params.set("estado", filterEstado);
 
-      const res = await fetch(`/envios/api?${params}`);
+      const res = await fetch(`/api/v1/envios?${params}`);
       const result = await res.json();
       if (!res.ok) throw result;
-      shipments = result.shipments ?? [];
-      total = result.total ?? 0;
+      shipments = Array.isArray(result) ? result : [];
+      // El total de la paginación viene en la cabecera, no en el cuerpo.
+      total = Number(res.headers.get("X-Total-Count") ?? shipments.length);
       // Limpiar selección al cambiar de página/filtro
       selectedIds = new Set();
     } catch (/** @type {any} */ err) {

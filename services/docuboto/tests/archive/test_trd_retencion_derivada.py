@@ -212,7 +212,7 @@ async def test_sin_fase_central_el_calendario_no_se_calcula_con_cero(client_with
     assert resp.json()["detail"]["error"] == "trd_sin_fase_central"
 
 
-def test_el_total_para_worm_sin_fase_central_no_es_cero_sino_ninguno() -> None:
+def test_el_total_para_el_sello_sin_fase_central_no_es_cero_sino_ninguno() -> None:
     from archive.services.retention_math import total_trd_years
 
     assert total_trd_years(3, None) is None  # el llamador pospone (fail-closed)
