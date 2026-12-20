@@ -110,6 +110,11 @@
     margin-bottom: var(--op-space-3);
   }
 
+  // Un enlace dentro de una frase no puede distinguirse solo por el color (WCAG 1.4.1).
+  .elim__intro a {
+    text-decoration: underline;
+  }
+
   .elim__nota {
     color: var(--op-text-secondary);
   }
@@ -139,6 +144,6 @@
   }
 
   .elim__plazo {
-    color: var(--op-warning);
+    color: var(--op-warning-fg);
   }
 </style>

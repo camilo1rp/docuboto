@@ -147,6 +147,10 @@
     margin: var(--op-space-3) 0;
   }
 
+  .elim__plazo a {
+    text-decoration: underline;
+  }
+
   .elim__reservado {
     color: var(--op-text-secondary);
     font-style: italic;

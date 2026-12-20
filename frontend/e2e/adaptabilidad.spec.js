@@ -30,7 +30,7 @@
  */
 import { test, expect } from "@playwright/test";
 
-import { ANCHOS, medir } from "./_adaptabilidad.js";
+import { ANCHOS_PUBLICOS, medir } from "./_adaptabilidad.js";
 
 /** Páginas que este carril puede alcanzar sin backend. */
 const PUBLICAS = [
@@ -40,7 +40,7 @@ const PUBLICAS = [
   { ruta: "/radicacion", nombre: "ventanilla pública" },
 ];
 
-for (const ancho of ANCHOS) {
+for (const ancho of ANCHOS_PUBLICOS) {
   test.describe(`adaptabilidad — ${ancho.nombre} (${ancho.width}px)`, () => {
     test.use({ viewport: { width: ancho.width, height: ancho.height } });
 

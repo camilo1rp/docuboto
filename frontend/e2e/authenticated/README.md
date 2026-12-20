@@ -24,6 +24,10 @@ determinista y sin infraestructura. Corren con su propio config.
 documento_modificado` (control positivo).
 - **`axe-vistas-clave.spec.js`** — `@axe-core/playwright` en 7 vistas clave, WCAG 2.1
   AA: falla con violaciones `serious`/`critical`.
+- **`axe-publicas.spec.js`** — el mismo umbral, sin sesión, en las páginas públicas:
+  portada, ventanilla (vacía, con errores y con acuse), consulta (vacía y con
+  resultado), inicio de sesión, índice de clasificados, eliminación y comprobar
+  firma. No radica: el acuse y el resultado se sirven interceptados.
 - **`adaptabilidad-app.spec.js`** — 17 pantallas × 3 anchos (móvil 390, portátil
   1366, escritorio 1920), midiendo desplazamiento horizontal y tablas estrujadas
   con un navegador de verdad. Existe porque ese defecto lo reportó una persona
