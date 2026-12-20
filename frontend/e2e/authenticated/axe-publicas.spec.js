@@ -65,7 +65,7 @@ async function abrirVentanilla(page) {
   await page.waitForLoadState("networkidle");
   await expect(
     page.getByRole("button", { name: "Radicar documento" }),
-    "la ventanilla no está habilitada: ejecute `scripts/seed_demo.py`",
+    "la ventanilla no está habilitada: vea «Ventanilla pública» en e2e/authenticated/README.md",
   ).toBeEnabled();
 }
 
