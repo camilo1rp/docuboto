@@ -404,7 +404,7 @@ async def transfer_expediente(
 @router.get(
     "/{expediente_id}/foliado",
     response_model=ExpedienteIndice,
-    summary="Expediente foliation (ordered radicados) (E02)",
+    summary="Read the written foliation of an expediente (ADR-055 §3)",
     dependencies=[Depends(require_permission("USUA_PERM_EXPEDIENTE"))],
 )
 async def get_foliado(
@@ -413,7 +413,41 @@ async def get_foliado(
     user_id: uuid.UUID | None = Depends(_optional_user),
     conn: asyncpg.Connection = Depends(get_db_conn),
 ) -> ExpedienteIndice:
-    return await ArchiveService(conn, tenant_slug).get_indice(expediente_id, user_id)
+    return await ArchiveService(conn, tenant_slug).get_foliado(expediente_id, user_id)
+
+
+@router.post(
+    "/{expediente_id}/foliado",
+    response_model=ExpedienteIndice,
+    summary="Write the foliation of an expediente (ADR-055 §3)",
+    dependencies=[Depends(require_permission("USUA_PERM_EXPEDIENTE", min_crud=2))],
+)
+async def post_foliado(
+    expediente_id: uuid.UUID,
+    tenant_slug: str = Depends(_require_tenant),
+    user_id: uuid.UUID | None = Depends(_optional_user),
+    conn: asyncpg.Connection = Depends(get_db_conn),
+) -> ExpedienteIndice:
+    return await ArchiveService(conn, tenant_slug).foliate_expediente(
+        expediente_id, user_id=user_id, refoliate=False
+    )
+
+
+@router.post(
+    "/{expediente_id}/foliado/refoliate",
+    response_model=ExpedienteIndice,
+    summary="Rewrite the foliation of an expediente (ADR-055 §3)",
+    dependencies=[Depends(require_permission("USUA_PERM_EXPEDIENTE", min_crud=3))],
+)
+async def post_refoliate(
+    expediente_id: uuid.UUID,
+    tenant_slug: str = Depends(_require_tenant),
+    user_id: uuid.UUID | None = Depends(_optional_user),
+    conn: asyncpg.Connection = Depends(get_db_conn),
+) -> ExpedienteIndice:
+    return await ArchiveService(conn, tenant_slug).foliate_expediente(
+        expediente_id, user_id=user_id, refoliate=True
+    )
 
 
 @router.get(

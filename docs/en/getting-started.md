@@ -189,7 +189,11 @@ curl -X POST 'http://localhost:19000/api/v1/expedientes/uuid-expediente/radicado
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"radicado_id": "uuid-radicado"}'
 
-# 3. Close the expediente (generates and signs the electronic index, see Lifecycle)
+# 3. Foliate the expediente (writes the folio range; GET /foliado without this act returns 409)
+curl -X POST 'http://localhost:19000/api/v1/expedientes/uuid-expediente/foliado' \
+  -H "Authorization: Bearer $TOKEN"
+
+# 4. Close the expediente (generates and signs the electronic index, see Lifecycle)
 curl -X PATCH 'http://localhost:19000/api/v1/expedientes/uuid-expediente' \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"estado": "closed"}'

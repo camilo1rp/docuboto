@@ -25,6 +25,7 @@ from orpycamcp_common.retencion import sumar_anios
 
 from archive.core.constants import SYSTEM_RECONCILER_ID
 from archive.core.disposition import CT_DISPOSITION_CODES
+from archive.core.foliado import assign_folio_ranges, is_fully_foliated, written_total_folios
 from archive.core.http_errors import motivo_de
 from archive.core.huella_documento import huella_de_documento
 from archive.core.params_entidad import leer_param
@@ -1868,19 +1869,9 @@ class ArchiveService:
         rows = await self._repo.list_expediente_eventos(expediente_id, max_clearance)
         return [_to_evento_response(r) for r in rows]
 
-    async def get_indice(
-        self, expediente_id: uuid.UUID, user_id: uuid.UUID | None = None
-    ) -> ExpedienteIndice:
-        """Índice/foliado del expediente: radicados VIGENTES ordenados con folio
-        secuencial. `exp.radicados` trae vinculados Y excluidos (soft-delete,
-        E15 perfil v3) — un excluido no es documental vigente y no debe
-        contar folio (filtra estado='vinculado', igual que la respuesta
-        general del expediente en `_to_expediente_response`).
-
-        No-read-up (RF-SEG-08): resuelve el clearance real del llamante (igual
-        que `get_expediente`) — antes usaba `_expediente_or_404` con el
-        default sin restricción, dejando el foliado como una ruta alterna
-        para leer un expediente CLASIFICADA sin la clearance debida."""
+    async def _expediente_legible(
+        self, expediente_id: uuid.UUID, user_id: uuid.UUID | None
+    ) -> Expediente:
         max_clearance = await self._repo.caller_clearance(user_id)
         exp = await self._repo.get_expediente_by_id(
             expediente_id, max_clearance=max_clearance
@@ -1894,19 +1885,153 @@ class ArchiveService:
                     "status": 404,
                 },
             )
+        return exp
+
+    def _foliado_response(self, exp: Expediente) -> ExpedienteIndice:
         vigentes = [r for r in exp.radicados if r.estado == "vinculado"]
         items = [
             IndiceItem(
-                folio=i,
+                folio=r.folio_from or 0,
+                folio_from=r.folio_from or 0,
+                folio_to=r.folio_to or 0,
+                folios=r.folios,
                 radicado_id=r.radicado_id,
                 tracking_number=r.tracking_number,
                 added_at=r.added_at,
             )
-            for i, r in enumerate(vigentes, start=1)
+            for r in vigentes
         ]
         return ExpedienteIndice(
-            expediente_id=exp.id, code=exp.code, total_folios=len(items), items=items
+            expediente_id=exp.id,
+            code=exp.code,
+            total_folios=written_total_folios(exp.radicados),
+            foliated_at=exp.foliated_at,
+            items=items,
         )
+
+    async def get_foliado(
+        self, expediente_id: uuid.UUID, user_id: uuid.UUID | None = None
+    ) -> ExpedienteIndice:
+        """Reads the written foliation (ADR-055 §3). Does not infer folio numbers.
+
+        No-read-up (RF-SEG-08): same clearance rule as `get_expediente`. An
+        expediente that has not been foliated, or that has a vigente link
+        without a written range, answers `409 expediente_sin_foliar`.
+        """
+        exp = await self._expediente_legible(expediente_id, user_id)
+        if not is_fully_foliated(exp):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "expediente_sin_foliar",
+                    "detail": "Este expediente aún no está foliado",
+                    "status": 409,
+                },
+            )
+        return self._foliado_response(exp)
+
+    async def foliate_expediente(
+        self,
+        expediente_id: uuid.UUID,
+        *,
+        user_id: uuid.UUID | None,
+        refoliate: bool = False,
+    ) -> ExpedienteIndice:
+        """Writes folio ranges in one transaction (ADR-055 §3).
+
+        First foliation (`refoliate=False`) is allowed while the expediente is
+        not fully foliated. Re-foliation (`refoliate=True`) rewrites a complete
+        sequence and is a separate audited act.
+        """
+        existing = await self._repo.get_expediente_by_id(
+            expediente_id, max_clearance=CLEARANCE_SIN_RESTRICCION
+        )
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "error": "expediente_not_found",
+                    "detail": "No existe el expediente solicitado",
+                    "status": 404,
+                },
+            )
+        clearance = await self._repo.caller_clearance(user_id)
+        if existing.nivel_seguridad > clearance:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "error": "expediente_not_found",
+                    "detail": "No existe el expediente solicitado",
+                    "status": 404,
+                },
+            )
+        self._assert_open(existing)
+        fully = is_fully_foliated(existing)
+        if refoliate and existing.foliated_at is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "expediente_sin_foliar",
+                    "detail": "Este expediente aún no está foliado",
+                    "status": 409,
+                },
+            )
+        if not refoliate and fully:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "expediente_ya_foliado",
+                    "detail": "Este expediente ya está foliado. Use la re-foliación para corregirlo.",
+                    "status": 409,
+                },
+            )
+
+        ranges = assign_folio_ranges(existing.radicados)
+        action = "archive.expediente_refoliated" if refoliate else "archive.expediente_foliated"
+        evento = "refoliado" if refoliate else "foliado"
+        async with self._conn.transaction():
+            await self._repo.write_folio_ranges(expediente_id, ranges)
+            stamped = await self._repo.mark_foliated(expediente_id)
+            await self._regenerate_index(expediente_id)
+            await self._repo.insert_expediente_evento(
+                expediente_id,
+                numero_expediente=existing.code,
+                accion=evento,
+                actor=user_id,
+                detalles={
+                    "total_folios": ranges[-1][2] if ranges else 0,
+                    "documentos": len(ranges),
+                },
+            )
+            await audit.append(
+                self._conn,
+                tenant_slug=self._tenant_slug,
+                service=_SERVICE,
+                action=action,
+                object_type="expediente",
+                object_ref=existing.code,
+                actor=str(user_id) if user_id else None,
+                payload={
+                    "total_folios": ranges[-1][2] if ranges else 0,
+                    "documentos": len(ranges),
+                    "refoliate": refoliate,
+                },
+                canal=audit.CANAL_PETICION,
+            )
+        written = await self._repo.get_expediente_by_id(
+            expediente_id, max_clearance=clearance
+        )
+        if written is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "error": "expediente_not_found",
+                    "detail": "No existe el expediente solicitado",
+                    "status": 404,
+                },
+            )
+        written.foliated_at = stamped
+        return self._foliado_response(written)
 
     async def get_historial_acceso(
         self,

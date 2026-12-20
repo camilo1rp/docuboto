@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `feat(archive,frontend)`: **ADR-055 (PR 6) — foliation is written.**
+  `POST /expedientes/{id}/foliado` writes `folio_from`/`folio_to` on each vigente link. `GET /foliado` reads those ranges and returns `409 expediente_sin_foliar` when the expediente has not been foliated. Re-foliation is a separate act at `crud≥3`. The electronic index snapshots the range.
+
 - `feat(document,archive,frontend)`: **ADR-055 (PR 5) — required metadata per series.**
   Validating a TRD series, subseries or TVD grouping now requires an active expediente metadata template (`409 trd_serie_sin_plantilla`). Filing a record or opening an expediente requires the type or series template (`422 metadatos_no_declarados`). Import still accepts the package and marks `inherited_metadata`, which the inbox record shows.
 

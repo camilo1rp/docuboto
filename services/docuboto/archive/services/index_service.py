@@ -122,6 +122,8 @@ class IndexService:
                 formato=r.formato,
                 tamano_bytes=r.tamano_bytes,
                 folios=r.folios,
+                folio_from=r.folio_from,
+                folio_to=r.folio_to,
                 # v3: <listaControlAcceso> hereda el nivel del EXPEDIENTE (no
                 # hay clasificación por documento); `estado` decide si se
                 # emite <documento excluido="true">.
@@ -403,6 +405,8 @@ class IndexService:
                     formato=it.get("formato"),
                     tamano_bytes=it.get("tamano_bytes"),
                     folios=it.get("folios"),
+                    folio_from=it.get("folio_from"),
+                    folio_to=it.get("folio_to"),
                     estado=it.get("estado"),
                     nivel_seguridad=it.get("nivel_seguridad_snapshot"),
                     # v4 (E15 perfil v4, R1): snapshot de la dependencia

@@ -133,6 +133,8 @@ def test_build_xml_v2_emits_formato_tamano_folios_fecha_incorporacion() -> None:
                 formato="application/pdf",
                 tamano_bytes=204800,
                 folios=12,
+                folio_from=1,
+                folio_to=12,
             )
         ],
     )
@@ -142,6 +144,8 @@ def test_build_xml_v2_emits_formato_tamano_folios_fecha_incorporacion() -> None:
     assert "formato" in xml and "application/pdf" in xml
     assert "tamano" in xml and ">204800<" in xml
     assert "folios" in xml and ">12<" in xml
+    assert "folioDesde" in xml and ">1<" in xml
+    assert "folioHasta" in xml and ">12<" in xml
     assert "fechaIncorporacion" in xml and fecha.isoformat() in xml
     assert "fechaDeclaracion" in xml
     root = ET.fromstring(xml)
@@ -1829,21 +1833,33 @@ async def test_foliado_excludes_soft_deleted_radicados(client_with_conn) -> None
     exp_id = uuid.uuid4()
     vinculado_id = uuid.uuid4()
     vinculado = make_radicado_link_record(
-        expediente_id=exp_id, radicado_id=vinculado_id, orden_documental=1, estado="vinculado"
+        expediente_id=exp_id,
+        radicado_id=vinculado_id,
+        orden_documental=1,
+        estado="vinculado",
+        folio_from=1,
+        folio_to=2,
+        folios=2,
     )
     excluido = make_radicado_link_record(
-        expediente_id=exp_id, radicado_id=uuid.uuid4(), orden_documental=2, estado="excluido"
+        expediente_id=exp_id,
+        radicado_id=uuid.uuid4(),
+        orden_documental=2,
+        estado="excluido",
+        folio_from=3,
+        folio_to=3,
     )
-    mock_conn.fetchrow.return_value = make_expediente_record(exp_id=exp_id)
+    mock_conn.fetchrow.return_value = make_expediente_record(exp_id=exp_id, foliated_at=NOW)
     mock_conn.fetch.return_value = [vinculado, excluido]
 
     resp = await client.get(f"/api/v1/expedientes/{exp_id}/foliado", headers=TENANT_HEADERS)
     assert resp.status_code == 200
     body = resp.json()
-    assert body["total_folios"] == 1
+    assert body["total_folios"] == 2
     assert len(body["items"]) == 1
     assert body["items"][0]["radicado_id"] == str(vinculado_id)
-    assert body["items"][0]["folio"] == 1
+    assert body["items"][0]["folio_from"] == 1
+    assert body["items"][0]["folio_to"] == 2
 
 
 @pytest.mark.asyncio

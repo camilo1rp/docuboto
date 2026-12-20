@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `feat(archive,frontend)`: **ADR-055 (PR 6) — el foliado se escribe.**
+  *Por qué*: `GET /foliado` calculaba el folio por posición. Ese número no constaba en ningún sitio y se renumeraba al excluir un documento.
+  *Qué cambia*:
+  - **`POST /foliado`** escribe `folio_from`/`folio_to` en cada vínculo vigente y marca `foliated_at`. Un conteo `folios` ausente o 0 ocupa un folio.
+  - **`GET /foliado`** lee lo escrito. Sin foliar responde `409 expediente_sin_foliar`.
+  - **`POST /foliado/refoliate`** (`crud≥3`) corrige una secuencia completa. Un vínculo nuevo deja el expediente incompleto hasta volver a foliar.
+  - El índice v4 guarda el rango y emite `<folioDesde>`/`<folioHasta>`. La pestaña Foliado ofrece foliar y re-foliar.
+  *Pruebas*: `tests/archive/test_foliado.py`, contra Postgres real `tests/archive/integration/test_foliado_integration.py`. En el frontend, `foliado-contrato.test.js`.
+  *Impacto*: columnas `folio_from`/`folio_to` y `foliated_at` (`510_expedientes.sql` y `520_expediente_indice.sql`, editados en sitio). Un expediente existente queda sin foliar hasta el acto.
+
 - `feat(document,archive,frontend)`: **ADR-055 (PR 5) — metadatos mínimos por serie.**
   *Por qué*: las plantillas eran opt-in. Un tipo o una serie sin plantilla guardaba `metadata` sin validar, y una serie podía convalidarse sin declarar sus metadatos mínimos.
   *Qué cambia*:

@@ -1119,6 +1119,9 @@ class TrdSerieResponse(BaseModel):
 
 class IndiceItem(BaseModel):
     folio: int
+    folio_from: int
+    folio_to: int
+    folios: int | None = None
     radicado_id: uuid.UUID
     tracking_number: str
     added_at: datetime
@@ -1128,6 +1131,7 @@ class ExpedienteIndice(BaseModel):
     expediente_id: uuid.UUID
     code: str
     total_folios: int
+    foliated_at: datetime | None = None
     items: list[IndiceItem]
 
 
@@ -1146,6 +1150,8 @@ class IndiceItemResponse(BaseModel):
     formato: str | None = None
     tamano_bytes: int | None = None
     folios: int | None = None
+    folio_from: int | None = None
+    folio_to: int | None = None
     # v3 (E15 finalización RT-15): visibilidad del hueco trazable + ACL en la
     # vista consultable JSON — antes solo el XML probatorio los mostraba, y
     # `num_documentos` (solo vigentes) quedaba sin explicación frente a
