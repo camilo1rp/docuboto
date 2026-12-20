@@ -92,6 +92,12 @@
   const STEP_LABELS = { pending: "Pendiente", in_progress: "En trámite" };
   const STEP_CHIP_MAP = { pending: "pending", in_progress: "active" };
 
+  /**
+   * El detalle del radicado: la misma dirección que usan la búsqueda y las anulaciones.
+   * @param {string} id
+   */
+  const enlaceRadicado = (id) => `/bandeja?radicado=${encodeURIComponent(id)}`;
+
   /** @param {string|null|undefined} iso */
   function formatDate(iso) {
     return formatearFecha(iso, { estilo: "medio" });
@@ -210,20 +216,22 @@
           <ul class="doc-list" role="list">
             {#each pendientes.items as doc (doc.id)}
               <li class="doc-list__item">
-                <div class="doc-list__main">
-                  <span class="doc-list__tracking">{doc.tracking_number}</span>
-                  <span class="doc-list__subject" title={doc.detalle}>{doc.detalle}</span>
-                </div>
-                <div class="doc-list__meta">
-                  <StatusChip
-                    status={STEP_CHIP_MAP[doc.status] ?? "neutral"}
-                    label={STEP_LABELS[doc.status] ?? doc.status}
-                    dot={true}
-                  />
-                  {#if doc.due_date}
-                    <span class="doc-list__due">Vence {formatDate(doc.due_date)}</span>
-                  {/if}
-                </div>
+                <a class="doc-list__link" href={enlaceRadicado(doc.radicado_id)}>
+                  <div class="doc-list__main">
+                    <span class="doc-list__tracking">{doc.tracking_number}</span>
+                    <span class="doc-list__subject" title={doc.detalle}>{doc.detalle}</span>
+                  </div>
+                  <div class="doc-list__meta">
+                    <StatusChip
+                      status={STEP_CHIP_MAP[doc.status] ?? "neutral"}
+                      label={STEP_LABELS[doc.status] ?? doc.status}
+                      dot={true}
+                    />
+                    {#if doc.due_date}
+                      <span class="doc-list__due">Vence {formatDate(doc.due_date)}</span>
+                    {/if}
+                  </div>
+                </a>
               </li>
             {/each}
           </ul>
@@ -263,24 +271,26 @@
           <EmptyState
             icon="fas fa-clock-rotate-left"
             title="Sin actividad reciente"
-            description="Los últimos radicados que registres o consultes aparecerán aquí."
+            description="Los últimos radicados que registre o consulte aparecerán aquí."
           />
         {:else}
           <ul class="doc-list" role="list">
             {#each recientes.items as doc (doc.id)}
               <li class="doc-list__item">
-                <div class="doc-list__main">
-                  <span class="doc-list__tracking">{doc.tracking_number}</span>
-                  <span class="doc-list__subject" title={doc.subject}>{doc.subject}</span>
-                </div>
-                <div class="doc-list__meta">
-                  <StatusChip
-                    status={STATUS_CHIP_MAP[doc.status] ?? "neutral"}
-                    label={STATUS_LABELS[doc.status] ?? doc.status}
-                    dot={true}
-                  />
-                  <span class="doc-list__date">{formatDate(doc.updated_at)}</span>
-                </div>
+                <a class="doc-list__link" href={enlaceRadicado(doc.id)}>
+                  <div class="doc-list__main">
+                    <span class="doc-list__tracking">{doc.tracking_number}</span>
+                    <span class="doc-list__subject" title={doc.subject}>{doc.subject}</span>
+                  </div>
+                  <div class="doc-list__meta">
+                    <StatusChip
+                      status={STATUS_CHIP_MAP[doc.status] ?? "neutral"}
+                      label={STATUS_LABELS[doc.status] ?? doc.status}
+                      dot={true}
+                    />
+                    <span class="doc-list__date">{formatDate(doc.updated_at)}</span>
+                  </div>
+                </a>
               </li>
             {/each}
           </ul>
@@ -315,28 +325,31 @@
             {#each alertas.items as doc (doc.id)}
               {@const vencido = doc.diasRestantes < 0}
               {@const proximo = !vencido && doc.diasRestantes <= 3}
-              <li
-                class="alert-list__item"
-                class:alert-list__item--critical={vencido}
-                class:alert-list__item--warning={proximo}
-              >
-                <span class="alert-list__icon" aria-hidden="true">
-                  <i class={vencido ? "fas fa-circle-exclamation" : "fas fa-clock"}></i>
-                </span>
-                <div class="alert-list__body">
-                  <span class="alert-list__tracking">{doc.tracking_number}</span>
-                  <span class="alert-list__subject" title={doc.subject}>{doc.subject}</span>
-                </div>
-                <span class="alert-list__due">
-                  {#if vencido}
-                    Vencido hace {Math.abs(doc.diasRestantes)}
-                    {Math.abs(doc.diasRestantes) === 1 ? "día" : "días"}
-                  {:else if doc.diasRestantes === 0}
-                    Vence hoy
-                  {:else}
-                    Vence en {doc.diasRestantes} {doc.diasRestantes === 1 ? "día" : "días"}
-                  {/if}
-                </span>
+              <li>
+                <a
+                  href={enlaceRadicado(doc.id)}
+                  class="alert-list__item"
+                  class:alert-list__item--critical={vencido}
+                  class:alert-list__item--warning={proximo}
+                >
+                  <span class="alert-list__icon" aria-hidden="true">
+                    <i class={vencido ? "fas fa-circle-exclamation" : "fas fa-clock"}></i>
+                  </span>
+                  <div class="alert-list__body">
+                    <span class="alert-list__tracking">{doc.tracking_number}</span>
+                    <span class="alert-list__subject" title={doc.subject}>{doc.subject}</span>
+                  </div>
+                  <span class="alert-list__due">
+                    {#if vencido}
+                      Vencido hace {Math.abs(doc.diasRestantes)}
+                      {Math.abs(doc.diasRestantes) === 1 ? "día" : "días"}
+                    {:else if doc.diasRestantes === 0}
+                      Vence hoy
+                    {:else}
+                      Vence en {doc.diasRestantes} {doc.diasRestantes === 1 ? "día" : "días"}
+                    {/if}
+                  </span>
+                </a>
               </li>
             {/each}
           </ul>
@@ -711,17 +724,31 @@
   }
 
   .doc-list__item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--op-space-3);
-    flex-wrap: wrap;
     padding-bottom: var(--op-space-3);
     border-bottom: 1px solid var(--op-border);
 
     &:last-child {
       border-bottom: none;
       padding-bottom: 0;
+    }
+  }
+
+  // Toda la fila es el enlace: se acierta con el ratón y es una sola parada de Tab.
+  .doc-list__link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--op-space-3);
+    flex-wrap: wrap;
+    min-height: 44px;
+    border-radius: var(--op-radius-sm);
+    color: inherit;
+    text-decoration: none;
+
+    &:hover .doc-list__tracking,
+    &:focus-visible .doc-list__tracking {
+      color: var(--op-primary-dark);
+      text-decoration: underline;
     }
   }
 
@@ -780,6 +807,13 @@
     padding: var(--op-space-2) var(--op-space-3);
     border-radius: var(--op-radius-sm);
     border: 1px solid var(--op-border);
+    color: inherit;
+    text-decoration: none;
+
+    &:hover .alert-list__tracking,
+    &:focus-visible .alert-list__tracking {
+      text-decoration: underline;
+    }
 
     &--warning {
       border-color: var(--op-warning);
