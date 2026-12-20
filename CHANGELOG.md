@@ -15,9 +15,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   - **PR 2**: la pantalla pública en `(public)/instrumentos` (índice, cuadro con descargas, serie o agrupación, PINAR), enlazada desde la landing.
   - **PR 3**: buscar asistido y antecedentes pasan a `document` (`POST /api/v1/search/semantic` y `/search/precedents`), con la delegación al proveedor intacta; fuera `knowledge/routers/knowledge.py`.
   - **PR 4**: la tabla de control de acceso (TCA) por versión de serie (`trd_series_tca`), con las causales de la Ley 1712 arts. 18 y 19. Se declara en borrador en `/admin/trd` y `/admin/tvd`, va en el índice firmado como `<tablaControlAcceso>` (la política del expediente no cambia) y se publica en `…/{tenant}/tca` y en `/instrumentos/tca`.
+  - **PR 5**: metadatos mínimos obligatorios. Convalidar exige plantilla de la serie (`409 trd_serie_sin_plantilla`); radicar y abrir expediente exigen plantilla (`422 metadatos_no_declarados`); el import marca `inherited_metadata`.
   - Plan de implementación en el ADR: ocho PR, de la publicación a `conformidad.md`.
-  *Pruebas*: `tests/archive/test_public_instruments.py`, `tests/archive/test_tca.py`, contra Postgres real `tests/archive/integration/test_public_instruments_integration.py` y `test_tca_integration.py`, `frontend/src/routes/(public)/instrumentos/instrumentos.test.js` y `TcaEditor.test.js`.
-  *Impacto*: rutas y páginas públicas nuevas; sin cambio de esquema.
+  *Pruebas*: `tests/archive/test_public_instruments.py`, `tests/archive/test_tca.py`, `tests/document/test_metadata.py`, contra Postgres real `tests/archive/integration/test_public_instruments_integration.py`, `test_tca_integration.py` y `test_metadatos_obligatorios_integration.py`, `frontend/src/routes/(public)/instrumentos/instrumentos.test.js` y `TcaEditor.test.js`.
+  *Impacto*: rutas y páginas públicas nuevas; `radicados.inherited_metadata`; un tipo o una serie sin plantilla deja de aceptar altas nativas.
 
 ### Changed
 

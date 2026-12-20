@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `feat(document,archive,frontend)`: **ADR-055 (PR 5) — required metadata per series.**
+  Validating a TRD series, subseries or TVD grouping now requires an active expediente metadata template (`409 trd_serie_sin_plantilla`). Filing a record or opening an expediente requires the type or series template (`422 metadatos_no_declarados`). Import still accepts the package and marks `inherited_metadata`, which the inbox record shows.
+
 - `feat(archive,frontend)`: **ADR-055 (PR 4) — the access control table (TCA).**
   Each series or TVD grouping version can declare its access category (public, or classified or reserved under Ley 1712 arts. 18 and 19, with the cause from the ADR-039 catalog, the legal citation and, for reserved, a term of 1 to 180 months). It is stored in `trd_series_tca`, writable only while the version is a draft (enforced by a trigger), and copied to the next version. It is managed from the "Acceso" button in `/admin/trd` and `/admin/tvd` (`GET`, `PUT`, `DELETE /api/v1/trd/{serie_id}/tca`). The signed index carries it as `<tablaControlAcceso>`, a declared policy next to the expediente's own level, which still decides access. It is published at `…/instruments/{tenant}/tca` and `/instrumentos/tca`.
 

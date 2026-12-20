@@ -1,6 +1,6 @@
 # ADR-055: Lo que la Ley 1712 obliga a publicar se publica
 
-**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instrumentos`. PR 3 (2026-12-17): buscar asistido y antecedentes en `document` (§7). PR 4 (2026-12-17): la TCA (§2), administrada con la serie, en el índice firmado y publicada. Ver «Plan de implementación» al final.
+**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instrumentos`. PR 3 (2026-12-17): buscar asistido y antecedentes en `document` (§7). PR 4 (2026-12-17): la TCA (§2), administrada con la serie, en el índice firmado y publicada. PR 5 (2026-12-19): metadatos mínimos por serie (§4). Ver «Plan de implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-015](ADR-015-trd-ccd-modelo.md) (TRD/CCD), [ADR-022](ADR-022-indice-electronico-v2-metadatos.md) (índice electrónico), [ADR-025](ADR-025-trd-instrumento-convalidado-versionado.md) (TRD convalidada), [ADR-040](ADR-040-cuadro-de-clasificacion-derivado-y-fases-de-la-trd.md) (CCD derivado), [ADR-038](ADR-038-antirrobots-altcha-y-ficha-provisional.md) (antirrobots), [ADR-054](ADR-054-la-firma-dice-la-verdad.md)
@@ -160,3 +160,10 @@ Un PR por pieza, de menor a mayor riesgo:
   - El §2 proponía `tca (serie_id, categoria_acceso, fundamento_legal, plazo, autoridad, version, convalidada_en)`. La versión y la convalidación ya son de la serie, y duplicarlas abría la puerta a que no coincidieran. Quién puede ver es el RBAC vivo, no un dato que se firme. Por eso la tabla es `trd_series_tca`, con columnas en inglés y sin esas tres.
   - «Generada desde esta tabla» no sustituye a `<politicaAcceso>`: la TCA se añade al lado. Hacerla cumplir cambiaría el acceso a expedientes que ya existen, y queda para una decisión aparte.
   - Declarar la TCA de una TRD ya convalidada exige abrir una versión nueva: es lo mismo que cambiar su retención.
+
+### PR 5 — metadatos mínimos por serie (§4)
+
+- **Convalidar exige plantilla.** Una serie TRD, subserie o agrupación TVD sin plantilla activa de expediente responde `409 trd_serie_sin_plantilla`. El gate corre dentro de la transacción, después del re-apunte de `expediente_metadata_templates`, para que una versión nueva herede la plantilla de la que sustituye.
+- **Radicar exige plantilla del tipo.** `POST /documents`, el lote, el borrador y la respuesta rápida responden `422 metadatos_no_declarados` si el `doc_class` no tiene plantilla activa. Abrir un expediente con serie, también. El lote de expedientes falla el ítem.
+- **Importación.** `POST /import` sigue admitiendo el paquete y marca `inherited_metadata`. La ficha de la bandeja lo muestra. Un `PATCH` de un alta nativa sin plantilla responde el mismo 422; uno de un radicado heredado puede seguir sin plantilla. Si más tarde se valida contra una plantilla, la marca se apaga.
+- **Desviación declarada.** El §4 nombra la marca `metadatos_heredados`. La columna nueva va en inglés (`inherited_metadata`), como el resto de identificadores nuevos.

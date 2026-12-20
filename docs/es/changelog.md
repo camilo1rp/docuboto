@@ -18,6 +18,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `feat(document,archive,frontend)`: **ADR-055 (PR 5) — metadatos mínimos por serie.**
+  *Por qué*: las plantillas eran opt-in. Un tipo o una serie sin plantilla guardaba `metadata` sin validar, y una serie podía convalidarse sin declarar sus metadatos mínimos.
+  *Qué cambia*:
+  - **Convalidar** una serie TRD, subserie o agrupación TVD exige plantilla activa (`409 trd_serie_sin_plantilla`). El gate corre después del re-apunte, para que la versión nueva herede la de la anterior.
+  - **Radicar** y abrir expediente exigen plantilla (`422 metadatos_no_declarados`). El lote falla el ítem.
+  - **Importar** sigue admitiendo el paquete y marca `inherited_metadata`. La ficha de la bandeja lo muestra.
+  *Pruebas*: `tests/document/test_metadata.py`, `tests/archive/test_metadata.py`, contra Postgres real `tests/document/integration/test_metadatos_obligatorios_integration.py` y `tests/archive/integration/test_metadatos_obligatorios_integration.py`. En el frontend, `apiError.trd.test.js`.
+  *Impacto*: columna `radicados.inherited_metadata` (`210_radicados.sql`, editado en sitio). Un tipo o una serie sin plantilla deja de aceptar altas nativas.
+
 - `feat(archive,frontend)`: **ADR-055 (PR 4) — la tabla de control de acceso (TCA).**
   *Por qué*: la política de acceso solo vivía, escrita por expediente, en el índice firmado. No había dónde declarar qué series son de información clasificada o reservada ni publicarlo.
   *Qué cambia*:
