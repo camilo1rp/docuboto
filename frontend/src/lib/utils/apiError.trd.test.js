@@ -16,6 +16,7 @@ describe("errores de C-4 en español", () => {
       "productora_solo_en_ratificacion",
       "productora_solo_en_serie",
       "trd_serie_sin_productora",
+      "trd_serie_sin_plantilla",
       "trd_jerarquia_dos_niveles",
       "trd_padre_no_existe",
       "trd_version_inmutable",

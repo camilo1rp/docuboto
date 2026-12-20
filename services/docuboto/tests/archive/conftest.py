@@ -555,6 +555,32 @@ def _firma_personal_sello_doble() -> Iterator[AsyncMock]:
 
 
 @pytest.fixture(autouse=True)
+def _plantilla_de_serie_en_unidad(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-055 §4: abrir un expediente o convalidar una serie exige plantilla.
+    Las suites unitarias que no versan sobre metadatos reciben una plantilla
+    vacía. `test_metadata` y el carril de integración ejercen la consulta real."""
+    nodeid = request.node.nodeid
+    if "integration" in nodeid or "test_metadata" in nodeid:
+        return
+
+    from archive.repositories.metadata_repository import MetadataRepository
+
+    async def _tpl(self: MetadataRepository, trd_serie_id: uuid.UUID) -> dict:
+        return {
+            "id": uuid.UUID("00000000-0000-4000-8000-0000000000bb"),
+            "trd_serie_id": trd_serie_id,
+            "version": 1,
+            "json_schema": {"type": "object"},
+            "activo": True,
+            "created_at": datetime.now(tz=UTC),
+        }
+
+    monkeypatch.setattr(MetadataRepository, "get_active_template", _tpl)
+
+
+@pytest.fixture(autouse=True)
 def _artefacto_vigente_por_defecto(request: pytest.FixtureRequest):
     """B10 (R2-1): `IndexService.verify` pregunta a signature-service cuál es el XML vigente.
     Por defecto un doble que responde sin red (el original: sin renovaciones); las pruebas que

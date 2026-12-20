@@ -61,7 +61,10 @@ async def test_el_consecutivo_se_toma_dentro_de_la_transaccion() -> None:
     svc = DocumentService(conn, "demo", tenant_client)
     svc._repo = AsyncMock()
     svc._metadata_repo = AsyncMock()
-    svc._metadata_repo.get_active_template.return_value = None
+    svc._metadata_repo.get_active_template.return_value = {
+        "id": uuid.uuid4(),
+        "json_schema": {"type": "object"},
+    }
 
     async def _next(*a: object, **k: object) -> int:
         eventos.append("next_sequence")
@@ -182,10 +185,19 @@ async def test_el_lote_valida_la_plantilla_de_metadatos() -> None:
 
 
 @pytest.mark.asyncio
-async def test_el_lote_sin_plantilla_radica_y_con_plantilla_vacia_guarda_su_version() -> None:
+async def test_el_lote_sin_plantilla_falla_y_con_plantilla_vacia_guarda_su_version() -> None:
     conn, estados = _conn_lote(_item("Tutela"), None)
     await batch_mod.BatchService(conn, "demo").process_batch_documents(uuid.uuid4())
-    assert "insert_tpl=None" in estados
+    assert "insert_tpl=None" not in estados
+    fallidos = [
+        c.args
+        for c in conn.execute.call_args_list
+        if isinstance(c.args[0], str)
+        and "UPDATE batch_job_items" in c.args[0]
+        and "status = 'failed'" in c.args[0]
+    ]
+    assert len(fallidos) == 1
+    assert "metadatos_no_declarados" in fallidos[0][1]
 
     tpl_id = uuid.uuid4()
     conn, estados = _conn_lote(
@@ -208,7 +220,9 @@ async def test_el_lote_numera_con_el_ano_de_la_zona_de_radicacion(monkeypatch) -
             return instante.astimezone(tz) if tz else instante
 
     monkeypatch.setattr(local_time, "datetime", _Reloj)
-    conn, estados = _conn_lote(_item("Tutela"), None)
+    conn, estados = _conn_lote(
+        _item("Tutela"), {"id": uuid.uuid4(), "json_schema": {"type": "object"}}
+    )
     await batch_mod.BatchService(conn, "demo").process_batch_documents(uuid.uuid4())
     assert "seq_year=2026" in estados
 

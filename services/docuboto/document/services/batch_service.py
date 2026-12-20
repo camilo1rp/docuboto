@@ -271,13 +271,12 @@ class BatchService:
                     ):
                         continue
 
-                    # Metadatos (E03, ADR-007): el lote no es una puerta lateral.
-                    # Si el tipo documental tiene plantilla activa, se valida
-                    # contra ella como en `DocumentService.create` y se guarda la
-                    # versión usada. El esquema del lote no trae metadatos, así que
-                    # una plantilla con campos obligatorios hace fallar el ítem
-                    # (`failed` con el motivo): radicar por el lote y saltarse la
-                    # plantilla dejaba radicados que la radicación normal rechaza.
+                    # Metadatos (E03, ADR-007, ADR-055 §4): el lote no es una
+                    # puerta lateral. El tipo tiene que declarar plantilla; sin
+                    # ella el ítem falla (`metadatos_no_declarados`) antes de
+                    # gastar el consecutivo. El esquema del lote no trae
+                    # metadatos, así que una plantilla con campos obligatorios
+                    # también hace fallar el ítem.
                     metadata_template_id: UUID | None = None
                     if doc_data.doc_class:
                         # Mismo catálogo que `create`: tipo inexistente = ítem fallido
@@ -286,9 +285,13 @@ class BatchService:
                         template = await MetadataRepository(self.conn).get_active_template(
                             doc_data.doc_class
                         )
-                        if template is not None:
-                            validate_metadata({}, template["json_schema"])
-                            metadata_template_id = template["id"]
+                        if template is None:
+                            raise ValueError(
+                                "metadatos_no_declarados: el tipo documental "
+                                f"'{doc_data.doc_class}' no tiene plantilla de metadatos"
+                            )
+                        validate_metadata({}, template["json_schema"])
+                        metadata_template_id = template["id"]
 
                     # Dependencias por código (Ac. 060 §5.2): el nombre se
                     # denormaliza como en `DocumentService.create`. El lote corre

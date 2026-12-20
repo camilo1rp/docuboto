@@ -329,7 +329,7 @@ async def test_process_batch_documents_emits_one_audit_entry_per_radicado() -> N
 
     async def _fetchrow(query, *args, **kwargs):
         if "FROM metadata_templates" in query:
-            return None
+            return {"id": uuid.uuid4(), "json_schema": {"type": "object"}}
         if "INSERT INTO radicados" in query:
             return next(radicado_rows)
         if "SELECT total_items" in query:
@@ -428,7 +428,7 @@ async def test_process_batch_documents_item_failure_marks_failed_outside_tx() ->
 
     async def _fetchrow(query, *args, **kwargs):
         if "FROM metadata_templates" in query:
-            return None
+            return {"id": uuid.uuid4(), "json_schema": {"type": "object"}}
         if "INSERT INTO radicados" in query:
             insert_count["n"] += 1
             if insert_count["n"] == 2:

@@ -286,7 +286,7 @@ async def test_el_consentimiento_queda_en_el_asiento_de_creacion(client_with_con
 
     _client, conn = client_with_conn
     conn.fetchrow.side_effect = [
-        None,
+        {"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}},
         {"code": "DEMO"},
         __import__("tests.document.conftest", fromlist=["x"]).make_radicado_record(),
     ]

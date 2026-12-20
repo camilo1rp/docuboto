@@ -429,6 +429,22 @@ async def convalidate_for_test(conn: asyncpg.Connection, serie_id: uuid.UUID) ->
     real, nunca lo simula como si hubiera ocurrido (por eso `migrada`, nunca
     `convalidada`: ver D6)."""
     await conn.execute("UPDATE trd_series SET estado = 'migrada' WHERE id = $1", serie_id)
+    await declarar_plantilla_serie(conn, serie_id)
+
+
+async def declarar_plantilla_serie(conn: asyncpg.Connection, serie_id: uuid.UUID) -> None:
+    """ADR-055 §4: la serie declara plantilla de metadatos antes de regir o de abrir expediente."""
+    await conn.execute(
+        """
+        INSERT INTO expediente_metadata_templates (trd_serie_id, json_schema)
+        SELECT $1, '{"type":"object"}'::jsonb
+         WHERE NOT EXISTS (
+            SELECT 1 FROM expediente_metadata_templates
+             WHERE trd_serie_id = $1 AND activo
+         )
+        """,
+        serie_id,
+    )
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -453,6 +469,61 @@ async def _no_real_http_acta_sign() -> AsyncGenerator[None, None]:
         TransferenciaService, "_sellar_acta_post_commit", new=AsyncMock(return_value=None)
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _plantillas_para_atajos_de_integracion(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """Los tests de archivo abren expedientes y convalidan series que no versan
+    sobre metadatos. ADR-055 §4 exige plantilla; este atajo la declara si falta.
+    Un test del propio gate lo apaga con `@pytest.mark.sin_plantilla_automatica`."""
+    if request.node.get_closest_marker("sin_plantilla_automatica"):
+        yield
+        return
+
+    from archive.services.archive_service import ArchiveService
+
+    original_create = ArchiveService.create_expediente
+    original_trd = ArchiveService.convalidar_trd_serie_version
+    original_tvd = ArchiveService.convalidar_tvd_agrupacion_version
+
+    async def _create(self, payload, opened_by=None):
+        if payload.trd_serie_id is not None:
+            await declarar_plantilla_serie(self._conn, payload.trd_serie_id)
+        return await original_create(self, payload, opened_by)
+
+    async def _asegurar_plantilla_para_convalidar(self, serie) -> None:
+        propia = await self._conn.fetchval(
+            "SELECT 1 FROM expediente_metadata_templates WHERE trd_serie_id = $1 AND activo",
+            serie.id,
+        )
+        if propia:
+            return
+        previa = await self._repo.get_trd_serie_vigente_by_code(serie.code)
+        if previa is not None and previa.id != serie.id:
+            heredable = await self._conn.fetchval(
+                "SELECT 1 FROM expediente_metadata_templates WHERE trd_serie_id = $1 AND activo",
+                previa.id,
+            )
+            if heredable:
+                return
+        await declarar_plantilla_serie(self._conn, serie.id)
+
+    async def _trd(self, code, version, payload, actor=None):
+        serie = await self._trd_serie_by_code_version_or_404(code, version)
+        await _asegurar_plantilla_para_convalidar(self, serie)
+        return await original_trd(self, code, version, payload, actor)
+
+    async def _tvd(self, code, version, payload, actor=None):
+        serie = await self._tvd_agrupacion_by_code_version_or_404(code, version)
+        await _asegurar_plantilla_para_convalidar(self, serie)
+        return await original_tvd(self, code, version, payload, actor)
+
+    monkeypatch.setattr(ArchiveService, "create_expediente", _create)
+    monkeypatch.setattr(ArchiveService, "convalidar_trd_serie_version", _trd)
+    monkeypatch.setattr(ArchiveService, "convalidar_tvd_agrupacion_version", _tvd)
+    yield
 
 
 @contextmanager

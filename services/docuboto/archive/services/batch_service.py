@@ -15,7 +15,9 @@ from uuid import UUID
 import asyncpg
 from orpycamcp_common import audit
 
+from archive.repositories.metadata_repository import MetadataRepository
 from archive.schemas.batch import BatchExpedienteCreate, BatchExpedientesRequest
+from archive.services.metadata_service import validate_metadata
 from docuboto.core.local_time import local_now
 
 _SERVICE = "archive-service"
@@ -112,6 +114,18 @@ class BatchArchiveService:
                     code = f"EXP-{year}-{seq:04d}"
 
                     trd_id = UUID(data["trd_serie_id"]) if data.get("trd_serie_id") else None
+                    metadata_template_id = None
+                    if trd_id is not None:
+                        template = await MetadataRepository(
+                            self.conn, self.tenant_slug
+                        ).get_active_template(trd_id)
+                        if template is None:
+                            raise ValueError(
+                                "metadatos_no_declarados: la serie del expediente "
+                                "no tiene plantilla de metadatos"
+                            )
+                        validate_metadata(data.get("metadata") or {}, template["json_schema"])
+                        metadata_template_id = template["id"]
 
                     # ADR-026 (Increment 3) -- el import masivo ya declara
                     # `origen` y las fechas extremas por ítem. Hasta aquí no lo
@@ -141,9 +155,10 @@ class BatchArchiveService:
                         """
                         INSERT INTO expedientes (
                             code, name, description, trd_serie_id,
-                            origen, fecha_extrema_inicial, fecha_extrema_final
+                            origen, fecha_extrema_inicial, fecha_extrema_final,
+                            metadata, metadata_template_id
                         )
-                        VALUES ($1, $2, $3, $4, $5, $6, $7)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
                         RETURNING id, nivel_seguridad
                         """,
                         code,
@@ -153,6 +168,8 @@ class BatchArchiveService:
                         exp.origen,
                         exp.fecha_extrema_inicial,
                         exp.fecha_extrema_final,
+                        json.dumps(data.get("metadata") or {}),
+                        metadata_template_id,
                     )
                     exp_id: UUID = exp_row["id"]
 

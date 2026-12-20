@@ -495,14 +495,14 @@ async def test_process_batch_expedientes_persiste_origen_y_fechas_extremas() -> 
 
     # Ítem 0 — corriente: origen por defecto y AMBAS fechas en NULL (la
     # negación declarada de `expedientes_corriente_forma_check`).
-    _, _code, _name, _desc, trd_id_0, origen_0, fi_0, ff_0 = inserts[0]
+    _, _code, _name, _desc, trd_id_0, origen_0, fi_0, ff_0, _meta_0, _tpl_0 = inserts[0]
     assert origen_0 == "corriente"
     assert trd_id_0 is None
     assert fi_0 is None and ff_0 is None
 
     # Ítem 1 — fondo acumulado: origen, TVD y fechas extremas REALES, como
     # objetos `date` (no cadenas: asyncpg tipa la columna DATE).
-    _, _code, _name, _desc, trd_id_1, origen_1, fi_1, ff_1 = inserts[1]
+    _, _code, _name, _desc, trd_id_1, origen_1, fi_1, ff_1, _meta_1, _tpl_1 = inserts[1]
     assert origen_1 == "fondo_acumulado"
     assert trd_id_1 == tvd_id
     assert (fi_1, ff_1) == (date(1985, 1, 1), date(1998, 12, 31))

@@ -285,14 +285,25 @@ class ArchiveService:
             # `INSERT` reventará con el 404/FK habitual, mismo comportamiento
             # que antes de este ADR.
 
-        # Metadatos (E03, ADR-007): si la serie TRD tiene plantilla activa, los
-        # valores se validan contra su JSON Schema antes de abrir el expediente.
+        # Metadatos (E03, ADR-007, ADR-055 §4): la serie tiene que declarar su
+        # plantilla. Sin ella no se abre el expediente (`422 metadatos_no_declarados`).
         metadata_template_id: uuid.UUID | None = None
         if payload.trd_serie_id is not None:
             template = await self._metadata_repo.get_active_template(payload.trd_serie_id)
-            if template is not None:
-                validate_metadata(payload.metadata, template["json_schema"])
-                metadata_template_id = template["id"]
+            if template is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={
+                        "error": "metadatos_no_declarados",
+                        "detail": (
+                            "La serie de este expediente aún no tiene plantilla de "
+                            "metadatos. Un administrador debe declararla antes de abrirlo."
+                        ),
+                        "status": 422,
+                    },
+                )
+            validate_metadata(payload.metadata, template["json_schema"])
+            metadata_template_id = template["id"]
 
         year = local_now().year
         # Atomicidad expediente<->auditoría: código+INSERT+índice v0+evento de
@@ -2853,6 +2864,21 @@ class ArchiveService:
             )
         return [int(p["dependencia_codigo"]) for p in prods]
 
+    async def _exigir_plantilla_metadatos(self, serie: TrdSerie) -> None:
+        """Gate de `convalidar` (ADR-055 §4): una serie o agrupación no rige sin
+        plantilla de metadatos. Se llama DENTRO de la transacción, DESPUÉS del
+        re-apunte de `expediente_metadata_templates`: la versión nueva hereda la
+        plantilla de la que sustituye, y exigirla antes dejaría fuera ese caso."""
+        template = await self._metadata_repo.get_active_template(serie.id)
+        if template is None:
+            raise self._http(
+                status.HTTP_409_CONFLICT,
+                "trd_serie_sin_plantilla",
+                f"La versión {serie.version} de «{serie.code}» no declara plantilla de "
+                "metadatos: no puede convalidarse (ADR-055 §4). Declárela en el borrador "
+                "o en una versión nueva.",
+            )
+
     async def _fijar_ruta_convalidada(self, serie: TrdSerie, codigos: list[int]) -> dict[int, list[dict[str, Any]]]:
         """Congela, para cada productora, la ruta raíz > dependencia del organigrama VIVO
         al convalidar: es lo que el Consejo aprobó, y lo que permite al cuadro decir «el
@@ -3749,6 +3775,7 @@ class ArchiveService:
                             },
                         ) from exc
 
+                await self._exigir_plantilla_metadatos(updated)
                 await audit.append(
                     self._conn,
                     tenant_slug=self._tenant_slug,
@@ -3880,6 +3907,7 @@ class ArchiveService:
                     updated.id, motivo="cerrado_bajo_serie_migrada"
                 )
 
+                await self._exigir_plantilla_metadatos(updated)
                 await audit.append(
                     self._conn,
                     tenant_slug=self._tenant_slug,
@@ -4587,6 +4615,7 @@ class ArchiveService:
                         },
                     ) from exc
 
+            await self._exigir_plantilla_metadatos(updated)
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,

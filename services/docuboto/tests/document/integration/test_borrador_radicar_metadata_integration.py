@@ -51,7 +51,7 @@ async def _preparar(tenant_flujo):
     slug, conn = tenant_flujo
     await conn.execute(f'SET search_path TO "{tenant_schema(slug)}"')
     await conn.execute(
-        "INSERT INTO metadata_templates (tipo_documental, json_schema) VALUES ('TPLM', $1::jsonb)",
+        "UPDATE metadata_templates SET json_schema = $1::jsonb WHERE tipo_documental = 'TPLM' AND activo",
         _SCHEMA,
     )
     servicio = BorradorService(conn, slug, signature_api=_SinCircuito)

@@ -40,6 +40,7 @@ from orpycamcp_common.database import tenant_schema
 from document.schemas.document import DocumentCreate
 from document.services.document_service import DocumentService
 from tests.document.integration import conftest as ic
+from tests.document.integration.conftest import ensure_type_templates
 from tests.document.integration.politica_stub import ENTIDAD, TenantConPolitica
 
 pytestmark = pytest.mark.integration
@@ -182,6 +183,7 @@ async def test_solo_un_tipo_publicable_permite_publicar_de_oficio(tenant_ctx) ->
         "INSERT INTO tipos_documentales (code, nombre, publicable) "
         "VALUES ('DIFUNDIBLE', 'Difundible', true), ('INTERNO', 'Interno', false)"
     )
+    await ensure_type_templates(conn)
     difundible = await _radicado(conn, slug, doc_class="DIFUNDIBLE")
     interno = await _radicado(conn, slug, doc_class="INTERNO")
     sin_tipo = await _radicado(conn, slug, doc_class="INTERNO")
@@ -204,6 +206,7 @@ async def test_un_tipo_inactivo_aunque_este_marcado_no_publica(tenant_ctx) -> No
 
     slug, conn = await _en(tenant_ctx)
     await conn.execute("INSERT INTO tipos_documentales (code, nombre, publicable) VALUES ('VIEJO', 'Viejo', true)")
+    await ensure_type_templates(conn)
     rid = await _radicado(conn, slug, doc_class="VIEJO")
     await conn.execute("UPDATE tipos_documentales SET activo = FALSE WHERE code = 'VIEJO'")
     assert await DocumentRepository(conn, slug).set_publicable(rid, True, 3, None) is None
@@ -222,6 +225,7 @@ async def test_publicable_y_admite_ventanilla_son_ortogonales(tenant_ctx) -> Non
         "('AMBAS', 'Ambas', true, true), ('SOLO-VENT', 'Solo ventanilla', true, false), "
         "('SOLO-PUB', 'Solo publicable', false, true)"
     )
+    await ensure_type_templates(conn)
     repo = DocumentRepository(conn, slug)
     ambas = await _radicado(conn, slug, doc_class="AMBAS")
     solo_vent = await _radicado(conn, slug, doc_class="SOLO-VENT")
@@ -338,6 +342,7 @@ async def test_matriz_del_gate_de_publicable_y_de_su_diagnostico(tenant_ctx, cas
         "INSERT INTO tipos_documentales (code, nombre, publicable, activo) VALUES "
         "('PUB', 'Pub', true, true), ('NOPUB', 'NoPub', false, true), ('VIEJO', 'Viejo', true, true)"
     )
+    await ensure_type_templates(conn)
     clearance = 3
     kw: dict = {}
     if caso == "tipo_publicable":
@@ -551,6 +556,7 @@ async def _ventanilla_lista(conn) -> None:
         "INSERT INTO tipos_documentales (code, nombre, activo, admite_ventanilla_publica) "
         "VALUES ('DEM-PET', 'Petición', true, true) ON CONFLICT DO NOTHING"
     )
+    await ensure_type_templates(conn)
 
 
 def _payload(**kw):

@@ -261,3 +261,21 @@ async def test_create_document_invalid_metadata_is_422(
     assert resp.json()["detail"]["error"] == "metadata_validation_failed"
     # AREA-12-05: el sobre nombra la propiedad que incumple (area o valor).
     assert resp.json()["detail"]["field"] in {"area", "valor"}
+
+
+@pytest.mark.asyncio
+async def test_create_document_without_template_is_422(
+    client_with_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    """ADR-055 §4: un tipo sin plantilla activa ya no radica."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchrow.side_effect = [None]
+
+    resp = await client.post(
+        "/api/v1/documents",
+        json=_PAYLOAD,
+        headers=TENANT_HEADERS,
+    )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "metadatos_no_declarados"

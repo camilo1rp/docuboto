@@ -927,6 +927,25 @@ async def sembrar(api: Api, user_id: str) -> dict[str, Any]:
     creado["tipo"] = tipo
     ok("tipo documental «Petición ciudadana» colgando de la serie")
 
+    # ADR-055 §4: sin plantilla la serie no se convalida y el tipo no radica.
+    await crear_o_recuperar(
+        api,
+        "/api/v1/metadata/templates",
+        {"tipo_documental": "DEM-PET", "json_schema": {"type": "object"}},
+        buscar_en="/api/v1/metadata/templates?tipo_documental=DEM-PET",
+        clave="tipo_documental",
+        valor="DEM-PET",
+    )
+    await crear_o_recuperar(
+        api,
+        "/api/v1/expediente-metadata/templates",
+        {"trd_serie_id": serie["id"], "json_schema": {"type": "object"}},
+        buscar_en=f"/api/v1/expediente-metadata/templates?trd_serie_id={serie['id']}",
+        clave="trd_serie_id",
+        valor=serie["id"],
+    )
+    ok("plantillas de metadatos del tipo DEM-PET y de la serie DEM-100")
+
     # Convalidada: el expediente del recorrido se tiene que poder CERRAR, y sin
     # versión vigente el cierre responde 409 `trd_version_no_vigente`.
     creado["serie"] = serie = await convalidar_serie(api, serie)
@@ -1403,6 +1422,17 @@ async def purgar() -> int:
         await borrar("expedientes", "DELETE FROM expedientes WHERE name LIKE $1", f"%{MARCA}%")
         await borrar("plantillas", "DELETE FROM plantilla WHERE nombre LIKE $1", f"%{MARCA}%")
         await borrar("tipos documentales", "DELETE FROM tipos_documentales WHERE code LIKE $1", "DEM-%")
+        await borrar(
+            "plantillas de metadatos del tipo",
+            "DELETE FROM metadata_templates WHERE tipo_documental LIKE $1",
+            "DEM-%",
+        )
+        await borrar(
+            "plantillas de metadatos de la serie",
+            "DELETE FROM expediente_metadata_templates WHERE trd_serie_id IN "
+            "(SELECT id FROM trd_series WHERE code LIKE $1)",
+            "DEM-%",
+        )
         await borrar("series TRD", "DELETE FROM trd_series WHERE code LIKE $1", "DEM-%")
         await borrar(
             "dependencias",

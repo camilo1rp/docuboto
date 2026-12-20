@@ -1903,6 +1903,14 @@
             <dd>{selectedDoc.doc_class}</dd>
           {/if}
 
+          {#if selectedDoc.inherited_metadata}
+            <dt>Metadatos</dt>
+            <dd>
+              Este radicado se importó o es histórico y se admitió sin la plantilla de metadatos del
+              tipo. La deuda queda a la vista hasta que se complete.
+            </dd>
+          {/if}
+
           {#if selectedDoc.nivel_seguridad}
             {@const nivelChip = getNivelChip(selectedDoc.nivel_seguridad)}
             <dt>Nivel de seguridad</dt>
