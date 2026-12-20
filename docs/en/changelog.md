@@ -78,7 +78,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 ### Changed
 
 - `docs(adr)`: **ADR-055 (PR 7) — marked legal citations are verified or withdrawn.**
-  The 15-year reserve cap and the classified index now cite DUR 1081. The historical-memory hold cites Acuerdo 001/2024 art. 9.1.2.2. Acuerdos 002/2004 and 004/2013 are marked repealed. Grouping the classified index by series, and lifting the hold only by a competent authority's act, are recorded as product decisions.
+  The 15-year reserve cap and the classified index now cite DUR 1081. The historical-memory hold cites Acuerdo 001/2024 art. 9.1.2.2. Acuerdos 002/2004 and 004/2013 are marked repealed. Grouping the classified index by series, and lifting the hold only by a competent authority's act, are recorded as product decisions. `domain.md` no longer attributes series grouping to Law 1712 art. 20.
 
 - `refactor(document,knowledge,frontend)!`: **ADR-055 (PR 3) — assisted search and precedents live in `document`.**
   `POST /api/v1/search/semantic` and `POST /api/v1/search/precedents` replace `/knowledge/search` and `/knowledge/antecedentes`, with the same contract and gates. Delegation to the intelligence provider is kept, now requested through `knowledge.api.delegated_search`; the local fallback calls document's full-text search directly. The public instruments screen moves from `/instruments` to `/instrumentos`.

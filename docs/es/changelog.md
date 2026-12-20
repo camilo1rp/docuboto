@@ -229,7 +229,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   - **ADR-043**: el hold `ddhh_memoria_historica` deja de sostenerse en la Ley 1448 art. 144. La conservación permanente es el Acuerdo 001/2024 art. 9.1.2.2 y la Ley 594 arts. 19 parágrafo 2 y 49. El levantamiento solo por acto de autoridad competente queda como decisión de producto.
   - **ADR-026**: el Acuerdo 002/2004 está derogado por el 001/2024 art. 10.1. No hay tabla de correspondencia; se cita solo el 001/2024 Título 5 Capítulo 2.
   - **ADR-015**: el Acuerdo 004/2013 está derogado por el 004/2019 art. 29. El fundamento vigente es la Ley 594 art. 24 y el Acuerdo 001/2024 Título 5.
-  - `docs/es/domain.md` cuenta el plazo de reserva desde la generación, no desde `clasificado_at`.
+  - `docs/es/domain.md` cuenta el plazo de reserva desde la generación, no desde `clasificado_at`, y deja de atribuir al art. 20 el agrupamiento del índice por serie.
   *Impacto*: solo citas y comentarios. El comportamiento del hold y del índice no cambia.
 
 - `refactor(document,knowledge,frontend)!`: **ADR-055 (PR 3) — buscar asistido y antecedentes viven en `document` (§7).**
