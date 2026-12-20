@@ -101,8 +101,8 @@ class DocumentCreate(BaseModel):
     # calcula la fecha de vencimiento vía tenant-service. Si una Entrada lo omite
     # y su tipo documental tiene plazo por defecto, usa ese. Si no, no hay plazo.
     response_days: int | None = Field(default=None, ge=1, le=3650)
-    # Metadatos variables del tipo documental (E03, ADR-007). Si el doc_class tiene
-    # una plantilla activa, se validan contra su JSON Schema antes de radicar.
+    # Metadatos variables del tipo documental (E03, ADR-007, ADR-055 §4). El
+    # doc_class tiene que declarar plantilla; si no, `422 metadatos_no_declarados`.
     metadata: dict[str, Any] = Field(default_factory=dict)
     anexos: list[AnexoInput] = []
     # Remitente y destinatarios, POR REFERENCIA al catálogo de terceros
@@ -255,6 +255,7 @@ class DocumentResponse(BaseModel):
     updated_at: datetime
     due_date: date | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+    inherited_metadata: bool = False
     # Estado del acto de publicación (Ley 1712/2014 art. 12). Aditivo: el acto
     # se podía ejecutar (`POST /{id}/publicacion`) pero su resultado no era
     # legible por ninguna vía, así que la entidad no podía acreditar qué había

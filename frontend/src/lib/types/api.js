@@ -77,6 +77,7 @@
  * @property {string}              updated_at          — ISO 8601
  * @property {string|null}         due_date            — ISO date (RF-RAD-04)
  * @property {Record<string,any>}  metadata
+ * @property {boolean}             [inherited_metadata]
  * @property {AnexoResponse[]}     anexos
  */
 

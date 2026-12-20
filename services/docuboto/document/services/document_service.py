@@ -30,7 +30,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import asyncpg
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 from orpycamcp_common import audit, events
 from orpycamcp_common.rbac import resolve_caller_clearance
 
@@ -254,7 +254,9 @@ class DocumentService:
     ) -> uuid.UUID | None:
         """Tipo en el catálogo + metadatos contra la plantilla activa del tipo.
 
-        Devuelve el id de la plantilla usada (o `None` si el tipo no tiene).
+        Devuelve el id de la plantilla usada. Sin `doc_class` no hay tipo que
+        declarar. Un tipo sin plantilla activa responde `422 metadatos_no_declarados`
+        (ADR-055 §4): ya no se guarda metadata sin validar.
         Sin efectos: lo llama `create` y también quien, como el borrador, quiere
         fallar ANTES de producir artefactos (render, subida) que quedarían huérfanos.
         """
@@ -263,7 +265,17 @@ class DocumentService:
         await exigir_tipo_documental(self._conn, doc_class)
         template = await self._metadata_repo.get_active_template(doc_class)
         if template is None:
-            return None
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "error": "metadatos_no_declarados",
+                    "detail": (
+                        f"El tipo documental '{doc_class}' aún no tiene plantilla "
+                        "de metadatos. Un administrador debe declararla antes de radicar."
+                    ),
+                    "status": 422,
+                },
+            )
         validate_metadata(metadata, template["json_schema"])
         return template["id"]
 
@@ -376,10 +388,8 @@ class DocumentService:
                 business_days=dias,
             )
 
-        # Metadatos (E03, ADR-007): si el tipo documental (doc_class) tiene una
-        # plantilla activa, los valores se validan contra su JSON Schema antes de
-        # radicar; se guarda la versión de plantilla usada. Sin plantilla, los
-        # metadatos se almacenan tal cual (plantillas opt-in por tipo en F1).
+        # Metadatos (E03, ADR-007, ADR-055 §4): el tipo documental tiene que
+        # declarar su plantilla. Sin ella no se radica (`422 metadatos_no_declarados`).
         # El tipo tiene que existir y estar activo en el catálogo (422 antes de
         # consumir el consecutivo): sin serie TRD no hay retención.
         metadata_template_id = await self.validar_tipo_y_metadata(
@@ -1661,7 +1671,25 @@ class DocumentService:
                 )
                 if tipo_efectivo:
                     template = await self._metadata_repo.get_active_template(tipo_efectivo)
-                    if template is not None:
+                    if template is None:
+                        # Un radicado importado o histórico puede seguir sin
+                        # plantilla: la marca `inherited_metadata` deja la deuda
+                        # a la vista. Retipificar o corregir metadatos de un
+                        # alta nativa exige la plantilla del tipo.
+                        if not previo.inherited_metadata:
+                            raise HTTPException(
+                                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                detail={
+                                    "error": "metadatos_no_declarados",
+                                    "detail": (
+                                        f"El tipo documental '{tipo_efectivo}' aún no "
+                                        "tiene plantilla de metadatos. Un administrador "
+                                        "debe declararla antes de radicar."
+                                    ),
+                                    "status": 422,
+                                },
+                            )
+                    else:
                         validate_metadata(meta_efectiva, template["json_schema"])
                         template_id = template["id"]
 
@@ -1673,6 +1701,9 @@ class DocumentService:
                 max_clearance,
                 metadata_template_id=template_id,
                 escribir_template=escribir_template,
+                inherited_metadata=(
+                    False if template_id is not None else None
+                ),
             )
             if radicado is None:
                 # Carrera: alguien lo anuló o lo reclasificó entre la lectura y el

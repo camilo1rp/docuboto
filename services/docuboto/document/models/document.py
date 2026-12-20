@@ -53,6 +53,7 @@ class Radicado:
     due_date: date | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     metadata_template_id: uuid.UUID | None = None
+    inherited_metadata: bool = False
     # Esquema de publicación (Ley 1712/2014 art. 12). `publicable` NO se deduce
     # de `nivel_seguridad`: un radicado de nivel público que nadie ha decidido
     # publicar sigue sin publicarse.
