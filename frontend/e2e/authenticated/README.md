@@ -59,6 +59,12 @@ documento_modificado` (control positivo).
      npm run test:e2e:auth   # = npx playwright test --config=playwright.authenticated.config.js
    ```
 
+**Ventanilla pública.** `seed_demo.py` no la habilita, y los dos casos de
+`axe-publicas.spec.js` que llenan el formulario la necesitan. Como administrador:
+en `/admin/trd`, marque un tipo documental con «Se recibe por la ventanilla única
+pública»; y deje una dependencia activa con `depe_rad_tp2`, que es la que recibe.
+`GET /api/v1/public/demo/ventanilla/estado` debe decir `"habilitada": true`.
+
 Las credenciales **no tienen valor por defecto a propósito**: un default
 funcional aquí acabaría commiteado y sería una cuenta conocida más.
 
