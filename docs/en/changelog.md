@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `docs(adr)`: **ADR-055 (PR 8) — `conformidad.md` replaces the roadmap.**
+  Each obligation lists the rule, the file and the test that proves it. A row without a test says `no demostrado`. The previous roadmap text moves to `historia/`. ADR-055 is implemented.
+
 - `feat(archive,frontend)`: **ADR-055 (PR 6) — foliation is written.**
   `POST /expedientes/{id}/foliado` writes `folio_from`/`folio_to` on each vigente link. `GET /foliado` reads those ranges and returns `409 expediente_sin_foliar` when the expediente has not been foliated. Re-foliation is a separate act at `crud≥3`. The electronic index snapshots the range.
 

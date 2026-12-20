@@ -8,7 +8,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Added
 
-- `feat(archive,tenant,infra)`: **ADR-055 — lo que la Ley 1712 obliga a publicar se publica. En implementación.**
+- `feat(archive,tenant,infra)`: **ADR-055 — lo que la Ley 1712 obliga a publicar se publica. Implementado.**
   *Por qué*: el sistema implementaba los instrumentos archivísticos y no los publicaba: la TRD y el cuadro exigían sesión y el PINAR, `USUA_PERM_ADMIN`.
   *Qué cambia*:
   - **PR 1**: `/api/v1/public/archive/instruments/{tenant}`, sin sesión ni ALTCHA: índice, CCD en JSON, CSV y XML, `/trd/{code}`, `/tvd/{code}` y `/pinar`. Solo lo que rige, con listas blancas propias; una entidad inexistente responde igual que una sin nada publicado; `edge` las limita con el cubo de la cosecha.
@@ -18,7 +18,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   - **PR 5**: metadatos mínimos obligatorios. Convalidar exige plantilla de la serie (`409 trd_serie_sin_plantilla`); radicar y abrir expediente exigen plantilla (`422 metadatos_no_declarados`); el import marca `inherited_metadata`.
   - **PR 6**: el foliado se escribe. `POST /foliado` asigna `folio_from`/`folio_to`; `GET /foliado` lee lo escrito y responde `409 expediente_sin_foliar` si aún no hay acto; la re-foliación es `POST /foliado/refoliate`.
   - **PR 7**: las citas `[confirmar]` de ADR-039, ADR-043, ADR-026 y ADR-015 se contrastan con el texto oficial. El tope de reserva y el índice se citan al DUR 1081; el hold de memoria histórica, al Acuerdo 001/2024 art. 9.1.2.2; los acuerdos 002/2004 y 004/2013 quedan marcados como derogados.
-  - Plan de implementación en el ADR: ocho PR, de la publicación a `conformidad.md`.
+  - **PR 8**: `docs/es/conformidad.md` sustituye al roadmap. Cada fila nombra la norma, el archivo y la prueba; sin prueba dice `no demostrado`. El roadmap pasa a `historia/`.
   *Pruebas*: `tests/archive/test_public_instruments.py`, `tests/archive/test_tca.py`, `tests/document/test_metadata.py`, contra Postgres real `tests/archive/integration/test_public_instruments_integration.py`, `test_tca_integration.py` y `test_metadatos_obligatorios_integration.py`, `frontend/src/routes/(public)/instrumentos/instrumentos.test.js` y `TcaEditor.test.js`.
   *Impacto*: rutas y páginas públicas nuevas; `radicados.inherited_metadata`; un tipo o una serie sin plantilla deja de aceptar altas nativas.
 
