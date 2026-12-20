@@ -1,6 +1,6 @@
 # ADR-055: Lo que la Ley 1712 obliga a publicar se publica
 
-**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instrumentos`. PR 3 (2026-12-17): buscar asistido y antecedentes en `document` (§7). PR 4 (2026-12-17): la TCA (§2), administrada con la serie, en el índice firmado y publicada. PR 5 (2026-12-19): metadatos mínimos por serie (§4). Ver «Plan de implementación» al final.
+**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instrumentos`. PR 3 (2026-12-17): buscar asistido y antecedentes en `document` (§7). PR 4 (2026-12-17): la TCA (§2), administrada con la serie, en el índice firmado y publicada. PR 5 (2026-12-19): metadatos mínimos por serie (§4). PR 6 (2026-12-20): foliado escrito (§3). Ver «Plan de implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-015](ADR-015-trd-ccd-modelo.md) (TRD/CCD), [ADR-022](ADR-022-indice-electronico-v2-metadatos.md) (índice electrónico), [ADR-025](ADR-025-trd-instrumento-convalidado-versionado.md) (TRD convalidada), [ADR-040](ADR-040-cuadro-de-clasificacion-derivado-y-fases-de-la-trd.md) (CCD derivado), [ADR-038](ADR-038-antirrobots-altcha-y-ficha-provisional.md) (antirrobots), [ADR-054](ADR-054-la-firma-dice-la-verdad.md)
@@ -167,3 +167,11 @@ Un PR por pieza, de menor a mayor riesgo:
 - **Radicar exige plantilla del tipo.** `POST /documents`, el lote, el borrador y la respuesta rápida responden `422 metadatos_no_declarados` si el `doc_class` no tiene plantilla activa. Abrir un expediente con serie, también. El lote de expedientes falla el ítem.
 - **Importación.** `POST /import` sigue admitiendo el paquete y marca `inherited_metadata`. La ficha de la bandeja lo muestra. Un `PATCH` de un alta nativa sin plantilla responde el mismo 422; uno de un radicado heredado puede seguir sin plantilla. Si más tarde se valida contra una plantilla, la marca se apaga.
 - **Desviación declarada.** El §4 nombra la marca `metadatos_heredados`. La columna nueva va en inglés (`inherited_metadata`), como el resto de identificadores nuevos.
+
+### PR 6 — foliado escrito (§3)
+
+- **El acto.** `POST /api/v1/expedientes/{id}/foliado` (`USUA_PERM_EXPEDIENTE`, `crud≥2`) asigna rangos en una transacción: recorre los vínculos vigentes por `orden_documental`, escribe `folio_from`/`folio_to`, marca `expedientes.foliated_at`, regenera el índice y deja asiento `archive.expediente_foliated`. Un conteo `folios` ausente o 0 ocupa un folio.
+- **La lectura.** `GET /{id}/foliado` lee lo escrito. Sin foliar, o con un vínculo vigente sin rango, responde `409 expediente_sin_foliar`.
+- **Re-foliación.** `POST /{id}/foliado/refoliate` (`crud≥3`) reescribe una secuencia completa y deja `archive.expediente_refoliated`. Un vínculo nuevo después de foliar deja el expediente incompleto: `GET` vuelve a 409 y `POST /foliado` completa la secuencia. El índice firmado no se toca: el acto exige el expediente abierto.
+- **Índice.** El snapshot `expediente_indice_item` guarda `folio_from`/`folio_to`; el XML v4 emite `<folioDesde>`/`<folioHasta>` cuando existen.
+- **Desviación declarada.** El §3 nombra `folio_desde`/`folio_hasta`. Las columnas nuevas van en inglés (`folio_from`/`folio_to`, `foliated_at`).
