@@ -18,6 +18,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `docs(adr)`: **ADR-055 (PR 8) — `conformidad.md` sustituye al roadmap.**
+  *Por qué*: una casilla no prueba que una obligación se cumple. El roadmap tenía pendientes abiertos dentro de casillas marcadas y afirmaciones que el código contradecía.
+  *Qué cambia*: `docs/es/conformidad.md` lista cada obligación con la norma, el archivo y el nombre de la prueba. Sin prueba, la fila dice `no demostrado`. El guardián `test_conformidad_nombra_pruebas_que_existen.py` exige que cada prueba y cada archivo citados existan. El roadmap queda como remisión; el texto anterior pasa a `docs/es/historia/roadmap.md`. Se retira el guardián que comparaba casillas abiertas ES/EN. ADR-055 queda implementado.
+  *Impacto*: la referencia de conformidad es la lista con pruebas, no el roadmap.
+
 - `feat(archive,frontend)`: **ADR-055 (PR 6) — el foliado se escribe.**
   *Por qué*: `GET /foliado` calculaba el folio por posición. Ese número no constaba en ningún sitio y se renumeraba al excluir un documento.
   *Qué cambia*:

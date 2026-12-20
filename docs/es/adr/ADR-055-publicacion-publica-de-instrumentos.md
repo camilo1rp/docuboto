@@ -1,6 +1,6 @@
 # ADR-055: Lo que la Ley 1712 obliga a publicar se publica
 
-**Estado**: **En implementación**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instrumentos`. PR 3 (2026-12-17): buscar asistido y antecedentes en `document` (§7). PR 4 (2026-12-17): la TCA (§2), administrada con la serie, en el índice firmado y publicada. PR 5 (2026-12-19): metadatos mínimos por serie (§4). PR 6 (2026-12-20): foliado escrito (§3). PR 7 (2026-12-20): citas normativas verificadas o retiradas (§5). Ver «Plan de implementación» al final.
+**Estado**: **Implementado**. PR 1 (2026-12-17): la publicación de los instrumentos (§1): índice, CCD en JSON, CSV y XML, TRD y TVD convalidadas por código y PINAR vigente, sin sesión. PR 2 (2026-12-17): la pantalla pública que los enlaza, en `/instrumentos`. PR 3 (2026-12-17): buscar asistido y antecedentes en `document` (§7). PR 4 (2026-12-17): la TCA (§2), administrada con la serie, en el índice firmado y publicada. PR 5 (2026-12-19): metadatos mínimos por serie (§4). PR 6 (2026-12-20): foliado escrito (§3). PR 7 (2026-12-20): citas normativas verificadas o retiradas (§5). PR 8 (2026-12-20): `conformidad.md` sustituye al roadmap (§6). Ver «Plan de implementación» al final.
 **Fecha**: 2026-11-07
 **Autores**: Camilo Romero
 **Relacionados**: [ADR-015](ADR-015-trd-ccd-modelo.md) (TRD/CCD), [ADR-022](ADR-022-indice-electronico-v2-metadatos.md) (índice electrónico), [ADR-025](ADR-025-trd-instrumento-convalidado-versionado.md) (TRD convalidada), [ADR-040](ADR-040-cuadro-de-clasificacion-derivado-y-fases-de-la-trd.md) (CCD derivado), [ADR-038](ADR-038-antirrobots-altcha-y-ficha-provisional.md) (antirrobots), [ADR-054](ADR-054-la-firma-dice-la-verdad.md)
@@ -186,3 +186,9 @@ Contrastadas el 2026-12-20 contra Función Pública, el AGN y el texto del Acuer
 | Ley 1448/2011 art. 144 — ADR-043 | El art. 144 no sostiene el hold. La conservación permanente es el Acuerdo 001/2024 art. 9.1.2.2 y la Ley 594 arts. 19 parágrafo 2 y 49. El levantamiento solo por acto de autoridad competente queda como decisión de producto. |
 | Acuerdo AGN 002/2004 ↔ 001/2024 — ADR-026 | El 002/2004 está derogado por el 001/2024 art. 10.1. No hay tabla de correspondencia; se cita solo el 001/2024 Título 5 Capítulo 2. |
 | Acuerdo AGN 004/2013 — ADR-015 | Derogado por el Acuerdo 004/2019 art. 29; el 004/2019, por el 001/2024 art. 10.1. El fundamento vigente es la Ley 594 art. 24 y el Acuerdo 001/2024 Título 5. |
+
+### PR 8 — `conformidad.md` sustituye al roadmap (§6)
+
+- **`docs/es/conformidad.md`**: una fila por obligación, con la norma, el archivo y el nombre de la prueba. Sin prueba, la fila dice `no demostrado`.
+- **Guardián** `shared/tests/test_conformidad_nombra_pruebas_que_existen.py`: cada prueba nombrada existe; cada archivo citado existe.
+- **`roadmap.md`** queda como remisión. El texto anterior vive en `docs/es/historia/roadmap.md` y `docs/en/historia/roadmap.md`. Se retira el guardián que comparaba casillas abiertas ES/EN.

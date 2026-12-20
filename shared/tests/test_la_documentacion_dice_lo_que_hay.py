@@ -56,78 +56,6 @@ def _contiene(rel: str, frase: str) -> bool:
     return frase.lower() in _plano(_leer(rel)).lower()
 
 
-# --------------------------------------------------------------------------- AREA-14-01
-
-
-def test_el_roadmap_no_dice_que_la_disposicion_final_no_se_ejecuta() -> None:
-    router = _leer("services/docuboto/archive/routers/eliminacion.py")
-    assert "/lotes/{lote_id}/ejecutar" in router, "el hecho que desmiente la frase ya no existe"
-    for rel in ("docs/es/roadmap.md", "docs/en/roadmap.md"):
-        for falsa in ("no destruye nunca", "never destroys", "La disposición final no se ejecuta"):
-            # `\b` final: «no se ejecutaba» (el relato histórico) no es la frase falsa.
-            hay = re.search(re.escape(falsa) + r"\b", _plano(_leer(rel)), re.I)
-            assert hay is None, f"{rel} afirma «{falsa}» con /ejecutar implementado"
-
-
-# --------------------------------------------------------------------------- AREA-14-02
-
-
-def test_el_roadmap_no_dice_que_las_escrituras_de_catalogos_y_metadatos_estan_abiertas() -> None:
-    routers = (
-        "services/docuboto/document/routers/metadata.py",
-        "services/docuboto/document/routers/metadata_elements.py",
-        "services/docuboto/tenant/routers/catalogos.py",
-        "services/docuboto/tenant/routers/config.py",
-    )
-    for r in routers:
-        # Toda escritura declara su gate: cada @router.post/patch/put/delete va
-        # seguido de require_permission antes del `async def`.
-        src = _leer(r)
-        for m in re.finditer(r"@router\.(post|patch|put|delete)\((.*?)\)\s*\nasync def", src, re.S):
-            assert "require_permission" in m.group(2), f"{r}: escritura sin gate"
-    for rel in ("docs/es/roadmap.md", "docs/en/roadmap.md"):
-        assert not _contiene(rel, "no declaran ningún `require_permission`")
-
-
-# --------------------------------------------------------------------------- AREA-02-01
-
-
-def test_el_roadmap_no_deja_abierto_el_limitador_por_ip_si_el_middleware_existe() -> None:
-    # ADR-047: la cuota por persona vive en la app; el cubo por IP, en `edge`.
-    assert "class UserRateLimitMiddleware" in _leer("services/docuboto/docuboto/core/security.py")
-    assert "UserRateLimitMiddleware" in _leer("services/docuboto/docuboto/main.py")
-    assert "limit_req_zone" in _leer("infra/nginx/orpyca.conf.template")
-    roadmap = _leer("docs/es/roadmap.md")
-    assert "Pendiente abierto — el limitador cuenta por IP" not in roadmap
-    # Si queda el bloque histórico, su casilla está tachada.
-    m = re.search(r"- \[(.)\] (?:~~)?`GET /api/v1/assistant/alcance` responde \*\*429\*\*", roadmap)
-    assert m is None or m.group(1) == "x"
-
-
-# --------------------------------------------------------------------------- AREA-14-03
-
-
-def test_el_numero_de_adrs_citado_a_mano_coincide_con_el_arbol() -> None:
-    reales = {
-        re.match(r"(ADR-\d+)", p.name).group(1)  # type: ignore[union-attr]
-        for p in (_DOCS / "es" / "adr").glob("ADR-*.md")
-    }
-    assert len(reales) > 20, "el censo de ADRs salió vacío"
-    for rel in ("docs/es/roadmap.md", "docs/en/roadmap.md"):
-        for m in re.finditer(r"(\d+) ADRs", _leer(rel)):
-            assert int(m.group(1)) == len(reales), (
-                f"{rel} cita {m.group(1)} ADRs y el árbol tiene {len(reales)}: "
-                "enlaza al índice en vez de escribir el número"
-            )
-
-
-def test_la_cabecera_del_roadmap_tiene_fecha_igual_en_los_dos_idiomas() -> None:
-    es = re.search(r"Actualizado al (\d{4}-\d{2}-\d{2})", _leer("docs/es/roadmap.md"))
-    en = re.search(r"Updated as of (\d{4}-\d{2}-\d{2})", _leer("docs/en/roadmap.md"))
-    assert es and en
-    assert es.group(1) == en.group(1)
-
-
 # --------------------------------------------------------------------------- AREA-14-04 (roadmap) / OMI-07
 #
 # `docs/en/` es una SELECCIÓN, no una traducción completa (C21, decidido 2026-10-20). Dentro
@@ -139,10 +67,11 @@ def test_la_cabecera_del_roadmap_tiene_fecha_igual_en_los_dos_idiomas() -> None:
 _SOLO_EN_ESPANOL: dict[str, str] = {
     "adr/": "las decisiones de arquitectura se escriben y se razonan en español",
     "cr/": "solicitudes de cambio internas para una instalación concreta",
-    "historia/": "archivo de las cadenas de migraciones anteriores a ADR-053; no se ejecuta",
+    "historia/esquema/README.md": "archivo de las cadenas de migraciones anteriores a ADR-053; no se ejecuta",
     "plan-brechas-silvania.md": "plan interno de backend para las brechas de operación de Silvania",
     "plan-pruebas.md": "plan de pruebas del proyecto, de uso interno",
     "politica-tratamiento-plantilla.md": "plantilla legal colombiana (Ley 1581) que adapta cada entidad",
+    "conformidad.md": "lista de obligaciones normativas con la prueba que las demuestra (ADR-055 §6)",
 }
 
 
@@ -170,17 +99,6 @@ def test_lo_declarado_solo_en_espanol_existe_y_no_esta_traducido() -> None:
             assert not any(p.startswith(pagina) for p in en), f"{pagina} ya tiene páginas en inglés: sácala de la lista"
         else:
             assert pagina not in en, f"{pagina} ya está en docs/en/: sácala de la lista"
-
-
-def _casillas_abiertas(rel: str) -> int:
-    return len(re.findall(r"^\s*- \[ \]", _leer(rel), re.M))
-
-
-def test_los_pendientes_abiertos_del_roadmap_son_los_mismos_en_es_y_en() -> None:
-    es = _casillas_abiertas("docs/es/roadmap.md")
-    en = _casillas_abiertas("docs/en/roadmap.md")
-    assert es > 0, "el censo de casillas salió vacío"
-    assert es == en, f"el roadmap ES tiene {es} pendientes abiertos y el EN {en}"
 
 
 def _tandas_de_seguridad(rel: str, patron: str) -> set[str]:
@@ -303,7 +221,7 @@ def test_ningun_comentario_de_tsa_dice_stub_con_el_cliente_remoto_implementado()
         for n, linea in enumerate(_leer(rel).splitlines(), 1):
             if "stub" in linea.lower() and re.search(r"tsa|remot", linea, re.I):
                 assert re.search(r"fue un stub|antes|ya no|Mientras", linea), f"{rel}:{n}: {linea.strip()}"
-    for rel in ("docs/es/roadmap.md", "docs/es/adr/ADR-016-firma-electronica.md"):
+    for rel in ("docs/es/adr/ADR-016-firma-electronica.md",):
         assert not _contiene(rel, "cliente de TSA remota (hoy stub)")
         assert not _contiene(rel, "stub delgado que falla explícito")
 
