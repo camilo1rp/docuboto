@@ -557,8 +557,10 @@
   async function handleFoliate(refoliate = false) {
     foliadoLoading = true;
     try {
-      const path = refoliate ? "foliado/refoliate" : "foliado";
-      const res = await fetch(`/api/v1/expedientes/${expediente.id}/${path}`, { method: "POST" });
+      const url = refoliate
+        ? `/api/v1/expedientes/${expediente.id}/foliado/refoliate`
+        : `/api/v1/expedientes/${expediente.id}/foliado`;
+      const res = await fetch(url, { method: "POST" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw data;
       foliadoState = { status: "loaded", data, errorMsg: null };
