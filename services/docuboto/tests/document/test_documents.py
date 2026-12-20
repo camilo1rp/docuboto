@@ -94,7 +94,7 @@ async def test_create_document_entrada(
     # next_sequence:   fetchval returns sequence 1
     # create:          fetchrow returns radicado row
     # _get_anexos:     fetch returns [] (no anexos in payload)
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -126,7 +126,7 @@ async def test_create_document_without_response_days_has_no_due_date(
     """Sin response_days no se llama a tenant-service y due_date queda None."""
     client, mock_conn, fake_client = client_with_deps
     record = make_radicado_record(due_date=None)
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -147,7 +147,7 @@ async def test_create_document_with_response_days_sets_due_date(
 
     fake_client.due_date = date(2024, 1, 22)
     record = make_radicado_record(due_date=date(2024, 1, 22))
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -199,7 +199,7 @@ async def test_create_document_with_valid_dest_dependencia(
     # El radicado persistido refleja el nombre denormalizado y el código.
     record = make_radicado_record(dest_dept="Registro y Control")
     record["dest_dept_code"] = 120
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -262,7 +262,7 @@ async def test_create_document_emits_event(client_with_eventos) -> None:
     """Al radicar se publica un evento en orpycamcp.document.events (ADR-010)."""
     client, mock_conn, eventos = client_with_eventos
     record = make_radicado_record(tracking_number="2024-DEMO-E-000001")
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -283,7 +283,7 @@ async def test_create_document_publica_en_la_conexion_del_acto(client_with_event
     por tanto en su transacción—: si la radicación revierte, el evento no existe."""
     client, mock_conn, eventos = client_with_eventos
     record = make_radicado_record()
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -886,7 +886,7 @@ async def test_create_document_returns_nivel_seguridad(
     record = make_radicado_record(nivel_seguridad=2)
     # No-write-up: radicar en nivel 2 resuelve primero el clearance del actor
     # (fetchrow, is_root → CLASIFICADA=3 ≥ 2), luego template → tenant_code → create.
-    mock_conn.fetchrow.side_effect = [{"is_root": True}, None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"is_root": True}, {"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 

@@ -146,6 +146,7 @@ def make_radicado_record(
     due_date: date | None = None,
     metadata: dict | None = None,
     metadata_template_id: uuid.UUID | None = None,
+    inherited_metadata: bool = False,
     publicable: bool = False,
     publicado_at: datetime | None = None,
     flujo_dept: str | None = None,
@@ -178,6 +179,7 @@ def make_radicado_record(
         "due_date": due_date,
         "metadata": metadata if metadata is not None else {},
         "metadata_template_id": metadata_template_id,
+        "inherited_metadata": inherited_metadata,
         # Esquema de publicación (Ley 1712 art. 12). El default es el real: un
         # radicado nace NO publicado, publicar es un acto aparte.
         "publicable": publicable,
@@ -317,6 +319,17 @@ async def client_with_eventos(
         yield ac, mock_conn, eventos_publicados
 
     app.dependency_overrides.clear()
+
+
+def _plantilla_metadatos_por_defecto(tipo_documental: str) -> dict:
+    return {
+        "id": uuid.UUID("00000000-0000-4000-8000-0000000000aa"),
+        "tipo_documental": tipo_documental,
+        "version": 1,
+        "json_schema": {"type": "object"},
+        "activo": True,
+        "created_at": datetime.now(tz=UTC),
+    }
 
 
 @pytest.fixture(autouse=True)

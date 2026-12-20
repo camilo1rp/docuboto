@@ -101,9 +101,12 @@ async def test_el_gate_ESTA_CABLEADO_y_no_gasta_consecutivo(client_with_conn):
     """
     client, mock_conn = client_with_conn
 
-    # fetchrow, en orden: plantilla de metadatos (ninguna) y luego
+    # fetchrow, en orden: plantilla de metadatos y luego
     # resolve_caller_clearance → el llamante es PUBLICA (1).
-    mock_conn.fetchrow.side_effect = [None, {"is_root": False, "max_level": 1}]
+    mock_conn.fetchrow.side_effect = [
+        {"id": uuid.uuid4(), "json_schema": {"type": "object"}},
+        {"is_root": False, "max_level": 1},
+    ]
     # La consulta del gate encuentra el fichero colgando de algo fuera de alcance.
     mock_conn.fetchval.return_value = 1
 

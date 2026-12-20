@@ -215,24 +215,25 @@ async def test_cambiar_solo_los_metadatos_tambien_se_valida(
 
 
 @pytest.mark.asyncio
-async def test_retipificar_a_un_tipo_sin_plantilla_suelta_la_version_anterior(
+async def test_retipificar_a_un_tipo_sin_plantilla_es_422(
     client_with_conn: tuple[AsyncClient, AsyncMock],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """El `NULL` explícito, que es el detalle que se olvida.
+    """ADR-055 §4: retipificar a un tipo sin plantilla ya no suelta la versión
+    anterior ni deja el radicado sin esquema. Responde `422 metadatos_no_declarados`."""
+    from document.repositories.metadata_repository import MetadataRepository
 
-    Si `metadata_template_id` no se reescribiera, el radicado quedaría apuntando
-    a la plantilla del tipo ANTERIOR: una traza que afirma que sus metadatos se
-    validaron contra un esquema que ya no le corresponde. Se comprueba sobre el
-    SQL realmente enviado, no sobre el código fuente.
-    """
+    async def _sin_plantilla(self: MetadataRepository, tipo: str) -> None:
+        return None
+
+    monkeypatch.setattr(MetadataRepository, "get_active_template", _sin_plantilla)
+
     client, mock_conn = client_with_conn
     doc_id = uuid.uuid4()
     mock_conn.fetchval.side_effect = _permiso_por_nivel(3)
     mock_conn.fetchrow.side_effect = [
         _clearance_row(),
         make_radicado_record(doc_id=doc_id, doc_class="Derechos de Petición"),
-        None,  # el tipo nuevo NO tiene plantilla activa
-        make_radicado_record(doc_id=doc_id, doc_class="Memorandos"),
     ]
     mock_conn.fetch.return_value = []
 
@@ -242,20 +243,8 @@ async def test_retipificar_a_un_tipo_sin_plantilla_suelta_la_version_anterior(
         headers=_HEADERS,
     )
 
-    assert resp.status_code == 200
-    llamada = next(
-        c for c in mock_conn.fetchrow.call_args_list if "UPDATE radicados" in str(c.args[0])
-    )
-    sql = llamada.args[0]
-    # `metadata_template_id = $N`, no solo el nombre de la columna: aparece
-    # también en el `RETURNING`, así que buscar el nombre a secas daba verde con
-    # la escritura puesta Y quitada. Lo descubrió la mutación, no la lectura.
-    asignacion = "metadata_template_id = $"
-    assert asignacion in sql, "la versión de plantilla no se reescribe al retipificar"
-
-    # Y el valor escrito es NULL: el tipo nuevo no tiene plantilla activa.
-    posicion = int(sql.split(asignacion)[1].split()[0].rstrip(","))
-    assert llamada.args[posicion] is None
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "metadatos_no_declarados"
 
 
 @pytest.mark.asyncio
@@ -273,7 +262,7 @@ async def test_tipificar_deja_el_antes_y_el_despues_en_la_traza(
     mock_conn.fetchrow.side_effect = [
         _clearance_row(),
         make_radicado_record(doc_id=doc_id, doc_class="Derechos de Petición"),
-        None,
+        {"id": uuid.uuid4(), "json_schema": {"type": "object"}},
         make_radicado_record(doc_id=doc_id, doc_class="Memorandos"),
     ]
     mock_conn.fetch.return_value = []

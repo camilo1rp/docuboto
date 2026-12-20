@@ -252,3 +252,27 @@ async def test_create_expediente_invalid_metadata_is_422(
     assert resp.json()["detail"]["error"] == "metadata_validation_failed"
     # AREA-12-05: el sobre dice QUÉ propiedad falla, para marcar el control.
     assert resp.json()["detail"]["field"] == "contrato_num"
+
+
+@pytest.mark.asyncio
+async def test_create_expediente_without_template_is_422(
+    client_with_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    """ADR-055 §4: una serie sin plantilla no abre expediente."""
+    client, mock_conn = client_with_conn
+    serie_id = uuid.uuid4()
+    mock_conn.fetchval.return_value = True  # USUA_PERM_EXPEDIENTE
+    mock_conn.fetchrow.side_effect = [
+        None,
+        make_trd_serie_record(serie_id=serie_id),
+        None,
+    ]
+
+    resp = await client.post(
+        "/api/v1/expedientes",
+        json={"name": "Sin plantilla", "trd_serie_id": str(serie_id)},
+        headers=TENANT_HEADERS,
+    )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "metadatos_no_declarados"
