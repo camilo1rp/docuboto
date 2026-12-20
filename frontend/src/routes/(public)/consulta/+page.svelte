@@ -25,6 +25,7 @@
   llegaría a la app.
 -->
 <script>
+  import { tick } from "svelte";
   import { formatearFechaHora } from "$lib/utils/fecha.js";
   import { mensajeError } from "$lib/utils/apiError.js";
 
@@ -38,6 +39,18 @@
   /** @type {any|null} */
   let resultado = null;
   let error = "";
+  /** El error es del código escrito (vacío o con otra forma), no del servicio. */
+  let codigoInvalido = false;
+  /** @type {HTMLInputElement|null} */
+  let campoCodigo = null;
+
+  /** @param {string} mensaje */
+  async function marcarCodigo(mensaje) {
+    error = mensaje;
+    codigoInvalido = true;
+    await tick();
+    campoCodigo?.focus();
+  }
 
   const ESTADOS = {
     registered: "Radicado",
@@ -51,10 +64,11 @@
 
   async function consultar() {
     error = "";
+    codigoInvalido = false;
     resultado = null;
     const limpio = codigo.trim();
     if (!limpio) {
-      error = "Escriba el código de verificación que recibió al radicar.";
+      await marcarCodigo("Escriba el código de verificación que recibió al radicar.");
       return;
     }
     if (!data.tenantPortal) {
@@ -62,9 +76,10 @@
       return;
     }
     if (!FORMA_CODIGO.test(limpio)) {
-      error =
+      await marcarCodigo(
         "El código de verificación tiene 32 caracteres entre 0-9 y a-f. " +
-        "Revíselo: es el que le entregamos al radicar.";
+          "Revíselo: es el que le entregamos al radicar.",
+      );
       return;
     }
     cargando = true;
@@ -104,73 +119,83 @@
   />
 </svelte:head>
 
+<a class="skip-link" href="#contenido">Saltar al contenido principal</a>
+
 <div class="cons">
   <div class="cons__card">
     <a class="cons__volver" href="/">← Inicio</a>
-    <h1 class="cons__title">Consultar mi trámite</h1>
-    <p class="cons__lead">
-      Escriba el código de verificación que le entregamos al radicar. No necesita crear una cuenta
-      ni identificarse.
-    </p>
-
-    <form class="cons__form" on:submit|preventDefault={consultar}>
-      <label class="cons__label" for="codigo">Código de verificación</label>
-      <input
-        id="codigo"
-        class="cons__input"
-        type="text"
-        bind:value={codigo}
-        placeholder="Por ejemplo: bde8e66dbee949b887f904033bb1fc4c"
-        autocomplete="off"
-        spellcheck="false"
-        aria-describedby="codigo-ayuda"
-      />
-      <p class="cons__hint" id="codigo-ayuda">
-        Son 32 caracteres. Es distinto del número de radicado: el número identifica el documento y
-        el código es lo que le permite consultarlo sin identificarse.
+    <main id="contenido" tabindex="-1">
+      <h1 class="cons__title">Consultar mi trámite</h1>
+      <p class="cons__lead">
+        Escriba el código de verificación que le entregamos al radicar. No necesita crear una cuenta
+        ni identificarse.
       </p>
-      <button class="cons__btn" type="submit" disabled={cargando}>
-        {cargando ? "Consultando…" : "Consultar"}
-      </button>
-    </form>
 
-    {#if error}
-      <p class="cons__error" role="alert">{error}</p>
-    {/if}
-
-    {#if resultado}
-      <section class="cons__resultado" aria-live="polite">
-        <h2 class="cons__resultado-title">Su trámite</h2>
-        <dl class="cons__dl">
-          <div>
-            <dt>Número de radicado</dt>
-            <dd><code class="op-dato">{resultado.tracking_number}</code></dd>
-          </div>
-          <div>
-            <dt>Tipo</dt>
-            <dd>{TIPOS[resultado.doc_type] ?? resultado.doc_type}</dd>
-          </div>
-          <div>
-            <dt>Estado</dt>
-            <dd>{ESTADOS[resultado.status] ?? resultado.status}</dd>
-          </div>
-          <div>
-            <dt>Fecha de radicación</dt>
-            <dd>{formatearFechaHora(resultado.registered_at)}</dd>
-          </div>
-          {#if resultado.dest_dept}
-            <div>
-              <dt>Dependencia responsable</dt>
-              <dd>{resultado.dest_dept}</dd>
-            </div>
-          {/if}
-        </dl>
-        <p class="cons__nota">
-          Esta consulta muestra el estado del trámite, no su contenido. Para el detalle, diríjase a
-          la entidad con su número de radicado.
+      <form class="cons__form" novalidate on:submit|preventDefault={consultar}>
+        <div class="cons__rotulo">
+          <label class="cons__label" for="codigo">Código de verificación</label>
+          <span class="cons__opt">(obligatorio)</span>
+        </div>
+        <input
+          id="codigo"
+          class="cons__input"
+          type="text"
+          bind:this={campoCodigo}
+          bind:value={codigo}
+          required
+          aria-invalid={codigoInvalido}
+          placeholder="Por ejemplo: bde8e66dbee949b887f904033bb1fc4c"
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby={codigoInvalido ? "codigo-error codigo-ayuda" : "codigo-ayuda"}
+        />
+        <p class="cons__hint" id="codigo-ayuda">
+          Son 32 caracteres. Es distinto del número de radicado: el número identifica el documento y
+          el código es lo que le permite consultarlo sin identificarse.
         </p>
-      </section>
-    {/if}
+        <button class="cons__btn" type="submit" disabled={cargando}>
+          {cargando ? "Consultando…" : "Consultar"}
+        </button>
+      </form>
+
+      {#if error}
+        <p class="cons__error" role="alert" id="codigo-error">{error}</p>
+      {/if}
+
+      {#if resultado}
+        <section class="cons__resultado" aria-live="polite">
+          <h2 class="cons__resultado-title">Su trámite</h2>
+          <dl class="cons__dl">
+            <div>
+              <dt>Número de radicado</dt>
+              <dd><code class="op-dato">{resultado.tracking_number}</code></dd>
+            </div>
+            <div>
+              <dt>Tipo</dt>
+              <dd>{TIPOS[resultado.doc_type] ?? resultado.doc_type}</dd>
+            </div>
+            <div>
+              <dt>Estado</dt>
+              <dd>{ESTADOS[resultado.status] ?? resultado.status}</dd>
+            </div>
+            <div>
+              <dt>Fecha de radicación</dt>
+              <dd>{formatearFechaHora(resultado.registered_at)}</dd>
+            </div>
+            {#if resultado.dest_dept}
+              <div>
+                <dt>Dependencia responsable</dt>
+                <dd>{resultado.dest_dept}</dd>
+              </div>
+            {/if}
+          </dl>
+          <p class="cons__nota">
+            Esta consulta muestra el estado del trámite, no su contenido. Para el detalle, diríjase
+            a la entidad con su número de radicado.
+          </p>
+        </section>
+      {/if}
+    </main>
   </div>
 </div>
 
@@ -216,6 +241,18 @@
       gap: var(--op-space-2);
     }
 
+    &__rotulo {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--op-space-2);
+    }
+
+    &__opt {
+      font-size: var(--op-font-sm);
+      color: var(--op-text-secondary);
+    }
+
     &__label {
       font-weight: 600;
       color: var(--op-text);
@@ -223,9 +260,13 @@
 
     &__input {
       padding: var(--op-space-3);
-      border: 1px solid var(--op-border);
+      border: 1px solid var(--op-control-border);
       border-radius: var(--op-radius);
       font-family: var(--op-font-family-mono);
+
+      &[aria-invalid="true"] {
+        border: 2px solid var(--op-error);
+      }
 
       &:focus-visible {
         outline: 2px solid var(--op-primary);

@@ -222,6 +222,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `feat(frontend)`: **CR-001 PR-03 — la ventanilla pública se corrige con teclado y los campos se ven (UI-06, UI-07).**
+  *Por qué*: el formulario público no marcaba los obligatorios, mostraba un solo error al final, sin decir en qué campo, y el borde de los campos daba 1,2:1 sobre blanco (WCAG 2.1 AA 1.4.11 pide 3:1).
+  *Qué cambia*:
+  - **`/radicacion`**: tipo, asunto, descripción y nombre llevan `required` y «(obligatorio)»; todos los errores salen a la vez, cada uno junto a su campo (`aria-invalid`, `aria-describedby`), con el foco en el primero y un resumen junto al botón. Corregir un campo quita su error. `autocomplete` en nombre, empresa, correo, teléfono y dirección.
+  - **`/consulta`**: el error del código se enlaza al campo y el foco vuelve a él.
+  - Las dos tienen `<main id="contenido">` y enlace de salto.
+  - El texto de la autorización recupera los espacios que perdió con Svelte 5 («2012y a su»).
+  - **Token `--op-control-border`** (`#8a8f8c`) en los campos de las dos páginas y en `FormField`, que además muestra un contorno de foco de 2 px.
+  *Pruebas*: guardián `styles/el-control-se-ve.test.js` (calcula la razón de contraste); `radicacion-errores.test.js` y `consulta-errores.test.js`. Las pruebas que ya había no cambian.
+  *Impacto*: el borde más oscuro se ve en todos los formularios que usan `FormField`. Sin cambio de contrato.
+
 - `feat(frontend)`: **CR-001 PR-02 — errores sin códigos del servidor, campo JSON solo para administración y «Devolver al paso anterior» (UI-02, UI-04, UI-05).**
   *Por qué*: `mensajeError` devolvía el código del servidor tal cual cuando no lo conocía, el modal de trámite ofrecía un campo JSON a cualquier funcionario y `RevertirModal` decía «no se puede deshacer» sobre un acto que se corrige con otro traslado (ADR-057 §6 y §7).
   *Qué cambia*:
