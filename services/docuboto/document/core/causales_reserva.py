@@ -28,9 +28,8 @@ padre sin causal). Solo lo escriben la migración, la importación INT-05 y la
 herencia de borrador; la API lo rechaza (422). Sale en el índice público tal cual
 —«pendiente de motivar»— y se resuelve re-motivando (PATCH al mismo nivel).
 
-**Qué ha de estar de acuerdo con la ley [confirmar con el auditor archivístico]:**
-las citas literales de abajo están redactadas de memoria de la norma; el auditor
-las contrasta antes del merge.
+Las citas de este módulo se contrastaron el 2026-12-20 contra el texto oficial
+de la Ley 1712 de 2014 y del DUR 1081 de 2015 (ADR-055 PR 7).
 """
 
 from __future__ import annotations
@@ -48,11 +47,11 @@ from typing import Literal
 NIVEL_DOBLE_FIRMA = 3
 
 #: Tope del plazo de una reserva art. 19: 15 AÑOS contados desde la GENERACIÓN de la
-#: información (Ley 1712 art. 22; Decreto 103/2015 art. 29, hoy DUR 1081/2015), no desde
+#: información (Ley 1712 art. 22; DUR 1081/2015 art. 2.1.1.4.2.3), no desde
 #: que se clasificó = 180 meses menos los ya transcurridos (`plazo_restante_meses`).
 PLAZO_MAX_MESES = 180
 
-#: Cita normativa PUBLICABLE (Decreto 103/2015 art. 40, «fundamento constitucional o legal»),
+#: Cita normativa PUBLICABLE (DUR 1081/2015 art. 2.1.1.5.2.2, «fundamento constitucional o legal»),
 #: controlada por formato: tipo de norma + número/artículo, sin frases. El texto libre
 #: (`fundamento_juridico`) es interno y puede transportar contenido; esta cita no. Es la
 #: misma regla que el CHECK `radicados_norma_controlada` (el guardián las
@@ -162,7 +161,7 @@ def tope_reserva(nivel: int, plazo_meses: int | None, meses_transcurridos: int) 
         return (
             RESERVA_AGOTADA,
             "la información ya cumplió 15 años desde su generación: no puede reservarse "
-            "(Ley 1712/2014 art. 22; Decreto 103/2015 art. 29)",
+            "(Ley 1712/2014 art. 22; DUR 1081/2015 art. 2.1.1.4.2.3)",
         )
     if plazo_meses > restante:
         return (
