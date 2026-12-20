@@ -474,7 +474,7 @@ class IndexRepository:
             await self._conn.fetch(
                 "SELECT document_id, orden, titulo, tipologia, fecha_declaracion, "
                 "fecha_archivado, valor_huella, funcion_resumen, formato, tamano_bytes, "
-                "folios, orden_documental, nivel_seguridad_snapshot, estado, "
+                "folios, folio_from, folio_to, orden_documental, nivel_seguridad_snapshot, estado, "
                 "dependencia_productora_codigo, dependencia_productora_nombre "
                 "FROM expediente_indice_item WHERE indice_id = $1 ORDER BY orden ASC",
                 indice_id,
@@ -518,10 +518,10 @@ class IndexRepository:
                     INSERT INTO expediente_indice_item
                         (indice_id, document_id, orden, titulo, tipologia,
                          fecha_archivado, valor_huella, funcion_resumen,
-                         formato, tamano_bytes, folios,
+                         formato, tamano_bytes, folios, folio_from, folio_to,
                          orden_documental, nivel_seguridad_snapshot, estado,
                          dependencia_productora_codigo, dependencia_productora_nombre)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
                     """,
                     indice["id"],
                     uuid.UUID(it.document_id),
@@ -534,6 +534,8 @@ class IndexRepository:
                     it.formato,
                     it.tamano_bytes,
                     it.folios,
+                    it.folio_from,
+                    it.folio_to,
                     # v3 (E15 finalización RT-15): snapshot inmutable del
                     # orden_documental ESTABLE, el nivel de seguridad heredado
                     # del expediente y el estado del vínculo EN el momento de

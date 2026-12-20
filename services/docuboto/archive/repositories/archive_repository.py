@@ -554,7 +554,9 @@ class ArchiveRepository:
                     added_at         = now(),
                     dependencia_productora_codigo = EXCLUDED.dependencia_productora_codigo,
                     dependencia_productora_nombre  = EXCLUDED.dependencia_productora_nombre,
-                    tipologia        = EXCLUDED.tipologia
+                    tipologia        = EXCLUDED.tipologia,
+                    folio_from       = NULL,
+                    folio_to         = NULL
                  WHERE expediente_radicados.estado = 'excluido'
                 RETURNING *
                 """,
@@ -584,6 +586,49 @@ class ArchiveRepository:
                     radicado_id,
                 )
         return _row_to_radicado(row)
+
+    async def write_folio_ranges(
+        self,
+        expediente_id: uuid.UUID,
+        ranges: list[tuple[uuid.UUID, int, int]],
+    ) -> None:
+        """Writes the foliation ranges of the vigente links and clears excluded ones."""
+        await self._set_search_path()
+        for radicado_id, folio_from, folio_to in ranges:
+            await self._conn.execute(
+                """
+                UPDATE expediente_radicados
+                   SET folio_from = $3, folio_to = $4
+                 WHERE expediente_id = $1
+                   AND radicado_id = $2
+                   AND estado = 'vinculado'
+                """,
+                expediente_id,
+                radicado_id,
+                folio_from,
+                folio_to,
+            )
+        await self._conn.execute(
+            """
+            UPDATE expediente_radicados
+               SET folio_from = NULL, folio_to = NULL
+             WHERE expediente_id = $1 AND estado = 'excluido'
+            """,
+            expediente_id,
+        )
+
+    async def mark_foliated(self, expediente_id: uuid.UUID) -> datetime:
+        await self._set_search_path()
+        stamped: datetime = await self._conn.fetchval(
+            """
+            UPDATE expedientes
+               SET foliated_at = now(), updated_at = now()
+             WHERE id = $1
+         RETURNING foliated_at
+            """,
+            expediente_id,
+        )
+        return stamped
 
     async def radicado_link_exists(self, expediente_id: uuid.UUID, radicado_id: uuid.UUID) -> bool:
         """True solo si hay un vínculo VIGENTE ('vinculado'). Un vínculo EXCLUIDO
@@ -3428,6 +3473,7 @@ def _row_to_expediente(row: asyncpg.Record) -> Expediente:
         # `oai_repository._PUBLIC` lee la columna en su propio SQL.
         publicable=bool(row["publicable"]) if "publicable" in row.keys() else False,
         publicado_at=row["publicado_at"] if "publicado_at" in row.keys() else None,
+        foliated_at=row["foliated_at"] if "foliated_at" in row.keys() else None,
     )
 
 
@@ -3448,6 +3494,8 @@ def _row_to_radicado(row: asyncpg.Record) -> ExpedienteRadicado:
         dependencia_productora_codigo=row["dependencia_productora_codigo"],
         dependencia_productora_nombre=row["dependencia_productora_nombre"],
         tipologia=row["tipologia"],
+        folio_from=row["folio_from"] if "folio_from" in row.keys() else None,
+        folio_to=row["folio_to"] if "folio_to" in row.keys() else None,
     )
 
 

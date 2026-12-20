@@ -395,6 +395,11 @@ export const MENSAJES_METADATOS = {
     "Este tipo aún no está listo para radicar. Avise al administrador para que configure sus metadatos.",
 };
 
+export const MENSAJES_FOLIADO = {
+  expediente_sin_foliar: "Este expediente aún no está foliado.",
+  expediente_ya_foliado: "Este expediente ya está foliado. Use re-foliar para corregirlo.",
+};
+
 export const MENSAJES_TRD = {
   dependencia_inactiva:
     "Una de las dependencias productoras está inactiva. Elija solo dependencias activas.",
@@ -461,6 +466,7 @@ export function mensajeError(data, porDefecto) {
       MENSAJES_DESCLASIFICACION[codigoError(data) ?? ""] ??
       MENSAJES_CUSTODIA[codigoError(data) ?? ""] ??
       MENSAJES_METADATOS[codigoError(data) ?? ""] ??
+      MENSAJES_FOLIADO[codigoError(data) ?? ""] ??
       MENSAJES_TRD[codigoError(data) ?? ""];
     if (delActo) return delActo;
     if (typeof data.detail === "string" && data.detail.trim()) return data.detail;

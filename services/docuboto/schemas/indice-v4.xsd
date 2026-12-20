@@ -234,6 +234,10 @@
         <xs:element name="formato" type="xs:string" minOccurs="0"/>
         <xs:element name="tamano" type="xs:nonNegativeInteger" minOccurs="0"/>
         <xs:element name="folios" type="xs:nonNegativeInteger" minOccurs="0"/>
+        <!-- ADR-055 §3: rango escrito por el acto de foliación. Opcional:
+             ausente mientras el expediente no se ha foliado. -->
+        <xs:element name="folioDesde" type="xs:positiveInteger" minOccurs="0"/>
+        <xs:element name="folioHasta" type="xs:positiveInteger" minOccurs="0"/>
 
         <!-- v4 (R1, residual 4): dependencia productora del documento, grano
              por-radicado, aportada al vincular (Opción A, sin llamada HTTP a

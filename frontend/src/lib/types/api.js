@@ -665,6 +665,8 @@ export {};
  * @property {string|null} formato
  * @property {number|null} tamano_bytes
  * @property {number|null} folios
+ * @property {number|null} [folio_from]
+ * @property {number|null} [folio_to]
  * @property {'vinculado'|'excluido'|null} estado — `excluido` es el hueco trazable
  * @property {number|null} nivel_seguridad
  * @property {number|null} dependencia_productora_codigo
@@ -690,4 +692,24 @@ export {};
  * @property {string|null} firma_id
  * @property {string}      generado_ts
  * @property {IndiceItem[]} items
+ */
+
+/**
+ * Foliación escrita de un expediente (GET /api/v1/expedientes/{id}/foliado).
+ *
+ * @typedef {object} FoliadoItem
+ * @property {number} folio
+ * @property {number} folio_from
+ * @property {number} folio_to
+ * @property {number|null} folios
+ * @property {string} radicado_id
+ * @property {string} tracking_number
+ * @property {string} added_at
+ *
+ * @typedef {object} ExpedienteFoliado
+ * @property {string} expediente_id
+ * @property {string} code
+ * @property {number} total_folios
+ * @property {string|null} foliated_at
+ * @property {FoliadoItem[]} items
  */

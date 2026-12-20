@@ -76,7 +76,11 @@ CREATE TABLE expediente_indice_item (
     estado text,
     dependencia_productora_codigo integer,
     dependencia_productora_nombre text,
+    folio_from integer,
+    folio_to integer,
     CONSTRAINT ck_expediente_indice_item_estado CHECK (((estado IS NULL) OR (estado = ANY (ARRAY['vinculado'::text, 'excluido'::text])))),
+    CONSTRAINT expediente_indice_item_folio_range_pair_check CHECK (((folio_from IS NULL) = (folio_to IS NULL))),
+    CONSTRAINT expediente_indice_item_folio_range_check CHECK (((folio_from IS NULL) OR ((folio_from >= 1) AND (folio_to >= folio_from)))),
     CONSTRAINT expediente_indice_item_folios_check CHECK (((folios IS NULL) OR (folios >= 0))),
     CONSTRAINT expediente_indice_item_tamano_bytes_check CHECK (((tamano_bytes IS NULL) OR (tamano_bytes >= 0))),
     CONSTRAINT expediente_indice_item_pkey PRIMARY KEY (indice_id, document_id),
@@ -96,3 +100,7 @@ COMMENT ON COLUMN expediente_indice_item.estado IS 'Snapshot de expediente_radic
 COMMENT ON COLUMN expediente_indice_item.dependencia_productora_codigo IS 'Snapshot inmutable de expediente_radicados.dependencia_productora_codigo en la versión del índice (E15 perfil v4); NULL en versiones anteriores a v4 o en vínculos sin productora declarada.';
 
 COMMENT ON COLUMN expediente_indice_item.dependencia_productora_nombre IS 'Snapshot inmutable de expediente_radicados.dependencia_productora_nombre; ver dependencia_productora_codigo.';
+
+COMMENT ON COLUMN expediente_indice_item.folio_from IS 'Snapshot inmutable de expediente_radicados.folio_from en la versión del índice (ADR-055 §3); NULL = el vínculo no estaba foliado al generar esta versión.';
+
+COMMENT ON COLUMN expediente_indice_item.folio_to IS 'Snapshot inmutable de expediente_radicados.folio_to; ver folio_from.';

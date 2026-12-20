@@ -175,6 +175,8 @@ export const RUTAS = Object.freeze([
   { metodo: "GET", ruta: "/api/v1/expedientes/{expediente_id}/eventos", publica: false },
   { metodo: "GET", ruta: "/api/v1/expedientes/{expediente_id}/export.zip", publica: false },
   { metodo: "GET", ruta: "/api/v1/expedientes/{expediente_id}/foliado", publica: false },
+  { metodo: "POST", ruta: "/api/v1/expedientes/{expediente_id}/foliado", publica: false },
+  { metodo: "POST", ruta: "/api/v1/expedientes/{expediente_id}/foliado/refoliate", publica: false },
   { metodo: "GET", ruta: "/api/v1/expedientes/{expediente_id}/historial-acceso", publica: false },
   { metodo: "GET", ruta: "/api/v1/expedientes/{expediente_id}/indice", publica: false },
   { metodo: "GET", ruta: "/api/v1/expedientes/{expediente_id}/indice.xml", publica: false },

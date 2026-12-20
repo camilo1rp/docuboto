@@ -59,6 +59,8 @@ class Expediente:
     # ha decidido difundir sigue sin difundirse.
     publicable: bool = False
     publicado_at: datetime | None = None
+    # ADR-055 §3: instante del último acto de foliación. NULL = sin foliar.
+    foliated_at: datetime | None = None
 
 
 @dataclass
@@ -91,6 +93,9 @@ class ExpedienteRadicado:
     #: Tipología documental aportada al vincular (Opción A, E15 perfil v4).
     #: Se materializa como <tipologia> del índice; NULL = no declarada.
     tipologia: str | None = None
+    # ADR-055 §3: rango escrito por el acto de foliación. NULL = aún no foliado.
+    folio_from: int | None = None
+    folio_to: int | None = None
 
 
 @dataclass

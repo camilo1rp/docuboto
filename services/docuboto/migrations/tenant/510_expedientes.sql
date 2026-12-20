@@ -37,6 +37,7 @@ CREATE TABLE expedientes (
     publicable boolean DEFAULT false NOT NULL,
     publicado_at timestamp with time zone,
     publicado_por uuid,
+    foliated_at timestamp with time zone,
     search_vector tsvector GENERATED ALWAYS AS (((setweight(to_tsvector('public.spanish_unaccent'::regconfig, (COALESCE(code, ''::character varying))::text), 'A'::"char") || setweight(to_tsvector('public.spanish_unaccent'::regconfig, COALESCE(name, ''::text)), 'B'::"char")) || setweight(to_tsvector('public.spanish_unaccent'::regconfig, COALESCE(description, ''::text)), 'C'::"char"))) STORED,
     CONSTRAINT ck_expedientes_nivel_seguridad CHECK (((nivel_seguridad >= 1) AND (nivel_seguridad <= 3))),
     CONSTRAINT expedientes_corriente_forma_check CHECK ((((origen)::text <> 'corriente'::text) OR ((fecha_extrema_inicial IS NULL) AND (fecha_extrema_final IS NULL)))),
@@ -48,6 +49,8 @@ CREATE TABLE expedientes (
 );
 
 COMMENT ON COLUMN expedientes.publicable IS 'Esquema de publicación (Ley 1712/2014 art. 12): acto EXPLÍCITO por el que la entidad difunde el expediente de oficio (OAI-PMH EAD multinivel). FALSE por defecto — la ausencia de reserva no equivale a una decisión de publicar. Condición NECESARIA pero no suficiente: el recorte exige además nivel_seguridad = 1.';
+
+COMMENT ON COLUMN expedientes.foliated_at IS 'Instante del último acto de foliación (ADR-055 §3). NULL = el expediente aún no se ha foliado; GET /foliado responde 409 expediente_sin_foliar.';
 
 CREATE INDEX ix_expedientes_code ON expedientes USING btree (code);
 CREATE INDEX ix_expedientes_metadata_gin ON expedientes USING gin (metadata);
@@ -78,10 +81,14 @@ CREATE TABLE expediente_radicados (
     dependencia_productora_nombre text,
     tipologia text,
     origen_completado_at timestamp with time zone,
+    folio_from integer,
+    folio_to integer,
     CONSTRAINT ck_expediente_radicados_estado CHECK ((estado = ANY (ARRAY['vinculado'::text, 'excluido'::text]))),
     CONSTRAINT expediente_radicados_dependencia_productora_pair_check CHECK (((dependencia_productora_codigo IS NULL) = (dependencia_productora_nombre IS NULL))),
     CONSTRAINT expediente_radicados_folios_check CHECK (((folios IS NULL) OR (folios >= 0))),
     CONSTRAINT expediente_radicados_tamano_bytes_check CHECK (((tamano_bytes IS NULL) OR (tamano_bytes >= 0))),
+    CONSTRAINT expediente_radicados_folio_range_pair_check CHECK (((folio_from IS NULL) = (folio_to IS NULL))),
+    CONSTRAINT expediente_radicados_folio_range_check CHECK (((folio_from IS NULL) OR ((folio_from >= 1) AND (folio_to >= folio_from)))),
     CONSTRAINT expediente_radicados_pkey PRIMARY KEY (expediente_id, radicado_id),
     CONSTRAINT expediente_radicados_expediente_id_fkey FOREIGN KEY (expediente_id) REFERENCES expedientes(id) ON DELETE CASCADE
 );
@@ -90,7 +97,11 @@ COMMENT ON COLUMN expediente_radicados.formato IS 'Tipo MIME del documento aport
 
 COMMENT ON COLUMN expediente_radicados.tamano_bytes IS 'Tamaño en bytes del documento aportado al vincular (E15 RT-15, Opción A); NULL = no declarado.';
 
-COMMENT ON COLUMN expediente_radicados.folios IS 'Número de folios del documento aportado al vincular (E15 RT-15, Opción A); NULL = no declarado.';
+COMMENT ON COLUMN expediente_radicados.folios IS 'Número de folios del documento aportado al vincular (E15 RT-15, Opción A); NULL = no declarado. Es un conteo, no el rango escrito por el acto de foliación.';
+
+COMMENT ON COLUMN expediente_radicados.folio_from IS 'Primer folio del documento en el expediente, escrito por POST /foliado (ADR-055 §3). NULL = aún no foliado. El ADR nombra esta columna folio_desde; el identificador nuevo va en inglés.';
+
+COMMENT ON COLUMN expediente_radicados.folio_to IS 'Último folio del documento en el expediente, escrito por POST /foliado (ADR-055 §3). NULL = aún no foliado. Pareja de folio_from.';
 
 COMMENT ON COLUMN expediente_radicados.orden_documental IS 'Orden documental ESTABLE (RT-15 art. 4.3.2.3): asignado UNA sola vez al vincular (MAX+1 por expediente, atómico), inmutable — nunca se renumera ni se reutiliza tras una exclusión (soft-delete). NULL solo de forma transitoria antes del backfill.';
 

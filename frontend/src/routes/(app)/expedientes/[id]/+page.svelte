@@ -150,6 +150,8 @@
   // Vincular (POST /radicados, min_crud=1) exige solo el expediente en
   // estado 'open' — cerrado/transferido responde 409 expediente_not_open.
   $: canLink = can("USUA_PERM_EXPEDIENTE") && expediente?.status === "open";
+  $: canFoliate = can("USUA_PERM_EXPEDIENTE", 2) && expediente?.status === "open";
+  $: canRefoliate = can("USUA_PERM_EXPEDIENTE", 3) && expediente?.status === "open";
   // Acto de publicación de oficio (Ley 1712/2014 art. 12). Mismo permiso y nivel
   // que en el gemelo del radicado: publicar y clasificar son las dos caras de la
   // competencia sobre el régimen de acceso, y el backend exige
@@ -527,6 +529,7 @@
   // Foliado — carga perezosa al activar la pestaña
   // ---------------------------------------------------------------------------
   let foliadoState = { status: "idle", data: null, errorMsg: null };
+  let foliadoLoading = false;
 
   async function loadFoliado() {
     if (foliadoState.status !== "idle") return;
@@ -534,7 +537,13 @@
     try {
       const res = await fetch(`/api/v1/expedientes/${expediente.id}/foliado`);
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw data;
+      if (!res.ok) {
+        if (codigoError(data) === "expediente_sin_foliar") {
+          foliadoState = { status: "unfoliated", data: null, errorMsg: null };
+          return;
+        }
+        throw data;
+      }
       foliadoState = { status: "loaded", data, errorMsg: null };
     } catch (err) {
       foliadoState = {
@@ -543,6 +552,29 @@
         errorMsg: mensajeError(err, "No se pudo cargar la foliación."),
       };
     }
+  }
+
+  async function handleFoliate(refoliate = false) {
+    foliadoLoading = true;
+    try {
+      const path = refoliate ? "foliado/refoliate" : "foliado";
+      const res = await fetch(`/api/v1/expedientes/${expediente.id}/${path}`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw data;
+      foliadoState = { status: "loaded", data, errorMsg: null };
+      notifySuccess(refoliate ? "Foliación corregida." : "Expediente foliado.");
+    } catch (err) {
+      notifyError(mensajeError(err, "No se pudo foliar el expediente."));
+    } finally {
+      foliadoLoading = false;
+    }
+  }
+
+  function folioLabel(item) {
+    if (item.folio_from == null || item.folio_to == null) return "—";
+    return item.folio_from === item.folio_to
+      ? String(item.folio_from)
+      : `${item.folio_from}–${item.folio_to}`;
   }
 
   // ---------------------------------------------------------------------------
@@ -1542,6 +1574,23 @@
             description={foliadoState.errorMsg}
           />
         </Card>
+      {:else if foliadoState.status === "unfoliated"}
+        <Card>
+          <EmptyState
+            icon="fas fa-hashtag"
+            title="Sin foliar"
+            description="Este expediente aún no está foliado. El acto escribe el rango de folios de cada documento."
+          />
+          {#if canFoliate}
+            <Button
+              variant="secondary"
+              disabled={foliadoLoading}
+              on:click={() => handleFoliate(false)}
+            >
+              Foliar expediente
+            </Button>
+          {/if}
+        </Card>
       {:else if foliadoState.status === "loaded"}
         {@const foliado = foliadoState.data}
         <Card>
@@ -1549,11 +1598,16 @@
             Foliación
             <span class="exp-count-badge">{foliado.total_folios} folio(s)</span>
           </h2>
+          {#if canRefoliate}
+            <Button variant="ghost" disabled={foliadoLoading} on:click={() => handleFoliate(true)}>
+              Re-foliar
+            </Button>
+          {/if}
           {#if !foliado.items?.length}
             <EmptyState
               icon="fas fa-hashtag"
-              title="Sin foliación"
-              description="Este expediente no tiene documentos foliados todavía."
+              title="Sin documentos"
+              description="Este expediente está foliado y no tiene documentos vigentes."
             />
           {:else}
             <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
@@ -1593,7 +1647,7 @@
                 <tbody>
                   {#each foliado.items as item (item.radicado_id)}
                     <tr>
-                      <td>{item.folio}</td>
+                      <td>{folioLabel(item)}</td>
                       <td>
                         {#if item.tracking_number}
                           <span class="exp-meta-list__code">{item.tracking_number}</span>

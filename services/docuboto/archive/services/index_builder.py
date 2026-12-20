@@ -110,6 +110,8 @@ class IndiceItemData:
     formato: str | None = None
     tamano_bytes: int | None = None
     folios: int | None = None
+    folio_from: int | None = None
+    folio_to: int | None = None
     # Snapshot del nivel heredado del expediente y del estado del vínculo — ya
     # NO se emiten como `<listaControlAcceso>` POR DOCUMENTO en v4 (movido a
     # cabecera, una sola vez); se conservan aquí para el snapshot en BD
@@ -268,6 +270,10 @@ def build_xml(data: IndiceData) -> str:
         _sub_opt(d, f"{{{NS}}}formato", it.formato)
         _sub_opt(d, f"{{{NS}}}tamano", str(it.tamano_bytes) if it.tamano_bytes is not None else None)
         _sub_opt(d, f"{{{NS}}}folios", str(it.folios) if it.folios is not None else None)
+        _sub_opt(
+            d, f"{{{NS}}}folioDesde", str(it.folio_from) if it.folio_from is not None else None
+        )
+        _sub_opt(d, f"{{{NS}}}folioHasta", str(it.folio_to) if it.folio_to is not None else None)
         # v4 (R1): SOLO cuando ambos codigo/nombre existen (sin centinela).
         if it.dependencia_productora_codigo is not None and it.dependencia_productora_nombre is not None:
             dep_el = _sub(d, f"{{{NS}}}dependenciaProductora", it.dependencia_productora_nombre)

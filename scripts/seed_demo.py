@@ -1073,6 +1073,18 @@ async def sembrar(api: Api, user_id: str) -> dict[str, Any]:
         + " — entra en el índice electrónico"
     )
 
+    foliado = await api.post(
+        f"/api/v1/expedientes/{exp['id']}/foliado",
+        esperado=(200, 409),
+    )
+    ya_foliado = isinstance(foliado, dict) and foliado.get("detail", {}).get(
+        "error"
+    ) == "expediente_ya_foliado"
+    ok(
+        f"expediente {exp['code']} "
+        + ("ya estaba foliado" if ya_foliado else "foliado")
+    )
+
     # ── Flujo: el radicado se mueve entre dependencias ──
     paso("Flujo de trabajo: asignar y trasladar")
     await api.post(
