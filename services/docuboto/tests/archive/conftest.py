@@ -89,6 +89,7 @@ def make_expediente_record(
     origen: str = "corriente",
     fecha_extrema_inicial: date | None = None,
     fecha_extrema_final: date | None = None,
+    foliated_at: datetime | None = None,
 ) -> dict:
     return {
         "id": exp_id or EXPEDIENTE_ID,
@@ -113,6 +114,7 @@ def make_expediente_record(
         "origen": origen,
         "fecha_extrema_inicial": fecha_extrema_inicial,
         "fecha_extrema_final": fecha_extrema_final,
+        "foliated_at": foliated_at,
     }
 
 
@@ -147,6 +149,8 @@ def make_radicado_link_record(
     dependencia_productora_codigo: int | None = None,
     dependencia_productora_nombre: str | None = None,
     tipologia: str | None = None,
+    folio_from: int | None = None,
+    folio_to: int | None = None,
 ) -> dict:
     return {
         "expediente_id": expediente_id or EXPEDIENTE_ID,
@@ -175,6 +179,8 @@ def make_radicado_link_record(
         # declarada. Ambos campos van juntos o ninguno (CHECK de pareja + Pydantic).
         "dependencia_productora_codigo": dependencia_productora_codigo,
         "dependencia_productora_nombre": dependencia_productora_nombre,
+        "folio_from": folio_from,
+        "folio_to": folio_to,
     }
 
 

@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from tests.archive.conftest import (
+    NOW,
     TENANT_HEADERS,
     USER_ID,
     make_expediente_record,
@@ -431,18 +432,45 @@ async def test_indice_foliation(client_with_conn) -> None:
     client, mock_conn = client_with_conn
     exp_id = uuid.uuid4()
     mock_conn.fetchval.return_value = True  # D-08: USUA_PERM_EXPEDIENTE granted
-    mock_conn.fetchrow.return_value = make_expediente_record(exp_id=exp_id)
+    mock_conn.fetchrow.return_value = make_expediente_record(exp_id=exp_id, foliated_at=NOW)
     mock_conn.fetch.return_value = [
-        make_radicado_link_record(radicado_id=uuid.uuid4(), tracking_number="2024-A-001"),
-        make_radicado_link_record(radicado_id=uuid.uuid4(), tracking_number="2024-A-002"),
+        make_radicado_link_record(
+            radicado_id=uuid.uuid4(),
+            tracking_number="2024-A-001",
+            folio_from=1,
+            folio_to=1,
+        ),
+        make_radicado_link_record(
+            radicado_id=uuid.uuid4(),
+            tracking_number="2024-A-002",
+            folio_from=2,
+            folio_to=3,
+            folios=2,
+        ),
     ]
 
     resp = await client.get(f"/api/v1/expedientes/{exp_id}/foliado", headers=TENANT_HEADERS)
     assert resp.status_code == 200
     body = resp.json()
-    assert body["total_folios"] == 2
-    assert body["items"][0]["folio"] == 1
-    assert body["items"][1]["folio"] == 2
+    assert body["total_folios"] == 3
+    assert body["items"][0]["folio_from"] == 1
+    assert body["items"][1]["folio_from"] == 2
+    assert body["items"][1]["folio_to"] == 3
+
+
+@pytest.mark.asyncio
+async def test_foliado_unfoliated_returns_409(client_with_conn) -> None:
+    client, mock_conn = client_with_conn
+    exp_id = uuid.uuid4()
+    mock_conn.fetchval.return_value = True
+    mock_conn.fetchrow.return_value = make_expediente_record(exp_id=exp_id)
+    mock_conn.fetch.return_value = [
+        make_radicado_link_record(radicado_id=uuid.uuid4(), tracking_number="2024-A-001"),
+    ]
+
+    resp = await client.get(f"/api/v1/expedientes/{exp_id}/foliado", headers=TENANT_HEADERS)
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["error"] == "expediente_sin_foliar"
 
 
 # ---------------------------------------------------------------------------
