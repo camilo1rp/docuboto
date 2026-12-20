@@ -19,8 +19,8 @@
  *     universo completo, incluidas las inactivas: reparentar bajo una
  *     dependencia inactiva sigue siendo una operación válida en el backend).
  *
- * El access_token NO se expone — las escrituras van a /admin/dependencias/api/*
- * (D-05), que leen locals.accessToken.
+ * El access_token NO se expone: el navegador llama `/api/v1/…` y el proxy único
+ * (ADR-056) le pone el token de la cookie (D-05).
  */
 
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";

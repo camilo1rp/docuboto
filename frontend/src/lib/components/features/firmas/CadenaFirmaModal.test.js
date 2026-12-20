@@ -10,7 +10,7 @@
 /**
  * La puerta que le faltaba a una capacidad construida, probada y sembrada.
  *
- * `/firmas/api/requests` existía con sus pruebas y NINGUNA vista lo llamaba, así
+ * `POST /api/v1/signature/requests` existía con sus pruebas y NINGUNA vista lo llamaba, así
  * que sobre un expediente o un radicado no había forma de abrir una cadena de
  * firmantes desde el navegador — aunque el sembrado del entorno crea las dos y
  * dice del expediente que «es donde una entidad la usa de verdad».
@@ -39,16 +39,16 @@ function mockFetch({ cadena = null, onPost } = {}) {
   const posts = [];
   globalThis.fetch = vi.fn(async (input, init) => {
     const url = String(input);
-    if (url === "/borradores/api/firmantes") {
+    if (url === "/api/v1/auth/users/pickable?size=500") {
       return new Response(JSON.stringify(PERSONAS), { status: 200 });
     }
-    if (url.startsWith("/firmas/api/requests?")) {
+    if (url.startsWith("/api/v1/signature/requests?")) {
       // 404 = no hay ninguna abierta. Es la respuesta NORMAL, no un fallo.
       return cadena
         ? new Response(JSON.stringify(cadena), { status: 200 })
         : new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
     }
-    if (url === "/firmas/api/requests" && init?.method === "POST") {
+    if (url === "/api/v1/signature/requests" && init?.method === "POST") {
       const body = JSON.parse(init.body);
       posts.push(body);
       if (onPost) return onPost(body);
@@ -61,7 +61,7 @@ function mockFetch({ cadena = null, onPost } = {}) {
   return posts;
 }
 
-function montar(props = {}) {
+function montar(props = {}, events = {}) {
   return render(CadenaFirmaModal, {
     props: {
       open: true,
@@ -70,6 +70,7 @@ function montar(props = {}) {
       titulo: "EXP-2026-0001",
       ...props,
     },
+    events,
   });
 }
 
@@ -140,9 +141,8 @@ describe("CadenaFirmaModal", () => {
 
   it("emite 'created' con la solicitud cuando el backend la acepta", async () => {
     mockFetch();
-    const { component } = montar();
     const onCreated = vi.fn();
-    component.$on("created", onCreated);
+    montar({}, { created: onCreated });
 
     await screen.findByText(/cuando le toca/i);
     await fireEvent.click(screen.getByRole("button", { name: /Añadir firmante/i }));
@@ -160,9 +160,8 @@ describe("CadenaFirmaModal", () => {
           status: 409,
         }),
     });
-    const { component } = montar();
     const onCreated = vi.fn();
-    component.$on("created", onCreated);
+    montar({}, { created: onCreated });
 
     await screen.findByText(/cuando le toca/i);
     await fireEvent.click(screen.getByRole("button", { name: /Añadir firmante/i }));
@@ -181,16 +180,16 @@ describe("CadenaFirmaModal", () => {
     const gets = [];
     globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
-      if (url === "/borradores/api/firmantes") {
+      if (url === "/api/v1/auth/users/pickable?size=500") {
         return new Response(JSON.stringify(PERSONAS), { status: 200 });
       }
-      if (url.startsWith("/firmas/api/requests?")) {
+      if (url.startsWith("/api/v1/signature/requests?")) {
         gets.push(url);
         return cadena
           ? new Response(JSON.stringify(cadena), { status: 200 })
           : new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
       }
-      if (url === "/firmas/api/requests" && init?.method === "POST") {
+      if (url === "/api/v1/signature/requests" && init?.method === "POST") {
         // Lo que la segunda apertura debe ver: entre una y otra, la cadena
         // existe. Da igual quién la creara.
         cadena = {
@@ -204,9 +203,9 @@ describe("CadenaFirmaModal", () => {
       throw new Error(`URL inesperada: ${url}`);
     });
 
-    const { component } = montar();
     const creada = vi.fn();
-    component.$on("created", creada);
+
+    const { rerender } = montar({}, { created: creada });
     await screen.findByText(/cuando le toca/i);
     await fireEvent.click(screen.getByRole("button", { name: /Añadir firmante/i }));
     await elegir(1, ANA);
@@ -214,9 +213,9 @@ describe("CadenaFirmaModal", () => {
     await waitFor(() => expect(creada).toHaveBeenCalledOnce());
 
     // Cerrar y reabrir sobre el MISMO objeto.
-    component.$set({ open: false });
+    await rerender({ open: false });
     await tick();
-    component.$set({ open: true });
+    await rerender({ open: true });
     await tick();
 
     expect(await screen.findByText(/ya tiene una cadena abierta/i)).toBeInTheDocument();

@@ -86,7 +86,7 @@
 
   /** @type {'none'|'text'|'tel'|'url'|'email'|'numeric'|'decimal'|'search'|undefined} */
   export let inputmode = undefined;
-  /** @type {string|undefined} */
+  /** @type {import('svelte/elements').FullAutoFill|undefined} */
   export let autocomplete = undefined;
 
   // `name={null}` = control SIN name (no viaja en el submit nativo): lo usan los

@@ -119,7 +119,7 @@ print((d.get("LegalHold") or {}).get("Status") or "")')"
 # respaldar_versiones_previas <bucket> <dir> <tsv>
 # Copia el CONTENIDO de cada versión previa (IsLatest=0) que tenga COMPLIANCE vigente
 # o retención legal ON: el espejo (`s3 sync`) solo copia la versión actual y esa
-# evidencia —un índice o un AIP re-sellado sobre la misma clave— se perdía al
+# evidencia —un objeto re-sellado sobre la misma clave— se perdía al
 # restaurar. Guarda `<dir>/<bucket>/<sha256(clave TAB vid)>` y anota
 # `VERSION b/k vid sha256 LastModified` en <tsv>.
 # FAIL-CLOSED: devuelve 1 si no pudo leer o descargar alguna, o si la cuenta no cuadra.
@@ -318,8 +318,8 @@ PYFECHA
 # anteriores a B4) no se pueden reponer —el espejo solo copia la versión actual— y se
 # REPORTAN, no se callan.
 # Si se da `mapa_version_id`, se escribe `OBJETO <b/k> <version vieja> <nueva>`: el
-# `preservacion_worm_objeto.version_id` de la BD ya no corresponde a ningún objeto
-# tras restaurar, y ADR-027 exige un acta de ese cambio.
+# `seal_object.version_id` de la BD (bucket `-sealed`) ya no corresponde a ningún
+# objeto tras restaurar, y ADR-027 exige un acta de ese cambio.
 reponer_retencion() {
     local TSV="$1" MAPA="${2:-}" VERSIONES="${3:-}"
     local TIPO OBJETO MODO HASTA VERSION HOLD LATEST BK LLAVE VIGENTE NUEVA LINEA
@@ -335,9 +335,9 @@ reponer_retencion() {
             # `restaurar_versiones_previas` con su retención: no cuenta como perdida.
             if _version_respaldada "$VERSIONES" "$OBJETO" "$VERSION"; then continue; fi
             PREVIAS=$((PREVIAS + 1))
-            # Una versión previa bajo COMPLIANCE VIGENTE (p. ej. un índice o un AIP
-            # re-sellado sobre la misma clave) es evidencia que la restauración NO
-            # recupera: no se calla ni se da por buena.
+            # Una versión previa bajo COMPLIANCE VIGENTE (un objeto re-sellado sobre la
+            # misma clave) es evidencia que la restauración NO recupera: no se calla
+            # ni se da por buena.
             if [ "$MODO" = "COMPLIANCE" ] && [ "$HASTA" != "-" ]; then
                 VIG_PREV="$(_retencion_vigente "$HASTA")"
                 [ -n "$VIG_PREV" ] && PREVIAS_CT=$((PREVIAS_CT + 1))

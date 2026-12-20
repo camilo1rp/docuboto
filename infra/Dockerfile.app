@@ -71,11 +71,14 @@ RUN apt-get update \
 
 COPY --from=verapdf-builder /opt/verapdf /opt/verapdf
 
-COPY shared /shared
-RUN pip install --no-cache-dir /shared
-
+# El lock es el archivo de restricciones de la imagen (ADR-052 §4): `shared/`
+# declara rangos, como toda librería, y se instala DENTRO de él. Sin `-c`, pip
+# resolvía `asyncpg` y `starlette` a la última versión y el lock los cambiaba
+# después.
 COPY services/docuboto/requirements.lock ./
-RUN pip install --no-cache-dir -r requirements.lock
+COPY shared /shared
+RUN pip install --no-cache-dir -c requirements.lock /shared \
+    && pip install --no-cache-dir -r requirements.lock
 
 COPY services/docuboto/docuboto /app/docuboto
 COPY services/docuboto/auth /app/auth
@@ -96,11 +99,15 @@ ENV PYTHONPATH=/app \
 
 RUN groupadd --system orpycamcp \
     && useradd --system --gid orpycamcp --home-dir /app --shell /usr/sbin/nologin orpycamcp \
-    && chown -R orpycamcp:orpycamcp /app
+    && chown -R orpycamcp:orpycamcp /app \
+    && mkdir -p /data/blobs && chown -R orpycamcp:orpycamcp /data
+# Nivel caliente (ADR-050): un volumen con nombre montado en `/data` hereda este
+# dueño la primera vez que se monta, así que la app puede escribir sin root.
+ENV DATA_DIR=/data/blobs
 USER orpycamcp
 
-# XSD junto a los paquetes, no dentro: `archive.services.index_xsd` y
-# `storage.services.aip_builder` los resuelven en `/app/schemas`.
+# XSD junto a los paquetes, no dentro: `archive.services.index_xsd` los
+# resuelve en `/app/schemas`.
 COPY --chown=orpycamcp:orpycamcp services/docuboto/schemas/ /app/schemas/
 
 # `--no-access-log`: el registro de acceso de uvicorn incluye la CADENA DE

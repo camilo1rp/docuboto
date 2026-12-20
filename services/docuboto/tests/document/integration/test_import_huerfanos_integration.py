@@ -144,7 +144,7 @@ async def test_si_storage_cae_queda_pendiente_con_su_asiento_y_el_barrido_la_rec
 @pytest.mark.parametrize(
     "resultado,estado",
     [("referenciado", "conservado"), ("preexistente", "conservado"),
-     ("protegido_worm", "protegido"), ("no_encontrado", "purgado")],
+     ("protegido_sello", "protegido"), ("no_encontrado", "purgado")],
 )
 async def test_cada_decision_de_storage_cierra_su_fila_en_su_estado(ctx, resultado, estado) -> None:
     slug, conn = ctx

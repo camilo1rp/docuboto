@@ -38,7 +38,7 @@ import {
 
 /**
  * Hook principal: refresh transparente del access_token.
- * @type {import('@sveltejs/kit').Handle}
+ * @type {import('@sveltejs/kit/hooks').Handle}
  */
 export async function handle({ event, resolve }) {
   const { cookies } = event;
@@ -87,10 +87,10 @@ export async function handle({ event, resolve }) {
     }
   }
 
-  // Todo lo que corra dentro de `resolve` —incluidos los ~40 proxies `+server.js`,
-  // que usan el `fetch` global y por eso `handleFetch` no los alcanza— ve la IP
-  // del cliente en el almacén asíncrono. Envolver aquí, y no en cada proxy, es lo
-  // que evita que el próximo proxy que alguien escriba nazca sin la cabecera.
+  // Todo lo que corra dentro de `resolve` —incluido el proxy BFF único (ADR-056),
+  // que usa el `fetch` global y por eso `handleFetch` no lo alcanza— ve la IP
+  // del cliente en el almacén asíncrono. Envolver aquí, y no en cada llamada, es
+  // lo que evita que la próxima que alguien escriba nazca sin la cabecera.
   let ip = "";
   try {
     ip = event.getClientAddress();
@@ -122,7 +122,7 @@ export async function handle({ event, resolve }) {
  * identificador. Quien atiende el incidente lo pide al usuario y lo busca en el
  * log — sin que el mensaje de error sea el canal.
  *
- * @type {import('@sveltejs/kit').HandleServerError}
+ * @type {import('@sveltejs/kit/hooks').HandleServerError}
  */
 export function handleError({ error, event }) {
   // Identificador corto: suficiente para localizar la línea en el log y sin

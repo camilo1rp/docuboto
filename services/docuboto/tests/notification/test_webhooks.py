@@ -32,6 +32,18 @@ def test_sign_hmac_deterministic() -> None:
     assert sign("otra", body) != s1
 
 
+
+def test_webhook_create_secreto_en_blanco_es_sin_secreto() -> None:
+    """ADR-056: lo hacía solo el proxy de la pantalla. Sin esto, `secret: "  "` se
+    cifraba y cada entrega iba firmada con una clave vacía, que cualquiera calcula."""
+    from notification.schemas.webhook import WebhookCreate
+
+    w = WebhookCreate(url="  https://example.com/hook  ", event_types=[" radicado.creado ", " ", ""], secret="   ")
+    assert w.secret is None
+    assert w.event_types == ["radicado.creado"]
+    assert str(w.url) == "https://example.com/hook"
+    assert WebhookCreate(url="https://example.com/hook", secret="  s3cr3t  ").secret == "s3cr3t"
+
 @pytest.mark.asyncio
 async def test_create_webhook(client, db_conn) -> None:
     wid = uuid.uuid4()

@@ -14,16 +14,37 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AnulacionSolicitud(BaseModel):
+    # Una causal de solo espacios no es una causal (lo recortaba el proxy de la
+    # bandeja; con el BFF único, ADR-056, se exige aquí).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     causal: str = Field(..., min_length=1, max_length=15)
     motivo: str | None = Field(default=None, max_length=2000)
 
 
 class AnulacionDecision(BaseModel):
-    observacion: str | None = Field(default=None, max_length=2000)
+    """Aprobar o rechazar una anulación: la decisión lleva SIEMPRE su motivo.
+
+    Es un acto con efectos jurídicos y traza de auditoría (aprobar deja el radicado
+    `anulado`, Ley 594/2000 art. 28; rechazar le dice al solicitante por qué no).
+    Antes la exigencia vivía solo en el proxy del frontend y aquí era opcional:
+    cualquier otro cliente podía decidir sin motivación registrada. Se fija donde
+    manda (ADR-056: el BFF ya no valida por endpoint).
+    """
+
+    observacion: str = Field(..., max_length=2000)
+
+    @field_validator("observacion")
+    @classmethod
+    def _motivada(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El motivo de la decisión es obligatorio.")
+        return valor
 
 
 class AnulacionResponse(BaseModel):

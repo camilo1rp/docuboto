@@ -160,15 +160,19 @@ Expediente closure
    ├─► The electronic index XML is generated/signed (E15)
    │     XAdES-B signature with institutional seal → the expediente becomes immutable
    │
-   ├─► The index (and, if applicable, the BagIt/PREMIS AIP) is uploaded to a
-   │     bucket with WORM/Object-Lock (E10) under retention derived from the TRD
-   │     → while retention is in effect, final disposition is BLOCKED
-   │        (it cannot be deleted before its time)
+   ├─► The signed index is sealed with its radicados' annexes (ADR-050):
+   │     an `expediente_closed` seal under the TRD retention; the
+   │     `seal-pending` loop puts every object under Object Lock in the
+   │     `-sealed` bucket and signs the XML manifest with the institutional seal
+   │     → while one of the expediente's seals is pending, live or under
+   │        legal hold, final disposition is BLOCKED
    │
    └─► Once retention expires and the transfer (E12) occurs, the FUID is
          generated and the expediente moves to `transferred` (frozen)
 ```
 
 This means final disposition (table above) does **not** happen by the mere passage
-of time: the system verifies that WORM no longer retains the artifact before
-allowing deletion or secondary transfer.
+of time: the system verifies that none of the expediente's seals retains it before
+admitting it into an elimination batch, and the secondary transfer's delivery package
+requires the close seal to be `sealed`. Transfer and elimination in turn seal what they
+sign (the transfer's record and signatures, the elimination record and tombstones).

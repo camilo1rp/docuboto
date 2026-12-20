@@ -12,7 +12,6 @@ import {
   mapaNombres,
   nombreActual,
   nombreSiCambio,
-  parseCodigoDependencia,
   opcionesConHuerfanas,
 } from "./dependenciaNombre.js";
 
@@ -38,21 +37,6 @@ describe("dependenciaNombre (ADR-032)", () => {
     expect(nombreSiCambio(9, " archivo ", nombres)).toBeNull();
     expect(nombreSiCambio(55, "X", nombres)).toBeNull();
     expect(nombreSiCambio(null, "X", nombres)).toBeNull();
-  });
-  it.each([
-    [7, 7],
-    ["12", 12],
-    [" 12 ", 12],
-    ["Jurídica", null],
-    [0, null],
-    [1000000, null],
-    [1.5, null],
-    ["", null],
-    [null, null],
-    [undefined, null],
-    [true, null],
-  ])("parseCodigoDependencia(%j) = %j", (entrada, esperado) => {
-    expect(parseCodigoDependencia(entrada)).toBe(esperado);
   });
 });
 

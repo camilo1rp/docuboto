@@ -152,7 +152,7 @@
   // ── Sondeo ──────────────────────────────────────────────────────────────
   async function mirarSiHayNovedades() {
     try {
-      const res = await fetch(`/correo/${data.cuentaId}/api/estado`);
+      const res = await fetch(`/api/v1/email/cuentas/${data.cuentaId}/bandeja/estado`);
       if (!res.ok) {
         sondeoCaido = true;
         return;
@@ -183,8 +183,15 @@
   }
 
   // ── Acciones ────────────────────────────────────────────────────────────
-  async function accion(correo, nombre, cuerpo = {}) {
-    const res = await fetch(`/correo/${data.cuentaId}/api/${correo.id}?accion=${nombre}`, {
+  // Cada acción llama a su ruta de la app, escrita entera en quien la usa
+  // (ADR-056): así el guardián de la lista blanca la ve, y una acción que no
+  // existe en la app falla en CI en vez de en la ventanilla.
+  /**
+   * @param {string} ruta
+   * @param {object} [cuerpo]
+   */
+  async function accion(ruta, cuerpo = {}) {
+    const res = await fetch(ruta, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(cuerpo),
@@ -196,7 +203,9 @@
   async function abrir(correo) {
     trabajando = correo.id;
     try {
-      const { ok, datos } = await accion(correo, "reservar");
+      const { ok, datos } = await accion(
+        `/api/v1/email/cuentas/${data.cuentaId}/bandeja/${correo.id}/reservar`,
+      );
       if (!ok) {
         // 409 no es una avería: es la reserva funcionando. Se recarga para que
         // la lista muestre quién lo tiene.
@@ -239,7 +248,9 @@
    */
   async function soltar(correo, { avisar = true } = {}) {
     try {
-      const { ok, datos } = await accion(correo, "liberar");
+      const { ok, datos } = await accion(
+        `/api/v1/email/cuentas/${data.cuentaId}/bandeja/${correo.id}/liberar`,
+      );
       if (!ok && avisar) {
         notifyWarning(mensajeError(datos, `No se pudo soltar (${codigoError(datos)}).`));
         return;
@@ -254,7 +265,10 @@
     if (!abierto) return;
     trabajando = abierto.id;
     try {
-      const { ok, datos } = await accion(abierto, "radicar", formulario);
+      const { ok, datos } = await accion(
+        `/api/v1/email/cuentas/${data.cuentaId}/bandeja/${abierto.id}/radicar`,
+        formulario,
+      );
       if (!ok) {
         notifyError(mensajeError(datos, `No se pudo radicar (${codigoError(datos)}).`));
         return;
@@ -278,7 +292,10 @@
     if (!descartando) return;
     trabajando = descartando.id;
     try {
-      const { ok, datos } = await accion(descartando, "descartar", { motivo: motivoDescarte });
+      const { ok, datos } = await accion(
+        `/api/v1/email/cuentas/${data.cuentaId}/bandeja/${descartando.id}/descartar`,
+        { motivo: motivoDescarte },
+      );
       if (!ok) {
         notifyError(mensajeError(datos, `No se pudo descartar (${codigoError(datos)}).`));
         return;
@@ -298,7 +315,9 @@
     // Descartar exige tener el correo abierto, igual que radicar: es una
     // decisión sobre una comunicación oficial recibida.
     trabajando = correo.id;
-    const { ok, datos } = await accion(correo, "reservar");
+    const { ok, datos } = await accion(
+      `/api/v1/email/cuentas/${data.cuentaId}/bandeja/${correo.id}/reservar`,
+    );
     trabajando = "";
     if (!ok) {
       notifyWarning(mensajeError(datos, "Otro funcionario está trabajando este correo."));
@@ -312,7 +331,7 @@
   async function sincronizar() {
     sincronizando = true;
     try {
-      const res = await fetch(`/correo/${data.cuentaId}/api/sincronizar`, {
+      const res = await fetch(`/api/v1/email/cuentas/${data.cuentaId}/bandeja/sincronizar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",

@@ -13,13 +13,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
-vi.mock("$app/stores", () => ({
-  page: writable({ url: new URL("http://localhost/admin") }),
-  navigating: writable(null),
-  updated: writable(false),
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/admin") },
+  navigating: { to: null },
+  updated: { current: false },
 }));
 
 const { default: Dependencias } = await import("./dependencias/+page.svelte");

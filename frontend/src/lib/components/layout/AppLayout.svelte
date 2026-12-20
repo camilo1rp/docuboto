@@ -331,7 +331,7 @@
         on:keydown={() => {}}
       ></div>
 
-      <aside
+      <div
         id="sidebar-drawer"
         bind:this={drawerEl}
         class="app-layout__drawer is-hidden-tablet"
@@ -340,7 +340,7 @@
         aria-label="Menú de navegación"
       >
         <SidebarNav />
-      </aside>
+      </div>
     {/if}
 
     <!-- Área principal: breadcrumb + slot -->

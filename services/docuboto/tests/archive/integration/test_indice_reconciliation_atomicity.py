@@ -54,7 +54,7 @@ from .conftest import DSN
 def _fake_signed() -> SignedIndice:
     return SignedIndice(
         firma_id=uuid.uuid4(),
-        minio_key_firmado="file-id/indice-reconciliado.xml",
+        firmado_file_id=uuid.uuid4(),
         nivel_conformidad="xades_b_no_acreditado",
         xades_level="XAdES-T",
         tipo_firma="sello_sistema",

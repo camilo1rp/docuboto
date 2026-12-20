@@ -94,9 +94,9 @@ async def test_get_firma_expone_el_artefacto_vigente(tenant_ctx, api, monkeypatc
 
     assert r.status_code == 200, r.text
     cuerpo = r.json()
-    assert cuerpo["minio_key_vigente"] == sellos[1]["minio_key"]
+    assert cuerpo["xml_file_id_vigente"] == str(sellos[1]["xml_file_id"])
     assert cuerpo["archive_timestamp_ordinal"] == 1
-    assert cuerpo["minio_key_firmado"] == sellos[0]["minio_key"], "el original no se toca"
+    assert cuerpo["firmado_file_id"] == str(sellos[0]["xml_file_id"]), "el original no se toca"
 
 
 async def test_un_eslabon_caducado_sigue_siendo_el_artefacto_y_su_xml_se_acepta(

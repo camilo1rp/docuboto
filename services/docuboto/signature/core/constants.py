@@ -7,23 +7,12 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Service-identifying constants shared across modules that must NOT import
-each other directly (avoids a circular import between the worker and the job).
+"""Nombre del grupo consumidor de signature en el bus de eventos (ADR-049).
 
-``DLQ_GROUP`` is the single source of truth for this service's Redis consumer
-group name, which doubles as the ``origin_group`` value written to (and
-filtered on) the shared ``evento_dead_letter`` table — see the module-level
-note in ``signature/repositories/dead_letter_repository.py``. Every reader of
-``evento_dead_letter`` (the admin router, the retention job, and the worker's
-``_persist_dead_letter``) MUST source the value from here rather than
-hardcoding the literal, so the three call sites can never drift apart.
-
-This lives in its own module (not in ``app/workers/document_consumer.py``,
-where it used to be defined) because ``document_consumer`` imports
-``app.jobs.deadletter_retention`` at module scope, and the retention job needs
-this same constant: importing it back from ``document_consumer`` would create
-an import cycle (and ``GROUP`` would not exist yet at that point in
-``document_consumer``'s own module initialisation).
+``DLQ_GROUP`` es también el ``origin_group`` con que sus dead-letters se escriben
+en (y se filtran de) la tabla compartida ``evento_dead_letter``: lo leen el
+worker, la consola única (``docuboto.routers.admin_deadletter``) y las métricas,
+nunca un literal repetido.
 """
 
 from __future__ import annotations
@@ -61,8 +50,10 @@ SYSTEM_RECONCILER_ID = uuid.UUID("00000000-0000-0000-0000-000000005ec1")
 # siendo estructuralmente más débil que el acta de transferencia. Y es el
 # documento que sobrevive a lo eliminado, cuando ya no queda nada con qué
 # contrastarlo.
+# `seal_manifest` (ADR-050 §4): el manifiesto de un sello, firmado con el mismo
+# sello institucional que el índice. Fuera de este conjunto caería al HMAC 'nativa'.
 XADES_ELIGIBLE_OBJETO_TIPOS = frozenset(
-    {"indice", "acta_transferencia", "acta_eliminacion"}
+    {"indice", "acta_transferencia", "acta_eliminacion", "seal_manifest"}
 )
 
 # Allow-set de `objeto_tipo` de una CADENA de firma personal (`POST

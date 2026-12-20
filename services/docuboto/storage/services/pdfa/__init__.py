@@ -7,7 +7,7 @@
 # conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
-"""Validación PDF/A del AIP en ingesta (E10 Increment C2a/C2b)."""
+"""Validación PDF/A en ingesta (E10 Increment C2a/C2b)."""
 
 from storage.services.pdfa.factory import get_pdfa_validator
 from storage.services.pdfa.runner import run_pdfa_validation

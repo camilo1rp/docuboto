@@ -16,6 +16,9 @@ import pytest
 # Nota: NO se envían cabeceras de tenant — el endpoint es público y toma el
 # tenant de la ruta.
 
+# Un código con la forma de los que genera el sistema (32 hexadecimales).
+CODIGO = "bde8e66dbee949b887f904033bb1fc4c"
+
 
 @pytest.mark.asyncio
 async def test_verify_found(client_with_conn) -> None:
@@ -28,7 +31,7 @@ async def test_verify_found(client_with_conn) -> None:
         "dest_dept": "Jurídica",
     }
 
-    resp = await client.get("/api/v1/public/demo/verify/abc123code")
+    resp = await client.get(f"/api/v1/public/demo/verify/{CODIGO}")
     assert resp.status_code == 200
     body = resp.json()
     assert body["tracking_number"] == "2024-DEMO-E-000001"
@@ -56,7 +59,7 @@ async def test_verify_no_alcanza_a_un_radicado_CLASIFICADO(client_with_conn) -> 
     client, mock_conn = client_with_conn
     mock_conn.fetchrow.return_value = None
 
-    resp = await client.get("/api/v1/public/demo/verify/codigo-de-un-reservado")
+    resp = await client.get(f"/api/v1/public/demo/verify/{CODIGO}")
 
     assert resp.status_code == 404
     sql = mock_conn.fetchrow.await_args.args[0]
@@ -85,7 +88,7 @@ async def test_verify_SIGUE_mostrando_un_radicado_anulado(client_with_conn) -> N
         "dest_dept": None,
     }
 
-    resp = await client.get("/api/v1/public/demo/verify/codigo")
+    resp = await client.get(f"/api/v1/public/demo/verify/{CODIGO}")
 
     assert resp.status_code == 200
     assert resp.json()["status"] == "anulado"
@@ -102,9 +105,37 @@ async def test_verify_not_found(client_with_conn) -> None:
     client, mock_conn = client_with_conn
     mock_conn.fetchrow.return_value = None
 
-    resp = await client.get("/api/v1/public/demo/verify/inexistente")
+    resp = await client.get(f"/api/v1/public/demo/verify/{CODIGO}")
     assert resp.status_code == 404
     assert resp.json()["detail"]["error"] == "not_found"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "codigo",
+    ["inexistente", "a" * 31, "a" * 33, "g" * 32, "bde8e66d-bee9-49b8-87f9-04033bb1fc4c"],
+)
+async def test_verify_codigo_mal_formado_es_400_sin_consultar(client_with_conn, codigo) -> None:
+    """Un código mal tecleado es 400 y no llega a la base."""
+    client, mock_conn = client_with_conn
+
+    resp = await client.get(f"/api/v1/public/demo/verify/{codigo}")
+
+    assert resp.status_code == 400
+    assert resp.json()["detail"]["error"] == "codigo_invalido"
+    mock_conn.fetchrow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_verify_acepta_el_codigo_en_mayusculas(client_with_conn) -> None:
+    """El sistema lo genera en minúscula; copiado en mayúsculas es el mismo código."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchrow.return_value = None
+
+    resp = await client.get(f"/api/v1/public/demo/verify/{CODIGO.upper()}")
+
+    assert resp.status_code == 404
+    assert mock_conn.fetchrow.await_args.args[1] == CODIGO
 
 
 # ── PQRS / radicación ciudadana (público, Ley 1755/2015) ──────────────

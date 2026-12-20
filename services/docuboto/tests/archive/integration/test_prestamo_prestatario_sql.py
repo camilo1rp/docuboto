@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 
 import asyncpg
 import pytest
@@ -38,6 +38,7 @@ from orpycamcp_common.database import tenant_schema
 
 from archive.schemas.fisico import ExpedienteUnidadLink, PrestamoCreate
 from archive.services.fisico_service import FisicoService
+from docuboto.core.local_time import local_today
 
 from ._auth_minimo import crear_usuario
 from .conftest import DSN
@@ -45,7 +46,7 @@ from .conftest import DSN
 pytestmark = pytest.mark.integration
 
 ACTOR = uuid.uuid4()
-MANANA = date.today() + timedelta(days=1)
+MANANA = local_today() + timedelta(days=1)
 EXTERNO = {
     "tipo": "externo",
     "nombre": "Ana Jurídica",

@@ -45,7 +45,6 @@ from signature.core.constants import XADES_ELIGIBLE_OBJETO_TIPOS
 from signature.core.events import publish_indice_firmado
 from signature.core.keys import SealNotFoundError, load_seal
 from signature.core.ocsp import OcspMaterialRequiredError
-from signature.core.redis_client import get_redis
 from signature.core.secret_derivation import KEY_VERSION_SIN_HMAC
 from signature.core.tsa import TsaUnavailableError
 from signature.providers import get_provider
@@ -73,7 +72,7 @@ logger = logging.getLogger(__name__)
 
 # Prefijo del filename subido a storage-service (H-H, E06/F4) — clave EXACTA
 # de `XADES_ELIGIBLE_OBJETO_TIPOS`: el único punto que necesita distinguir
-# `objeto_tipo` dentro del tramo `xades_local` además del evento Redis más
+# `objeto_tipo` dentro del tramo `xades_local` además del evento del bus más
 # abajo. Indexación directa (no `.get`): `provider_name == "xades_local"`
 # implica `payload.objeto_tipo in XADES_ELIGIBLE_OBJETO_TIPOS` por
 # construcción de `_select_provider_name`, así que esta clave SIEMPRE existe.
@@ -92,6 +91,7 @@ _MINIO_FILENAME_PREFIX = {
     "acta_transferencia": "acta-transferencia",
     "acta_transferencia_personal": "acta-transferencia-personal",
     "acta_eliminacion": "acta-eliminacion",
+    "seal_manifest": "seal-manifest",
 }
 
 
@@ -215,7 +215,7 @@ async def sign_payload(
     except SelloInstitucionalVencidoError as exc:
         # ARC-M2: el sello institucional caducó; ANTES de firmar nada. Fallo de
         # infraestructura (el tenant debe renovar su sello), no del cliente: el llamador
-        # best-effort deja el índice 'pendiente_firma' y no se archiva (WORM) algo
+        # best-effort deja el índice 'pendiente_firma' y no se sella algo
         # que nace inverificable.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -254,7 +254,7 @@ async def sign_payload(
             },
         ) from exc
 
-    minio_key_firmado: str | None = None
+    firmado_file_id: uuid.UUID | None = None
     firma_id: uuid.UUID | None = None
     if provider_name == "xades_local":
         # Generado ACÁ (no dejado al DEFAULT de columna en el INSERT de más
@@ -262,7 +262,7 @@ async def sign_payload(
         # ANTES de subir (S1, corrección de verify bajo carrera): dos
         # sellados exitosos concurrentes de la misma entidad (intento
         # síncrono post-commit vs. job de reconciliación) ya NO compiten por
-        # la misma key — cada firma sube su PROPIO XML y `minio_key_firmado`
+        # la misma key — cada firma sube su PROPIO XML y `firmado_file_id`
         # queda coherente con el `id` real de su fila (ver
         # FirmaRepository.insert, que usa este valor en vez de
         # `gen_random_uuid()` cuando se provee).
@@ -270,7 +270,7 @@ async def sign_payload(
         prefix = _MINIO_FILENAME_PREFIX[payload.objeto_tipo]
         filename = f"{prefix}-{payload.objeto_id}-v{payload.version or 0}-{firma_id}-firmado.xml"
         try:
-            minio_key_firmado = await storage_api.upload_signed_xml(
+            firmado_file_id = await storage_api.upload_signed_xml(
                 tenant_slug=tenant_slug,
                 filename=filename,
                 content=signed.signed_xml,
@@ -344,9 +344,8 @@ async def sign_payload(
     # para anidarse (abre su propia (sub)transacción vía savepoint — ver su
     # docstring), así que envolver aquí es seguro. El upload a MinIO y el
     # sellado ya ocurrieron antes de este bloque (no son objeto de rollback);
-    # la publicación del evento Redis (`publish_indice_firmado`, más abajo)
-    # queda deliberadamente FUERA — es best-effort y un fallo de Redis no
-    # debe revertir una firma ya trazada.
+    # el evento (`publish_indice_firmado`) va DENTRO, al final: es una fila
+    # más de esta transacción (ADR-049).
     async with conn.transaction():
         row = await FirmaRepository(conn).insert(
             {
@@ -360,7 +359,7 @@ async def sign_payload(
                 "provider": signed.provider,
                 "sello_tiempo": sello_tiempo_dt,
                 "certificado_pem": signed.certificado_pem or None,
-                "minio_key_firmado": minio_key_firmado,
+                "firmado_file_id": firmado_file_id,
                 "nivel_conformidad": signed.nivel_conformidad,
                 "xades_level": signed.xades_level,
                 "tipo_firma": signer_ref.tipo_firma,
@@ -395,7 +394,7 @@ async def sign_payload(
         # MISMA tx que la fila `firma`: una firma LTA sin su eslabón 0 no sería renovable.
         if (
             signed.extra.get("archive_timestamp_present")
-            and minio_key_firmado
+            and firmado_file_id
             and signed_xml_sha256
             and archive_timestamp_at_dt is not None
         ):
@@ -444,7 +443,7 @@ async def sign_payload(
                 await FirmaRepository(conn).insert_sello_archivo(
                     firma_id=row["id"],
                     ordinal=0,
-                    minio_key=minio_key_firmado,
+                    xml_file_id=firmado_file_id,
                     xml_sha256=signed_xml_sha256,
                     gen_time=archive_timestamp_at_dt,
                     tsa_cert_fingerprint=huella_ats,
@@ -578,6 +577,25 @@ async def sign_payload(
                     canal=_audit.CANAL_PETICION,
                 )
 
+        # El evento va en la transacción de la firma (ADR-049): existe si y solo
+        # si la firma quedó trazada. GATEADO por tipo (H-H, E06/F4):
+        # `firma.indice.firmado` tiene un ÚNICO consumidor (E15, el índice
+        # electrónico) — el acta de transferencia NO tiene consumidor de este
+        # evento, así que NUNCA se publica para `objeto_tipo="acta_transferencia"`.
+        if provider_name == "xades_local" and payload.objeto_tipo == "indice":
+            await publish_indice_firmado(
+                conn,
+                tenant_slug=tenant_slug,
+                actor=str(firmante_id),
+                firma_id=str(row["id"]),
+                expediente_id=payload.objeto_id,
+                indice_id=payload.indice_id,
+                version=payload.version,
+                firmado_file_id=firmado_file_id,
+                nivel_conformidad=signed.nivel_conformidad,
+                xades_level=signed.xades_level,
+            )
+
     # Bookkeeping best-effort del sello vigente (migración 009 — no crítico).
     if provider_name == "xades_local":
         try:
@@ -594,33 +612,6 @@ async def sign_payload(
                 exc_info=True,
             )
 
-    # Evento best-effort — un fallo de Redis nunca revierte ni bloquea una firma
-    # ya persistida (ver docstring de app.core.events). GATEADO por tipo
-    # (H-H, E06/F4): `firma.indice.firmado` tiene un ÚNICO consumidor (E15,
-    # el índice electrónico) — el acta de transferencia NO tiene consumidor
-    # de este evento, así que NUNCA se publica para `objeto_tipo=
-    # "acta_transferencia"` (evita fabricar un evento sin oyente).
-    if provider_name == "xades_local" and payload.objeto_tipo == "indice":
-        try:
-            await publish_indice_firmado(
-                get_redis(),
-                tenant_slug=tenant_slug,
-                actor=str(firmante_id),
-                firma_id=str(row["id"]),
-                expediente_id=payload.objeto_id,
-                indice_id=payload.indice_id,
-                version=payload.version,
-                minio_key_firmado=minio_key_firmado,
-                nivel_conformidad=signed.nivel_conformidad,
-                xades_level=signed.xades_level,
-            )
-        except Exception:
-            logger.warning(
-                "No se pudo publicar firma.indice.firmado para firma_id=%s",
-                row["id"],
-                exc_info=True,
-            )
-
     d = dict(row)
     return FirmaResponse(
         firma_id=d["id"],
@@ -632,7 +623,7 @@ async def sign_payload(
         provider=d["provider"],
         sello_tiempo=d["sello_tiempo"],
         created_at=d["created_at"],
-        minio_key_firmado=d.get("minio_key_firmado"),
+        firmado_file_id=d.get("firmado_file_id"),
         xades_level=d.get("xades_level"),
         nivel_conformidad=d.get("nivel_conformidad"),
         tipo_firma=d.get("tipo_firma"),

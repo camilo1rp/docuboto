@@ -26,8 +26,7 @@
  *   solo tracking_number/added_at/radicado_id. Los anexos viven en
  *   document-service y no hay un endpoint "listar todos los anexos de un
  *   expediente"; el panel Anexos del cliente los pide bajo demanda, por
- *   radicado (carga perezosa al expandir), vía el proxy local
- *   /expedientes/[id]/api/anexos/[documentId]:
+ *   radicado (carga perezosa al expandir):
  *     GET /api/v1/documents/{document_id}/anexos
  *   Para descargar un archivo (D-02, RF-SEG-08): la descarga directa a
  *   storage-service quedó cerrada (retirada del gateway). Ahora la MEDIA
@@ -42,8 +41,8 @@
  *   expediente (hoja de ruta E02 §9). Los eventos de flujo por radicado se cargan
  *   on-demand desde la bandeja de cada radicado.
  *
- * Las acciones del cliente (cerrar/transferir, descargar XML/anexos) usan los
- * endpoints locales /expedientes/[id]/api/* que leen la cookie httpOnly (D-05).
+ * Las acciones del cliente (cerrar/transferir, descargar XML/anexos) llaman a
+ * /api/v1/* por el proxy BFF único, que lee la cookie httpOnly (D-05, ADR-056).
  * El access_token NO se expone en $page.data.
  *
  * Faceta 5 — trdSeries (Fase 2, cierre desfase API↔UI): catálogo de series
@@ -252,6 +251,6 @@ export async function load({ params, cookies, parent }) {
     // No crítica (faceta 6): si falla o el expediente no tiene serie, el Drawer
     // de disposición degrada a mostrar el UUID crudo de trd_serie_id.
     trdSerieDetail,
-    // token, tenant y userId NO se exponen: las acciones cliente usan /expedientes/[id]/api/* (D-05)
+    // token, tenant y userId NO se exponen: las acciones cliente van por el proxy BFF (D-05, ADR-056)
   };
 }

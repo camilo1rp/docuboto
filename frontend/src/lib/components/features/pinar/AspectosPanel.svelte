@@ -110,9 +110,9 @@
         headers: cuerpo ? { "Content-Type": "application/json" } : undefined,
         body: cuerpo ? JSON.stringify(cuerpo) : undefined,
       });
-      const body = await res.json().catch(() => ({}));
       enviando = false;
       if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
         // El 409 del ciclo de vida se muestra tal cual: dice que el plan ya
         // está aprobado y que hay que reformular con una versión nueva.
         errorModal = mensajeError(body, `Error ${res.status}`);
@@ -129,27 +129,28 @@
   }
 
   const crear = () =>
-    enviar(`/admin/pinar/api/planes/${planId}/aspectos`, "POST", {
+    enviar(`/api/v1/pinar/planes/${planId}/aspectos`, "POST", {
       descripcion: fDescripcion,
       riesgo: fRiesgo || undefined,
     });
 
   const guardar = () =>
-    enviar(`/admin/pinar/api/aspectos/${editando.id}`, "PATCH", {
+    enviar(`/api/v1/pinar/aspectos/${editando.id}`, "PATCH", {
       descripcion: fDescripcion,
       riesgo: fRiesgo || null,
     });
 
-  const quitar = (aspecto) => enviar(`/admin/pinar/api/aspectos/${aspecto.id}`, "DELETE", null);
+  const quitar = (aspecto) => enviar(`/api/v1/pinar/aspectos/${aspecto.id}`, "DELETE", null);
 
   function guardarPriorizacion() {
     const celdas = Object.entries(impactos)
       .filter(([, valor]) => valor !== "" && valor != null)
       .map(([eje, valor]) => ({ eje_code: Number(eje), impacto: Number(valor) }));
-    return enviar(`/admin/pinar/api/planes/${planId}/priorizacion`, "PUT", {
-      aspecto_id: editando.id,
-      celdas,
-    });
+    // El backend recibe la matriz del plan como LISTA de filas (aspecto, celdas) y
+    // la carga en una sola transacción; aquí se manda la fila de este aspecto.
+    return enviar(`/api/v1/pinar/planes/${planId}/priorizacion`, "PUT", [
+      { aspecto_id: editando.id, celdas },
+    ]);
   }
 
   $: celdasCompletas =

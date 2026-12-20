@@ -7,7 +7,7 @@
 // conservando los términos de la GPL del Orfeo original del que deriva. Se entrega
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 import { describe, it, expect } from "vitest";
-import { mensajeError, MENSAJES_TRD } from "./apiError.js";
+import { mensajeError, MENSAJES_FOLIADO, MENSAJES_TRD } from "./apiError.js";
 
 describe("errores de C-4 en español", () => {
   it("cada código del contrato tiene mensaje y ninguno es el código crudo (control positivo)", () => {
@@ -16,6 +16,7 @@ describe("errores de C-4 en español", () => {
       "productora_solo_en_ratificacion",
       "productora_solo_en_serie",
       "trd_serie_sin_productora",
+      "trd_serie_sin_plantilla",
       "trd_jerarquia_dos_niveles",
       "trd_padre_no_existe",
       "trd_version_inmutable",
@@ -58,6 +59,12 @@ describe("errores de C-4 en español", () => {
   it("también en el sobre anidado {detail:{error,...}}", () => {
     expect(mensajeError({ detail: { error: "tipo_documental_no_publicable" } }, "x")).toMatch(
       /publicable/,
+    );
+  });
+
+  it("el expediente sin foliar tiene mensaje propio", () => {
+    expect(mensajeError({ detail: { error: "expediente_sin_foliar" } }, "x")).toBe(
+      MENSAJES_FOLIADO.expediente_sin_foliar,
     );
   });
 });

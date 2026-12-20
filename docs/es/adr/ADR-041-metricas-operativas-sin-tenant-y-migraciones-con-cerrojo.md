@@ -57,9 +57,9 @@ estado leídos de la base con caché, no contadores en proceso; el registro por 
 hacen falta histogramas de latencia, se revisa esta decisión.
 
 **Frontera por admisión.** `FAMILIAS` es el registro único de las nueve familias; lo que no está no se puede emitir y
-cada etiqueta tiene un conjunto cerrado de valores (`signal` ∈ {dlq, worm, audit_chain}; `artifact` ∈ 7; `phase` ∈
-{reconcile, renewal, packaging}). **Ninguna etiqueta de tenant, slug, usuario, radicado ni id.** Los números son
-agregados sobre todos los tenants (incluidos los suspendidos: su DLQ y su WORM siguen existiendo; solo se omite una
+cada etiqueta tiene un conjunto cerrado de valores (`signal` ∈ {dlq, seal, audit_chain, …}; `artifact` ∈ 5, ADR-050 PR 2b-2;
+antes `worm` con 7 artefactos y `phase` ∈ {reconcile, renewal, packaging}). **Ninguna etiqueta de tenant, slug, usuario, radicado ni id.** Los números son
+agregados sobre todos los tenants (incluidos los suspendidos: su DLQ y sus sellos siguen existiendo; solo se omite una
 entidad con aprovisionamiento pendiente).
 
 | Familia | Servicio | Qué dice |
@@ -68,7 +68,7 @@ entidad con aprovisionamiento pendiente).
 | `orpycamcp_signal_last_success_timestamp_seconds{signal}` | los seis | epoch de la última medición completa (ausente si nunca) |
 | `orpycamcp_dlq_pending_events` | workflow, signature, notification, knowledge | pendientes del `origin_group` propio |
 | `orpycamcp_dlq_oldest_pending_timestamp_seconds` | idem | el más antiguo (ausente si no hay pendientes) |
-| `orpycamcp_worm_exhausted_artifacts{artifact,phase}` | archive | artefactos con el reintento WORM agotado |
+| `orpycamcp_seal_request_exhausted{artifact}` | archive | artefactos cuya petición de sello agotó los reintentos (ADR-050 PR 2b-2; antes `orpycamcp_worm_exhausted_artifacts{artifact,phase}`) |
 | `orpycamcp_audit_chain_breaks` / `_declared_breaks` / `_verification_ok` / `_last_verification_timestamp_seconds` | auth | última corrida **completa** de `verify_audit_chains` |
 
 **Ausencia ≠ 0 (regla única).** Si la medición de una señal falla en **cualquier** tenant (tabla ausente, timeout,

@@ -18,10 +18,20 @@
 
   La capacidad existía en el backend desde E13 y **no tenía ninguna pantalla**:
   era una función construida a la que nadie podía llegar.
+
+  Llama a `/api/v1/public/{entidad}/verify/{código}` por el proxy único (ADR-056).
+  La forma del código la comprueba la app (400 `codigo_invalido`); aquí se repite
+  solo para avisar sin salir a la red, y porque un código con `/` ni siquiera
+  llegaría a la app.
 -->
 <script>
   import { formatearFechaHora } from "$lib/utils/fecha.js";
   import { mensajeError } from "$lib/utils/apiError.js";
+
+  /** @type {import('./$types').PageData} */
+  export let data;
+
+  const FORMA_CODIGO = /^[0-9a-fA-F]{32}$/;
 
   let codigo = "";
   let cargando = false;
@@ -47,10 +57,29 @@
       error = "Escriba el código de verificación que recibió al radicar.";
       return;
     }
+    if (!data.tenantPortal) {
+      error = "Esta entidad no tiene habilitada la consulta en línea.";
+      return;
+    }
+    if (!FORMA_CODIGO.test(limpio)) {
+      error =
+        "El código de verificación tiene 32 caracteres entre 0-9 y a-f. " +
+        "Revíselo: es el que le entregamos al radicar.";
+      return;
+    }
     cargando = true;
     try {
-      const res = await fetch(`/consulta/api?codigo=${encodeURIComponent(limpio)}`);
+      const res = await fetch(
+        `/api/v1/public/${encodeURIComponent(data.tenantPortal)}/verify/${encodeURIComponent(limpio)}`,
+      );
       const cuerpo = await res.json().catch(() => null);
+      if (res.status === 404) {
+        // Neutro a propósito: la app responde lo mismo para un código que no existe
+        // y para uno de un radicado clasificado, para no confirmar su existencia.
+        // La pantalla no debe deshacer esa indistinción.
+        error = "No encontramos ningún trámite con ese código. Verifique que lo copió completo.";
+        return;
+      }
       if (!res.ok) {
         // `mensajeError` y no `cuerpo.detail`: el sobre de este proyecto va
         // ANIDADO y leerlo plano es el defecto que dejó un aviso diciendo

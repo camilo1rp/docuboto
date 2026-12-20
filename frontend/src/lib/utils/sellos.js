@@ -16,7 +16,7 @@ export const SITUACIONES = [
   "por_vencer",
   "vencido",
   "sin_revocacion",
-  "pendiente_worm",
+  "pendiente_sello",
   "rechazado",
 ];
 
@@ -25,14 +25,14 @@ export const SITUACION_LABELS = {
   por_vencer: "Por vencer",
   vencido: "Vencido",
   sin_revocacion: "Sin revocación de la TSA",
-  pendiente_worm: "Pendiente de WORM",
+  pendiente_sello: "Pendiente de sello",
   rechazado: "Rechazado",
 };
 
 /** @type {Record<string,string>} */
 export const ESTADO_LABELS = {
   vigente: "Vigente",
-  pendiente_worm: "Pendiente de WORM",
+  pendiente_sello: "Pendiente de sello",
   caducado: "Caducado",
 };
 
@@ -49,7 +49,6 @@ export const FUENTE_REVOCACION_LABELS = {
 export const OBJETO_TIPO_LABELS = {
   indice: "Índice electrónico",
   acta_transferencia: "Acta de transferencia",
-  aip: "Paquete AIP",
 };
 
 /**

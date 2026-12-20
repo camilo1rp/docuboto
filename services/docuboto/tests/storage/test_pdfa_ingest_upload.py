@@ -67,7 +67,6 @@ def _new_record(file_id: uuid.UUID, *, sha256: str = _PDF_SHA256) -> dict:
         filename=_FILENAME,
         mime_type=_MIME_TYPE,
         sha256=sha256,
-        object_key=f"{file_id}/{_FILENAME}",
     )
 
 
@@ -193,7 +192,6 @@ async def test_advisory_non_pdf_never_schedules_background_task(
         filename="nota.txt",
         mime_type="text/plain",
         sha256=_NON_PDF_SHA256,
-        object_key=f"{file_id}/nota.txt",
     )
     mock_conn.fetchrow.side_effect = [None, record]
 
@@ -220,11 +218,12 @@ async def test_advisory_non_pdf_never_schedules_background_task(
 
 @pytest.mark.asyncio
 async def test_strict_non_conformant_rejects_before_touching_minio_or_db(
+    _disco,
     client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Modo strict + `non_conformant`: 422 `pdfa_non_conformant`, y NADA
-    persiste -- ni objeto en MinIO (`put_object` nunca se llama) ni fila en
+    persiste -- ni blob en disco ni fila en
     `files` (el único `fetchrow` ejecutado es la dedup por sha256, que
     devuelve None). El rechazo SÍ se audita, keyed por sha256 (no hay
     `file_id`: el archivo nunca se creó)."""
@@ -254,7 +253,7 @@ async def test_strict_non_conformant_rejects_before_touching_minio_or_db(
     assert resp.status_code == 422, resp.text
     assert resp.json()["detail"]["error"] == "pdfa_non_conformant"
 
-    mock_minio.put_object.assert_not_awaited()
+    assert not list(_disco.glob("*/??/*"))  # ningún blob en disco
     # find_by_sha256 fue el ÚNICO fetchrow -- nunca se llegó al INSERT de `files`.
     assert mock_conn.fetchrow.call_count == 1
 
@@ -285,6 +284,7 @@ def test_looks_like_pdf_tolera_basura_antes_de_la_cabecera() -> None:
 
 @pytest.mark.asyncio
 async def test_strict_pdf_con_prefijo_se_valida_y_se_rechaza(
+    _disco,
     client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -310,12 +310,13 @@ async def test_strict_pdf_con_prefijo_se_valida_y_se_rechaza(
     )
 
     assert resp.status_code == 422, resp.text
-    mock_minio.put_object.assert_not_awaited()
+    assert not list(_disco.glob("*/??/*"))  # ningún blob en disco
 
 
 @pytest.mark.parametrize("outcome", ["conformant", "not_evaluated"])
 @pytest.mark.asyncio
 async def test_strict_conformant_or_not_evaluated_proceeds_and_persists_verdict(
+    _disco,
     client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
     monkeypatch: pytest.MonkeyPatch,
     outcome: str,
@@ -368,7 +369,7 @@ async def test_strict_conformant_or_not_evaluated_proceeds_and_persists_verdict(
     )
 
     assert resp.status_code == 201, resp.text
-    mock_minio.put_object.assert_awaited_once()
+    assert len(list(_disco.glob("*/??/*"))) == 1  # el blob, en disco
     spy.assert_not_called()  # strict es síncrono, nunca agenda el worker
 
     update_calls = [

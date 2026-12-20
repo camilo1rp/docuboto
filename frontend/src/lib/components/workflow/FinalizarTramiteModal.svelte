@@ -11,7 +11,7 @@
 
 <!--
   FinalizarTramiteModal.svelte — Finaliza el trámite de un radicado (ADR-028).
-  POST /bandeja/api/[id]/finalizar.
+  POST /api/v1/workflows/{id}/finalizar.
 
   Es el ÚNICO acto que cierra un radicado y NO se deshace: cierra el paso
   activo y el radicado pasa a `closed` (terminal). Mismo patrón que
@@ -115,26 +115,33 @@
 
     loading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(step.radicado_id)}/finalizar`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ comentario: comentario.trim(), motivo_cierre: motivoCierre }),
-      });
-      const result = await res.json();
-      if (!res.ok) throw result;
+      const res = await fetch(
+        `/api/v1/workflows/${encodeURIComponent(step.radicado_id)}/finalizar`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ comentario: comentario.trim(), motivo_cierre: motivoCierre }),
+        },
+      );
+      const result = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        notifyError("Finalizar exige permiso de trámite con nivel de creación; no lo tiene.");
+        return;
+      }
+      if (!res.ok) {
+        const porDefecto =
+          {
+            409: "No se puede finalizar este radicado en su estado actual.",
+            422: "El motivo o el comentario de cierre no son válidos.",
+          }[res.status] ?? "No se pudo finalizar el trámite.";
+        notifyError(mensajeError(result, porDefecto));
+        return;
+      }
 
       notifySuccess(`Se finalizó el trámite de ${step.tracking_number}.`);
       dispatch("success", result);
     } catch (err) {
-      if (err?.status === 409) {
-        notifyError(mensajeError(err, "No se puede finalizar este radicado en su estado actual."));
-      } else if (err?.status === 422) {
-        notifyError(mensajeError(err, "El motivo o el comentario de cierre no son válidos."));
-      } else if (err?.status === 403) {
-        notifyError("Finalizar exige permiso de trámite con nivel de creación; no lo tiene.");
-      } else {
-        notifyError(mensajeError(err, "No se pudo finalizar el trámite."));
-      }
+      notifyError(mensajeError(err, "No se pudo finalizar el trámite."));
     } finally {
       loading = false;
     }

@@ -32,14 +32,19 @@ pytest -q -m integration tests/integration/test_c14_cita_purga_real_sql.py`
 from __future__ import annotations
 
 import asyncio
+import os
+import time
 import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from pathlib import Path
+from unittest.mock import patch
 
 import asyncpg
 import pytest
 import pytest_asyncio
 from orpycamcp_common.database import tenant_schema
 
+from docuboto.config import storage as storage_settings
+from storage.core import blobs
 from storage.repositories.file_repository import FileRepository
 from storage.services.storage_service import AnexoCitadoPorConstanciaError, StorageService
 from tests.storage.integration.conftest import _require_dsn
@@ -49,32 +54,47 @@ pytestmark = pytest.mark.integration
 _EXP = "EXP-C14"
 
 
+class _Disco:
+    """El blob de cada archivo sembrado (ADR-050). `borrado` dice si la purga lo recolectó."""
+
+    def __init__(self) -> None:
+        self.sha: dict[uuid.UUID, tuple[str, str]] = {}
+
+    async def borrado(self, fid: uuid.UUID) -> bool:
+        sha256, slug = self.sha[fid]
+        return not await blobs.exists(sha256, slug=slug)
+
+
+_DISCO = _Disco()
+
+
 async def _archivo(conn: asyncpg.Connection, slug: str) -> uuid.UUID:
     fid = uuid.uuid4()
+    contenido = uuid.uuid4().bytes
+    sha256 = await blobs.put(contenido, slug=slug)
+    # Viejo: la recolección respeta la edad mínima del blob.
+    ruta = Path(storage_settings.data_dir) / slug / sha256[:2] / sha256
+    os.utime(ruta, (time.time() - 2 * blobs.EDAD_MINIMA_S,) * 2)
+    _DISCO.sha[fid] = (sha256, slug)
     await FileRepository(conn, slug).create(
         file_id=fid,
         filename="anexo.pdf",
         mime_type="application/pdf",
-        file_size=5,
-        sha256=uuid.uuid4().hex + uuid.uuid4().hex,
-        bucket=f"orpycamcp-{slug}-documents",
-        object_key=f"{fid}/anexo.pdf",
+        file_size=len(contenido),
+        sha256=sha256,
         uploaded_by=None,
     )
     return fid
 
 
-def _minio() -> MagicMock:
-    m = MagicMock()
-    m.remove_object = AsyncMock()
-    return m
+def _minio() -> _Disco:
+    return _DISCO
 
 
-async def _purgar(conn: asyncpg.Connection, slug: str, fid: uuid.UUID, minio: MagicMock) -> bool:
-    with patch("storage.services.storage_service.get_minio", return_value=minio):
-        return await StorageService(conn, slug).purge_for_disposition(
-            fid, _EXP, "Eliminación TRD, lote LOTE-1", actor=None
-        )
+async def _purgar(conn: asyncpg.Connection, slug: str, fid: uuid.UUID, _disco: _Disco) -> bool:
+    return await StorageService(conn, slug).purge_for_disposition(
+        fid, _EXP, "Eliminación TRD, lote LOTE-1", actor=None
+    )
 
 
 @pytest_asyncio.fixture
@@ -103,7 +123,7 @@ async def test_sin_citas_la_purga_borra_control_positivo(ctx) -> None:
 
     assert await _purgar(conn, slug, fid, minio) is True
 
-    minio.remove_object.assert_awaited_once()
+    assert await minio.borrado(fid)
     assert not await conn.fetchval("SELECT 1 FROM files WHERE id = $1", fid)
 
 
@@ -121,7 +141,7 @@ async def test_con_una_cita_vigente_la_purga_se_rechaza_nombrando_la_constancia(
         await _purgar(conn, slug, fid, minio)
 
     assert [c.excepcion_id for c in e.value.citas] == [excepcion]
-    minio.remove_object.assert_not_awaited()
+    assert not await minio.borrado(fid)
     assert await conn.fetchval("SELECT 1 FROM files WHERE id = $1", fid)
     # El rechazo deja asiento APARTE de la tx del bloqueo (tiene que persistir).
     assert await conn.fetchval(
@@ -188,7 +208,7 @@ async def test_la_cita_que_se_commitea_mientras_la_purga_espera_el_bloqueo_se_ve
 
     with pytest.raises(AnexoCitadoPorConstanciaError):
         await purga
-    minio.remove_object.assert_not_awaited()
+    assert not await minio.borrado(fid)
     assert await conn.fetchval("SELECT 1 FROM files WHERE id = $1", fid), (
         "la purga borró un anexo con una constancia vigente ya commiteada"
     )

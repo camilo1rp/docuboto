@@ -32,7 +32,7 @@
 -->
 <script>
   import { onMount } from "svelte";
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
@@ -48,7 +48,7 @@
   let detalle = "";
 
   async function canjear() {
-    const parametros = $page.url.searchParams;
+    const parametros = page.url.searchParams;
     const code = parametros.get("code") ?? "";
     const state = parametros.get("state") ?? "";
     // El proveedor informa el rechazo del usuario por aquí. No es una avería:
@@ -81,11 +81,14 @@
     }
 
     try {
-      const res = await fetch(`/admin/correo/api/cuentas/${cuentaId}/oauth/canjear`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, state }),
-      });
+      const res = await fetch(
+        `/api/v1/email/cuentas/${encodeURIComponent(cuentaId)}/oauth/canjear`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code, state }),
+        },
+      );
       if (res.status === 204) {
         estado = "hecho";
         notifySuccess("Acceso al buzón autorizado.");

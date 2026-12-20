@@ -69,10 +69,15 @@ async def test_full_circuit_derogates_previa_and_repoints_fks(
             v1.id,
         )
         tpl_id = await conn.fetchval(
-            "INSERT INTO expediente_metadata_templates (trd_serie_id, version, json_schema) "
-            "VALUES ($1, 1, '{}'::jsonb) RETURNING id",
+            "SELECT id FROM expediente_metadata_templates WHERE trd_serie_id = $1 AND activo",
             v1.id,
         )
+        if tpl_id is None:
+            tpl_id = await conn.fetchval(
+                "INSERT INTO expediente_metadata_templates (trd_serie_id, version, json_schema) "
+                "VALUES ($1, 1, '{}'::jsonb) RETURNING id",
+                v1.id,
+            )
 
     v2 = await archive.create_trd_serie_version(
         code, TrdSerieVersionCreate(archivo_gestion_years=9), actor=None

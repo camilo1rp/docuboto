@@ -11,7 +11,7 @@
  * transferencias/+page.server.js — Carga SSR inicial del módulo de transferencias (T-12, E12).
  *
  * Carga inicial: GET /api/v1/transferencias (sin filtros, todos los estados).
- * Los filtros dinámicos y acciones del cliente usan /transferencias/api/* (D-05, ADR-011).
+ * Los filtros dinámicos y acciones del cliente van por el proxy BFF a /api/v1/transferencias/* (ADR-056).
  *
  * El access_token NO se expone en $page.data — nunca alcanza el JS del cliente.
  */
@@ -19,7 +19,7 @@
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
 import { API_V1 } from "$lib/utils/config.server.js";
 import { codigoError, mensajeError } from "$lib/utils/apiError.js";
-import { anotarCodigoExpediente } from "$lib/server/transferenciaEtiquetas.js";
+import { anotarCodigoExpediente } from "./transferenciaEtiquetas.js";
 
 /** Estados y tipos que el backend admite (E12). Allowlist de la semilla de URL. */
 const ESTADOS_VALIDOS = ["preparada", "enviada", "recibida", "rechazada"];
@@ -124,10 +124,10 @@ export async function load({ cookies, parent, url }) {
       ? ubicacionesCrudas
       : [];
 
-  // Misma anotación que hace el proxy `/transferencias/api` — la carga inicial
-  // NO pasa por él (va directa al gateway), así que sin esto la primera pintada
-  // saldría con UUID y solo se arreglaría al recargar la lista. Se comparte el
-  // helper para que las dos rutas no puedan divergir.
+  // Misma anotación que hace la página al recargar la lista por el BFF — la
+  // carga inicial va directa a la app, así que sin esto la primera pintada
+  // saldría con UUID. Se comparte el helper para que los dos caminos no puedan
+  // divergir.
   const transferencias = settle(transferenciasResult);
   if (transferencias.data) {
     transferencias.data = await anotarCodigoExpediente(transferencias.data, (id) =>
@@ -141,6 +141,6 @@ export async function load({ cookies, parent, url }) {
     // Semillas de los desplegables: la pantalla arranca mostrando el filtro que
     // de verdad se aplicó, no «todos» sobre una lista recortada.
     filtros: { estado: estadoSemilla, tipo: tipoSemilla },
-    // token y tenant NO se exponen: las acciones usan /transferencias/api/* (D-05)
+    // token y tenant NO se exponen: las acciones van por el proxy BFF (ADR-056)
   };
 }

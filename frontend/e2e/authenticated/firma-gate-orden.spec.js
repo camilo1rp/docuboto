@@ -41,13 +41,15 @@ async function circuitoDelBorrador(browser, baseURL) {
   try {
     const page = await ctx.newPage();
     await iniciarSesion(page, { usuario: "jefe" });
-    const res = await ctx.request.get("/firmas/api?page=1&size=50");
+    const res = await ctx.request.get("/api/v1/signature/pending?page=1&size=50");
     expect(res.ok(), "la bandeja del firmante responde").toBeTruthy();
-    const { pendientes } = await res.json();
-    const item = pendientes.find((p) => TITULO.test(p.titulo ?? ""));
+    const { items } = await res.json();
+    const item = items.find((p) => TITULO.test(p.titulo ?? ""));
     expect(item, "seed_demo.py no sembró el circuito sobre el borrador").toBeTruthy();
     // Control positivo, desde la misma sesión del firmante con turno.
-    const firma = await ctx.request.post(`/firmas/api/${item.solicitud_id}/sign`, { data: {} });
+    const firma = await ctx.request.post(`/api/v1/signature/requests/${item.solicitud_id}/sign`, {
+      data: {},
+    });
     return { id: item.solicitud_id, estadoJefe: firma.status(), cuerpoJefe: await firma.text() };
   } finally {
     await ctx.close();
@@ -69,7 +71,7 @@ test.describe("el gate de orden de la firma", () => {
     expect(cuerpoJefe).toContain("documento_modificado");
 
     // El ajeno: autorización primero, estado del documento después.
-    const ajeno = await request.post(`/firmas/api/${id}/sign`, { data: {} });
+    const ajeno = await request.post(`/api/v1/signature/requests/${id}/sign`, { data: {} });
     const texto = await ajeno.text();
     expect(ajeno.status()).toBe(403);
     expect(texto).toContain("no_es_firmante");

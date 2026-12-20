@@ -16,25 +16,23 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, within, fireEvent } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
 const entorno = vi.hoisted(() => ({ browser: false }));
-vi.mock("$app/environment", () => ({
+vi.mock("$app/env", () => ({
   get browser() {
     return entorno.browser;
   },
   dev: false,
   building: false,
 }));
-vi.mock("$app/stores", () => ({
-  page: writable({ url: new URL("http://localhost/busqueda") }),
-  navigating: writable(null),
-  updated: writable(false),
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/busqueda") },
+  navigating: { to: null },
+  updated: { current: false },
 }));
 
 const { default: Busqueda } = await import("./+page.svelte");
-const { GET: proxyGet } = await import("./api/+server.js");
 const { load } = await import("./+page.server.js");
 
 const LOCALS = { accessToken: "tok", user: { tenant_slug: "icetex", sub: "u-1" } };
@@ -189,28 +187,26 @@ describe("load de /busqueda — catálogo de dependencias", () => {
   });
 });
 
-describe("proxy /busqueda/api — ubicacion_dept_code", () => {
-  async function params(qs) {
-    globalThis.fetch = vi.fn(async () => ok({ hits: [], total: 0 }));
-    await proxyGet({ locals: LOCALS, url: new URL(`http://localhost/busqueda/api?q=abc&${qs}`) });
-    return new URL(globalThis.fetch.mock.calls[0][0]).searchParams;
+describe("/busqueda — la paginación conserva ubicacion_dept_code", () => {
+  // La paginación llama `GET /api/v1/search` por el proxy BFF (ADR-056), que
+  // reenvía la query tal cual: el saneo del filtro vive en la propia página.
+  async function segundaPagina(extra) {
+    globalThis.fetch = vi.fn(async () => ok({ query: "solicitud", total: 40, hits: [HIT] }));
+    render(Busqueda, { data: { ...pageData(extra), total: 40 } });
+    await fireEvent.click(screen.getByLabelText("Página siguiente"));
+    return new URL(globalThis.fetch.mock.calls[0][0], "http://localhost");
   }
 
-  it("reenvía un entero positivo", async () => {
-    expect((await params("ubicacion_dept_code=12")).get("ubicacion_dept_code")).toBe("12");
-  });
-
-  it("descarta texto libre, negativos y decimales (evita 422)", async () => {
-    for (const malo of ["abc", "-3", "1.5", "1;drop", ""]) {
-      expect((await params(`ubicacion_dept_code=${malo}`)).has("ubicacion_dept_code"), malo).toBe(
-        false,
-      );
-    }
+  it("reenvía el código elegido a /api/v1/search", async () => {
+    const u = await segundaPagina({ ubicacionDeptCode: "3" });
+    expect(u.pathname).toBe("/api/v1/search");
+    expect(u.searchParams.get("ubicacion_dept_code")).toBe("3");
+    expect(u.searchParams.get("page")).toBe("2");
   });
 
   it("no mezcla el filtro nuevo con el de radicación", async () => {
-    const p = await params("ubicacion_dept_code=5");
-    expect(p.has("dest_dept_code")).toBe(false);
+    const u = await segundaPagina({ ubicacionDeptCode: "3" });
+    expect(u.searchParams.has("dest_dept_code")).toBe(false);
   });
 });
 

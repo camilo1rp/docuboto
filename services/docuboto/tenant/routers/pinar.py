@@ -28,9 +28,9 @@ Se cierra —en vez de abrirse— por dos motivos. Un plan en `borrador` es mate
 trabajo del Comité, no instrumento: sus objetivos, su priorización de riesgos y su
 seguimiento son la deliberación, no el resultado. Y el PINAR **aprobado** sí es de
 publicación obligatoria (Decreto 1080/2015 art. 2.8.2.5.8), pero publicar es un acto
-de la entidad hacia fuera —una pantalla en `(public)/`, como la consulta ciudadana—,
-no un GET interno sin gate que se le parece por accidente. Hoy no existe ningún
-consumidor de estas lecturas fuera de `/admin/pinar`: abrirlas no servía a nadie.
+de la entidad hacia fuera, no un GET interno sin gate que se le parece por accidente.
+Esa publicación es `GET /api/v1/public/archive/instruments/{tenant}/pinar` (ADR-055 §1),
+que solo sirve el plan que rige y con su propia lista blanca.
 """
 
 import uuid
@@ -66,7 +66,12 @@ from tenant.schemas.pinar import (
     TableroObjetivo,
     TableroResponse,
 )
-from tenant.services.pinar_service import PinarConflict, PinarNotFound, PinarService
+from tenant.services.pinar_service import (
+    PinarConflict,
+    PinarInvalid,
+    PinarNotFound,
+    PinarService,
+)
 
 router = APIRouter(
     prefix="/api/v1/pinar",
@@ -117,6 +122,13 @@ def _conflict(exc: PinarConflict) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail={"error": exc.error, "detail": exc.detail, "status": 409},
+    )
+
+
+def _invalid(exc: PinarInvalid) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail={"error": exc.error, "detail": exc.detail, "status": 422},
     )
 
 
@@ -180,6 +192,8 @@ async def update_plan(
         raise _not_found(exc)
     except PinarConflict as exc:
         raise _conflict(exc)
+    except PinarInvalid as exc:
+        raise _invalid(exc)
 
 
 @router.post(
@@ -484,6 +498,8 @@ async def update_proyecto(
         raise _not_found(exc)
     except PinarConflict as exc:
         raise _conflict(exc)
+    except PinarInvalid as exc:
+        raise _invalid(exc)
 
 
 @router.delete(

@@ -35,8 +35,8 @@
     - La importación es TODO-O-NADA: un 422 trae en `detail` el nombre exacto
       del archivo/checksum que falló. Ese texto se muestra TAL CUAL en el
       paso "Resultado" — nunca se colapsa en "no se pudo importar".
-    - El sondeo de los jobs de carga masiva va SIEMPRE contra el proxy propio
-      (D-05); si la consulta de estado falla, se declara explícitamente (no
+    - El sondeo de los jobs de carga masiva va por el proxy BFF (ADR-056); si
+      la consulta de estado falla, se declara explícitamente (no
       se pinta "0 procesados" ni se congela el último dato como si siguiera
       vigente).
     - La carga masiva es una escritura en bloque sobre documentos/expedientes
@@ -78,6 +78,7 @@
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import { mensajeError } from "$lib/utils/apiError.js";
+  import { prepareBatchExpedientes, unresolvedRadicadosMessage } from "./loteExpedientes.js";
 
   // Gate real por pestaña — ver comentario de cabecera. "Carga masiva de
   // documentos" exige PERM_RADI (document-service); las otras tres exigen
@@ -139,7 +140,7 @@
       if (expYear) body.year = Number(expYear);
       if (expDocType) body.doc_type = expDocType;
 
-      const res = await fetch("/admin/interoperabilidad/api/exportar", {
+      const res = await fetch("/api/v1/export", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -151,8 +152,8 @@
         return;
       }
 
-      const count = res.headers.get("X-OrpycaMCP-Export-Count");
-      const excluded = res.headers.get("X-OrpycaMCP-Export-Excluded");
+      const count = res.headers.get("X-Export-Count");
+      const excluded = res.headers.get("X-Export-Excluded");
       const disposition = res.headers.get("Content-Disposition") ?? "";
       const match = /filename="?([^"]+)"?/.exec(disposition);
       const filename = match?.[1] ?? "orpyca-export.zip";
@@ -253,7 +254,7 @@
     importFailureDetail = "";
     importConnectionError = "";
     try {
-      const res = await fetch("/admin/interoperabilidad/api/importar", {
+      const res = await fetch("/api/v1/import", {
         method: "POST",
         headers: { "Content-Type": "application/zip" },
         body: importFile,
@@ -283,9 +284,8 @@
   // =============================================================================
 
   /**
-   * Consulta una vez el proxy propio de sondeo. `kind` decide qué proxy usar;
-   * NUNCA se llama al gateway directamente desde el cliente (D-05) — siempre
-   * /admin/interoperabilidad/api/lotes/<kind>/<jobId>.
+   * Consulta una vez el estado de un lote: `kind` es `documents` o `expedientes`
+   * (`GET /api/v1/batch/<kind>/<jobId>/status`).
    *
    * Devuelve `{ pollError, status }`: si `pollError` no está vacío la
    * consulta FALLÓ (se declara explícitamente, sin sintetizar un `status`) —
@@ -293,7 +293,12 @@
    */
   async function pollJobStatusOnce(kind, jobId) {
     try {
-      const res = await fetch(`/admin/interoperabilidad/api/lotes/${kind}/${jobId}`);
+      const id = encodeURIComponent(jobId);
+      const res = await fetch(
+        kind === "documents"
+          ? `/api/v1/batch/documents/${id}/status`
+          : `/api/v1/batch/expedientes/${id}/status`,
+      );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         return {
@@ -349,7 +354,7 @@
 
   async function docsPollOnce() {
     if (!docsJobId) return;
-    const result = await pollJobStatusOnce("documentos", docsJobId);
+    const result = await pollJobStatusOnce("documents", docsJobId);
     if (result.pollError) {
       docsJobPollError = result.pollError;
       return;
@@ -474,7 +479,7 @@
   let loteDocsValidationError = "";
 
   // Reanudación de un lote con errores (decisión del usuario): se confirma,
-  // se hace el POST al proxy y se vuelve a sondear hasta que termine.
+  // se hace el POST y se vuelve a sondear hasta que termine.
   let reprocesoConfirmOpen = false;
   let reprocesoEnviando = false;
   $: reprocesable = puedeReprocesar(docsJobStatus, $permissions);
@@ -485,10 +490,8 @@
     reprocesoEnviando = true;
     try {
       const res = await fetch(
-        `/admin/interoperabilidad/api/lotes/documentos/${docsJobId}/reprocesar`,
-        {
-          method: "POST",
-        },
+        `/api/v1/batch/documents/${encodeURIComponent(docsJobId)}/reprocesar`,
+        { method: "POST" },
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -544,7 +547,7 @@
         observations: d.observations.trim() || null,
       }));
 
-      const res = await fetch("/admin/interoperabilidad/api/lotes/documentos", {
+      const res = await fetch("/api/v1/batch/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ documents }),
@@ -599,16 +602,13 @@
   async function crearLoteExps() {
     loteExpsSubmitting = true;
     try {
-      const expedientes = loteExps.map((e) => ({
-        name: e.name.trim(),
-        description: e.description.trim() || null,
-        tracking_numbers: e.tracking_numbers
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean),
-      }));
+      const { expedientes, noResueltos } = await prepareBatchExpedientes(fetch, loteExps);
+      if (noResueltos.length > 0) {
+        notifyError(unresolvedRadicadosMessage(noResueltos));
+        return;
+      }
 
-      const res = await fetch("/admin/interoperabilidad/api/lotes/expedientes", {
+      const res = await fetch("/api/v1/batch/expedientes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ expedientes }),

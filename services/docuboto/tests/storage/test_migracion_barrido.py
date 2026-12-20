@@ -85,7 +85,7 @@ async def test_SIN_politica_declarada_no_se_migra_nada() -> None:
             format_migration.PreservacionRepository, "list_pendientes_migracion"
         ) as cola,
     ):
-        resumen = await run_once(descargar=_nada, subir_factory=_factory_prohibida)
+        resumen = await run_once(descargar_factory=lambda _slug: _nada, subir_factory=_factory_prohibida)
 
     assert resumen["migrados"] == 0
     assert resumen["candidatos"] == 0
@@ -117,7 +117,7 @@ async def test_lo_que_declara_LA_ENTIDAD_en_su_plan_es_lo_que_se_migra() -> None
             AsyncMock(return_value={"estado": "migrado"}),
         ),
     ):
-        resumen = await run_once(descargar=_nada, subir_factory=lambda c, s: _nada)
+        resumen = await run_once(descargar_factory=lambda _slug: _nada, subir_factory=lambda c, s: _nada)
 
     assert resumen["migrados"] == 1
     assert cola.await_args.args[0] == ["application/vnd.ms-excel"]
@@ -143,7 +143,7 @@ async def test_el_plan_de_la_entidad_MANDA_sobre_el_valor_del_despliegue() -> No
         _plan_dice("image/tiff"),
         patch.object(format_migration.PreservacionRepository, "list_pendientes_migracion", cola),
     ):
-        await run_once(descargar=_nada, subir_factory=_factory_prohibida)
+        await run_once(descargar_factory=lambda _slug: _nada, subir_factory=_factory_prohibida)
 
     assert cola.await_args.args[0] == ["image/tiff"]
 
@@ -169,7 +169,7 @@ async def test_cada_entidad_se_barre_con_SU_politica() -> None:
         ),
         patch.object(format_migration.PreservacionRepository, "list_pendientes_migracion", cola),
     ):
-        await run_once(descargar=_nada, subir_factory=_factory_prohibida)
+        await run_once(descargar_factory=lambda _slug: _nada, subir_factory=_factory_prohibida)
 
     assert [c.args[0] for c in cola.await_args_list] == [
         ["application/msword"],
@@ -201,7 +201,7 @@ async def test_con_politica_se_migra_lo_que_esa_politica_dice() -> None:
         ),
         patch.object(format_migration.FormatMigrationService, "migrar_a_pdfa", migrar),
     ):
-        resumen = await run_once(descargar=_nada, subir_factory=lambda c, s: _nada)
+        resumen = await run_once(descargar_factory=lambda _slug: _nada, subir_factory=lambda c, s: _nada)
 
     assert resumen["migrados"] == 1
     assert migrar.await_args.args[0] == file_id
@@ -233,7 +233,7 @@ async def test_un_archivo_que_revienta_no_se_lleva_a_los_demas() -> None:
         ),
         patch.object(format_migration.FormatMigrationService, "migrar_a_pdfa", migrar),
     ):
-        resumen = await run_once(descargar=_nada, subir_factory=lambda c, s: _nada)
+        resumen = await run_once(descargar_factory=lambda _slug: _nada, subir_factory=lambda c, s: _nada)
 
     assert resumen == {
         "tenants": 1,
@@ -272,7 +272,7 @@ async def test_sin_convertidor_la_barrida_se_corta_ENTERA() -> None:
         ),
         patch.object(format_migration.FormatMigrationService, "migrar_a_pdfa", migrar),
     ):
-        resumen = await run_once(descargar=_nada, subir_factory=lambda c, s: _nada)
+        resumen = await run_once(descargar_factory=lambda _slug: _nada, subir_factory=lambda c, s: _nada)
 
     # Un solo intento: ni el segundo archivo, ni el segundo tenant.
     assert migrar.await_count == 1
@@ -313,6 +313,6 @@ async def test_cada_tenant_recibe_SU_conexion_para_subir() -> None:
             AsyncMock(return_value={"estado": "migrado"}),
         ),
     ):
-        await run_once(descargar=_nada, subir_factory=fabrica)
+        await run_once(descargar_factory=lambda _slug: _nada, subir_factory=fabrica)
 
     assert vistos == ["demo", "otra"]

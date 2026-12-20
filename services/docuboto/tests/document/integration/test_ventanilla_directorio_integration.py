@@ -35,6 +35,7 @@ import asyncpg
 import pytest
 from orpycamcp_common.database import tenant_schema
 
+from tests.document.integration.conftest import ensure_type_templates
 from tests.document.integration.politica_stub import ENTIDAD
 
 pytestmark = pytest.mark.integration
@@ -90,6 +91,7 @@ async def _preparar_ventanilla(conn: asyncpg.Connection) -> None:
         "INSERT INTO tipos_documentales (code, nombre, activo, admite_ventanilla_publica) "
         "VALUES ('DEM-PET', 'Petición', true, true) ON CONFLICT DO NOTHING"
     )
+    await ensure_type_templates(conn)
 
 
 @pytest.mark.asyncio

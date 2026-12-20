@@ -20,9 +20,9 @@
  * Endpoints reales:
  *   - Exacta:       GET  /api/v1/search — q (≥2 chars), doc_type, status,
  *     date_from, date_to, dest_dept_code, ubicacion_dept_code, page, size.
- *   - Conocimiento (`semantica`): POST /api/v1/knowledge/search — { query, top_k } →
+ *   - Conocimiento (`semantica`): POST /api/v1/search/semantic — { query, top_k } →
  *     `list[SearchHit]` ({ id, source_type, source_ref, texto, metadata, score }).
- *   - Antecedentes:  POST /api/v1/knowledge/antecedentes — { query|radicado_ref,
+ *   - Antecedentes:  POST /api/v1/search/precedents — { query|radicado_ref,
  *     top_k } (XOR) → { antecedentes: [{source_type, source_ref, snippet, score}],
  *     advisory }.
  *
@@ -34,11 +34,11 @@
  *   - Las búsquedas interactivas usan goto() para actualizar la URL, lo que
  *     vuelve a ejecutar este load con los nuevos params (sin recarga completa del
  *     navegador — SvelteKit navigation).
- *   - La paginación de Exacta usa /busqueda/api (proxy local); semántica/
- *     antecedentes no paginan (top_k acotado), pero sí usan sus propios proxies
- *     (/busqueda/api/semantica, /busqueda/api/antecedentes, /busqueda/api/
- *     by-tracking/[trackingNumber]) para re-ejecutar la búsqueda desde el
- *     cliente sin una navegación SSR completa (misma razón que la paginación).
+ *   - La paginación de Exacta pide /api/v1/search al proxy BFF (ADR-056);
+ *     semántica/antecedentes no paginan (top_k acotado), pero también llaman
+ *     desde el cliente a /api/v1/search/semantic, /api/v1/search/precedents
+ *     y /api/v1/documents/by-tracking/{n} para re-ejecutar la búsqueda sin una
+ *     navegación SSR completa (misma razón que la paginación).
  *
  * El access_token NO se expone en $page.data — nunca alcanza el JS del cliente.
  */
@@ -52,13 +52,13 @@ import { mensajeConocimiento, tabsBusquedaPermitidas } from "$lib/utils/asistent
 // Las pestañas válidas se calculan por usuario (C-1, ADR-037): ver `tabsBusquedaPermitidas`.
 
 /**
- * Carga SSR de la pestaña de conocimiento (`?tab=semantica`): POST /api/v1/knowledge/search.
+ * Carga SSR de la pestaña de conocimiento (`?tab=semantica`): POST /api/v1/search/semantic.
  * @param {{token: string, tenant: string, userId: string, query: string, topK: number}} args
  */
 async function loadSemantica({ token, tenant, userId, query, topK }) {
   if (query.length < 1) return { results: null, error: null };
   try {
-    const res = await fetch(`${API_V1}/knowledge/search`, {
+    const res = await fetch(`${API_V1}/search/semantic`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -80,7 +80,7 @@ async function loadSemantica({ token, tenant, userId, query, topK }) {
 }
 
 /**
- * Carga SSR de la pestaña Antecedentes: POST /api/v1/knowledge/antecedentes.
+ * Carga SSR de la pestaña Antecedentes: POST /api/v1/search/precedents.
  * @param {{token: string, tenant: string, userId: string, query: string, radicadoRef: string, topK: number}} args
  */
 async function loadAntecedentes({ token, tenant, userId, query, radicadoRef, topK }) {
@@ -88,7 +88,7 @@ async function loadAntecedentes({ token, tenant, userId, query, radicadoRef, top
   const payload =
     query.length > 0 ? { query, top_k: topK } : { radicado_ref: radicadoRef, top_k: topK };
   try {
-    const res = await fetch(`${API_V1}/knowledge/antecedentes`, {
+    const res = await fetch(`${API_V1}/search/precedents`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -263,7 +263,7 @@ export async function load({ cookies, parent, url }) {
     antecedentesError: antecedentes.error,
     antecedentesInitial: { aq, atr, atopk },
 
-    // token y user NO se exponen: las llamadas interactivas usan los proxies de
-    // /busqueda/api (D-05)
+    // token y user NO se exponen: las llamadas interactivas pasan por el proxy
+    // BFF (D-05, ADR-056)
   };
 }

@@ -46,7 +46,7 @@ async def test_un_tenant_que_falla_no_frena_a_los_demas(monkeypatch) -> None:
     monkeypatch.setattr(barrido, "tenants_activos", AsyncMock(return_value=["a", "b", "c"]))
     vistos: list[str] = []
 
-    async def _barrer(slug, redis=None, http=None):
+    async def _barrer(slug):
         vistos.append(slug)
         if slug == "a":
             raise RuntimeError("boom")
@@ -70,15 +70,22 @@ async def test_una_fase_que_falla_no_impide_las_siguientes(monkeypatch) -> None:
     monkeypatch.setattr(barrido.BatchService, "reanudar_interrumpidos", reanuda)
     monkeypatch.setattr(barrido.BatchService, "purgar_lotes_antiguos", retira)
     monkeypatch.setattr(barrido, "drenar_callbacks_diferidos", AsyncMock(return_value=0))
+    monkeypatch.setattr(barrido.events, "purgar", AsyncMock(return_value=0))
+    monkeypatch.setattr(barrido.deadletter, "purgar_terminales", AsyncMock(return_value=0))
+    blobs = AsyncMock(return_value=3)
+    monkeypatch.setattr(barrido.storage_api, "purge_unreferenced_blobs", blobs)
     r = await barrido.barrer_tenant("demo")
     assert r == {
         "huerfanos": 0,
+        "blobs_huerfanos": 3,
         "lotes_reanudados": 2,
         "lotes_retirados": 5,
-        "eventos_reenviados": 0,
+        "eventos_purgados": 0,
+        "dead_letters_purgados": 0,
         "callbacks_diferidos": 0,
     }
     purga.assert_awaited_once()
+    blobs.assert_awaited_once_with(tenant_slug="demo")
     reanuda.assert_awaited_once()
 
 
@@ -88,8 +95,11 @@ async def test_si_otra_replica_tiene_la_purga_no_se_purga_pero_si_se_reanudan_lo
     monkeypatch.setattr(barrido, "acquire_tenant", _acquire(conn))
     purga = AsyncMock()
     monkeypatch.setattr(barrido.ImportHuerfanosService, "purgar", purga)
+    blobs = AsyncMock()
+    monkeypatch.setattr(barrido.storage_api, "purge_unreferenced_blobs", blobs)
     monkeypatch.setattr(barrido.BatchService, "reanudar_interrumpidos", AsyncMock(return_value=1))
     monkeypatch.setattr(barrido.BatchService, "purgar_lotes_antiguos", AsyncMock(return_value=0))
     r = await barrido.barrer_tenant("demo")
     purga.assert_not_awaited()
+    blobs.assert_not_awaited()
     assert r["lotes_reanudados"] == 1

@@ -20,7 +20,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 async function cargar(dev) {
   vi.resetModules();
-  vi.doMock("$app/environment", () => ({ dev }));
+  vi.doMock("$app/env", () => ({ dev }));
   return import("./auth.server.js");
 }
 

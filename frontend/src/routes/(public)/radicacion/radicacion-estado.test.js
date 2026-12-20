@@ -24,8 +24,6 @@ vi.mock("altcha/i18n/es-419", () => ({}));
 vi.mock("altcha/worker?worker", () => ({ default: class {} }));
 
 const { load } = await import("./+page.server.js");
-const { POST } = await import("./api/+server.js");
-const { GET: GET_RETO } = await import("./api/reto/+server.js");
 const { default: Pagina } = await import("./+page.svelte");
 const { emitir, pintar } = await import("./altchaTestUtil.js");
 
@@ -38,6 +36,7 @@ const CONTACTO = {
 };
 const ok = (cuerpo) => ({ ok: true, status: 200, json: async () => cuerpo });
 const base = {
+  tenantPortal: "demo",
   tipos: [{ code: "DP-GEN", nombre: "Derecho de petición" }],
   habilitada: true,
   politica: { publicada: true, verificable: true, version: "2026-03", url: "" },
@@ -193,44 +192,39 @@ describe("página — aviso anticipado", () => {
   });
 });
 
-describe("proxies — el contacto del 503 pasa por allowlist", () => {
-  it("POST /radicacion/api reenvía `contacto` (solo claves declaradas) en antirrobots_no_disponible", async () => {
-    const fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 503,
-      json: async () => ({
-        detail: {
-          error: "antirrobots_no_disponible",
-          detail: "x",
-          status: 503,
-          contacto: { ...CONTACTO, secreto: "no" },
-        },
+describe("el contacto del 503 de la app pasa por allowlist en la página", () => {
+  it("con el sobre anidado de la app, solo se pintan las claves declaradas", async () => {
+    // Desde ADR-056 el error llega tal como lo da la app, sin proxy que lo aplane
+    // ni lo filtre: la página lee el contacto anidado y lo pasa por la allowlist.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({
+          detail: {
+            error: "antirrobots_no_disponible",
+            detail: "x",
+            status: 503,
+            contacto: { ...CONTACTO, secreto: "dato-que-no-se-declara" },
+          },
+        }),
       }),
+    );
+    const w = await pintar(Pagina, {
+      ...base,
+      estado: { antirrobotsDisponible: true, contacto: null },
     });
-    const res = await POST({ request: { formData: async () => new FormData() }, fetch });
-    const cuerpo = await res.json();
-    expect(res.status).toBe(503);
-    expect(cuerpo.contacto).toEqual(CONTACTO);
-    expect(cuerpo.contacto.secreto).toBeUndefined();
-  });
-
-  it("otros errores NO llevan contacto", async () => {
-    const fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 409,
-      json: async () => ({ detail: { error: "antirrobots_usado", contacto: CONTACTO } }),
+    fireEvent.input(screen.getByLabelText(/Nombre/i, { selector: "#nombre" }), {
+      target: { value: "Ana" },
     });
-    const res = await POST({ request: { formData: async () => new FormData() }, fetch });
-    expect((await res.json()).contacto).toBeUndefined();
-  });
-
-  it("GET /radicacion/api/reto reenvía el contacto del 503", async () => {
-    const fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 503,
-      json: async () => ({ detail: { error: "antirrobots_no_disponible", contacto: CONTACTO } }),
-    });
-    const cuerpo = await (await GET_RETO({ fetch })).json();
-    expect(cuerpo.contacto).toEqual(CONTACTO);
+    fireEvent.input(screen.getByLabelText("Asunto"), { target: { value: "a" } });
+    fireEvent.input(screen.getByLabelText("Descripción"), { target: { value: "b" } });
+    await fireEvent.click(screen.getByLabelText(/Autorizo a la entidad/i));
+    emitir(w);
+    await fireEvent.submit(document.querySelector("form"));
+    const aviso = await screen.findByText(/La verificación automática no está disponible:/);
+    expect(aviso).toHaveTextContent("Oficina de Correspondencia");
+    expect(document.body.textContent).not.toMatch(/dato-que-no-se-declara/);
   });
 });

@@ -8,18 +8,15 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 """
-Validación de retención WORM compartida (E10 Increment A + Increment B).
-
-Extraído de ``preservation_worm_service.py`` (Increment A) para que
-``aip_service.py`` (Increment B) no duplique el piso/techo de seguridad: ambos
-flujos protegen artefactos bajo el mismo bucket WORM y deben respetar los
-mismos límites de cordura, aunque el llamador (archive-service) aporte
-``retain_until``/``retencion_anios`` de forma independiente en cada endpoint.
+Validación de la retención de un sello (ADR-050): el piso y el techo de seguridad
+que toda fecha de retención respeta antes de llegar al almacén.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+
+from orpycamcp_common.retencion import sumar_anios
 
 from docuboto.config import storage as settings
 
@@ -32,7 +29,9 @@ def validate_retain_until(retain_until: datetime) -> None:
     now = datetime.now(tz=UTC)
     if retain_until <= now:
         raise InvalidRetentionError("retain_until debe ser una fecha futura")
-    max_dt = now + timedelta(days=365 * settings.preservation_max_retention_years)
+    # Años CALENDARIO, igual que `RetentionMixin`: con 365 días por año, la retención
+    # máxima legítima (p. ej. el acta de eliminación, 100 años) caía fuera por los bisiestos.
+    max_dt = sumar_anios(now, settings.preservation_max_retention_years) + timedelta(days=1)
     if retain_until > max_dt:
         raise InvalidRetentionError(
             f"retain_until excede el máximo configurado "
@@ -43,5 +42,5 @@ def validate_retain_until(retain_until: datetime) -> None:
         raise InvalidRetentionError(
             "retain_until implica menos de "
             f"{settings.preservation_min_retention_days} días de retención "
-            "(piso de seguridad WORM)"
+            "(piso de seguridad del sellado)"
         )

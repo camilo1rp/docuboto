@@ -23,7 +23,6 @@ import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-import redis.asyncio as aioredis
 from fastapi import FastAPI
 from orpycamcp_common import request_log
 from orpycamcp_common import secrets as common_secrets
@@ -38,7 +37,7 @@ from auth.jobs.signing_key_maintenance import maintenance_loop
 from auth.services.auth_service import AuthService
 from docuboto import config as settings
 from docuboto.config import variables_retiradas_presentes
-from docuboto.core.pools import bind_pool, bind_redis, crear_pool, unbind_pool, unbind_redis
+from docuboto.core.pools import bind_pool, crear_pool, unbind_pool
 from docuboto.core.tasks import BackgroundTasks, heavy_slot
 from docuboto.core.trabajo import COLA_APP, COLA_WORKER
 from docuboto.core.trabajo import bucle as bucle_trabajo
@@ -53,6 +52,7 @@ from notification.workers import stream_worker
 from signature.jobs import renovacion_lta
 from signature.workers import document_consumer as signature_consumer
 from storage.core.minio_client import init_minio
+from storage.jobs import blob_replica, fixity, seal_pending
 from storage.jobs.format_migration import run_once as _format_migration_once
 from storage.main import _descargar_para_migracion, _subir_para_migracion
 from workflow.api import abrir_al_radicar
@@ -85,12 +85,60 @@ async def _format_migration() -> None:
         try:
             async with heavy_slot():
                 await _format_migration_once(
-                    descargar=_descargar_para_migracion,
+                    descargar_factory=_descargar_para_migracion,
                     subir_factory=_subir_para_migracion,
                 )
         except Exception:
             logger.warning("Fallo en la barrida de migración de formato", exc_info=True)
         await asyncio.sleep(settings.storage.format_migration_interval_seconds)
+
+
+async def _blob_replica() -> None:
+    """Réplica de los blobs a la nube (ADR-050). Liviano: no toma `heavy_slot`."""
+    request_log.canal_de_fondo()
+    while True:
+        try:
+            resumen = await blob_replica.run_once(
+                batch_size=settings.storage.blob_replica_batch_size
+            )
+            if resumen["replicated"] or resumen["missing"] or resumen["failed"]:
+                logger.info("réplica de blobs: %s", resumen)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("réplica de blobs: pasada fallida")
+        await asyncio.sleep(settings.storage.blob_replica_interval_seconds)
+
+
+async def _seal_pending() -> None:
+    """Sellado de los hechos registrados (ADR-050). Liviano: no toma `heavy_slot`."""
+    request_log.canal_de_fondo()
+    while True:
+        try:
+            resumen = await seal_pending.run_once(batch_size=settings.storage.seal_pending_batch_size)
+            if resumen["sealed"] or resumen["pending"] or resumen["holds_synced"]:
+                logger.info("sellado: %s", resumen)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("sellado: pasada fallida")
+        await asyncio.sleep(settings.storage.seal_pending_interval_seconds)
+
+
+async def _fixity() -> None:
+    """Verificación periódica de fixity (ADR-050). Relee todo el disco: un `heavy_slot`."""
+    request_log.canal_de_fondo()
+    while True:
+        try:
+            async with heavy_slot():
+                resumen = await fixity.run_once()
+            if resumen["tenants_checked"] or resumen["tenants_failed"]:
+                logger.info("fixity: %s", resumen)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("fixity: pasada fallida")
+        await asyncio.sleep(settings.storage.fixity_check_interval_seconds)
 
 
 async def _lta_renewal() -> None:
@@ -142,7 +190,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         _NON_PROD = {"development", "dev", "local", "test", "testing", "ci"}
         if settings.storage.app_env.strip().lower() not in _NON_PROD:
             raise RuntimeError(
-                "Config de preservación WORM insegura: "
+                "Config del sellado insegura: "
                 + "; ".join(preservation_warnings)
             )
         for warning in preservation_warnings:
@@ -153,10 +201,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     bind_pool(pool)
     app.state.db_pool = pool
     registrar_apertura_de_flujo(abrir_al_radicar)
-
-    redis_client = aioredis.from_url(settings.common.redis_url, decode_responses=True)
-    bind_redis(redis_client)
-    app.state.redis = redis_client
 
     init_minio(
         settings.storage.minio_endpoint,
@@ -182,7 +226,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             lambda: bucle_de_sondeo(pool, settings.document.email_sondeo_tenant_slug),
         )
     if settings.document.barrido_enabled:
-        tareas.start("barrido", lambda: bucle_de_barrido(app.state.redis))
+        tareas.start("barrido", bucle_de_barrido)
     tareas.start("workflow", workflow_consumer.run, supervised=True)
     tareas.start("notification", stream_worker.run, supervised=True)
     tareas.start("signature", signature_consumer.run, supervised=True)
@@ -190,6 +234,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         tareas.start("intelligence-gateway", intelligence_consumer.run, supervised=True)
     if settings.storage.format_migration_enabled:
         tareas.start("format-migration", _format_migration)
+    if settings.storage.blob_replica_enabled:
+        tareas.start("blob-replica", _blob_replica)
+    if settings.storage.fixity_check_enabled:
+        tareas.start("fixity", _fixity)
+    if settings.storage.preservation_enabled:
+        tareas.start("seal-pending", _seal_pending)
     if settings.signature.lta_renovacion_intervalo_s > 0:
         tareas.start("renovacion-lta", _lta_renewal, supervised=True)
     tareas.start("trabajo-app", lambda: bucle_trabajo(COLA_APP))
@@ -201,8 +251,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("docuboto shutting down")
     await tareas.stop()
     await salida_http.cerrar_consulta()
-    await redis_client.aclose()
-    unbind_redis()
     await pool.close()
     unbind_pool()
     registrar_apertura_de_flujo(None)

@@ -11,43 +11,39 @@
 Storage service — business logic for file upload, retrieval, and deletion.
 
 Responsibilities:
-- SHA-256 deduplication per tenant before uploading to MinIO
-- Bucket provisioning (create if not exists) per tenant
-- Presigned URL generation for client-side downloads
-- Soft-delete (logical deletion) — does NOT remove from MinIO
-- Physical purge (TRD final disposition only) — removes from MinIO + DB row
+- SHA-256 deduplication per author before writing the bytes
+- The bytes live on local disk, content-addressed (`storage.core.blobs`, ADR-050)
+- Soft-delete (logical deletion) — does NOT touch the bytes
+- Physical purge (TRD final disposition only) — removes the DB row, then the blob
+  once no other row names the same content
 
 Soft-delete vs. purge (D-04, constitución inv. 12):
-  `delete()`               → marks deleted_at, audits the act. No MinIO call.
-  `purge_for_disposition()` → removes the MinIO object THEN hard-deletes the row.
+  `delete()`               → marks deleted_at, audits the act. Bytes untouched.
+  `purge_for_disposition()` → hard-deletes the row THEN collects the blob.
                               Only for TRD final-disposition workflows. Gated by
-                              the WORM lock (E10 Increment A): blocked while the
-                              expediente's protected índice is still under active
-                              retention or legal hold — see `WormLockActiveError`.
+                              the expediente's seal (ADR-050): blocked while its
+                              content seal is pending, under active retention or
+                              legal hold, or while a legal hold is registered —
+                              see `SealLockActiveError`.
 """
 
 import hashlib
-import io
+import logging
 import uuid
-from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import asyncpg
 from orpycamcp_common import audit
 
 from docuboto.config import storage as settings
-from storage.core.minio_client import Minio, get_minio
-from storage.core.preservacion_tipos import CONTROL_INSTRUMENT_TIPOS
+from storage.core import blobs, cloud
 from storage.models.file_record import FileRecord
 from storage.repositories.file_repository import CitaConstancia, FileRepository
-from storage.repositories.preservacion_worm_repository import PreservacionWormRepository
+from storage.repositories.legal_hold_repository import LegalHoldRepository
+from storage.repositories.seal_repository import SealRepository
 from storage.schemas.preservacion import canonicalize_expediente_id
-from storage.schemas.storage import (
-    FileResponse,
-    IntegrityResponse,
-    PresignedUrlResponse,
-)
+from storage.schemas.storage import FileResponse
 from storage.services.pdfa_ingest_service import (
     PdfaNonConformantError,
     looks_like_pdf,
@@ -55,27 +51,30 @@ from storage.services.pdfa_ingest_service import (
     validate_ingest_content,
 )
 
-_BUCKET_PREFIX = "orpycamcp"
 _SERVICE = "storage-service"
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class PurgaHuerfano:
     file_id: uuid.UUID
-    # purgado | no_encontrado | preexistente | referenciado | protegido_worm | error
+    # purgado | no_encontrado | preexistente | referenciado | protegido_sello | error
     resultado: str
     detalle: str | None = None
 
 
-class WormLockActiveError(Exception):
-    """Se intentó purgar un archivo de un expediente con protección WORM activa.
+class SealLockActiveError(Exception):
+    """Se intentó purgar un archivo de un expediente que su sello aún protege.
 
-    Bloquea la disposición final mientras exista, para ESTE `expediente_id`, un
-    objeto en `preservacion_worm_objeto` con `retain_until` futuro o
-    `legal_hold = true` (E10 Increment A, AGN 001/2024 Art. 4.3.2.6). Retención
-    WORM y disparo de disposición derivan de la MISMA TRD y normalmente expiran
-    juntos — este gate es la red de seguridad contra la eliminación prematura,
-    no el mecanismo primario que decide CUÁNDO disponer.
+    Bloquea la disposición final mientras el sello del CONTENIDO del expediente
+    (``owner_type='expediente'``) esté pendiente, con retención vigente o con legal
+    hold, o mientras haya un hold activo en el registro (ADR-050, AGN 001/2024 Art.
+    4.3.2.6). Los sellos de instrumentos de control (el acta y las firmas de la
+    transferencia) NO bloquean: sobreviven al contenido como prueba del acto. Retención
+    y disparo de disposición derivan de la MISMA TRD y normalmente vencen juntos: este
+    gate es la red de seguridad contra la eliminación prematura, no lo que decide
+    CUÁNDO disponer.
     """
 
 
@@ -108,14 +107,6 @@ class UnsupportedFormatError(Exception):
     """El MIME type del archivo no está en la lista de formatos admitidos."""
 
 
-class NotCurrentVersionError(Exception):
-    """Solo se puede reemplazar la versión vigente de un anexo."""
-
-
-def _bucket_name(tenant_slug: str) -> str:
-    return f"{_BUCKET_PREFIX}-{tenant_slug}-documents"
-
-
 def _check_format(mime_type: str | None, allowed: frozenset[str] | None = None) -> None:
     """Valida el formato contra la lista que corresponda.
 
@@ -135,7 +126,6 @@ class StorageService:
         self._conn = conn
         self._repo = FileRepository(conn, tenant_slug)
         self._tenant_slug = tenant_slug
-        self._bucket = _bucket_name(tenant_slug)
 
     async def upload(
         self,
@@ -161,7 +151,7 @@ class StorageService:
           upload, gate `PRESERVATION_PDFA_VALIDATION_ENABLED` on, mode
           advisory, and content sniffed as PDF (E10 C2b follow-up, E07).
 
-        Rechaza formatos no admitidos (RF-DIG-04) antes de tocar MinIO/BD.
+        Rechaza formatos no admitidos (RF-DIG-04) antes de tocar el disco o la BD.
 
         Validación PDF/A en ingesta (E10 Increment C2b follow-up, RF-PRE-02):
         subordinada al master gate `PRESERVATION_PDFA_VALIDATION_ENABLED`
@@ -169,7 +159,7 @@ class StorageService:
         ningún archivo toca `app.services.pdfa`). Con el gate activo y
         contenido sniffed como PDF (magic bytes, nunca `mime_type`):
         - modo **strict** (`PRESERVATION_PDFA_INGEST_MODE=strict`): valida
-          SÍNCRONO aquí mismo, ANTES de subir a MinIO/persistir la fila —
+          SÍNCRONO aquí mismo, ANTES de escribir el blob/persistir la fila —
           `non_conformant` levanta `PdfaNonConformantError` (el router lo
           traduce a 422) y la subida NUNCA se persiste. Cualquier otro
           resultado (conformant/not_evaluated) se registra DESPUÉS de crear
@@ -208,7 +198,7 @@ class StorageService:
         if strict_mode:
             strict_result = await validate_ingest_content(content)
             if strict_result.outcome == "non_conformant":
-                # Rechazo ANTES de tocar MinIO/BD (modo estricto, opt-in):
+                # Rechazo ANTES de tocar disco/BD (modo estricto, opt-in):
                 # ningún objeto se persiste — se audita contra el SHA-256
                 # (no hay `file_id` porque el archivo nunca se crea).
                 await audit.append(
@@ -233,28 +223,16 @@ class StorageService:
                     "PRESERVATION_PDFA_INGEST_MODE=strict"
                 )
 
-        minio = get_minio()
-        await _ensure_bucket(minio, self._bucket)
-
+        # El blob va antes que la fila: si la fila no llega a confirmar, el blob
+        # queda huérfano y el barrido lo recoge (`blobs.huerfanos`).
+        await blobs.put(content, slug=self._tenant_slug, media_type=mime_type)
         file_id = uuid.uuid4()
-        object_key = f"{file_id}/{filename}"
-
-        await minio.put_object(
-            self._bucket,
-            object_key,
-            io.BytesIO(content),
-            length=len(content),
-            content_type=mime_type or "application/octet-stream",
-        )
-
         record = await self._repo.create(
             file_id=file_id,
             filename=filename,
             mime_type=mime_type,
             file_size=len(content),
             sha256=sha256,
-            bucket=self._bucket,
-            object_key=object_key,
             uploaded_by=uploaded_by,
         )
 
@@ -278,153 +256,17 @@ class StorageService:
 
         return _to_response(record), True, schedule_pdfa_validation
 
-    async def replace(
-        self,
-        file_id: uuid.UUID,
-        filename: str,
-        mime_type: str | None,
-        content: bytes,
-        uploaded_by: uuid.UUID | None,
-    ) -> tuple[FileResponse, bool] | None:
-        """Reemplaza un anexo creando una NUEVA versión inmutable (RF-DIG-01).
-
-        Devuelve None si el anexo no existe. (response, created): created=False
-        si el contenido es idéntico a la versión vigente (no se crea versión).
-        Lanza NotCurrentVersionError si `file_id` no es la versión vigente, y
-        UnsupportedFormatError si el formato no está admitido.
-        """
-        current = await self._repo.get_by_id(file_id)
-        if current is None:
-            return None
-        if not current.is_current:
-            raise NotCurrentVersionError(
-                f"{file_id} no es la versión vigente; reemplace la versión actual"
-            )
-
-        _check_format(mime_type)
-        sha256 = hashlib.sha256(content).hexdigest()
-        if sha256 == current.sha256:
-            # Contenido idéntico: no se crea una versión nueva.
-            return _to_response(current), False
-
-        minio = get_minio()
-        await _ensure_bucket(minio, self._bucket)
-        new_id = uuid.uuid4()
-        object_key = f"{new_id}/{filename}"
-        await minio.put_object(
-            self._bucket,
-            object_key,
-            io.BytesIO(content),
-            length=len(content),
-            content_type=mime_type or "application/octet-stream",
-        )
-        record = await self._repo.create_version(
-            previous=current,
-            file_id=new_id,
-            filename=filename,
-            mime_type=mime_type,
-            file_size=len(content),
-            sha256=sha256,
-            bucket=self._bucket,
-            object_key=object_key,
-            uploaded_by=uploaded_by,
-        )
-        return _to_response(record), True
-
-    async def list_versions(self, file_id: uuid.UUID) -> list[FileResponse] | None:
-        """Lista la cadena de versiones del anexo al que pertenece `file_id`."""
-        record = await self._repo.get_by_id(file_id)
-        if record is None:
-            return None
-        root_id = record.root_id or record.id
-        records = await self._repo.list_versions(root_id)
-        return [_to_response(r) for r in records]
-
     async def get_metadata(self, file_id: uuid.UUID) -> FileResponse | None:
         record = await self._repo.get_by_id(file_id)
         return _to_response(record) if record is not None else None
-
-    async def get_presigned_url(
-        self, file_id: uuid.UUID, expiry_seconds: int
-    ) -> PresignedUrlResponse | None:
-        record = await self._repo.get_by_id(file_id)
-        if record is None:
-            return None
-
-        minio = get_minio()
-        url = await minio.presigned_get_object(
-            record.bucket,
-            record.object_key,
-            expires=timedelta(seconds=expiry_seconds),
-        )
-        return PresignedUrlResponse(url=url, expires_in=expiry_seconds)
-
-    async def get_object_stream(
-        self, file_id: uuid.UUID, chunk_size: int = 65536
-    ) -> tuple[FileRecord, AsyncIterator[bytes]] | None:
-        """Devuelve ``(record, generador de bytes)`` para hacer streaming del objeto.
-
-        D-02: alimenta ``GET /files/{id}/content`` — SOLO para mediadores
-        internos (document-service, tras su propio gate de clearance
-        RF-SEG-08). A diferencia de `verify_integrity` (que carga el objeto
-        COMPLETO en memoria para recalcular el hash), aquí se hace streaming
-        real sobre ``aiohttp.ClientResponse.content`` (lo que devuelve
-        miniopy_async), sin acumular el archivo entero en memoria de
-        storage-service.
-        """
-        record = await self._repo.get_by_id(file_id)
-        if record is None:
-            return None
-
-        minio = get_minio()
-        response = await minio.get_object(record.bucket, record.object_key)
-
-        async def _chunks() -> AsyncIterator[bytes]:
-            try:
-                async for chunk in response.content.iter_chunked(chunk_size):
-                    yield chunk
-            finally:
-                close = getattr(response, "close", None)
-                if close is not None:
-                    close()
-
-        return record, _chunks()
-
-    async def verify_integrity(self, file_id: uuid.UUID) -> IntegrityResponse | None:
-        """Reverifica el SHA-256 del objeto en MinIO contra el registrado (RF-DIG-02).
-
-        Descarga el objeto, recalcula el hash y lo compara. Devuelve None si el
-        archivo no existe; en otro caso un IntegrityResponse (integrity_ok indica
-        si coinciden).
-        """
-        record = await self._repo.get_by_id(file_id)
-        if record is None:
-            return None
-
-        minio = get_minio()
-        obj = await minio.get_object(record.bucket, record.object_key)
-        try:
-            data = await obj.read()
-        finally:
-            close = getattr(obj, "close", None)
-            if close is not None:
-                close()
-
-        actual = hashlib.sha256(data).hexdigest()
-        return IntegrityResponse(
-            file_id=record.id,
-            expected_sha256=record.sha256,
-            actual_sha256=actual,
-            integrity_ok=(actual == record.sha256),
-        )
 
     async def delete(
         self, file_id: uuid.UUID, deleted_by: uuid.UUID | None = None
     ) -> bool:
         """Soft-delete: marks the file as logically deleted.
 
-        Does NOT call remove_object on MinIO — the object is preserved until
-        a TRD final disposition explicitly purges it. Records the act in the
+        Does NOT touch the bytes — the blob is preserved until a TRD final
+        disposition explicitly purges it. Records the act in the
         immutable audit_log via orpycamcp_common.audit (constitución inv. 12).
 
         C-5/C14: rechaza (`AnexoCitadoPorConstanciaError`) el archivo que cita una constancia de
@@ -506,36 +348,31 @@ class StorageService:
     ) -> bool:
         """Physical removal as part of TRD final disposition.
 
-        This is the ONLY place that calls remove_object on MinIO. The file may
-        be either active or already soft-deleted when disposition is executed.
-        Sequence: WORM gate → remove MinIO object → hard-delete DB row → audit.
+        The file may be either active or already soft-deleted when disposition
+        is executed. Sequence: seal gate → hard-delete DB row → audit → commit →
+        collect the blob if no other row names the same content (ADR-050: rows
+        share blobs). If the collection fails, the barrido collects it later.
 
-        `expediente_id` identifies the case file this purge belongs to — the WORM
-        gate (E10 Increment A) rejects the ENTIRE purge for that expediente while
-        a CONTENT WORM object (índice/aip) is under active retention, or while
-        ANY WORM object (content or control instrument) is under `legal_hold`,
-        even if `file_id` itself is not the protected object. Retention on a
-        CONTROL INSTRUMENT (acta_transferencia — see
-        `app.core.preservacion_tipos.CONTROL_INSTRUMENT_TIPOS`) does NOT block
-        content disposition: E10 Inc.2 remedy, the acta survives the content as
-        evidence of the act (Ley 594/2000 art. 26 + elimination procedure
-        Ac. AGN 004/2013 art. 22) and must not postpone disposition mandated by
-        the TRD (Ley 594 arts. 24-26).
+        `expediente_id` identifies the case file this purge belongs to: the gate
+        rejects the ENTIRE purge for that expediente while its CONTENT seal
+        (`owner_type='expediente'`) is pending, under active retention or under
+        legal hold, or while a legal hold is registered, even if `file_id` itself is
+        not a sealed object. Seals of CONTROL INSTRUMENTS (the transfer act and its
+        signatures) do NOT block content disposition: the act survives the content
+        as evidence (Ley 594/2000 art. 26, Ac. AGN 004/2013 art. 22) and must not
+        postpone disposition mandated by the TRD (Ley 594 arts. 24-26). A legal hold
+        reaches those seals too, but the register gate already covers it.
 
         Returns False if no record exists (already purged or never existed).
-        Raises `WormLockActiveError` if the expediente is still under WORM lock.
+        Raises `SealLockActiveError` if the expediente is still protected.
         """
-        # Mismo string canónico que `ProtegerIndiceRequest` exige al proteger:
-        # el gate de abajo llavea por igualdad exacta contra ese valor
-        # (hallazgo de auditoría Increment A) — sin esto, un `expediente_id`
-        # con espacios incidentales distintos entre protección y disposición
-        # dejaría pasar la purga sin bloquear.
+        # Mismo string canónico que el sello: el gate llavea por igualdad exacta.
         expediente_id = canonicalize_expediente_id(expediente_id)
 
-        worm_repo = PreservacionWormRepository(self._conn, self._tenant_slug)
-        bloqueo_worm: dict[str, object] | None = None
+        bloqueo: dict[str, object] | None = None
         citas: list[CitaConstancia] = []
         record: FileRecord | None = None
+        purgado = False
         async with self._conn.transaction():
             # (1) Bloqueo de fila: serializa dos purgas y, frente al lado de archive que cita con
             # FOR SHARE, decide quién llega primero (C-5/C14, cierra también H7).
@@ -543,33 +380,32 @@ class StorageService:
             if record is None:
                 return False
 
-            active_lock = await worm_repo.active_lock_for_expediente(
-                expediente_id, exclude_retention_tipos=tuple(CONTROL_INSTRUMENT_TIPOS)
-            )
-            if active_lock is not None:
-                bloqueo_worm = {
-                    "worm_object_id": str(active_lock["id"]),
-                    "retain_until": active_lock["retain_until"].isoformat()
-                    if active_lock["retain_until"] is not None
+            sello = await SealRepository(self._conn).blocking_for_expediente(expediente_id)
+            if sello is not None:
+                bloqueo = {
+                    "seal_id": str(sello["id"]),
+                    "seal_status": sello["status"],
+                    "retain_until": sello["retain_until"].isoformat()
+                    if sello["retain_until"] is not None
                     else None,
-                    "legal_hold": active_lock["legal_hold"],
+                    "legal_hold": sello["legal_hold"],
                 }
             else:
                 # C-5/C7: un hold del registro bloquea AUNQUE el expediente no tenga ningún
-                # objeto WORM (H2): no se puede depender de que exista una fila de objeto.
-                hold = await worm_repo.hold_activo_del_expediente(expediente_id)
+                # sello (H2): no se puede depender de que exista uno.
+                hold = await LegalHoldRepository(self._conn, self._tenant_slug).activo_del_expediente(
+                    expediente_id
+                )
                 if hold is not None:
-                    bloqueo_worm = {
+                    bloqueo = {
                         "hold_id": str(hold["id"]),
                         "motivo_tipo": hold["motivo_tipo"],
                         "legal_hold": True,
                     }
-            if bloqueo_worm is None:
+            if bloqueo is None:
                 # (2) Otra sentencia: instantánea nueva, ya con la fila bloqueada.
                 citas = await self._repo.citas_vigentes(file_id)
                 if not citas:
-                    minio = get_minio()
-                    await minio.remove_object(record.bucket, record.object_key)
                     await self._repo.purge(file_id)
                     await audit.append(
                         self._conn,
@@ -586,25 +422,29 @@ class StorageService:
                         },
                         canal="system",
                     )
-                    return True
+                    purgado = True
+        if purgado:
+            assert record is not None
+            await self._recolectar(record.sha256)
+            return True
 
         # Bloqueada. Los asientos van FUERA de la tx del bloqueo: tienen que persistir.
-        if bloqueo_worm is not None:
+        if bloqueo is not None:
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,
                 service=_SERVICE,
-                action="file.purga_bloqueada_worm",
+                action="file.purga_bloqueada_sello",
                 object_type="file",
                 object_ref=str(file_id),
                 actor=str(actor) if actor else None,
-                payload={"expediente_id": expediente_id, **bloqueo_worm},
+                payload={"expediente_id": expediente_id, **bloqueo},
                 canal="system",
             )
-            raise WormLockActiveError(
-                f"El expediente {expediente_id} tiene un objeto bajo protección "
-                f"WORM (retain_until={bloqueo_worm.get('retain_until')}, "
-                f"legal_hold={bloqueo_worm['legal_hold']}); disposición rechazada"
+            raise SealLockActiveError(
+                f"El expediente {expediente_id} sigue protegido por su sello "
+                f"(retain_until={bloqueo.get('retain_until')}, "
+                f"legal_hold={bloqueo['legal_hold']}); disposición rechazada"
             )
         assert record is not None
         await self._asentar_bloqueo_por_constancia(file_id, record, citas, actor, "purga")
@@ -627,19 +467,15 @@ class StorageService:
           1. existe y NO es anterior a `subido_desde` (lo creó esa importación; una
              coincidencia de hash con algo preexistente nunca se toca);
           2. nada lo referencia (`FileRepository.referencias`: anexos de cualquier
-             radicado, correos, borradores, WORM, migraciones, versiones);
+             radicado, correos, borradores, sellos, migraciones, versiones);
           3. ningún `upload` lo devolvió por deduplicación (`files.dedup_hit_at`, mig. 017):
              un objeto COMPARTIDO por dedup se conserva siempre, aunque la otra
              operación aún no haya commiteado su referencia. La marca la escribe un
              UPDATE que toma el bloqueo de fila, por eso se serializa con el `FOR UPDATE`
              de esta transacción;
-          4. el borrado en el almacén tiene éxito. El bucket está VERSIONADO: un
-             `remove_object` sin `versionId` NO borra nada protegido, solo crea un
-             delete marker; lo que de verdad impide perder un objeto bajo WORM es
-             `preservacion_worm_objeto` en `referencias()` (paso 2), no el almacén.
-        Fila, objeto y asiento (`file.purgado_huerfano`) van juntos: si el asiento
-        falla, la fila se conserva y el reintento repite el borrado del objeto, que
-        es idempotente. Nunca lanza por un caso esperado: lo describe en el resultado."""
+        Fila y asiento (`file.purgado_huerfano`) van juntos; el blob se recolecta
+        después del commit, y solo si ninguna otra fila nombra el mismo contenido.
+        Nunca lanza por un caso esperado: lo describe en el resultado."""
         repo = self._repo
         async with self._conn.transaction():
             record = await repo.lock_any_state(file_id)
@@ -651,14 +487,10 @@ class StorageService:
                 return PurgaHuerfano(file_id, "referenciado", "files.dedup_hit_at")
             fuentes = await repo.referencias(file_id)
             if fuentes:
-                worm = any(f.startswith("preservacion_worm_objeto") for f in fuentes)
+                sellado = any(f.startswith("seal_object") for f in fuentes)
                 return PurgaHuerfano(
-                    file_id, "protegido_worm" if worm else "referenciado", ", ".join(fuentes)
+                    file_id, "protegido_sello" if sellado else "referenciado", ", ".join(fuentes)
                 )
-            try:
-                await get_minio().remove_object(record.bucket, record.object_key)
-            except Exception as exc:  # noqa: BLE001 — red, permisos, almacén: se informa
-                return PurgaHuerfano(file_id, "error", f"{type(exc).__name__}: {exc}"[:300])
             await repo.purge(file_id)
             await audit.append(
                 self._conn,
@@ -676,13 +508,34 @@ class StorageService:
                 },
                 canal="system",
             )
+        await self._recolectar(record.sha256)
         return PurgaHuerfano(file_id, "purgado")
 
-
-async def _ensure_bucket(minio: Minio, bucket: str) -> None:
-    exists = await minio.bucket_exists(bucket)
-    if not exists:
-        await minio.make_bucket(bucket)
+    async def _recolectar(self, sha256: str) -> None:
+        """Borra el blob si ya nadie lo nombra, y su réplica con él (una eliminación
+        no puede dejar el documento en la nube). Fuera de la transacción de la purga:
+        un fallo aquí deja un huérfano para el barrido o para la verificación de
+        fixity, nunca una fila sin bytes."""
+        try:
+            borrado = await blobs.recolectar(self._conn, sha256, slug=self._tenant_slug)
+        except Exception:  # noqa: BLE001 — el barrido lo vuelve a intentar
+            logger.warning("No se pudo recolectar el blob %s", sha256, exc_info=True)
+            return
+        if not borrado:
+            return
+        if settings.blob_replica_enabled:
+            try:
+                await cloud.delete(sha256, slug=self._tenant_slug)
+            except Exception:  # noqa: BLE001 — la verificación de fixity barre la réplica
+                logger.warning("No se pudo borrar la réplica del blob %s", sha256, exc_info=True)
+        if settings.preservation_enabled:
+            # La copia sellada solo se puede borrar con la retención vencida: la purga
+            # llega aquí después de que el gate de disposición lo comprobó. Si el
+            # almacén la rechaza, queda: la retención la volverá borrable.
+            try:
+                await cloud.delete_sealed(sha256, slug=self._tenant_slug)
+            except Exception:  # noqa: BLE001
+                logger.warning("No se pudo borrar la copia sellada del blob %s", sha256, exc_info=True)
 
 
 def _to_response(record: FileRecord) -> FileResponse:

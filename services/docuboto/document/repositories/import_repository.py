@@ -48,9 +48,10 @@ class ImportRepository:
                 (tracking_number, doc_type, year, sequence, subject, tenant_code,
                  nivel_seguridad, status, pages, origin_dept, dest_dept, sender_name,
                  sender_entity, observations, registered_at, metadata, disposition,
-                 clasificacion_fundamento, clasificacion_causal, clasificacion_plazo_meses)
+                 clasificacion_fundamento, clasificacion_causal, clasificacion_plazo_meses,
+                 inherited_metadata)
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
-                    $16::jsonb,$17::jsonb,$18,$19,$20)
+                    $16::jsonb,$17::jsonb,$18,$19,$20,$21)
             RETURNING id
             """,
             data["tracking_number"],
@@ -73,6 +74,7 @@ class ImportRepository:
             data.get("clasificacion_fundamento"),
             data.get("clasificacion_causal"),
             data.get("clasificacion_plazo_meses"),
+            True,
         )
 
     async def insert_anexo(

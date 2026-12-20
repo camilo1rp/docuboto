@@ -118,7 +118,7 @@ class DocumentRepository:
                 origin_dept_code, dest_dept_code,
                 sender_name, sender_entity, status, pages, nivel_seguridad, observations,
                 registered_by, registered_at, updated_at, tenant_code, due_date,
-                metadata, metadata_template_id,
+                metadata, metadata_template_id, inherited_metadata,
                 publicable, publicado_at,
                 flujo_dept_code, flujo_dept, ubicacion_dept_code, ubicacion_dept
             """,
@@ -198,7 +198,7 @@ class DocumentRepository:
                 origin_dept_code, dest_dept_code,
                 sender_name, sender_entity, status, pages, nivel_seguridad, observations,
                 registered_by, registered_at, updated_at, tenant_code, due_date,
-                metadata, metadata_template_id,
+                metadata, metadata_template_id, inherited_metadata,
                 publicable, publicado_at,
                 flujo_dept_code, flujo_dept, flujo_usuario, ubicacion_dept_code, ubicacion_dept
             FROM radicados
@@ -282,7 +282,7 @@ class DocumentRepository:
                 origin_dept_code, dest_dept_code,
                 sender_name, sender_entity, status, pages, nivel_seguridad, observations,
                 registered_by, registered_at, updated_at, tenant_code, due_date,
-                metadata, metadata_template_id,
+                metadata, metadata_template_id, inherited_metadata,
                 publicable, publicado_at,
                 flujo_dept_code, flujo_dept, flujo_usuario, ubicacion_dept_code, ubicacion_dept
             FROM radicados
@@ -413,7 +413,7 @@ class DocumentRepository:
                 origin_dept_code, dest_dept_code,
                 sender_name, sender_entity, status, pages, nivel_seguridad, observations,
                 registered_by, registered_at, updated_at, tenant_code, due_date,
-                metadata, metadata_template_id,
+                metadata, metadata_template_id, inherited_metadata,
                 publicable, publicado_at,
                 flujo_dept_code, flujo_dept, ubicacion_dept_code, ubicacion_dept
             FROM radicados
@@ -436,6 +436,7 @@ class DocumentRepository:
         *,
         metadata_template_id: uuid.UUID | None = None,
         escribir_template: bool = False,
+        inherited_metadata: bool | None = None,
     ) -> Radicado | None:
         """Actualiza los campos mutables de un radicado (RF-SEG-08: no-read-up).
 
@@ -503,6 +504,11 @@ class DocumentRepository:
             params.append(metadata_template_id)
             idx += 1
 
+        if inherited_metadata is not None:
+            fields.append(f"inherited_metadata = ${idx}")
+            params.append(inherited_metadata)
+            idx += 1
+
         if not fields:
             # Nothing to update — return current state (mismo gate de clearance).
             return await self.get_by_id(document_id, max_clearance)
@@ -527,7 +533,7 @@ class DocumentRepository:
                 origin_dept_code, dest_dept_code,
                 sender_name, sender_entity, status, pages, nivel_seguridad, observations,
                 registered_by, registered_at, updated_at, tenant_code, due_date,
-                metadata, metadata_template_id,
+                metadata, metadata_template_id, inherited_metadata,
                 publicable, publicado_at,
                 flujo_dept_code, flujo_dept, flujo_usuario, ubicacion_dept_code, ubicacion_dept
             """,
@@ -1079,7 +1085,7 @@ class DocumentRepository:
     ) -> dict[uuid.UUID, list[Anexo]]:
         """Inventario de anexos de un LOTE de radicados.
 
-        `max_clearance=None` (AIP, acto de sistema): inventario TOTAL sin gate de
+        `max_clearance=None` (sello del cierre, acto de sistema): inventario TOTAL sin gate de
         clearance — ver el resto del docstring. `max_clearance` con valor
         (exportación de expediente, RF-SEG-08): filtra por `nivel_seguridad <=
         max_clearance` (JOIN a `radicados`) y devuelve una entrada por cada
@@ -1092,10 +1098,10 @@ class DocumentRepository:
         Modo TOTAL (`max_clearance=None`):
 
         Deliberadamente distinto de `list_anexos_for_document` (no-read-up,
-        RF-SEG-08): el empaquetado del AIP es un ACTO DE SISTEMA que necesita
+        RF-SEG-08): el sello del cierre es un ACTO DE SISTEMA que necesita
         el inventario COMPLETO de archivos digitales del expediente — filtrar
         por el clearance de quien disparó el cierre dejaría anexos fuera en
-        silencio (AIP incompleto), justo el fallo que este endpoint existe
+        silencio (sello incompleto), justo el fallo que este endpoint existe
         para evitar. Inalcanzable desde el exterior (prefijo interno +
         `require_internal_token`, ver `document/core/internal_auth.py`).
 
@@ -1207,6 +1213,7 @@ def _row_to_radicado(row: asyncpg.Record) -> Radicado:
         due_date=row["due_date"],
         metadata=_json_obj(row["metadata"]),
         metadata_template_id=row["metadata_template_id"],
+        inherited_metadata=bool(_col(row, "inherited_metadata", False)),
         # Acceso tolerante a propósito, y el default es el seguro. La marca de
         # publicación se podía ESCRIBIR (`set_publicable`) pero no leer: nadie
         # —ni la interfaz ni un auditor por API— podía responder «¿qué hemos

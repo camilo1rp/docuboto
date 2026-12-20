@@ -12,13 +12,13 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/bandeja") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/bandeja") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: BandejaPage } = await import("./+page.svelte");
 const { clearSession, initSession } = await import("$lib/stores/auth.js");
@@ -49,11 +49,11 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 function mock(extra) {
   globalThis.fetch = vi.fn(async (url, opts) => {
     const u = url.toString();
-    if (u === `/bandeja/api/${ID}`) return json(DOC);
+    if (u === `/api/v1/documents/${ID}`) return json(DOC);
     if (u.endsWith("/due-date")) return extra(u, opts);
     if (u.endsWith("/actores") || u.endsWith("/respuestas")) return json([]);
     if (u.endsWith("/current")) return json({ error: "no_active_step" }, 404);
-    return json({ items: [], total: 0 }, 404);
+    return json([], 404);
   });
 }
 
@@ -110,7 +110,8 @@ describe("/bandeja — vencimiento", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Guardar vencimiento" }));
     await waitFor(() => {
       const llamada = globalThis.fetch.mock.calls.find((c) => String(c[0]).endsWith("/due-date"));
-      expect(llamada).toBeTruthy();
+      expect(llamada[0]).toBe(`/api/v1/documents/${ID}/due-date`);
+      expect(llamada[1].method).toBe("PUT");
       expect(JSON.parse(llamada[1].body)).toEqual({
         due_date: "2026-07-10",
         motivo: "El término contado de más se acorta.",

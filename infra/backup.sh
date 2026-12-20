@@ -9,8 +9,9 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 #
 #
-# backup.sh — Respaldo completo de OrpycaMCP (PostgreSQL + MinIO + el paquete de
-# secretos sellado por `seal-secrets.sh`, ADR-053 §5).
+# backup.sh — Respaldo completo de OrpycaMCP (PostgreSQL + los archivos del volumen
+# `app-data` + los buckets de la entidad en su nube (`-blobs`, `-sealed`) + el
+# paquete de secretos sellado por `seal-secrets.sh`, ADR-053 §5).
 #
 # Uso:
 #   ENV_FILE=infra/.env BACKUP_DIR=/srv/orpyca/backups ./infra/backup.sh
@@ -74,8 +75,9 @@ set -a; . "$ENV_FILE"; set +a
 
 : "${DB_USER:?DB_USER no definido en $ENV_FILE}"
 : "${DB_NAME:?DB_NAME no definido en $ENV_FILE}"
-: "${MINIO_ROOT_USER:?MINIO_ROOT_USER no definido en $ENV_FILE}"
-: "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD no definido en $ENV_FILE}"
+: "${MINIO_ENDPOINT:?MINIO_ENDPOINT no definido en $ENV_FILE}"
+: "${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY no definido en $ENV_FILE}"
+: "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY no definido en $ENV_FILE}"
 
 COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
 FECHA="$(date +%Y%m%d_%H%M%S)"
@@ -147,21 +149,11 @@ echo "   volcado legible: $OBJETOS entradas en el índice"
 # ---------------------------------------------------------------------------
 # Etapa 2. Archivos de trabajo (después del volcado)
 # ---------------------------------------------------------------------------
-# `mc` va en un contenedor DESECHABLE unido a la red del despliegue: la imagen de
-# MinIO no trae el cliente, que es por lo que el procedimiento anterior no podía
-# funcionar. El directorio de respaldo se monta en ESE contenedor, no en MinIO.
+# El cliente S3 va en un contenedor DESECHABLE contra la nube de la entidad
+# (ADR-050 §1): la réplica `orpycamcp-{slug}-blobs` y el archivo sellado
+# `orpycamcp-{slug}-sealed`. El directorio de respaldo se monta en ESE contenedor.
 
 echo "── Almacén de objetos (espejo S3)..."
-RED="$("${COMPOSE[@]}" config --format json \
-    | python3 -c 'import json,sys; d=json.load(sys.stdin); k=next(iter(d["services"]["minio"].get("networks") or {"default": None})); print(d.get("networks", {}).get(k, {}).get("name") or (d.get("name", "") + "_" + k))' 2>/dev/null \
-    || echo "")"
-# La red es la del SERVICIO `minio`, con el nombre ya resuelto por compose. Antes se
-# tomaba la primera red declarada del fichero: en producción esa es `default` (la
-# del `migrate-docuboto`), en la que el almacén no está, y el espejo salía vacío.
-RED_ARG=()
-if [ -n "$RED" ]; then
-    RED_ARG=(--network "$RED")
-fi
 
 mkdir -p "$DESTINO/minio" "$DESTINO/minio-versiones"
 
@@ -184,8 +176,8 @@ trap 'borrar_credenciales; marcar_parcial' EXIT
 # `get-object-retention` / `put-object-retention`, sin lo cual el respaldo no
 # puede guardar la inmutabilidad ni la restauración reponerla.
 {
-    printf 'AWS_ACCESS_KEY_ID=%s\n' "$MINIO_ROOT_USER"
-    printf 'AWS_SECRET_ACCESS_KEY=%s\n' "$MINIO_ROOT_PASSWORD"
+    printf 'AWS_ACCESS_KEY_ID=%s\n' "$MINIO_ACCESS_KEY"
+    printf 'AWS_SECRET_ACCESS_KEY=%s\n' "$MINIO_SECRET_KEY"
     printf 'AWS_DEFAULT_REGION=%s\n' "${MINIO_REGION:-us-east-1}"
     printf 'AWS_EC2_METADATA_DISABLED=true\n'
 } > "$CREDENCIALES"
@@ -194,7 +186,10 @@ trap 'borrar_credenciales; marcar_parcial' EXIT
 # `docker run` entero con su imagen y sus credenciales: seis copias que había que
 # cambiar a la vez, y la migración de cliente lo demostró.
 S3_IMAGEN="${S3_CLI_IMAGEN:-amazon/aws-cli:2.37.12@sha256:ce44b800602264c12298bbf3399055a4cefdb9ed4a098abe564afe26e7071bce}"
-S3_ENDPOINT="${S3_ENDPOINT:-http://minio:9000}"
+# El almacén es la nube de la entidad (ADR-050 §1): el mismo endpoint y la misma
+# credencial que usa la app, leídos del `.env`. No hay red de compose que unir.
+if [ "${MINIO_USE_SSL:-true}" = "true" ]; then S3_ESQUEMA=https; else S3_ESQUEMA=http; fi
+S3_ENDPOINT="${S3_ENDPOINT:-$S3_ESQUEMA://$MINIO_ENDPOINT}"
 
 # shellcheck source=lib-retencion-s3.sh
 . "$SCRIPT_DIR/lib-retencion-s3.sh"
@@ -206,7 +201,7 @@ S3_MONTAR=""
 s3api() {
     local MONTAJE=()
     [ -n "$S3_MONTAR" ] && MONTAJE=(--user "$(id -u):$(id -g)" -e HOME=/tmp -v "$S3_MONTAR:$S3_MONTAR")
-    docker run --rm "${RED_ARG[@]}" ${MONTAJE[@]+"${MONTAJE[@]}"} --env-file "$CREDENCIALES" \
+    docker run --rm ${MONTAJE[@]+"${MONTAJE[@]}"} --env-file "$CREDENCIALES" \
         "$S3_IMAGEN" --endpoint-url "$S3_ENDPOINT" s3api "$@"
 }
 
@@ -218,15 +213,16 @@ s3api() {
 # lo que este script trata de impedir— y encima no editable ni purgable sin
 # privilegios. Se comprobó ejecutándolo: los anexos salían `-rw-r--r-- root`.
 # Dárselo al usuario que invoca hace que hereden su umask y su propiedad.
-# El espejo tiene que contener el bucket de documentos de CADA tenant que no esté dado de
+# Los archivos tienen que contener el directorio de CADA tenant que no esté dado de
 # baja (`active` Y `suspended`: suspender no borra datos y su evidencia sigue obligando
-# a conservarla). $1: buckets del almacén (uno por línea); $2: slugs (uno por línea). Sale 1 si falta alguno.
-exigir_espejo_completo() {
+# a conservarla). $1: directorios del volumen (uno por línea); $2: slugs (uno por línea).
+# Sale 1 si falta alguno. Los bytes viven en disco desde ADR-050: `{slug}/{aa}/{sha256}`.
+exigir_archivos_completos() {
     local slug
     for slug in $2; do
-        if ! printf '%s\n' "$1" | grep -qx "orpycamcp-$slug-documents"; then
-            echo "ERROR: el espejo no contiene orpycamcp-$slug-documents (tenant activo)." >&2
-            echo "       El almacén no respondió o la red/credenciales son incorrectas." >&2
+        if ! printf '%s\n' "$1" | grep -qx "$slug"; then
+            echo "ERROR: los archivos respaldados no contienen el directorio de $slug (tenant activo)." >&2
+            echo "       El volumen app-data no se leyó o está incompleto." >&2
             return 1
         fi
     done
@@ -235,15 +231,16 @@ exigir_espejo_completo() {
 # `aws s3 sync` trabaja bucket a bucket (no hay equivalente de `mc mirror` sobre
 # el alias entero), así que se enumeran primero y se sincroniza cada uno a su
 # subcarpeta. Mantener la jerarquía `<destino>/minio/<bucket>/...` importa: es la
-# que `restore.sh` espera.
+# que `restore.sh` espera. Solo los buckets `orpycamcp-*`: la nube de la entidad
+# puede guardar otros que no son de este sistema.
 #
 # SIN `|| true`: si el almacén no responde, la enumeración debe abortar el respaldo
 # (con `pipefail` la tubería falla). Tragarse el error dejaba `BUCKETS_ESPEJO` vacío
 # y un respaldo «correcto» con el espejo vacío —el síntoma de R5—.
-BUCKETS_ESPEJO="$(s3api list-buckets --query 'Buckets[].Name' --output text | tr '\t' '\n')"
+BUCKETS_ESPEJO="$(s3api list-buckets --query "Buckets[?starts_with(Name, 'orpycamcp-')].Name" --output text | tr '\t' '\n')"
 for B in $BUCKETS_ESPEJO; do
     mkdir -p "$DESTINO/minio/$B"
-    docker run --rm "${RED_ARG[@]}" \
+    docker run --rm \
         --user "$(id -u):$(id -g)" \
         -e HOME=/tmp \
         -v "$DESTINO/minio/$B:/respaldo" \
@@ -252,12 +249,21 @@ for B in $BUCKETS_ESPEJO; do
         s3 sync "s3://$B" /respaldo --only-show-errors
 done
 
-# Cobertura mínima del espejo: el bucket de documentos de CADA tenant no dado de baja (activo o suspendido) tiene
-# que estar en lo copiado. Una lista vacía o recortada (almacén sin responder, red
-# equivocada, credencial sin permiso de listado) ya no pasa por respaldo bueno.
+# Los archivos (ADR-050): el volumen `app-data` sale como un tar por la salida
+# estándar del contenedor de la app, que es quien puede leerlo; el fichero lo
+# escribe este script, con su umask. Va DESPUÉS del volcado, igual que el espejo:
+# un blob más nuevo que el volcado sobra, uno que falte no.
+echo "── Archivos (volumen app-data)..."
+"${COMPOSE[@]}" exec -T app tar -C /data/blobs -cf - . > "$DESTINO/archivos.tar"
+chmod 600 "$DESTINO/archivos.tar"
+
+# Cobertura mínima: el directorio de CADA tenant no dado de baja (activo o
+# suspendido) tiene que estar en lo copiado. Un tar vacío o recortado (contenedor
+# caído, volumen sin montar) ya no pasa por respaldo bueno.
+DIRS_ARCHIVOS="$(tar -tf "$DESTINO/archivos.tar" | awk -F/ 'NF>=2 && $2!="" {print $2}' | sort -u)"
 SLUGS_ACTIVOS="$("${COMPOSE[@]}" exec -T postgres \
     psql -U "$DB_USER" -d "$DB_NAME" -Atc "SELECT slug FROM public.tenants WHERE status <> 'inactive'")"
-exigir_espejo_completo "$BUCKETS_ESPEJO" "$SLUGS_ACTIVOS" || exit 1
+exigir_archivos_completos "$DIRS_ARCHIVOS" "$SLUGS_ACTIVOS" || exit 1
 
 # Cinturón y tirantes: si una versión futura del cliente volviera a escribir con
 # otro umask, esto lo corrige en vez de dejarlo pasar en silencio.
@@ -267,8 +273,8 @@ chmod -R go-rwx "$DESTINO/minio" 2>/dev/null || true
 #
 # `mc mirror` no transporta el modo de retención, la fecha hasta la que aplica,
 # la retención legal ni el versionado. Todo el trabajo de preservación —la
-# protección que se aplica al índice electrónico firmado, al acta de
-# transferencia y al paquete de archivo— desaparecía al restaurar: los objetos
+# protección del archivo sellado: el índice electrónico firmado, el acta de
+# transferencia y su manifiesto— desaparecía al restaurar: los objetos
 # volvían a existir como objetos corrientes, borrables, en buckets recreados sin
 # bloqueo. Y como la restauración SÍ verifica la cadena de auditoría, el
 # operador terminaba con un mensaje verde de integridad y una inmutabilidad que
@@ -300,7 +306,7 @@ RETENCION_COMPLETA="SI"
 # capturada, el respaldo se completa pero se sella con `versiones_previas_capturadas=NO`
 # y el script sale con 5.
 VERSIONES_PREVIAS_COMPLETAS="SI"
-BUCKETS="$(s3api list-buckets --query 'Buckets[].Name' --output text | tr '\t' '\n')" || {
+BUCKETS="$(s3api list-buckets --query "Buckets[?starts_with(Name, 'orpycamcp-')].Name" --output text | tr '\t' '\n')" || {
     echo "   ✗ no se pudieron listar los buckets: la retención NO se capturó" >&2
     RETENCION_COMPLETA="NO"
     BUCKETS=""
@@ -455,12 +461,12 @@ if [ -n "${BACKUP_GPG_RECIPIENT:-}" ]; then
     [ -s "$DESTINO/postgres.dump.gpg" ] || { echo "ERROR: el cifrado del volcado falló." >&2; exit 1; }
     rm -f "$DESTINO/postgres.dump"
 
-    tar -C "$DESTINO" -cf - minio minio-versiones \
+    tar -C "$DESTINO" -cf - minio minio-versiones archivos.tar \
       | gpg --batch --yes --trust-model always --encrypt \
             --recipient "$BACKUP_GPG_RECIPIENT" \
             --output "$DESTINO/minio.tar.gpg"
     [ -s "$DESTINO/minio.tar.gpg" ] || { echo "ERROR: el cifrado del almacén falló." >&2; exit 1; }
-    rm -rf "$DESTINO/minio" "$DESTINO/minio-versiones"
+    rm -rf "$DESTINO/minio" "$DESTINO/minio-versiones" "$DESTINO/archivos.tar"
 
     chmod 600 "$DESTINO"/*.gpg
     CIFRADO="gpg:$BACKUP_GPG_RECIPIENT"

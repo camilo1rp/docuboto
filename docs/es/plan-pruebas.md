@@ -29,7 +29,7 @@ Un solo comando reconstruye el entorno entero desde cero:
 ./scripts/reset-entorno.sh --radicados 400 --expedientes 30
 ```
 
-**Destruye los volúmenes** de Postgres, el almacén de objetos y Redis, y pide una frase tecleada antes de
+**Destruye los volúmenes** de Postgres (con el bus de eventos) y el almacén de objetos, y pide una frase tecleada antes de
 hacerlo. Recrear en vez de restaurar un *snapshot* es deliberado: `public.audit_log` es
 append-only por Ley 594 —ni el `--purge` del seed lo toca—, así que la única forma de dejarlo
 limpio es recrear la base; sembrar por la API hace que cada documento **nazca con su asiento y
@@ -200,10 +200,10 @@ plan que no declara sus puntos ciegos los convierte en aprobados.
   advertencias de actos irreversibles troceadas en columnas por un `display: flex`. **Lección que
   vale más que el caso**: un punto ciego declarado y no comprobado es, en la práctica, una
   pantalla que nadie mira. **La cifra del desnivel también era falsa y envejeció**: el backend tiene
-  30 endpoints (no 36) y el desfase se cerró en agosto; hoy los 30 tienen puerta en el BFF (27 los
-  consume la interfaz y 3 —editar el plan en borrador, historial de seguimiento y mapa de
-  ruta— tienen proxy sin pantalla todavía). La cifra ya no se escribe a mano:
-  `pinar-paridad.test.js` la deriva de `pinar.py`.
+  30 endpoints (no 36) y el desfase se cerró en agosto. Desde ADR-056 la pantalla los llama por el
+  proxy BFF único, cuya tabla se genera del OpenAPI: ya no hay una lista de proxies que cuadrar
+  a mano con `pinar.py` (3 —editar el plan en borrador, historial de seguimiento y mapa de
+  ruta— siguen sin pantalla).
 - **Lo que ya no existe**: `/rag`, `/availability`, el panel «Preguntar» y los botones «Sugerir
   con antecedentes» se retiraron con ADR-051; el asistente conversacional y `whisper-service`,
   con ADR-046. No son fallos que reproducir.

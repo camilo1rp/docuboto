@@ -21,7 +21,7 @@
  * Ahora existe `GET /api/v1/anulaciones` (recurso propio, gate
  * `PERM_PANU_CODI` —el mismo que decidir—, orden FIFO por `solicitado_at` y
  * no-read-up aplicado por igual a las filas y al recuento). La cola se carga
- * aquí en SSR; el refresco tras decidir va por `/anulaciones/api/cola`.
+ * aquí en SSR; el refresco tras decidir lo pide la página por el proxy BFF.
  *
  * El buscador NO se retira: sigue siendo la vía cuando alguien llega con un
  * número de radicado en la mano y quiere ir directo, sin recorrer la cola.

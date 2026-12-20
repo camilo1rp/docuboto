@@ -18,7 +18,7 @@ estados / editabilidad, la extracción del actor y el mapeo excepción→HTTP.
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import asyncpg
@@ -386,3 +386,239 @@ async def test_instrumento_tipo_invalido_422(client_conn: tuple[AsyncClient, Asy
         headers=_HDRS,
     )
     assert resp.status_code == 422
+
+
+# ── Reglas que antes solo ponía el proxy del frontend (ADR-056) ───────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("ruta", "cuerpo"),
+    [
+        ("/planes/{id}/aprobar", {"acto_administrativo": "   "}),
+        ("/planes/{id}/aspectos", {"descripcion": "  "}),
+        ("/aspectos/{id}", {"descripcion": "  "}),
+        ("/planes/{id}/objetivos", {"descripcion": "\t"}),
+        ("/objetivos/{id}", {"descripcion": " "}),
+        ("/planes/{id}/proyectos", {"nombre": "   "}),
+        ("/proyectos/{id}", {"nombre": "   "}),
+        ("/planes/{id}/instrumentos", {"tipo": "trd", "ref": "  "}),
+    ],
+)
+async def test_texto_obligatorio_hecho_de_espacios_es_422(
+    client_conn: tuple[AsyncClient, AsyncMock], ruta: str, cuerpo: dict
+) -> None:
+    """Un texto obligatorio que solo tiene espacios no dice nada: se recorta antes
+    de medir. Si pasara, el plan tendría un acto, un aspecto o un proyecto en blanco."""
+    client, conn = client_conn
+    es_patch = ruta in ("/aspectos/{id}", "/objetivos/{id}", "/proyectos/{id}")
+    resp = await (client.patch if es_patch else client.post)(
+        "/api/v1/pinar" + ruta.format(id=uuid.uuid4()), json=cuerpo, headers=_HDRS
+    )
+    assert resp.status_code == 422
+    conn.fetchrow.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_aprobar_recorta_el_acto(client_conn: tuple[AsyncClient, AsyncMock]) -> None:
+    client, _ = client_conn
+    pid = uuid.uuid4()
+    with patch(
+        "tenant.services.pinar_service.PinarService.aprobar",
+        new=AsyncMock(return_value=_plan_row(estado="aprobado", plan_id=pid)),
+    ) as aprobar:
+        resp = await client.post(
+            f"/api/v1/pinar/planes/{pid}/aprobar",
+            json={"acto_administrativo": "  Resolución 123  "},
+            headers=_HDRS,
+        )
+    assert resp.status_code == 200
+    assert aprobar.await_args.args[1] == "Resolución 123"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("metodo", ["post", "patch"])
+async def test_proyecto_con_fin_antes_del_inicio_es_422(
+    client_conn: tuple[AsyncClient, AsyncMock], metodo: str
+) -> None:
+    """El CHECK de la tabla, dicho como 422 con su motivo y no como un 500."""
+    client, conn = client_conn
+    ruta = (
+        f"/api/v1/pinar/planes/{uuid.uuid4()}/proyectos"
+        if metodo == "post"
+        else f"/api/v1/pinar/proyectos/{uuid.uuid4()}"
+    )
+    resp = await getattr(client, metodo)(
+        ruta,
+        json={"nombre": "Digitalizar", "fecha_inicio": "2026-06-01", "fecha_fin": "2026-05-31"},
+        headers=_HDRS,
+    )
+    assert resp.status_code == 422
+    assert "anterior a la de inicio" in resp.text
+    conn.fetchrow.assert_not_called()
+    assert resp.json()["detail"][0]["msg"] == (
+        "Value error, La fecha de fin no puede ser anterior a la de inicio."
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("metodo", ["post", "patch"])
+async def test_plan_con_vigencia_invertida_es_422(
+    client_conn: tuple[AsyncClient, AsyncMock], metodo: str
+) -> None:
+    """La vigencia del plan tiene el mismo CHECK (`pinar_plan_check`): 422 con código,
+    sin tocar la base."""
+    client, conn = client_conn
+    ruta = "/api/v1/pinar/planes" if metodo == "post" else f"/api/v1/pinar/planes/{uuid.uuid4()}"
+    resp = await getattr(client, metodo)(
+        ruta,
+        json={"vigencia_desde": "2027-01-01", "vigencia_hasta": "2026-12-31"},
+        headers=_HDRS,
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"][0]["msg"] == (
+        "Value error, La fecha de fin no puede ser anterior a la de inicio."
+    )
+    conn.fetchrow.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_plan_patch_con_una_fecha_se_compara_con_la_guardada(
+    client_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    """Solo `vigencia_hasta` en el cuerpo, antes de la `vigencia_desde` guardada: el
+    schema no la ve, el servicio sí (antes salía el CHECK de la tabla como 500)."""
+    client, conn = client_conn
+    plan = _plan_row()
+    plan["vigencia_desde"] = date(2027, 1, 1)
+    conn.fetchrow.return_value = plan
+    resp = await client.patch(
+        f"/api/v1/pinar/planes/{plan['id']}",
+        json={"vigencia_hasta": "2026-12-31"},
+        headers=_HDRS,
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "fechas_invertidas"
+    conn.fetchrow.assert_called_once()  # solo la lectura del plan, ningún UPDATE
+
+
+@pytest.mark.asyncio
+async def test_proyecto_patch_con_una_fecha_se_compara_con_la_guardada(
+    client_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    client, conn = client_conn
+    pid = uuid.uuid4()
+    prid = uuid.uuid4()
+    proy = {
+        "id": prid, "plan_id": pid, "objetivo_id": None, "nombre": "p", "meta": None,
+        "indicador": None, "responsable": None, "recurso": None,
+        "fecha_inicio": date(2026, 6, 1), "fecha_fin": None, "estado": "planeado",
+        "avance_pct": 0,
+    }
+    conn.fetchrow.side_effect = [proy, _plan_row(estado="borrador", plan_id=pid)]
+    resp = await client.patch(
+        f"/api/v1/pinar/proyectos/{prid}", json={"fecha_fin": "2026-05-31"}, headers=_HDRS
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "fechas_invertidas"
+    assert conn.fetchrow.call_count == 2  # proyecto + plan, ningún UPDATE
+
+
+@pytest.mark.asyncio
+async def test_priorizacion_sin_celdas_es_422(client_conn: tuple[AsyncClient, AsyncMock]) -> None:
+    client, conn = client_conn
+    resp = await client.put(
+        f"/api/v1/pinar/planes/{uuid.uuid4()}/priorizacion",
+        json=[{"aspecto_id": str(uuid.uuid4()), "celdas": []}],
+        headers=_HDRS,
+    )
+    assert resp.status_code == 422
+    conn.fetchrow.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("ruta", "lista", "objeto"),
+    [
+        (
+            "/planes/{id}/priorizacion",
+            [
+                {
+                    "aspecto_id": "00000000-0000-4000-8000-000000000001",
+                    "celdas": [{"eje_code": 1, "impacto": 5}],
+                }
+            ],
+            {
+                "aspecto_id": "00000000-0000-4000-8000-000000000001",
+                "celdas": [{"eje_code": 1, "impacto": 5}],
+            },
+        ),
+        (
+            "/proyectos/{id}/aspectos",
+            ["00000000-0000-4000-8000-000000000001"],
+            {"aspecto_ids": ["00000000-0000-4000-8000-000000000001"]},
+        ),
+    ],
+)
+async def test_los_put_de_matriz_y_articulacion_reciben_una_lista(
+    client_conn: tuple[AsyncClient, AsyncMock], ruta: str, lista: list, objeto: dict
+) -> None:
+    """El cuerpo es la LISTA, no un objeto que la envuelva: el proxy del frontend
+    mandaba el objeto y el backend lo rechazaba entero con 422."""
+    client, _ = client_conn
+    url = "/api/v1/pinar" + ruta.format(id=uuid.uuid4())
+    assert (await client.put(url, json=objeto, headers=_HDRS)).status_code == 422
+    # Con la lista pasa la validación y llega al servicio (que no encuentra el plan).
+    assert (await client.put(url, json=lista, headers=_HDRS)).status_code == 404
+
+
+def test_los_campos_que_no_declara_el_esquema_no_viajan() -> None:
+    """Anti mass-assignment: el avance se mueve solo por seguimiento y el estado del
+    plan solo por su ciclo de vida. Pydantic descarta lo que el esquema no declara."""
+    from tenant.schemas.pinar import PlanCreate, PlanUpdate, ProyectoCreate, ProyectoUpdate
+
+    extra = {"avance_pct": 100, "estado": "terminado", "id": str(uuid.uuid4())}
+    assert (
+        not {"avance_pct", "estado", "id"} & ProyectoCreate(nombre="x", **extra).model_dump().keys()
+    )
+    assert "avance_pct" not in ProyectoUpdate(**extra).model_dump()
+    plan_extra = {"estado": "aprobado", "aprobado_por": str(uuid.uuid4())}
+    assert not {"estado", "aprobado_por"} & PlanCreate(**plan_extra).model_dump().keys()
+    assert (
+        not {"estado", "aprobado_por", "acto_administrativo"}
+        & PlanUpdate(acto_administrativo="Res. 1", **plan_extra).model_dump().keys()
+    )
+
+
+@pytest.mark.asyncio
+async def test_el_proyecto_trae_los_aspectos_que_atiende(
+    client_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    """El diálogo de articulación parte de `aspecto_ids` y el PUT reemplaza la lista
+    entera: si la lectura no los trae, guardar tras marcar uno borra los demás."""
+    ac, conn = client_conn
+    pid, aspecto = uuid.uuid4(), uuid.uuid4()
+    conn.fetchrow.return_value = _plan_row(plan_id=pid)
+    conn.fetch.return_value = [
+        {
+            "id": uuid.uuid4(),
+            "plan_id": pid,
+            "objetivo_id": None,
+            "nombre": "Digitalizar el fondo acumulado",
+            "meta": None,
+            "indicador": None,
+            "responsable": None,
+            "recurso": None,
+            "fecha_inicio": None,
+            "fecha_fin": None,
+            "estado": "planeado",
+            "avance_pct": 0,
+            "aspecto_ids": [aspecto],
+        }
+    ]
+    r = await ac.get(f"/api/v1/pinar/planes/{pid}/proyectos", headers=_HDRS)
+    assert r.status_code == 200
+    assert r.json()[0]["aspecto_ids"] == [str(aspecto)]
+    sql = str(conn.fetch.call_args.args[0])
+    assert "pinar_proyecto_aspecto" in sql and "AS aspecto_ids" in sql
+

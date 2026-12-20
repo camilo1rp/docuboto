@@ -42,7 +42,7 @@ async def test_la_entrada_sin_dias_toma_el_plazo_del_tipo(client_with_deps) -> N
     fake.due_date = date(2024, 2, 1)
     mock_conn.fetchval.side_effect = _fetchval(10)
     mock_conn.fetchrow.side_effect = [
-        None,
+        {"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}},
         {"code": "DEMO"},
         make_radicado_record(due_date=date(2024, 2, 1)),
     ]
@@ -61,7 +61,7 @@ async def test_los_dias_indicados_ganan_al_plazo_del_tipo(client_with_deps) -> N
     fake.due_date = date(2024, 1, 22)
     mock_conn.fetchval.side_effect = _fetchval(99)
     mock_conn.fetchrow.side_effect = [
-        None,
+        {"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}},
         {"code": "DEMO"},
         make_radicado_record(due_date=date(2024, 1, 22)),
     ]
@@ -84,7 +84,7 @@ async def test_un_interno_no_hereda_el_plazo_del_tipo(client_with_deps) -> None:
     client, mock_conn, fake = client_with_deps
     mock_conn.fetchval.side_effect = _fetchval(10)
     mock_conn.fetchrow.side_effect = [
-        None,
+        {"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}},
         {"code": "DEMO"},
         make_radicado_record(doc_type="I"),
     ]

@@ -822,3 +822,51 @@ async def test_si_el_asiento_falla_la_regla_no_se_crea(client_with_conn, monkeyp
         await client.post(
             "/api/v1/workflow/rules", json=_CREATE_PAYLOAD, headers=TENANT_HEADERS
         )
+
+
+# --- Reglas que solo aplicaba el proxy del frontend (ADR-056) -----------------
+
+
+def test_crear_regla_recorta_nombre_y_vacia_textos_en_blanco() -> None:
+    from pydantic import ValidationError
+
+    from workflow.schemas.rules import WorkflowRuleCreate
+
+    r = WorkflowRuleCreate(
+        name="  Circulares a TIC  ", description="   ", assign_notes=" ", assign_to_dept_code=7
+    )
+    assert (r.name, r.description, r.assign_notes) == ("Circulares a TIC", None, None)
+    with pytest.raises(ValidationError):
+        WorkflowRuleCreate(name="   ", assign_to_dept_code=7)
+
+
+@pytest.mark.parametrize(
+    "cuerpo",
+    [
+        {"name": None},
+        {"name": "   "},
+        {"is_active": None},
+        {"priority": None},
+        {"conditions": None},
+        {"match_mode": None},
+    ],
+)
+def test_editar_regla_rechaza_null_y_nombre_en_blanco(cuerpo: dict) -> None:
+    """Un `null` explícito llegaba al `UPDATE` de una columna `NOT NULL`."""
+    from pydantic import ValidationError
+
+    from workflow.schemas.rules import WorkflowRuleUpdate
+
+    with pytest.raises(ValidationError):
+        WorkflowRuleUpdate(**cuerpo)
+
+
+def test_editar_regla_admite_vaciar_descripcion_y_notas() -> None:
+    from workflow.schemas.rules import WorkflowRuleUpdate
+
+    u = WorkflowRuleUpdate(description="  ", assign_notes=None, name=" Nueva ")
+    assert u.model_dump(exclude_unset=True) == {
+        "description": None,
+        "assign_notes": None,
+        "name": "Nueva",
+    }

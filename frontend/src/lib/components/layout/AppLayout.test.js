@@ -20,21 +20,21 @@
  *    móvil con `aria-expanded` real.
  *  - El alternador móvil expande/enfoca el campo sin ahogar el topbar.
  *
- * `$app/stores` se mockea porque SidebarNav (montado dentro de AppLayout) lo
+ * `$app/state` se mockea porque SidebarNav (montado dentro de AppLayout) lo
  * necesita para resolver la ruta activa — mismo patrón que SidebarNav.test.js.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 import { tick } from "svelte";
 
 const gotoMock = vi.fn();
 vi.mock("$app/navigation", () => ({ goto: gotoMock }));
 
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/dashboard") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/dashboard") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: AppLayout } = await import("./AppLayout.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");

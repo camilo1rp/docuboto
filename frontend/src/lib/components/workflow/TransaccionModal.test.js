@@ -53,7 +53,7 @@ function jsonResponse(body, status = 200) {
 describe("TransaccionModal — un trámite que cancela el paso (A8)", () => {
   it("con el catálogo cargado, seleccionar 'Anular' exige comentario antes de enviar", async () => {
     const fetchMock = vi.fn(async (url) => {
-      if (url === "/bandeja/api/transaction-types") return jsonResponse(CATALOG);
+      if (url === "/api/v1/workflows/transaction-types") return jsonResponse(CATALOG);
       throw new Error(`fetch no esperado: ${url}`);
     });
     globalThis.fetch = fetchMock;
@@ -81,8 +81,8 @@ describe("TransaccionModal — un trámite que cancela el paso (A8)", () => {
 
   it("con comentario diligenciado, POST /transactions incluye tipo_tx y comentario", async () => {
     const fetchMock = vi.fn(async (url, opts) => {
-      if (url === "/bandeja/api/transaction-types") return jsonResponse(CATALOG);
-      expect(url).toBe(`/bandeja/api/${RAD_ID}/transactions`);
+      if (url === "/api/v1/workflows/transaction-types") return jsonResponse(CATALOG);
+      expect(url).toBe(`/api/v1/workflows/${RAD_ID}/transactions`);
       const body = JSON.parse(opts.body);
       expect(body).toEqual({ tipo_tx: "anular", comentario: "Se asignó por error." });
       return jsonResponse({ id: "evt-1", tipo_tx: "anular" });
@@ -102,7 +102,7 @@ describe("TransaccionModal — un trámite que cancela el paso (A8)", () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        `/bandeja/api/${RAD_ID}/transactions`,
+        `/api/v1/workflows/${RAD_ID}/transactions`,
         expect.any(Object),
       );
     });
@@ -110,8 +110,8 @@ describe("TransaccionModal — un trámite que cancela el paso (A8)", () => {
 
   it("un tipo neutro (nrr) no exige comentario", async () => {
     const fetchMock = vi.fn(async (url, opts) => {
-      if (url === "/bandeja/api/transaction-types") return jsonResponse(CATALOG);
-      expect(url).toBe(`/bandeja/api/${RAD_ID}/transactions`);
+      if (url === "/api/v1/workflows/transaction-types") return jsonResponse(CATALOG);
+      expect(url).toBe(`/api/v1/workflows/${RAD_ID}/transactions`);
       const body = JSON.parse(opts.body);
       expect(body).toEqual({ tipo_tx: "nrr" });
       return jsonResponse({ id: "evt-2", tipo_tx: "nrr" });
@@ -128,7 +128,7 @@ describe("TransaccionModal — un trámite que cancela el paso (A8)", () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        `/bandeja/api/${RAD_ID}/transactions`,
+        `/api/v1/workflows/${RAD_ID}/transactions`,
         expect.any(Object),
       );
     });

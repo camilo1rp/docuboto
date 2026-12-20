@@ -21,9 +21,11 @@ import asyncpg
 from fastapi import HTTPException, status
 from orpycamcp_common import audit
 from orpycamcp_common.rbac import CLEARANCE_SIN_RESTRICCION
+from orpycamcp_common.retencion import sumar_anios
 
 from archive.core.constants import SYSTEM_RECONCILER_ID
 from archive.core.disposition import CT_DISPOSITION_CODES
+from archive.core.foliado import assign_folio_ranges, is_fully_foliated, written_total_folios
 from archive.core.http_errors import motivo_de
 from archive.core.huella_documento import huella_de_documento
 from archive.core.params_entidad import leer_param
@@ -85,9 +87,10 @@ from archive.services.cuadro_clasificacion import (
     armar_cuadro,
     nodos_desde_arbol,
 )
-from archive.services.eliminacion_acta import construir_acta_xml
+from archive.services.eliminacion_acta import construir_acta_xml, construir_lapidas_xml
 from archive.services.metadata_service import validate_metadata
 from docuboto.config import archive as settings
+from docuboto.core.local_time import local_now, local_today
 from document import api as document_api
 
 if TYPE_CHECKING:
@@ -95,15 +98,27 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Conservación PERMANENTE del acta de eliminación, materializada como el máximo
-# que admite el contrato de storage-service (`retencion_anios <= 100`):
-# Object-Lock exige una FECHA, no un infinito. No es una retención archivística
-# —el acta no se elimina jamás, es lo único que sobrevive a lo eliminado—, es la
-# forma de decirle al almacén que no deje borrarlo; y es renovable por la misma
-# vía que las series de Conservación Total.
+# Conservación PERMANENTE del acta de eliminación y de sus lápidas, materializada
+# como el máximo que admite el sellado (`retencion_anios <= 100`): Object Lock exige
+# una FECHA, no un infinito. No es una retención archivística —el acta no se elimina
+# jamás, es lo único que sobrevive a lo eliminado—, es la forma de decirle al
+# almacén que no deje borrarlo.
 _ACTA_ELIMINACION_RETENCION_ANIOS = 100
 
 _SERVICE = "archive-service"
+
+
+def _campos_enviados(
+    payload: TrdSerieUpdate | TvdAgrupacionUpdate, fields: tuple[str, ...]
+) -> dict[str, Any]:
+    """Los campos sustantivos que trae el PATCH. `None` es «no enviado», salvo en
+    `description`: es la única que se puede vaciar, y un `null` explícito la borra."""
+    return {
+        field: getattr(payload, field)
+        for field in fields
+        if getattr(payload, field) is not None
+        or (field == "description" and field in payload.model_fields_set)
+    }
 
 
 class SoporteCitadoNoAvaladoError(Exception):
@@ -156,10 +171,9 @@ _SEARCH_OBJECT_REF = "listado"
 
 
 def _expediente_not_found(expediente_id: uuid.UUID) -> HTTPException:
-    """Cuerpo 404 NEUTRO, reutilizado por `get_expediente`/`get_aip` — misma
-    forma exacta para "no existe", "existe pero por encima del clearance del
-    llamante" y (en `get_aip`) "es visible pero no tiene AIP empaquetado
-    todavía": ningún camino de denegación/ausencia es distinguible de otro
+    """Cuerpo 404 NEUTRO, reutilizado por `get_expediente`/`get_seals` — misma
+    forma exacta para "no existe" y "existe pero por encima del clearance del
+    llamante": ningún camino de denegación/ausencia es distinguible de otro
     (no-read-up, RF-SEG-08)."""
     return HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
@@ -272,20 +286,31 @@ class ArchiveService:
             # `INSERT` reventará con el 404/FK habitual, mismo comportamiento
             # que antes de este ADR.
 
-        # Metadatos (E03, ADR-007): si la serie TRD tiene plantilla activa, los
-        # valores se validan contra su JSON Schema antes de abrir el expediente.
+        # Metadatos (E03, ADR-007, ADR-055 §4): la serie tiene que declarar su
+        # plantilla. Sin ella no se abre el expediente (`422 metadatos_no_declarados`).
         metadata_template_id: uuid.UUID | None = None
         if payload.trd_serie_id is not None:
             template = await self._metadata_repo.get_active_template(payload.trd_serie_id)
-            if template is not None:
-                validate_metadata(payload.metadata, template["json_schema"])
-                metadata_template_id = template["id"]
+            if template is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={
+                        "error": "metadatos_no_declarados",
+                        "detail": (
+                            "La serie de este expediente aún no tiene plantilla de "
+                            "metadatos. Un administrador debe declararla antes de abrirlo."
+                        ),
+                        "status": 422,
+                    },
+                )
+            validate_metadata(payload.metadata, template["json_schema"])
+            metadata_template_id = template["id"]
 
-        year = datetime.now(tz=UTC).year
+        year = local_now().year
         # Atomicidad expediente<->auditoría: código+INSERT+índice v0+evento de
         # apertura+asiento forense son un único acto de negocio (Ley 594/2000
         # arts. 21-24) — si cualquiera falla, ninguno debe persistir. Todo el
-        # tramo es 100% DB (sin HTTP/Redis a mitad, verificado en
+        # tramo es 100% DB (sin HTTP a mitad, verificado en
         # `index_service.create_version_zero`/`insert_expediente_evento`/
         # `audit.append`), así que envolverlo es seguro. `audit.append` abre
         # su propia sub-transacción con `pg_advisory_xact_lock`; anidada aquí
@@ -825,37 +850,23 @@ class ArchiveService:
         except Exception:  # noqa: BLE001 — auditoría best-effort
             logger.warning("audit.append (expediente_exportado) failed", exc_info=True)
 
-    async def get_aip(
+    async def get_seals(
         self,
         expediente_id: uuid.UUID,
         user_id: uuid.UUID | None = None,
         canal: str = "system",
-    ) -> dict:
-        """Lectura mediada del AIP de preservación digital (E10 Increment C,
-        cierre del no-read-up en `GET /preservacion/aip/{id}` de
-        storage-service, RF-SEG-08). storage-service no modela
-        `nivel_seguridad` sobre `aip` (solo conoce `expediente_id` como
-        string libre, ver `services/docuboto/migrations/tenant/310_aip.sql`) —
-        archive-service SÍ conoce la clasificación VIGENTE del expediente, así
-        que resuelve el clearance del llamante y confirma visibilidad ANTES de
-        mediar la llamada a storage-service, mismo criterio no-read-up que
-        `get_expediente` (nunca la clasificación cacheada/denormalizada — la
-        VIGENTE, resuelta en cada lectura).
+    ) -> list[dict]:
+        """Lectura mediada de los sellos del expediente (ADR-050 §1): el del cierre, el
+        acta y las firmas de su transferencia y sus renovaciones LTA. storage no modela
+        `nivel_seguridad`; archive resuelve el clearance VIGENTE del llamante y confirma visibilidad ANTES de pedir los
+        sellos, mismo criterio no-read-up que `get_expediente`.
 
-        `expediente_id` (el UUID de este servicio) se pasa a storage-service
-        como `str(expediente.id)` — ver el docstring de
-        `app.clients.storage_api.get_aip` para el contrato de ese string
-        con un futuro empaquetador.
-
-        404 NEUTRO (`_expediente_not_found`) en los dos caminos de
-        denegación/ausencia: expediente inexistente o por encima del
-        clearance del llamante, Y expediente visible pero SIN AIP empaquetado
-        todavía — misma forma de respuesta en ambos, para que no exista un
-        oráculo de "¿hay un AIP para este expediente clasificado?". Un fallo
-        de storage-service (red, timeout, HTTP inesperado) es ortogonal a la
-        autorización y se traduce a 503, no a un 404 que confundiría "no
-        autorizado" con "servicio caído".
-        """
+        404 NEUTRO (`_expediente_not_found`) si el expediente no existe o está por
+        encima del clearance del llamante. Una lista vacía es una respuesta legítima
+        (expediente abierto, sin sello todavía). Un fallo del almacén es ortogonal a la
+        autorización y se traduce a 503. La lectura exitosa deja pista de acceso
+        (`archive.seals_viewed`, RF-BUS-10): el sello divulga el inventario documental
+        del expediente."""
         max_clearance = await self._repo.caller_clearance(user_id)
         expediente = await self._repo.get_expediente_by_id(
             expediente_id, max_clearance=max_clearance
@@ -866,10 +877,11 @@ class ArchiveService:
         from storage import api as storage_api  # perezoso, mismo patrón que index_service.py
 
         try:
-            aip = await storage_api.get_aip(
-                tenant_slug=self._tenant_slug, expediente_id=str(expediente.id)
+            sellos = await storage_api.get_expediente_seals(
+                tenant_slug=self._tenant_slug,
+                expediente_id=str(expediente.id),
             )
-        except storage_api.StorageError as exc:
+        except Exception as exc:  # noqa: BLE001 — cualquier fallo del almacén es un 503
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail={
@@ -878,64 +890,15 @@ class ArchiveService:
                     "status": 503,
                 },
             ) from exc
-        if aip is None:
-            raise _expediente_not_found(expediente_id)
-        # Pista de acceso a material clasificado (RF-BUS-10; Ley 594/2000 art. 22):
-        # la lectura del AIP divulga el inventario documental completo del
-        # expediente — se audita como acceso fuerte, gemelo de `_audit_read_access`
-        # pero con acción propia para distinguirla de la lectura del metadato.
-        await self._audit_aip_access(expediente.code, user_id=user_id, canal=canal)
-        from archive.repositories.aip_repository import AipRepository  # perezoso (C-6)
+        await self._audit_seals_access(expediente.code, user_id=user_id, canal=canal)
+        return sellos
 
-        versiones = await AipRepository(self._conn).list_versiones(expediente.id)
-        return {**aip, "versiones": [dict(v) for v in versiones]}
-
-    async def reintentar_aip(
-        self, expediente_id: uuid.UUID, *, actor: str, user_id: uuid.UUID | None
-    ) -> dict:
-        """Reintento MANUAL del empaquetado de un AIP `agotado` (AREA-07-14).
-
-        El job solo lo pasa a `agotado` tras `indice_reconciliation_max_intentos`; sin
-        esta ruta el AIP de un expediente quedaba sin empaquetar para siempre salvo
-        tocar la base. UPDATE gateado en el WHERE por estado y por clearance
-        (`AipRepository.reintentar_manual`) y asiento `archive.aip_reintento_manual` en
-        la MISMA transacción. 404 neutro si no aplica por cualquier causa: expediente
-        inexistente o por encima del clearance, AIP que no está `agotado`."""
-        from archive.repositories.aip_repository import AipRepository
-
-        max_clearance = await self._repo.caller_clearance(user_id)
-        async with self._conn.transaction():
-            fila = await AipRepository(self._conn).reintentar_manual(
-                expediente_id, max_clearance=max_clearance
-            )
-            if fila is None:
-                raise _expediente_not_found(expediente_id)
-            code = await self._conn.fetchval(
-                "SELECT code FROM expedientes WHERE id = $1", expediente_id
-            )
-            await audit.append(
-                self._conn,
-                tenant_slug=self._tenant_slug,
-                service=_SERVICE,
-                action="archive.aip_reintento_manual",
-                object_type="expediente_aip",
-                object_ref=code or str(expediente_id),
-                actor=actor,
-                payload={
-                    "expediente_id": str(expediente_id),
-                    "intentos_previos": fila["intentos_previos"],
-                    "error_previo": fila["error_previo"],
-                },
-                canal=audit.CANAL_PETICION,
-            )
-        return {"expediente_id": fila["expediente_id"], "estado": fila["estado"]}
-
-    async def _audit_aip_access(
+    async def _audit_seals_access(
         self, code: str, *, user_id: uuid.UUID | None, canal: str
     ) -> None:
-        """Pista de acceso al AIP (RF-BUS-10) — gemelo de `_audit_read_access`
-        con acción `archive.aip_consultado`. Best-effort y gated por canal/actor
-        real; sin actor real (canal 'system' o `user_id is None`) no escribe."""
+        """Pista de acceso a los sellos (RF-BUS-10) — gemelo de `_audit_read_access`
+        con acción `archive.seals_viewed`. Best-effort y gated por canal/actor real;
+        sin actor real (canal 'system' o `user_id is None`) no escribe."""
         if canal not in _CANALES_AUDITABLES or user_id is None:
             return
         try:
@@ -943,14 +906,14 @@ class ArchiveService:
                 self._conn,
                 tenant_slug=self._tenant_slug,
                 service=_SERVICE,
-                action="archive.aip_consultado",
+                action="archive.seals_viewed",
                 object_type="expediente",
                 object_ref=code,
                 actor=str(user_id),
                 canal=canal,
             )
         except Exception:  # noqa: BLE001 — best-effort: nunca 500 por auditoría.
-            logger.warning("audit.append (aip_consultado) failed", exc_info=True)
+            logger.warning("audit.append (seals_viewed) failed", exc_info=True)
 
     async def get_eventos_preservacion(
         self,
@@ -965,25 +928,17 @@ class ArchiveService:
         (solo conoce `object_ref` como string libre) — archive-service SÍ
         conoce la clasificación VIGENTE del expediente, así que resuelve el
         clearance del llamante y confirma visibilidad ANTES de mediar la
-        llamada a storage-service, mismo criterio no-read-up que `get_aip`
+        llamada a storage-service, mismo criterio no-read-up que `get_seals`
         (nunca la clasificación cacheada/denormalizada — la VIGENTE, resuelta
         en cada lectura).
 
         `expediente_id` (el UUID de este servicio) se pasa a storage-service
         como `object_ref=str(expediente.id)` — ver el docstring de
-        `app.clients.storage_api.list_events`: el filtro es exacto, los
-        eventos keyed por `file_id`/`aip` id de ese expediente NO se incluyen
-        en este MVP (refinamiento semántico diferido, no inventar un join a
-        los file_ids).
+        `storage.api.list_events`: el filtro es exacto.
 
         404 NEUTRO (`_expediente_not_found`) si el expediente no existe o
-        está por encima del clearance del llamante — a diferencia de
-        `get_aip`, NO hay un tercer caso "visible pero sin eventos": una
-        lista vacía es una respuesta legítima (200), no un 404, porque
-        "expediente sin actividad de preservación todavía" no es indistinguible
-        de "no autorizado" del mismo modo que "sin AIP empaquetado" (el AIP es
-        una operación explícita y rara; los eventos son una traza continua).
-        Un fallo de storage-service (red, timeout, HTTP inesperado) es
+        está por encima del clearance del llamante; una lista vacía es una
+        respuesta legítima (200), no un 404. Un fallo de storage-service (red, timeout, HTTP inesperado) es
         ortogonal a la autorización y se traduce a 503.
         """
         max_clearance = await self._repo.caller_clearance(user_id)
@@ -993,7 +948,7 @@ class ArchiveService:
         if expediente is None:
             raise _expediente_not_found(expediente_id)
 
-        from storage import api as storage_api  # perezoso, mismo patrón que get_aip
+        from storage import api as storage_api  # perezoso, mismo patrón que get_seals
 
         # AREA-07-15: los eventos de preservación NO cuelgan todos del expediente —
         # la validación PDF/A y las migraciones de formato van por `file_id`. Antes solo
@@ -1018,7 +973,7 @@ class ArchiveService:
             ) from exc
         # Pista de acceso a material clasificado (RF-BUS-10; Ley 594/2000 art. 22):
         # la lectura de los eventos divulga actividad de preservación del
-        # expediente — se audita como acceso, gemelo de `_audit_aip_access`
+        # expediente — se audita como acceso, gemelo de `_audit_seals_access`
         # pero con acción propia.
         await self._audit_eventos_access(expediente.code, user_id=user_id, canal=canal)
         return eventos
@@ -1026,16 +981,11 @@ class ArchiveService:
     async def _object_refs_preservacion(
         self, expediente: Expediente, max_clearance: int
     ) -> list[str]:
-        """`object_ref` de los eventos PREMIS que pertenecen al expediente: él mismo, su
-        AIP (`aip_worm_object_id`) y los `file_id` de los anexos de sus radicados VIGENTES
+        """`object_ref` de los eventos PREMIS que pertenecen al expediente: él mismo y
+        los `file_id` de los anexos de sus radicados VIGENTES
         visibles para el llamante. Fail-closed ante document-service caído: una lista
         parcial presentada como completa sería peor que un 503."""
-        from archive.repositories.aip_repository import AipRepository
-
         refs: list[str] = [str(expediente.id)]
-        aip_id = await AipRepository(self._conn).get_aip_object_id(expediente.id)
-        if aip_id is not None:
-            refs.append(str(aip_id))
         vigentes = [r.radicado_id for r in expediente.radicados if r.estado == "vinculado"]
         try:
             anexos = await document_api.fetch_anexos(
@@ -1063,7 +1013,7 @@ class ArchiveService:
         self, code: str, *, user_id: uuid.UUID | None, canal: str
     ) -> None:
         """Pista de acceso a los eventos de preservación (RF-BUS-10) — gemelo
-        de `_audit_aip_access` con acción `archive.preservacion_eventos_consultados`.
+        de `_audit_seals_access` con acción `archive.preservacion_eventos_consultados`.
         Best-effort y gated por canal/actor real; sin actor real (canal
         'system' o `user_id is None`) no escribe."""
         if canal not in _CANALES_AUDITABLES or user_id is None:
@@ -1258,7 +1208,7 @@ class ArchiveService:
                                 "fecha_extrema_final"
                             )
                         else:
-                            base_date = datetime.now(tz=UTC).date()
+                            base_date = local_today()
                             base_date_origen = "closed_at"
                         old_serie_id = old["trd_serie_id"]
                         new_serie_id = updated.trd_serie_id
@@ -1529,7 +1479,7 @@ class ArchiveService:
                         "fecha_extrema_final"
                     )
                 else:
-                    base_date = datetime.now(tz=UTC).date()
+                    base_date = local_today()
                     base_date_origen = "closed_at"
                 schedule = await self.compute_retention(
                     vigente.id, base_date, base_date_origen=base_date_origen
@@ -1919,19 +1869,9 @@ class ArchiveService:
         rows = await self._repo.list_expediente_eventos(expediente_id, max_clearance)
         return [_to_evento_response(r) for r in rows]
 
-    async def get_indice(
-        self, expediente_id: uuid.UUID, user_id: uuid.UUID | None = None
-    ) -> ExpedienteIndice:
-        """Índice/foliado del expediente: radicados VIGENTES ordenados con folio
-        secuencial. `exp.radicados` trae vinculados Y excluidos (soft-delete,
-        E15 perfil v3) — un excluido no es documental vigente y no debe
-        contar folio (filtra estado='vinculado', igual que la respuesta
-        general del expediente en `_to_expediente_response`).
-
-        No-read-up (RF-SEG-08): resuelve el clearance real del llamante (igual
-        que `get_expediente`) — antes usaba `_expediente_or_404` con el
-        default sin restricción, dejando el foliado como una ruta alterna
-        para leer un expediente CLASIFICADA sin la clearance debida."""
+    async def _expediente_legible(
+        self, expediente_id: uuid.UUID, user_id: uuid.UUID | None
+    ) -> Expediente:
         max_clearance = await self._repo.caller_clearance(user_id)
         exp = await self._repo.get_expediente_by_id(
             expediente_id, max_clearance=max_clearance
@@ -1945,19 +1885,153 @@ class ArchiveService:
                     "status": 404,
                 },
             )
+        return exp
+
+    def _foliado_response(self, exp: Expediente) -> ExpedienteIndice:
         vigentes = [r for r in exp.radicados if r.estado == "vinculado"]
         items = [
             IndiceItem(
-                folio=i,
+                folio=r.folio_from or 0,
+                folio_from=r.folio_from or 0,
+                folio_to=r.folio_to or 0,
+                folios=r.folios,
                 radicado_id=r.radicado_id,
                 tracking_number=r.tracking_number,
                 added_at=r.added_at,
             )
-            for i, r in enumerate(vigentes, start=1)
+            for r in vigentes
         ]
         return ExpedienteIndice(
-            expediente_id=exp.id, code=exp.code, total_folios=len(items), items=items
+            expediente_id=exp.id,
+            code=exp.code,
+            total_folios=written_total_folios(exp.radicados),
+            foliated_at=exp.foliated_at,
+            items=items,
         )
+
+    async def get_foliado(
+        self, expediente_id: uuid.UUID, user_id: uuid.UUID | None = None
+    ) -> ExpedienteIndice:
+        """Reads the written foliation (ADR-055 §3). Does not infer folio numbers.
+
+        No-read-up (RF-SEG-08): same clearance rule as `get_expediente`. An
+        expediente that has not been foliated, or that has a vigente link
+        without a written range, answers `409 expediente_sin_foliar`.
+        """
+        exp = await self._expediente_legible(expediente_id, user_id)
+        if not is_fully_foliated(exp):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "expediente_sin_foliar",
+                    "detail": "Este expediente aún no está foliado",
+                    "status": 409,
+                },
+            )
+        return self._foliado_response(exp)
+
+    async def foliate_expediente(
+        self,
+        expediente_id: uuid.UUID,
+        *,
+        user_id: uuid.UUID | None,
+        refoliate: bool = False,
+    ) -> ExpedienteIndice:
+        """Writes folio ranges in one transaction (ADR-055 §3).
+
+        First foliation (`refoliate=False`) is allowed while the expediente is
+        not fully foliated. Re-foliation (`refoliate=True`) rewrites a complete
+        sequence and is a separate audited act.
+        """
+        existing = await self._repo.get_expediente_by_id(
+            expediente_id, max_clearance=CLEARANCE_SIN_RESTRICCION
+        )
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "error": "expediente_not_found",
+                    "detail": "No existe el expediente solicitado",
+                    "status": 404,
+                },
+            )
+        clearance = await self._repo.caller_clearance(user_id)
+        if existing.nivel_seguridad > clearance:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "error": "expediente_not_found",
+                    "detail": "No existe el expediente solicitado",
+                    "status": 404,
+                },
+            )
+        self._assert_open(existing)
+        fully = is_fully_foliated(existing)
+        if refoliate and existing.foliated_at is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "expediente_sin_foliar",
+                    "detail": "Este expediente aún no está foliado",
+                    "status": 409,
+                },
+            )
+        if not refoliate and fully:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "expediente_ya_foliado",
+                    "detail": "Este expediente ya está foliado. Use la re-foliación para corregirlo.",
+                    "status": 409,
+                },
+            )
+
+        ranges = assign_folio_ranges(existing.radicados)
+        action = "archive.expediente_refoliated" if refoliate else "archive.expediente_foliated"
+        evento = "refoliado" if refoliate else "foliado"
+        async with self._conn.transaction():
+            await self._repo.write_folio_ranges(expediente_id, ranges)
+            stamped = await self._repo.mark_foliated(expediente_id)
+            await self._regenerate_index(expediente_id)
+            await self._repo.insert_expediente_evento(
+                expediente_id,
+                numero_expediente=existing.code,
+                accion=evento,
+                actor=user_id,
+                detalles={
+                    "total_folios": ranges[-1][2] if ranges else 0,
+                    "documentos": len(ranges),
+                },
+            )
+            await audit.append(
+                self._conn,
+                tenant_slug=self._tenant_slug,
+                service=_SERVICE,
+                action=action,
+                object_type="expediente",
+                object_ref=existing.code,
+                actor=str(user_id) if user_id else None,
+                payload={
+                    "total_folios": ranges[-1][2] if ranges else 0,
+                    "documentos": len(ranges),
+                    "refoliate": refoliate,
+                },
+                canal=audit.CANAL_PETICION,
+            )
+        written = await self._repo.get_expediente_by_id(
+            expediente_id, max_clearance=clearance
+        )
+        if written is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "error": "expediente_not_found",
+                    "detail": "No existe el expediente solicitado",
+                    "status": 404,
+                },
+            )
+        written.foliated_at = stamped
+        return self._foliado_response(written)
 
     async def get_historial_acceso(
         self,
@@ -2344,7 +2418,7 @@ class ArchiveService:
         Antes del perfil v4 esos tres datos los aportaba (o no) quien vinculaba; los vínculos
         viejos quedaron en NULL y el índice los declara con `productoraPresente="false"`. Se
         completan SOLO las columnas NULL —nunca se pisa un valor ya declarado— y SOLO en
-        expedientes abiertos: los cerrados son probatorios (su índice está firmado y WORM) y
+        expedientes abiertos: los cerrados son probatorios (su índice está firmado y sellado) y
         no se tocan. Cada vínculo se intenta UNA vez (`origen_completado_at`): un NULL puede
         ser legítimo (sin anexos no hay formato) y sin la marca se reelegiría para siempre.
 
@@ -2540,7 +2614,7 @@ class ArchiveService:
         # falla a mitad, ninguno debe persistir (antes: autocommit por
         # statement, un fallo entre el link y el `audit.append` dejaba el
         # vínculo hecho SIN su asiento de auditoría). Tramo 100% DB (sin
-        # HTTP/Redis a mitad); `audit.append` va último para minimizar la
+        # HTTP a mitad); `audit.append` va último para minimizar la
         # retención del `pg_advisory_xact_lock` del tenant que abre.
         async with self._conn.transaction():
             link = await self._repo.link_radicado(
@@ -2915,6 +2989,21 @@ class ArchiveService:
             )
         return [int(p["dependencia_codigo"]) for p in prods]
 
+    async def _exigir_plantilla_metadatos(self, serie: TrdSerie) -> None:
+        """Gate de `convalidar` (ADR-055 §4): una serie o agrupación no rige sin
+        plantilla de metadatos. Se llama DENTRO de la transacción, DESPUÉS del
+        re-apunte de `expediente_metadata_templates`: la versión nueva hereda la
+        plantilla de la que sustituye, y exigirla antes dejaría fuera ese caso."""
+        template = await self._metadata_repo.get_active_template(serie.id)
+        if template is None:
+            raise self._http(
+                status.HTTP_409_CONFLICT,
+                "trd_serie_sin_plantilla",
+                f"La versión {serie.version} de «{serie.code}» no declara plantilla de "
+                "metadatos: no puede convalidarse (ADR-055 §4). Declárela en el borrador "
+                "o en una versión nueva.",
+            )
+
     async def _fijar_ruta_convalidada(self, serie: TrdSerie, codigos: list[int]) -> dict[int, list[dict[str, Any]]]:
         """Congela, para cada productora, la ruta raíz > dependencia del organigrama VIVO
         al convalidar: es lo que el Consejo aprobó, y lo que permite al cuadro decir «el
@@ -3040,7 +3129,6 @@ class ArchiveService:
                     parent_id=payload.parent_id,
                     archivo_gestion_years=payload.archivo_gestion_years,
                     archivo_central_years=payload.archivo_central_years,
-                    pdfa_profile=payload.pdfa_profile,
                 )
             except asyncpg.CheckViolationError as exc:
                 if "trd_jerarquia_dos_niveles" in str(exc):
@@ -3071,7 +3159,6 @@ class ArchiveService:
                     "parent_id": str(serie.parent_id) if serie.parent_id else None,
                     "archivo_gestion_years": serie.archivo_gestion_years,
                     "archivo_central_years": serie.archivo_central_years,
-                    "pdfa_profile": serie.pdfa_profile,
                     "dependencias_productoras": [c for c, _ in productoras],
                 },
                 canal=audit.CANAL_PETICION,
@@ -3125,8 +3212,8 @@ class ArchiveService:
         Calendario ya vencido (`fin_archivo_central < hoy`) es el caso
         NORMAL en fondo acumulado, no un error (D4.4): se devuelve tal cual,
         sin redondear hacia adelante. El clamp de `retain_until`
-        (no fijar retención WORM si `retain_until <= now()`) es del
-        Increment 3 (ruta AIP/WORM), NO de este método -- aquí solo se
+        (no fijar retención si `retain_until <= now()`) es del
+        sellado (ADR-050), NO de este método -- aquí solo se
         declara la fecha, no se cablea Object-Lock."""
         serie = await self._repo.get_trd_serie_by_id(serie_id)
         if serie is None:
@@ -3140,7 +3227,7 @@ class ArchiveService:
             )
         if serie.archivo_central_years is None:
             # El CHECK `trd_series_fases_check` (069) lo impide en la base; si llegara, un
-            # 0 silencioso sería «retención cero» y, aguas abajo, un candado WORM mal fijado.
+            # 0 silencioso sería «retención cero» y, aguas abajo, un sello mal fijado.
             raise self._http(
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
                 "trd_sin_fase_central",
@@ -3148,8 +3235,8 @@ class ArchiveService:
             )
         agest = 0 if base_date_origen == "fecha_extrema_final" else (serie.archivo_gestion_years or 0)
         acentral = serie.archivo_central_years
-        fin_gestion = _add_years(base_date, agest)
-        fin_central = _add_years(fin_gestion, acentral)
+        fin_gestion = sumar_anios(base_date, agest)
+        fin_central = sumar_anios(fin_gestion, acentral)
         code, label = _agn_disposition(serie.disposition)
         return RetentionSchedule(
             serie_id=serie.id,
@@ -3232,8 +3319,8 @@ class ArchiveService:
 
     # Campos SUSTANTIVOS del contenido convalidado (ADR-025 D1): los mismos
     # que el trigger `trg_trd_series_append_only` rechaza fuera de `borrador`.
-    # `pdfa_profile` NO está aquí a propósito -- es la única excepción
-    # editable en sitio en cualquier estado.
+    # Junto con `dependencias_productoras` son todo lo que acepta el PATCH: no
+    # hay campo editable en sitio fuera de `borrador`.
     _TRD_SUBSTANTIVE_FIELDS = (
         "name",
         "description",
@@ -3251,9 +3338,8 @@ class ArchiveService:
         """`PATCH /trd/{serie_id}` (ADR-025, Increment 1): edición EN SITIO,
         solo legítima sobre `borrador` -- es el `UPDATE` retroactivo que
         causaba el hallazgo Crítico (ver ADR-025 §"Por qué es Crítico").
-        Cualquier otro estado responde `409 trd_version_inmutable`, salvo que
-        el ÚNICO campo sustantivo enviado sea `pdfa_profile` (D1, política de
-        preservación técnica, no contenido convalidado)."""
+        Cualquier otro estado responde `409 trd_version_inmutable` en cuanto
+        se envíe algún campo (todos son contenido de la versión, D1)."""
         existing = await self._repo.get_trd_serie_by_id(serie_id)
         if existing is None:
             raise HTTPException(
@@ -3267,9 +3353,8 @@ class ArchiveService:
         # La dependencia productora es contenido de la versión: como el resto de lo
         # sustantivo, solo se edita en sitio en `borrador`.
         cambia_productoras = payload.dependencias_productoras is not None
-        has_substantive_change = cambia_productoras or any(
-            getattr(payload, field) is not None for field in self._TRD_SUBSTANTIVE_FIELDS
-        )
+        enviados = _campos_enviados(payload, self._TRD_SUBSTANTIVE_FIELDS)
+        has_substantive_change = cambia_productoras or bool(enviados)
         if existing.estado != "borrador" and has_substantive_change:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -3315,7 +3400,7 @@ class ArchiveService:
                     archivo_gestion_years=payload.archivo_gestion_years,
                     archivo_central_years=payload.archivo_central_years,
                     disposition=payload.disposition,
-                    pdfa_profile=payload.pdfa_profile,
+                    clear_description="description" in enviados and payload.description is None,
                 )
             except asyncpg.CheckViolationError as exc:
                 if "trd_series_retencion_minima_check" in str(exc):
@@ -3332,10 +3417,7 @@ class ArchiveService:
             # campo enviado con el mismo valor que ya tenía no es un cambio
             # auditable.
             changes: dict[str, dict[str, Any]] = {}
-            for field in (*self._TRD_SUBSTANTIVE_FIELDS, "pdfa_profile"):
-                sent = getattr(payload, field)
-                if sent is None:
-                    continue
+            for field, sent in enviados.items():
                 before = getattr(existing, field)
                 if sent != before:
                     changes[field] = {"before": before, "after": sent}
@@ -3464,11 +3546,6 @@ class ArchiveService:
                     parent_id=nuevo_parent,
                     archivo_gestion_years=nueva_gestion,
                     archivo_central_years=nueva_central,
-                    pdfa_profile=(
-                        payload.pdfa_profile
-                        if payload.pdfa_profile is not None
-                        else vigente.pdfa_profile
-                    ),
                 )
             except asyncpg.UniqueViolationError as exc:
                 raise HTTPException(
@@ -3489,6 +3566,7 @@ class ArchiveService:
                 ) from exc
             if productoras:
                 await self._repo.set_productoras(new_serie.id, productoras)
+            await self._repo.copy_tca(from_serie_id=vigente.id, to_serie_id=new_serie.id)
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,
@@ -3822,6 +3900,7 @@ class ArchiveService:
                             },
                         ) from exc
 
+                await self._exigir_plantilla_metadatos(updated)
                 await audit.append(
                     self._conn,
                     tenant_slug=self._tenant_slug,
@@ -3953,6 +4032,7 @@ class ArchiveService:
                     updated.id, motivo="cerrado_bajo_serie_migrada"
                 )
 
+                await self._exigir_plantilla_metadatos(updated)
                 await audit.append(
                     self._conn,
                     tenant_slug=self._tenant_slug,
@@ -4207,7 +4287,6 @@ class ArchiveService:
                     fecha_extrema_final=payload.fecha_extrema_final,
                     justificacion_valoracion=payload.justificacion_valoracion,
                     archivo_central_years=payload.archivo_central_years,
-                    pdfa_profile=payload.pdfa_profile,
                 )
             except asyncpg.UniqueViolationError as exc:
                 raise await self._tvd_code_conflict(payload.code) from exc
@@ -4229,7 +4308,6 @@ class ArchiveService:
                     "disposition": agrupacion.disposition,
                     "parent_id": str(agrupacion.parent_id) if agrupacion.parent_id else None,
                     "archivo_central_years": agrupacion.archivo_central_years,
-                    "pdfa_profile": agrupacion.pdfa_profile,
                     "fondo_nombre": agrupacion.fondo_nombre,
                     "fecha_extrema_inicial": agrupacion.fecha_extrema_inicial.isoformat()
                     if agrupacion.fecha_extrema_inicial
@@ -4297,10 +4375,8 @@ class ArchiveService:
             "fecha_extrema_final",
             "justificacion_valoracion",
         )
-        has_substantive_change = any(
-            getattr(payload, field) is not None for field in substantive_fields
-        )
-        if existing.estado != "borrador" and has_substantive_change:
+        enviados = _campos_enviados(payload, substantive_fields)
+        if existing.estado != "borrador" and enviados:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={
@@ -4322,17 +4398,14 @@ class ArchiveService:
                 description=payload.description,
                 archivo_central_years=payload.archivo_central_years,
                 disposition=payload.disposition,
-                pdfa_profile=payload.pdfa_profile,
                 fondo_nombre=payload.fondo_nombre,
                 fecha_extrema_inicial=payload.fecha_extrema_inicial,
                 fecha_extrema_final=payload.fecha_extrema_final,
                 justificacion_valoracion=payload.justificacion_valoracion,
+                clear_description="description" in enviados and payload.description is None,
             )
             changes: dict[str, dict[str, Any]] = {}
-            for field in (*substantive_fields, "pdfa_profile"):
-                sent = getattr(payload, field)
-                if sent is None:
-                    continue
+            for field, sent in enviados.items():
                 before = getattr(existing, field)
                 if sent != before:
                     changes[field] = {
@@ -4455,11 +4528,6 @@ class ArchiveService:
                     fecha_extrema_final=fecha_extrema_final,
                     justificacion_valoracion=justificacion_valoracion,
                     archivo_central_years=archivo_central_years,
-                    pdfa_profile=(
-                        payload.pdfa_profile
-                        if payload.pdfa_profile is not None
-                        else vigente.pdfa_profile
-                    ),
                 )
             except asyncpg.UniqueViolationError as exc:
                 raise HTTPException(
@@ -4477,6 +4545,7 @@ class ArchiveService:
                         "status": 409,
                     },
                 ) from exc
+            await self._repo.copy_tca(from_serie_id=vigente.id, to_serie_id=new_agrupacion.id)
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,
@@ -4671,6 +4740,7 @@ class ArchiveService:
                         },
                     ) from exc
 
+            await self._exigir_plantilla_metadatos(updated)
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,
@@ -4941,8 +5011,8 @@ class ArchiveService:
            aguas arriba.
         3. El **instrumento congelado la gobierna** (ADR-025 D5), el mismo
            predicado del gate.
-        4. Su **candado WORM ya expiró**. Es el máximo de los tres que puede
-           tener (índice, acta, AIP): mientras uno siga vigente el borrado es
+        4. Su **candado ya expiró**. Es el máximo de los que puede tener
+           (sellos del expediente, acta): mientras uno siga vigente el borrado es
            físicamente imposible en modo COMPLIANCE, y un lote que se acepta y
            luego no se puede ejecutar es la peor de las dos respuestas.
         5. **No está ya en otro lote** vivo.
@@ -4960,7 +5030,21 @@ class ArchiveService:
         candidatos = await self._repo.list_candidatos_eliminacion(
             expediente_ids, max_clearance=clearance
         )
-        por_id = {c["id"]: c for c in candidatos}
+        # El candado efectivo es la retención más larga de los sellos del contenido
+        # del expediente (ADR-050, de storage): un pendiente ya tiene su fecha.
+        from storage import api as storage_api
+
+        sellos = await storage_api.seal_retention_by_owner(
+            tenant_slug=self._tenant_slug,
+            owner_type="expediente",
+            owner_ids=[str(c["id"]) for c in candidatos],
+        )
+        por_id: dict[uuid.UUID, dict] = {}
+        for c in candidatos:
+            candidato = dict(c)
+            sello = sellos.get(str(c["id"]))
+            candidato["seal_retain_until"] = sello
+            por_id[c["id"]] = candidato
         prestadas = await FisicoRepository(
             self._conn, self._tenant_slug
         ).unidades_prestadas_de_expedientes(list(por_id))
@@ -5014,7 +5098,6 @@ class ArchiveService:
                     )
                 )
                 continue
-            worm = fila["worm_retain_until"]
             admitidos.append(
                 {
                     "expediente_id": exp_id,
@@ -5027,7 +5110,7 @@ class ArchiveService:
                     "fecha_extrema_final": fila["fecha_extrema_final"],
                     "nivel_seguridad": fila["nivel_seguridad"],
                     "radicados_incluidos": fila["radicados_incluidos"],
-                    "worm_retain_until": None if _sin_worm(worm) else worm,
+                    "seal_retain_until": fila["seal_retain_until"],
                 }
             )
 
@@ -5389,7 +5472,7 @@ class ArchiveService:
             # 503): el plazo efectivo se extiende por esos dias.
             plazo = await self._repo.plazo_oposicion_efectivo(lote_id)
             efectivo = plazo["plazo_efectivo_hasta"] if plazo is not None else None
-            if plazo is not None and efectivo is not None and efectivo >= date.today():
+            if plazo is not None and efectivo is not None and efectivo >= local_today():
                 dias = (efectivo - plazo["publicado_hasta"]).days
                 return HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -5609,6 +5692,7 @@ class ArchiveService:
                     "status": 403,
                 },
             )
+        sello = await self._sello_acta_eliminacion(lote_id)
         return ActaEliminacionResponse(
             lote_id=lote_id,
             acta_xml=acta["acta_xml"],
@@ -5623,8 +5707,8 @@ class ArchiveService:
             acreditado=bool(acta["acreditado"]),
             firmado_at=acta["firmado_at"],
             last_error=acta["last_error"],
-            worm_protegido_at=acta["worm_protegido_at"],
-            worm_retain_until=acta["worm_retain_until"],
+            seal_status=sello["status"] if sello else None,
+            seal_retain_until=sello["retain_until"] if sello else None,
         )
 
     async def firmar_acta_eliminacion_retry(
@@ -5649,11 +5733,10 @@ class ArchiveService:
         if acta["firma_estado"] == "firmado":
             # No es un error: es el estado que se quería. Devolverla firmada
             # evita que un doble clic parezca un fallo. **Pero si le falta el
-            # candado WORM, el reintento lo completa** (AREA-06-02): firmada y
-            # sin proteger es justo el estado que bloquea `ejecutar`, y sin
-            # esto el único desbloqueo manual era inalcanzable.
-            if acta["worm_protegido_at"] is None:
-                await self._proteger_worm_acta_eliminacion(lote_id, actor=actor)
+            # sello pedido, el reintento lo pide** (AREA-06-02): firmada y sin
+            # sello es justo el estado que bloquea `ejecutar`.
+            if acta["seal_requested_at"] is None:
+                await self.sellar_acta_eliminacion(lote_id, actor=actor)
             return await self.get_acta_eliminacion(lote_id, actor=actor)
         await self._sellar_acta_eliminacion(lote_id, acta_xml=acta["acta_xml"], actor=actor)
         return await self.get_acta_eliminacion(lote_id, actor=actor)
@@ -5689,9 +5772,9 @@ class ArchiveService:
                 version=1,
             )
             if outcome.signed is not None:
-                if not outcome.signed.minio_key_firmado:
+                if not outcome.signed.firmado_file_id:
                     # Firma sin artefacto: el CHECK de la migración 048 exige
-                    # `minio_key_firmado` para admitir 'firmado', y con razón —
+                    # `firmado_file_id` para admitir 'firmado', y con razón —
                     # un acta «firmada» cuyo XML firmado no está en ninguna
                     # parte no se puede verificar nunca más. Se trata como
                     # fallo del sellado, con su motivo, en vez de dejar que la
@@ -5705,7 +5788,7 @@ class ArchiveService:
                     afectadas = await self._repo.mark_acta_eliminacion_firmada(
                         lote_id,
                         firma_id=outcome.signed.firma_id,
-                        minio_key=outcome.signed.minio_key_firmado,
+                        xml_file_id=outcome.signed.firmado_file_id,
                         xades_level=outcome.signed.xades_level,
                         acreditado=outcome.signed.acreditado,
                     )
@@ -5728,12 +5811,11 @@ class ArchiveService:
                             },
                             canal=audit.CANAL_PETICION,
                         )
-                # Cableado WORM del acta recién firmada, FUERA de la tx que
-                # acaba de comprometerse (mismo motivo que el sellado corre
-                # fuera de la tx que congeló el acta). Si `afectadas` es 0
-                # —carrera perdida— no se dispara: quien ganó ya lo hará.
+                # El sello del acta recién firmada (ADR-050), FUERA de la tx que
+                # acaba de comprometerse. Si `afectadas` es 0 —carrera perdida—
+                # no se pide: quien ganó ya lo hará.
                 if afectadas:
-                    await self._proteger_worm_acta_eliminacion(lote_id, actor=actor)
+                    await self.sellar_acta_eliminacion(lote_id, actor=actor)
                 return
             if outcome.seal_absent:
                 await self._degradar_acta_eliminacion(
@@ -5747,35 +5829,20 @@ class ArchiveService:
             lote_id, actor=actor, motivo="sellado_xades_no_obtenido"
         )
 
-    async def _proteger_worm_acta_eliminacion(
-        self, lote_id: uuid.UUID, *, actor: uuid.UUID
-    ) -> Literal["protegido", "pendiente", "agotado", "omitido"]:
-        """Object-Lock del acta de eliminación ya firmada (E10 + RF-TRD-07).
+    async def sellar_acta_eliminacion(
+        self, lote_id: uuid.UUID, *, actor: uuid.UUID | None
+    ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
+        """Pide el sello `elimination_act_signed` del acta de eliminación ya firmada, ANTES
+        de ejecutar (ADR-050): el acta es lo único que sobrevive a lo eliminado.
 
-        Cierra la deuda que la fase 4 dejó declarada: el acta tenía sus tres
-        garantías locales —trigger append-only, SHA en `audit_log` y firma
-        XAdES— y no tenía candado. La razón era de MODELO: el almacén WORM
-        asumía que todo artefacto protegido pertenece a un expediente, y un
-        acta de eliminación cubre N expedientes que además van a dejar de
-        existir. Ahora el almacén admite un propietario de tipo `lote`.
+        El sello es del LOTE (`owner_type='lote'`, sin expediente: cubre N expedientes que
+        van a dejar de existir). **Conservación permanente se materializa como 100 años**, el
+        máximo que el almacén admite: Object Lock exige una fecha, no un infinito.
 
-        **Conservación permanente se materializa como 100 años**, que es el
-        máximo que el contrato admite: Object-Lock exige una fecha, no un
-        infinito. No es una retención archivística —el acta no se elimina
-        jamás—, es la forma de decirle al almacén «no dejes borrar esto»; y es
-        renovable por la misma vía que ya usan las series de Conservación
-        Total.
-
-        **Best-effort y NUNCA lanza**, igual que su gemelo del acta de
-        transferencia: la firma ya es un hecho consumado y este cableado no
-        puede revertirla. Un fallo queda anotado con su motivo y **programa su
-        reintento** (AREA-06-02): backoff exponencial y, agotado el umbral,
-        `worm_reconcile_agotado` con su asiento. Lo consume
-        `run_once_actas_eliminacion_worm` (`app/jobs/indice_reconciliation.py`),
-        y `ejecutar_lote_eliminacion` exige el candado antes de destruir.
-
-        Devuelve el desenlace para el resumen del job; el disparo síncrono lo
-        ignora."""
+        **Best-effort y NUNCA lanza**: la firma ya es un hecho consumado. Un fallo queda
+        anotado con su motivo y programa su reintento (backoff exponencial y, agotado,
+        `seal_request_agotado` con su asiento); lo consume `run_once_elimination_seal_request`.
+        `ejecutar_lote_eliminacion` exige el sello ya `sealed` antes de destruir."""
         from storage import api as storage_api
 
         acta = None
@@ -5783,123 +5850,226 @@ class ArchiveService:
             acta = await self._repo.get_acta_eliminacion(lote_id)
             if acta is None or acta["firma_estado"] != "firmado":
                 return "omitido"
-            if acta["worm_protegido_at"] is not None:
+            if acta["seal_requested_at"] is not None or not acta["firmado_file_id"]:
                 return "omitido"
-            if not acta["minio_key_firmado"]:
-                return "omitido"
-            # `file_id` se DERIVA de la clave del artefacto firmado
-            # (`"{file_id}/{filename}"`), nunca de una entrada externa — misma
-            # frontera de confianza que el acta de transferencia.
-            file_id = acta["minio_key_firmado"].split("/", 1)[0]
-
-            outcome = await storage_api.protect_artifact(
-                tenant_slug=self._tenant_slug,
-                actor_id=str(actor),
-                file_id=file_id,
-                expediente_id=str(lote_id),
-                tipo="acta_eliminacion",
-                retencion_anios=_ACTA_ELIMINACION_RETENCION_ANIOS,
-                fecha_inicio=date.today(),
-                objeto_tipo="lote",
-            )
-            if not outcome.ok:
-                return await self._bump_worm_backoff_acta_eliminacion(
-                    lote_id,
-                    intentos_previos=int(acta["worm_reconcile_intentos"] or 0),
-                    motivo="worm_no_obtenido",
+            lote = await self._repo.get_lote_row(lote_id)
+            try:
+                outcome = await storage_api.seal(
+                    tenant_slug=self._tenant_slug,
+                    event="elimination_act_signed",
+                    owner_type="lote",
+                    owner_id=str(lote_id),
+                    artifacts=[
+                        storage_api.SealArtifactInput(
+                            acta["firmado_file_id"], "acta", "acta-eliminacion.xml"
+                        )
+                    ],
+                    retencion_anios=_ACTA_ELIMINACION_RETENCION_ANIOS,
+                    fecha_inicio=local_today(),
+                    metadata={
+                        "lote_codigo": lote["codigo"] if lote is not None else "",
+                        "acta_sha256": acta["acta_sha256"],
+                    },
+                    requested_by=str(actor or SYSTEM_RECONCILER_ID),
                 )
-
+            except storage_api.SealInvalidError as exc:
+                logger.warning("Sello del acta de eliminación rechazado (lote %s): %s", lote_id, exc)
+                return await self._bump_seal_acta_eliminacion(
+                    lote_id, intentos_previos=int(acta["seal_request_intentos"]), motivo="sello_invalido"
+                )
             async with self._conn.transaction():
-                afectadas = await self._repo.mark_acta_eliminacion_worm(
-                    lote_id,
-                    worm_object_id=outcome.protected_object_id,
-                    worm_retain_until=outcome.retain_until,
+                afectadas = await self._repo.mark_acta_eliminacion_seal_requested(
+                    lote_id, outcome.seal_id
                 )
                 if afectadas:
                     await audit.append(
                         self._conn,
                         tenant_slug=self._tenant_slug,
-                        service="archive-service",
-                        action="archive.eliminacion_acta_worm_protegida",
+                        service=_SERVICE,
+                        action="archive.eliminacion_acta_seal_requested",
                         object_type="eliminacion_acta",
                         object_ref=str(lote_id),
-                        actor=str(actor),
+                        actor=str(actor or SYSTEM_RECONCILER_ID),
                         payload={
-                            "worm_object_id": str(outcome.protected_object_id),
-                            "retain_until": (
-                                outcome.retain_until.isoformat()
-                                if outcome.retain_until
-                                else None
-                            ),
+                            "seal_id": str(outcome.seal_id),
+                            "retencion_anios": _ACTA_ELIMINACION_RETENCION_ANIOS,
                         },
-                        canal=audit.CANAL_PETICION,
+                        canal=audit.CANAL_PETICION if actor else "system",
                     )
-            return "protegido"
+            return "pedido" if afectadas else "omitido"
         except Exception:  # noqa: BLE001 — best-effort, ver el docstring.
             logger.warning(
-                "No se pudo cablear el WORM del acta de eliminación del lote %s",
-                lote_id,
-                exc_info=True,
+                "No se pudo pedir el sello del acta de eliminación del lote %s", lote_id, exc_info=True
             )
             if acta is None:
                 return "pendiente"
             try:
-                return await self._bump_worm_backoff_acta_eliminacion(
+                return await self._bump_seal_acta_eliminacion(
                     lote_id,
-                    intentos_previos=int(acta["worm_reconcile_intentos"] or 0),
-                    motivo="worm_excepcion",
+                    intentos_previos=int(acta["seal_request_intentos"] or 0),
+                    motivo="sello_excepcion",
                 )
             except Exception:  # noqa: BLE001 — nunca degrada el resultado.
                 logger.warning(
-                    "No se pudo programar el reintento WORM del acta del lote %s",
+                    "No se pudo programar el reintento del sello del acta del lote %s",
                     lote_id,
                     exc_info=True,
                 )
                 return "pendiente"
 
-    async def _bump_worm_backoff_acta_eliminacion(
-        self, lote_id: uuid.UUID, *, intentos_previos: int, motivo: str
-    ) -> Literal["pendiente", "agotado"]:
-        """Registra un intento fallido del WORM del acta de eliminación con
-        backoff exponencial -- gemelo de
-        `TransferenciaService._bump_worm_backoff_acta` (mismo umbral y misma
-        fórmula, que viven en `settings` y `archive/services/backoff.py`)."""
-        intentos_tras_este = intentos_previos + 1
-        agotado = intentos_tras_este >= settings.indice_reconciliation_max_intentos
+    def _seal_backoff(self, intentos_previos: int) -> tuple[int, bool, datetime | None]:
+        """``(intentos_tras_este, agotado, proximo_at)``: mismo umbral y fórmula que el
+        sellado XAdES (`settings` y `archive/services/backoff.py`)."""
+        intentos = intentos_previos + 1
+        agotado = intentos >= settings.indice_reconciliation_max_intentos
         proximo_at = (
             None
             if agotado
             else datetime.now(tz=UTC)
             + timedelta(
                 seconds=next_backoff_seconds(
-                    intentos_tras_este,
+                    intentos,
                     base=settings.indice_reconciliation_backoff_base_seconds,
                     cap=settings.indice_reconciliation_backoff_cap_seconds,
                 )
             )
         )
-        await self._repo.mark_acta_eliminacion_worm_fallido(
-            lote_id, motivo=motivo, proximo_at=proximo_at, agotado=agotado
-        )
-        if not agotado:
-            return "pendiente"
+        return intentos, agotado, proximo_at
+
+    async def _asentar_seal_agotado(self, action: str, lote_id: uuid.UUID, payload: dict) -> None:
         try:
             await audit.append(
                 self._conn,
                 tenant_slug=self._tenant_slug,
                 service=_SERVICE,
-                action="archive.eliminacion_acta_worm_reconcile_agotado",
-                object_type="eliminacion_acta",
+                action=action,
+                object_type="eliminacion_lote",
                 object_ref=str(lote_id),
                 actor=str(SYSTEM_RECONCILER_ID),
                 canal="system",
-                payload={"reconcile_intentos": intentos_tras_este, "motivo": motivo},
+                payload=payload,
             )
         except Exception:  # noqa: BLE001 — la visibilidad no degrada el resultado.
-            logger.warning(
-                "audit.append(archive.eliminacion_acta_worm_reconcile_agotado) failed",
-                exc_info=True,
-            )
+            logger.warning("audit.append(%s) failed", action, exc_info=True)
+
+    async def _bump_seal_acta_eliminacion(
+        self, lote_id: uuid.UUID, *, intentos_previos: int, motivo: str
+    ) -> Literal["pendiente", "agotado"]:
+        intentos, agotado, proximo_at = self._seal_backoff(intentos_previos)
+        await self._repo.bump_acta_eliminacion_seal_request(
+            lote_id, motivo=motivo, proximo_at=proximo_at, agotado=agotado
+        )
+        if not agotado:
+            return "pendiente"
+        await self._asentar_seal_agotado(
+            "archive.eliminacion_acta_seal_request_agotado",
+            lote_id,
+            {"seal_request_intentos": intentos, "motivo": motivo},
+        )
+        return "agotado"
+
+    async def _sello_acta_eliminacion(self, lote_id: uuid.UUID) -> dict | None:
+        """El sello `elimination_act_signed` del lote tal como lo ve storage, o `None`."""
+        from storage import api as storage_api
+
+        sellos = await storage_api.get_seals(
+            tenant_slug=self._tenant_slug, owner_type="lote", owner_id=str(lote_id)
+        )
+        return next((s for s in sellos if s["event"] == "elimination_act_signed"), None)
+
+    async def sellar_lapidas(
+        self, lote_id: uuid.UUID, *, actor: uuid.UUID | None
+    ) -> Literal["pedido", "pendiente", "agotado", "omitido"]:
+        """Pide el sello `elimination_executed` de las lápidas del lote ejecutado (ADR-050):
+        un XML (`urn:orpycamcp:eliminacion-lapidas:v1`) generado de `expediente_lapida`, que
+        se sube a storage una sola vez y se sella con la retención del acta (100 años).
+        Best-effort y NUNCA lanza; `run_once_elimination_seal_request` lo reintenta."""
+        from storage import api as storage_api
+
+        lote = None
+        try:
+            lote = await self._repo.get_lote_row(lote_id)
+            if lote is None or lote["estado"] != "ejecutado" or lote["tombstones_seal_requested_at"]:
+                return "omitido"
+            file_id = lote["tombstones_file_id"]
+            if file_id is None:
+                acta = await self._repo.get_acta_eliminacion(lote_id)
+                lapidas = await self._repo.list_lapidas_de_lote(lote_id)
+                xml = construir_lapidas_xml(
+                    lote=lote, acta_sha256=acta["acta_sha256"] if acta else "", lapidas=lapidas
+                )
+                subido = await storage_api.upload_system_artifact(
+                    tenant_slug=self._tenant_slug,
+                    filename=f"lapidas-{lote['codigo']}.xml",
+                    mime_type="application/xml",
+                    data=xml,
+                    uploaded_by=actor,
+                )
+                await self._repo.set_tombstones_file(lote_id, subido.file_id)
+                lote = await self._repo.get_lote_row(lote_id)
+                file_id = lote["tombstones_file_id"]
+            try:
+                outcome = await storage_api.seal(
+                    tenant_slug=self._tenant_slug,
+                    event="elimination_executed",
+                    owner_type="lote",
+                    owner_id=str(lote_id),
+                    artifacts=[storage_api.SealArtifactInput(file_id, "tombstones", "lapidas.xml")],
+                    retencion_anios=_ACTA_ELIMINACION_RETENCION_ANIOS,
+                    fecha_inicio=local_today(),
+                    metadata={"lote_codigo": lote["codigo"]},
+                    requested_by=str(actor or SYSTEM_RECONCILER_ID),
+                )
+            except storage_api.SealInvalidError as exc:
+                logger.warning("Sello de las lápidas rechazado (lote %s): %s", lote_id, exc)
+                return await self._bump_seal_lapidas(
+                    lote_id,
+                    intentos_previos=int(lote["tombstones_seal_request_intentos"]),
+                    motivo="sello_invalido",
+                )
+            async with self._conn.transaction():
+                afectadas = await self._repo.mark_tombstones_seal_requested(lote_id, outcome.seal_id)
+                if afectadas:
+                    await audit.append(
+                        self._conn,
+                        tenant_slug=self._tenant_slug,
+                        service=_SERVICE,
+                        action="archive.eliminacion_lapidas_seal_requested",
+                        object_type="eliminacion_lote",
+                        object_ref=str(lote_id),
+                        actor=str(actor or SYSTEM_RECONCILER_ID),
+                        payload={"seal_id": str(outcome.seal_id), "file_id": str(file_id)},
+                        canal=audit.CANAL_PETICION if actor else "system",
+                    )
+            return "pedido" if afectadas else "omitido"
+        except Exception:  # noqa: BLE001 — best-effort: el lote ya está ejecutado.
+            logger.warning("No se pudo pedir el sello de las lápidas del lote %s", lote_id, exc_info=True)
+            if lote is None:
+                return "pendiente"
+            try:
+                return await self._bump_seal_lapidas(
+                    lote_id,
+                    intentos_previos=int(lote["tombstones_seal_request_intentos"] or 0),
+                    motivo="sello_excepcion",
+                )
+            except Exception:  # noqa: BLE001
+                logger.warning("No se pudo programar el reintento del sello de lápidas", exc_info=True)
+                return "pendiente"
+
+    async def _bump_seal_lapidas(
+        self, lote_id: uuid.UUID, *, intentos_previos: int, motivo: str
+    ) -> Literal["pendiente", "agotado"]:
+        intentos, agotado, proximo_at = self._seal_backoff(intentos_previos)
+        await self._repo.bump_tombstones_seal_request(
+            lote_id, motivo=motivo, proximo_at=proximo_at, agotado=agotado
+        )
+        if not agotado:
+            return "pendiente"
+        await self._asentar_seal_agotado(
+            "archive.eliminacion_lapidas_seal_request_agotado",
+            lote_id,
+            {"seal_request_intentos": intentos, "motivo": motivo},
+        )
         return "agotado"
 
     async def _degradar_acta_eliminacion(
@@ -5941,7 +6111,8 @@ class ArchiveService:
         **Seis precondiciones, y ninguna es un formalismo**: lote `avalado`,
         **ejecutor distinto del avalador** (409 `separacion_de_funciones`:
         quien autoriza no destruye), acta existente, acta **firmada**, acta
-        **bajo WORM** (409 `acta_sin_worm`), y el inventario congelado como
+        **sellada** (409 `acta_sin_sello`: su sello `elimination_act_signed` en
+        estado `sealed`), y el inventario congelado como
         única fuente de qué se destruye. Todas se comprueban ANTES de destruir
         el primer expediente: una guarda tras el bucle llegaría tarde. Exigir la firma antes de destruir puede
         bloquear la ejecución si signature-service está caído — y es
@@ -6018,26 +6189,25 @@ class ArchiveService:
                 },
             )
 
-        if acta["worm_protegido_at"] is None:
-            # El acta es lo único que sobrevive a lo eliminado: sin candado, el
-            # objeto firmado podría borrarse del almacén justo después de que
-            # se destruya aquello que describe. El cableado WORM es best-effort
-            # y puede haber fallado; la reconciliación o el reintento manual
-            # (`/acta/firmar`) lo completan.
+        sello = await self._sello_acta_eliminacion(lote_id)
+        if sello is None or sello["status"] != "sealed":
+            # El acta es lo único que sobrevive a lo eliminado: sin sello, el
+            # objeto firmado podría borrarse justo después de que se destruya
+            # aquello que describe. La petición es best-effort y el sellado en la
+            # nube asíncrono; la reconciliación o el reintento manual
+            # (`/acta/firmar`) la completan.
+            if sello is None:
+                causa = acta["seal_request_ultimo_error"] or "sello no pedido"
+            else:
+                causa = sello.get("last_error") or "sello pendiente en el almacén"
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={
-                    "error": "acta_sin_worm",
+                    "error": "acta_sin_sello",
                     "detail": (
-                        "El acta está firmada pero todavía no está protegida bajo "
-                        "retención (WORM)"
-                        + (
-                            f" ({acta['worm_last_error']})"
-                            if acta["worm_last_error"]
-                            else ""
-                        )
-                        + ". Reintente el sellado antes de ejecutar: no se destruye "
-                        "lo que el acta describe mientras el acta puede borrarse."
+                        f"El acta está firmada pero todavía no está sellada ({causa}). "
+                        "No se destruye lo que el acta describe mientras el acta puede "
+                        "borrarse."
                     ),
                     "status": 409,
                 },
@@ -6133,6 +6303,11 @@ class ArchiveService:
                         },
                         canal=audit.CANAL_PETICION,
                     )
+
+        if ejecutado:
+            # ADR-050: las lápidas se sellan después de la purga, best-effort; la
+            # reconciliación reintenta si el almacén no responde.
+            await self.sellar_lapidas(lote_id, actor=actor)
 
         return EjecucionLoteResponse(
             lote_id=lote_id,
@@ -6359,7 +6534,7 @@ class ArchiveService:
                     fecha_extrema_final=i["fecha_extrema_final"],
                     nivel_seguridad=i["nivel_seguridad"],
                     radicados_incluidos=i["radicados_incluidos"],
-                    worm_retain_until=i["worm_retain_until"],
+                    seal_retain_until=i["seal_retain_until"],
                 )
                 for i in items
             ],
@@ -6696,7 +6871,7 @@ def _to_evento_response(r) -> ExpedienteEventoResponse:
 _AGN_DISPOSITION: dict[str, tuple[str, str]] = {
     # Derivado de `CT_DISPOSITION_CODES` (archive/core/disposition.py) -- fuente
     # ÚNICA de qué códigos/alias equivalen a Conservación Total, compartida
-    # con el filtro SQL de la renovación de retención WORM (E10 debt) para
+    # con el filtro de la renovación de los sellos de series CT (ADR-050) para
     # que ambos no diverjan si se agrega un alias nuevo.
     **{code: ("CT", "Conservación Total") for code in CT_DISPOSITION_CODES},
     "E": ("E", "Eliminación"),
@@ -6711,15 +6886,6 @@ _AGN_DISPOSITION: dict[str, tuple[str, str]] = {
 # Valor centinela de `holds_activos` cuando el registro de holds no existe (ver
 # `ArchiveRepository.list_candidatos_eliminacion`).
 HOLDS_DESCONOCIDOS = "__desconocido__"
-
-
-def _sin_worm(valor: object) -> bool:
-    """`GREATEST(...)` sobre tres `COALESCE(..., '-infinity')` devuelve
-    `-infinity` cuando el expediente no tiene NINGÚN candado. Se traduce a
-    «sin candado» en un solo sitio: dejar el `-infinity` llegar a la fila del
-    inventario lo pintaría como una fecha, y una fecha imposible en un
-    inventario de eliminación es peor que un hueco."""
-    return valor is None or (isinstance(valor, datetime) and valor.year <= 1)
 
 
 def _motivo_de_rechazo(
@@ -6759,7 +6925,7 @@ def _motivo_de_rechazo(
             "una eliminación efectiva (ADR-025 D5).",
         )
     # Condición 6 (C-5 / C7, ADR-043): sin retención legal activa. Un expediente con hold
-    # `valoracion_pendiente` no tiene `worm_retain_until` (NULL -> «-infinity» en el GREATEST) y
+    # `valoracion_pendiente` tiene sellos diferidos, sin fecha (`seal_retain_until` NULL), y
     # parecería VENCIDO: el lote se avalaría y la purga fallaría. Fail-closed si el registro de
     # holds no existe: no se puede afirmar que no hay retención.
     try:
@@ -6787,11 +6953,11 @@ def _motivo_de_rechazo(
             f"Tiene una retención legal activa ({holds.replace(',', ', ')}): la disposición "
             "final está congelada hasta que se levante.",
         )
-    worm = fila["worm_retain_until"]
-    if not _sin_worm(worm) and worm > ahora:
+    retencion = fila.get("seal_retain_until")
+    if retencion is not None and retencion > ahora:
         return (
-            "worm_vigente",
-            f"Su retención WORM no expira hasta {worm.date().isoformat()}. "
+            "sello_vigente",
+            f"Su sello no expira hasta {retencion.date().isoformat()}. "
             "En modo COMPLIANCE nadie puede borrar antes de esa fecha, ni el "
             "administrador: aceptarlo ahora daría un lote imposible de ejecutar.",
         )
@@ -6863,14 +7029,6 @@ def _agn_disposition(value: str) -> tuple[str, str]:
     return _AGN_DISPOSITION.get(value, (value, value))
 
 
-def _add_years(d: date, years: int) -> date:
-    """Suma años a una fecha; 29-feb cae en 28-feb en años no bisiestos."""
-    try:
-        return d.replace(year=d.year + years)
-    except ValueError:
-        return d.replace(year=d.year + years, day=28)
-
-
 _ESTADOS_PUBLICADOS = ("convalidada", "migrada")
 _ESTADOS_EN_TRAMITE = ("borrador", "aprobada")
 
@@ -6901,7 +7059,6 @@ def _to_trd_response(
         archivo_central_years=s.archivo_central_years,
         version=s.version,
         valid_from=s.valid_from,
-        pdfa_profile=s.pdfa_profile,
         estado=s.estado,
         valid_to=s.valid_to,
         acto_administrativo=s.acto_administrativo,

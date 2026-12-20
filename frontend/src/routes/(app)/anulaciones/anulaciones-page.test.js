@@ -20,7 +20,7 @@
  *    paralelo (columna "Anulación") y el botón "Ver anulación" SOLO aparece
  *    donde hay algo que ver — no en las filas sin solicitud (404).
  *  - Flujo de búsqueda → ver anulación → decidir: el motivo es OBLIGATORIO,
- *    no se llama al proxy de decisión si el textarea está vacío.
+ *    no se llama a la decisión del backend si el textarea está vacío.
  *  - A1: aprobar usa la variante de alerta (rojo) y rechazar la conservadora
  *    — el color ya no contradice la gravedad del acto.
  */
@@ -143,7 +143,7 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
     // Trampa real de esta pantalla: una fila de la cola trae DOS identificadores
     // —`id` (la solicitud) y `radicado_id`— y el detalle se consulta por el del
     // radicado. Pasar la fila tal cual usaría el equivocado sin que nada fallara
-    // a la vista: el proxy devolvería 404 y la pantalla diría «no tiene ninguna
+    // a la vista: el backend devolvería 404 y la pantalla diría «no tiene ninguna
     // anulación registrada» sobre una solicitud que sí existe.
     const pedidas = [];
     vi.stubGlobal(
@@ -197,7 +197,7 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
     expect(screen.queryByText(/no hay anulaciones pendientes/i)).toBeNull();
   });
 
-  it("buscar con menos de 2 caracteres no llama al proxy y muestra el error de validación", async () => {
+  it("buscar con menos de 2 caracteres no llama al backend y muestra el error de validación", async () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock;
     renderPagina();
@@ -214,7 +214,7 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
   it("A4: sin resultados, el estado vacío NO afirma que no hay anulaciones pendientes", async () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
-      json: async () => ({ results: [], total: 0 }),
+      json: async () => ({ hits: [], total: 0 }),
     }));
     globalThis.fetch = fetchMock;
     renderPagina();
@@ -233,7 +233,7 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
   });
 
   // C3 (crítico, revisión UX): regresión de "un fallo de red se lee como
-  // 'no hay nada que resolver'". Antes, un 503 del proxy caía en el mismo
+  // 'no hay nada que resolver'". Antes, un 503 del servidor caía en el mismo
   // `catch` que "cero resultados" y pintaba el EmptyState de "Ningún
   // radicado coincide" — indistinguible de una búsqueda legítima sin
   // coincidencias. Un aprobador que busca un radicado del que le avisaron
@@ -261,14 +261,14 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
     expect(screen.getByRole("button", { name: /reintentar/i })).toBeTruthy();
   });
 
-  it("C3: tras un fallo, Reintentar vuelve a llamar al proxy con la misma búsqueda", async () => {
+  it("C3: tras un fallo, Reintentar vuelve a llamar al backend con la misma búsqueda", async () => {
     let call = 0;
     const fetchMock = vi.fn(async () => {
       call += 1;
       if (call === 1) {
         return { ok: false, status: 503, json: async () => ({ error: "connection_error" }) };
       }
-      return { ok: true, json: async () => ({ results: [], total: 0 }) };
+      return { ok: true, json: async () => ({ hits: [], total: 0 }) };
     });
     globalThis.fetch = fetchMock;
     renderPagina();
@@ -304,8 +304,8 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
     }));
     const fetchMock = vi.fn(async (input) => {
       const u = String(input);
-      if (u.startsWith("/anulaciones/api/buscar")) {
-        return { ok: true, json: async () => ({ results: manyResults, total: 87 }) };
+      if (u.startsWith("/api/v1/search")) {
+        return { ok: true, json: async () => ({ hits: manyResults, total: 87 }) };
       }
       // Columna "Anulación" por fila: ninguna tiene solicitud (404 normal).
       return { ok: false, status: 404, json: async () => ({ error: "not_found" }) };
@@ -333,11 +333,11 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
     const ROW_SIN_SOLICITUD = "44444444-4444-4444-4444-444444444444";
     const fetchMock = vi.fn(async (input) => {
       const u = String(input);
-      if (u.startsWith("/anulaciones/api/buscar")) {
+      if (u.startsWith("/api/v1/search")) {
         return {
           ok: true,
           json: async () => ({
-            results: [
+            hits: [
               {
                 id: ROW_CON_SOLICITUD,
                 tracking_number: "2026-ICETEX-E-000123",
@@ -355,7 +355,7 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
           }),
         };
       }
-      if (u.startsWith(`/anulaciones/api/${ROW_CON_SOLICITUD}`)) {
+      if (u.startsWith(`/api/v1/documents/${ROW_CON_SOLICITUD}/anulacion`)) {
         return {
           ok: true,
           status: 200,
@@ -373,13 +373,18 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
           }),
         };
       }
-      if (u.startsWith(`/anulaciones/api/${ROW_SIN_SOLICITUD}`)) {
+      if (u.startsWith(`/api/v1/documents/${ROW_SIN_SOLICITUD}/anulacion`)) {
         return { ok: false, status: 404, json: async () => ({ error: "not_found" }) };
       }
       // El refresco de la cola se dispara tras decidir; no es el objeto de
       // estos tests, pero sin esta rama la guarda lo convierte en un fallo.
-      if (u.startsWith("/anulaciones/api/cola")) {
-        return { ok: true, status: 200, json: async () => ({ items: [], total: 0 }) };
+      if (u.startsWith("/api/v1/anulaciones")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "X-Total-Count": "0" }),
+          json: async () => [],
+        };
       }
       throw new Error(`fetch no esperado: ${u}`);
     });
@@ -412,11 +417,11 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
     let rowCalls = 0;
     const fetchMock = vi.fn(async (input) => {
       const u = String(input);
-      if (u.startsWith("/anulaciones/api/buscar")) {
+      if (u.startsWith("/api/v1/search")) {
         return {
           ok: true,
           json: async () => ({
-            results: [
+            hits: [
               {
                 id: ROW_ID,
                 tracking_number: "2026-ICETEX-E-000789",
@@ -428,7 +433,7 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
           }),
         };
       }
-      if (u.startsWith(`/anulaciones/api/${ROW_ID}`)) {
+      if (u.startsWith(`/api/v1/documents/${ROW_ID}/anulacion`)) {
         rowCalls += 1;
         if (rowCalls === 1) {
           return { ok: false, status: 500, json: async () => ({ error: "internal_error" }) };
@@ -452,8 +457,13 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
       }
       // El refresco de la cola se dispara tras decidir; no es el objeto de
       // estos tests, pero sin esta rama la guarda lo convierte en un fallo.
-      if (u.startsWith("/anulaciones/api/cola")) {
-        return { ok: true, status: 200, json: async () => ({ items: [], total: 0 }) };
+      if (u.startsWith("/api/v1/anulaciones")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "X-Total-Count": "0" }),
+          json: async () => [],
+        };
       }
       throw new Error(`fetch no esperado: ${u}`);
     });
@@ -483,11 +493,11 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
   it("busca, ve el estado de una anulación pendiente y exige motivo antes de aprobar", async () => {
     const fetchMock = vi.fn(async (input) => {
       const u = String(input);
-      if (u.startsWith("/anulaciones/api/buscar")) {
+      if (u.startsWith("/api/v1/search")) {
         return {
           ok: true,
           json: async () => ({
-            results: [
+            hits: [
               {
                 id: "11111111-1111-1111-1111-111111111111",
                 tracking_number: "2026-ICETEX-E-000123",
@@ -499,7 +509,7 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
           }),
         };
       }
-      if (u.startsWith("/anulaciones/api/11111111-1111-1111-1111-111111111111")) {
+      if (u.startsWith("/api/v1/documents/11111111-1111-1111-1111-111111111111/anulacion")) {
         return {
           ok: true,
           status: 200,
@@ -519,8 +529,13 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
       }
       // El refresco de la cola se dispara tras decidir; no es el objeto de
       // estos tests, pero sin esta rama la guarda lo convierte en un fallo.
-      if (u.startsWith("/anulaciones/api/cola")) {
-        return { ok: true, status: 200, json: async () => ({ items: [], total: 0 }) };
+      if (u.startsWith("/api/v1/anulaciones")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "X-Total-Count": "0" }),
+          json: async () => [],
+        };
       }
       throw new Error(`fetch no esperado: ${u}`);
     });
@@ -561,7 +576,7 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
     expect(confirmBtn.className).toContain("op-btn--danger");
     const callsBeforeConfirm = fetchMock.mock.calls.length;
 
-    // Sin motivo: no debe llamar al proxy de decisión.
+    // Sin motivo: no debe llamar a la decisión del backend.
     await fireEvent.click(confirmBtn);
     expect(screen.getByText(/el motivo es obligatorio/i)).toBeTruthy();
     expect(fetchMock.mock.calls.length).toBe(callsBeforeConfirm);
@@ -571,11 +586,11 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
     const RAD_ID = "11111111-1111-1111-1111-111111111111";
     const fetchMock = vi.fn(async (input, init) => {
       const u = String(input);
-      if (u.startsWith("/anulaciones/api/buscar")) {
+      if (u.startsWith("/api/v1/search")) {
         return {
           ok: true,
           json: async () => ({
-            results: [
+            hits: [
               {
                 id: RAD_ID,
                 tracking_number: "2026-ICETEX-E-000123",
@@ -587,14 +602,17 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
           }),
         };
       }
-      if (u.startsWith(`/anulaciones/api/${RAD_ID}/aprobar`) && init?.method === "POST") {
+      if (
+        u.startsWith(`/api/v1/documents/${RAD_ID}/anulacion/aprobar`) &&
+        init?.method === "POST"
+      ) {
         return {
           ok: true,
           status: 200,
           json: async () => ({ id: "a-1", estado: "aprobada" }),
         };
       }
-      if (u.startsWith(`/anulaciones/api/${RAD_ID}`)) {
+      if (u.startsWith(`/api/v1/documents/${RAD_ID}/anulacion`)) {
         return {
           ok: true,
           status: 200,
@@ -614,8 +632,13 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
       }
       // El refresco de la cola se dispara tras decidir; no es el objeto de
       // estos tests, pero sin esta rama la guarda lo convierte en un fallo.
-      if (u.startsWith("/anulaciones/api/cola")) {
-        return { ok: true, status: 200, json: async () => ({ items: [], total: 0 }) };
+      if (u.startsWith("/api/v1/anulaciones")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "X-Total-Count": "0" }),
+          json: async () => [],
+        };
       }
       throw new Error(`fetch no esperado: ${u}`);
     });
@@ -649,6 +672,14 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
         document.activeElement,
       ),
     );
+
+    // La decisión va directa al backend, con el motivo en su campo `observacion`.
+    const [, init] = fetchMock.mock.calls.find(
+      ([u]) => String(u) === `/api/v1/documents/${RAD_ID}/anulacion/aprobar`,
+    );
+    expect(JSON.parse(init.body)).toEqual({
+      observacion: "Radicado duplicado por error de digitación.",
+    });
   });
 });
 
@@ -667,11 +698,11 @@ describe("/anulaciones — quien la pidió no la aprueba", () => {
   function backendCon(solicitadoPor) {
     globalThis.fetch = vi.fn(async (url) => {
       const u = String(url);
-      if (u.includes("/anulaciones/api/buscar")) {
+      if (u.includes("/api/v1/search")) {
         return {
           ok: true,
           json: async () => ({
-            results: [
+            hits: [
               {
                 id: "rad-1",
                 tracking_number: "2026-DEMO-S-000012",

@@ -414,6 +414,9 @@ async def test_status_no_configurado(client: AsyncClient) -> None:
         _clear()
     assert resp.status_code == 200
     assert resp.json()["estado"] == "no_configurado"
+    # El proxy único del frontend (ADR-056) reenvía las cabeceras tal cual: el
+    # `no-store` del estado de la credencial lo pone la app, no el proxy.
+    assert resp.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.asyncio

@@ -14,8 +14,8 @@
  *  - Doble confirmación: motivo obligatorio (≥5 caracteres) Y casilla marcada
  *    antes de que el botón "Revertir" quede habilitado / haga algo al pulsarse.
  *  - El botón que ejecuta usa la variante `danger`; "Cancelar" usa `ghost`.
- *  - POST /bandeja/api/{radicado_id}/rollback con `{ motivo }` en el body (el
- *    backend ahora exige motivo — ver bandeja/api/[id]/rollback/+server.js).
+ *  - POST /api/v1/workflows/{radicado_id}/rollback con `{ motivo }` en el body (el
+ *    backend exige motivo — ver `RollbackRequest` en workflow/schemas/workflow.py).
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
@@ -57,7 +57,7 @@ describe("RevertirModal", () => {
     expect(boton).not.toBeDisabled();
   });
 
-  it("exige motivo de al menos 5 caracteres antes de llamar al proxy", async () => {
+  it("exige motivo de al menos 5 caracteres antes de llamar a la app", async () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock;
 
@@ -69,9 +69,9 @@ describe("RevertirModal", () => {
     expect(screen.getByText(/describa el motivo de la reversión/i)).toBeTruthy();
   });
 
-  it("POST /bandeja/api/{radicado_id}/rollback con el motivo en el body cuando motivo y confirmación están completos", async () => {
+  it("POST /api/v1/workflows/{radicado_id}/rollback con el motivo en el body cuando motivo y confirmación están completos", async () => {
     const fetchMock = vi.fn(async (url, opts) => {
-      expect(url).toBe(`/bandeja/api/${RAD_ID}/rollback`);
+      expect(url).toBe(`/api/v1/workflows/${RAD_ID}/rollback`);
       expect(opts.method).toBe("POST");
       expect(opts.headers).toEqual({ "Content-Type": "application/json" });
       expect(JSON.parse(opts.body)).toEqual({

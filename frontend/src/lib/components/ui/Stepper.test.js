@@ -35,9 +35,8 @@ describe("Stepper — pasos guiados (radicación)", () => {
   });
 
   it("clic en un paso completado (canGoBack=true, default) retrocede y emite stepChange", async () => {
-    const { component } = render(Stepper, { props: { steps, current: 2 } });
     const onStepChange = vi.fn();
-    component.$on("stepChange", onStepChange);
+    render(Stepper, { events: { stepChange: onStepChange }, props: { steps, current: 2 } });
 
     await fireEvent.click(screen.getByRole("button", { name: "Tipo documental (completado)" }));
 

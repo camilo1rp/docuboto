@@ -14,7 +14,7 @@
  * confunde:
  *  1. Un upstream que **no contesta** debe cortarse.
  *  2. Un upstream que contesta y luego envía un cuerpo enorme (ZIP de
- *     exportación, AIP, FUID) **no** debe cortarse — por eso el temporizador se
+ *     exportación, paquete de entrega, FUID) **no** debe cortarse — por eso el temporizador se
  *     cancela al llegar las cabeceras, no al terminar la descarga.
  *
  * El segundo es el que justifica no haber usado `AbortSignal.timeout` a secas,
@@ -92,7 +92,7 @@ describe("instalarTiempoLimite", () => {
     });
     instalarTiempoLimite([API], 30_000);
 
-    await globalThis.fetch(`${API}/knowledge/search`, { signal: propio.signal });
+    await globalThis.fetch(`${API}/search/semantic`, { signal: propio.signal });
 
     expect(globalThis.fetch).toBeDefined();
   });

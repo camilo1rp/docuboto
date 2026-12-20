@@ -21,7 +21,7 @@ class ObjectLockNotEnabledError(Exception):
     """El bucket existe pero NO fue creado con MinIO Object Lock habilitado.
 
     S3/MinIO no permite activar Object Lock retroactivamente sobre un bucket
-    existente: la única forma de tener la garantía WORM es que el bucket se haya
+    existente: la única forma de tener la garantía de inmutabilidad es que el bucket se haya
     creado con ``object_lock=True`` desde el principio. Si esto ocurre, seguir
     adelante daría una falsa sensación de inmutabilidad — se aborta en su lugar.
     """
@@ -33,11 +33,10 @@ class RetencionNoVerificadaError(Exception):
     Es el modo de fallo más grave de un almacén de objetos, y no es teórico:
     SeaweedFS aceptaba ``PutObjectRetention`` con ``Mode=COMPLIANCE`` devolviendo
     200 y permitía borrar el objeto igualmente. Con un almacén así, el sistema
-    escribiría ``retention_mode='COMPLIANCE'`` en ``preservacion_worm_objeto`` y
-    un evento PREMIS ``FIJACION`` en ``ok`` sobre una protección **inexistente**:
-    el acta de transferencia, con su huella y su firma XAdES, afirmaría una
+    daría por ``sealed`` un sello (``seal.status``) sobre una protección
+    **inexistente**: el acta de transferencia, con su huella y su firma XAdES, afirmaría una
     garantía que el almacén no aplica. Un documento criptográficamente impecable
-    y falso en su contenido es peor que no tener WORM.
+    y falso en su contenido es peor que no sellar.
 
     Por eso esto aborta en vez de continuar: el Ac. AGN 001/2024 art. 4.3.2.4 P1
     exige que el expediente no pueda ser «modificado, eliminado ni reemplazado»,
@@ -134,7 +133,7 @@ async def verificar_legal_hold_aplicado(
 
 
 async def ensure_object_lock_bucket(minio: Minio, bucket: str) -> None:
-    """Aprovisiona (idempotente) un bucket con MinIO Object Lock (WORM) habilitado.
+    """Aprovisiona (idempotente) un bucket con MinIO Object Lock habilitado.
 
     Casos:
       (a) el bucket NO existe        → se crea con ``object_lock=True`` (implica
@@ -151,7 +150,7 @@ async def ensure_object_lock_bucket(minio: Minio, bucket: str) -> None:
     exists = await minio.bucket_exists(bucket)
     if not exists:
         await minio.make_bucket(bucket, object_lock=True)
-        logger.info("Bucket WORM creado con Object Lock: %s", bucket)
+        logger.info("Bucket creado con Object Lock: %s", bucket)
         return
 
     try:
@@ -159,7 +158,7 @@ async def ensure_object_lock_bucket(minio: Minio, bucket: str) -> None:
     except S3Error as exc:
         logger.error(
             "Bucket %s existe SIN Object Lock habilitado — no se puede garantizar "
-            "WORM; abortando en vez de continuar con una garantía falsa.",
+            "la inmutabilidad; abortando en vez de continuar con una garantía falsa.",
             bucket,
         )
         raise ObjectLockNotEnabledError(

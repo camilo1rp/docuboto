@@ -38,6 +38,7 @@ CREATE TABLE radicados (
     dest_dept_code integer,
     metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
     metadata_template_id uuid,
+    inherited_metadata boolean DEFAULT false NOT NULL,
     disposition jsonb,
     verification_code character varying(32) DEFAULT replace((gen_random_uuid())::text, '-'::text, ''::text) NOT NULL,
     responde_a uuid,
@@ -85,6 +86,8 @@ COMMENT ON COLUMN radicados.flujo_dept IS 'Nombre de la dependencia del paso de 
 COMMENT ON COLUMN radicados.ubicacion_dept IS 'Dónde está el radicado AHORA (generada): flujo_* si el flujo lo movió, si no la dependencia de radicación (ADR-029).';
 
 COMMENT ON COLUMN radicados.termino_inicial IS 'Primera fecha de vencimiento. La corrección actualiza due_date y deja esta.';
+
+COMMENT ON COLUMN radicados.inherited_metadata IS 'ADR-055 §4: el radicado se importó o es histórico y se admitió sin plantilla de metadatos del tipo. La ficha lo muestra para que la deuda quede a la vista. Un alta nativa no puede nacer así.';
 
 CREATE INDEX ix_radicados_clasificados ON radicados USING btree (nivel_seguridad, registered_at DESC) WHERE (nivel_seguridad >= 2);
 CREATE INDEX ix_radicados_dest_dept_code ON radicados USING btree (dest_dept_code);

@@ -68,8 +68,8 @@
     for (const s of situaciones) qs.append("situacion", s);
     try {
       const [lres, rres] = await Promise.all([
-        fetch(`/admin/preservacion/api/sellos-archivo?${qs}`),
-        fetch("/admin/preservacion/api/sellos-archivo/resumen"),
+        fetch(`/api/v1/signature/admin/sellos-archivo?${qs}`),
+        fetch("/api/v1/signature/admin/sellos-archivo/resumen"),
       ]);
       if (mia !== peticion) return;
       if (lres.ok) {

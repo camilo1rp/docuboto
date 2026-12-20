@@ -19,7 +19,6 @@
   import { notifySuccess, notifyError } from "$lib/stores/notifications.js";
 
   export let item;
-  export let basePath;
   export let canWrite = false;
   export let instrumentLabel = "TRD";
   /**
@@ -86,10 +85,30 @@
     openModal = null;
   }
 
+  // Rutas de la app por instrumento, escritas enteras para que el guardián de la
+  // lista blanca del BFF las vea (ADR-056): TRD y TVD comparten el circuito, no la URL.
+  const RUTAS = {
+    TRD: {
+      versiones: (c) => `/api/v1/trd/${c}/versiones`,
+      aprobar: (c, v) => `/api/v1/trd/${c}/versiones/${v}/aprobar`,
+      devolver: (c, v) => `/api/v1/trd/${c}/versiones/${v}/devolver`,
+      "registrar-rusd": (c, v) => `/api/v1/trd/${c}/versiones/${v}/registrar-rusd`,
+      convalidar: (c, v) => `/api/v1/trd/${c}/versiones/${v}/convalidar`,
+      derogar: (c, v) => `/api/v1/trd/${c}/versiones/${v}/derogar`,
+    },
+    TVD: {
+      versiones: (c) => `/api/v1/tvd/${c}/versiones`,
+      aprobar: (c, v) => `/api/v1/tvd/${c}/versiones/${v}/aprobar`,
+      devolver: (c, v) => `/api/v1/tvd/${c}/versiones/${v}/devolver`,
+      "registrar-rusd": (c, v) => `/api/v1/tvd/${c}/versiones/${v}/registrar-rusd`,
+      convalidar: (c, v) => `/api/v1/tvd/${c}/versiones/${v}/convalidar`,
+      derogar: (c, v) => `/api/v1/tvd/${c}/versiones/${v}/derogar`,
+    },
+  };
+
+  /** @param {string} action */
   function pathFor(action) {
-    const code = encodeURIComponent(item.code);
-    const version = item.version;
-    return `${basePath}/${code}/versiones/${version}/${action}`;
+    return RUTAS[instrumentLabel][action](encodeURIComponent(item.code), item.version);
   }
 
   async function post(action, body) {
@@ -195,7 +214,7 @@
   async function handleNuevaVersion() {
     actionLoading = true;
     try {
-      const res = await fetch(`${basePath}/${encodeURIComponent(item.code)}/versiones`, {
+      const res = await fetch(pathFor("versiones"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -257,11 +276,10 @@
   Props:
     item            objeto de la fila (code, version, estado, rusd_radicado,
                     fecha_publicacion, …) — TrdSerieResponse/TvdSerieResponse.
-    basePath        "/admin/trd/api" | "/admin/tvd/api" (proxies SSR, D-05;
-                    este componente NUNCA llama al gateway directo).
     canWrite        permiso real (USUA_PERM_TRD en ambos instrumentos,
                     ADR-026: "se reutiliza USUA_PERM_TRD").
-    instrumentLabel "TRD" | "TVD", solo para los textos de la UI.
+    instrumentLabel "TRD" | "TVD": los textos de la UI y la ruta de la app
+                    (`/api/v1/trd/…` | `/api/v1/tvd/…`, por el proxy BFF único).
 
   Eventos:
     changed  la fila cambió de estado; el padre reemplaza el item en su lista

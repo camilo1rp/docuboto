@@ -22,36 +22,13 @@
     - GET /expedientes/indices/pendientes-firma (archive-service) —
       visibilidad operacional de índices sin sellar XAdES, con reintento
       manual POST /expedientes/{id}/indice/firmar.
-    - GET /expedientes/indices/pendientes-renovacion (archive-service) —
-      visibilidad operacional de artefactos WORM (índice/acta/AIP) de
-      Conservación Total cuya retención está agotada o en riesgo.
-
-  CAPACIDADES DELIBERADAMENTE OMITIDAS (reportadas, no simuladas):
-    - Empaquetado manual del AIP (`POST /preservacion/aip`) — el payload
-      exige el inventario `documentos[]` (document_id + nombre + file_id)
-      de TODOS los anexos del expediente, que solo archive-service conoce;
-      esta pantalla no tiene ese contexto sin invadir `expedientes/**`
-      (fuera de mi alcance en esta fase). El AIP/PREMIS de un expediente
-      concreto ya se consulta en su pestaña "Preservación".
-    - Protección WORM manual de un artefacto (`POST
-      /preservacion/proteger-artefacto`) — requiere el `file_id` exacto del
-      artefacto YA FIRMADO; no hay una fuente para ese dato fuera del
-      cableado automático (sellado del índice / acta al cierre/recepción).
-      La renovación de retención (`renovar-retencion-internal`) es,
-      textualmente, "disparo SISTEMA únicamente" — sin ruta pública
-      equivalente por diseño (remediación de seguridad declarada en el
-      propio schema). Esta pantalla solo puede dar VISIBILIDAD sobre su
-      estado, nunca un botón que la dispare.
-
-  WORM es irreversible por definición: un objeto bloqueado no puede
-  modificarse ni borrarse hasta que expire su retención — la única acción
-  de escritura real de esta pantalla (reintentar el sellado del índice) NO
-  es en sí misma la protección WORM, así que no exige el mismo aviso; se
-  deja documentado aquí para quien extienda esta pantalla en el futuro.
+    - GET /seals, /seals/summary, /seals/requests y sus reintentos
+      (ADR-050, USUA_PERM_ADMIN nivel 3) — el archivo sellado en la nube:
+      peticiones que no se registraron y sellos aún pendientes.
 
   RBAC: lectura con USUA_PERM_EXPEDIENTE (mismo gate que el backend);
   reintento de sellado con USUA_PERM_EXPEDIENTE + PERM_FIRMA (backend exige
-  AMBOS). D-05: toda escritura va a `/admin/preservacion/api/*`.
+  AMBOS). Las acciones llaman a `/api/v1/…` por el proxy BFF único (ADR-056).
 -->
 <script>
   import { onMount } from "svelte";
@@ -61,6 +38,7 @@
   import { notifySuccess, notifyError } from "$lib/stores/notifications.js";
 
   import SellosArchivo from "$lib/components/features/preservacion/SellosArchivo.svelte";
+  import ArchivoSellado from "$lib/components/features/preservacion/ArchivoSellado.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -104,10 +82,12 @@
   const TABS_BASE = [
     { id: "plan", label: "Plan de preservación", icon: "fa-clipboard-list" },
     { id: "firma", label: "Índices pendientes de firma", icon: "fa-file-signature" },
-    { id: "worm", label: "Renovación WORM", icon: "fa-lock" },
   ];
   const TAB_SELLOS = { id: "sellos", label: "Sellos de archivo", icon: "fa-stamp" };
-  $: TABS = veSellos ? [...TABS_BASE, TAB_SELLOS] : TABS_BASE;
+  // Archivo sellado (ADR-050): mismo nivel que los sellos de archivo.
+  $: veSellado = ($permissionLevels["USUA_PERM_ADMIN"] ?? 0) >= 3 && data.archivoSellado != null;
+  const TAB_SELLADO = { id: "sellado", label: "Archivo sellado", icon: "fa-vault" };
+  $: TABS = [...TABS_BASE, ...(veSellado ? [TAB_SELLADO] : []), ...(veSellos ? [TAB_SELLOS] : [])];
   let activeTab = "plan";
 
   function handleTabKeydown(e, tabId) {
@@ -164,10 +144,32 @@
 
   let savingPlan = false;
 
+  /**
+   * Un entero >= 1 o `null`. Se comprueba antes de enviar para decir QUÉ campo
+   * está mal: el backend también lo exige (`ge=1`), pero su 422 de tipo no
+   * nombra el campo en español. Vacío no es «el valor por defecto»: el plan es
+   * una declaración, y una copia que nadie escribió no se declara.
+   * @param {unknown} valor
+   */
+  function enteroPositivo(valor) {
+    const n = Number(valor);
+    return valor !== null && valor !== "" && Number.isInteger(n) && n >= 1 ? n : null;
+  }
+
   async function guardarPlan() {
+    const numCopias = enteroPositivo(planForm.num_copias);
+    const periodicidad = enteroPositivo(planForm.periodicidad_fixity_dias);
+    if (numCopias === null || periodicidad === null) {
+      notifyError(
+        numCopias === null
+          ? "El número de copias debe ser un entero mayor o igual a 1."
+          : "La periodicidad de fixity debe ser un entero de días mayor o igual a 1.",
+      );
+      return;
+    }
     savingPlan = true;
     try {
-      const res = await fetch("/admin/preservacion/api/plan", {
+      const res = await fetch("/api/v1/preservacion/plan", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -179,8 +181,8 @@
             .split(",")
             .map((f) => f.trim())
             .filter(Boolean),
-          num_copias: planForm.num_copias,
-          periodicidad_fixity_dias: planForm.periodicidad_fixity_dias,
+          num_copias: numCopias,
+          periodicidad_fixity_dias: periodicidad,
           politica_migracion: planForm.politica_migracion.trim() || undefined,
           contingencia: planForm.contingencia.trim() || undefined,
         }),
@@ -189,7 +191,7 @@
       if (!res.ok) throw result;
       notifySuccess(`Nueva versión del plan de preservación creada (v${result.version}).`);
       planLocal = result;
-      const vres = await fetch("/admin/preservacion/api/plan/versions");
+      const vres = await fetch("/api/v1/preservacion/plan/versions");
       if (vres.ok) versionsLocal = await vres.json().catch(() => versionsEfectivas);
     } catch (err) {
       notifyError(mensajeError(err, "No se pudo actualizar el plan de preservación."));
@@ -217,7 +219,7 @@
   async function reintentarFirma(expedienteId) {
     firmando = { ...firmando, [expedienteId]: true };
     try {
-      const res = await fetch(`/admin/preservacion/api/indices/${expedienteId}/firmar`, {
+      const res = await fetch(`/api/v1/expedientes/${expedienteId}/indice/firmar`, {
         method: "POST",
       });
       const result = await res.json().catch(() => ({}));
@@ -226,7 +228,7 @@
         return;
       }
       notifySuccess("Reintento de sellado del índice enviado correctamente.");
-      const lres = await fetch("/admin/preservacion/api/indices/pendientes-firma?page=1&size=20");
+      const lres = await fetch("/api/v1/expedientes/indices/pendientes-firma?page=1&size=20");
       if (lres.ok) pendientesFirmaLocal = await lres.json().catch(() => pendientesFirmaEfectivas);
     } catch {
       notifyError("No se pudo conectar con el servidor para reintentar el sellado.");
@@ -234,18 +236,6 @@
       firmando = { ...firmando, [expedienteId]: false };
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Faceta: renovación WORM (solo lectura — ver nota en el encabezado)
-  // ---------------------------------------------------------------------------
-  $: pendientesRenovacion = data.pendientesRenovacion?.data ?? [];
-  $: pendientesRenovacionError = data.pendientesRenovacion?.error ?? null;
-
-  const TIPO_ARTEFACTO_LABELS = {
-    indice: "Índice electrónico",
-    acta_transferencia: "Acta de transferencia",
-    aip: "Paquete AIP",
-  };
 
   /** @param {string|null|undefined} iso */
   function fmtDatetime(iso) {
@@ -574,86 +564,21 @@
       </Card>
     </div>
 
-    <!-- ===================================================================
-         Panel — Renovación WORM (solo lectura)
-         =================================================================== -->
-    <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
-    <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
-    <div
-      id="prsv-panel-worm"
-      role="tabpanel"
-      aria-labelledby="prsv-tab-worm"
-      hidden={activeTab !== "worm"}
-      tabindex="0"
-      class="prsv-panel"
-    >
-      <Card>
-        <div slot="header" class="prsv-worm-header">
-          <h2 class="op-card-title">Artefactos WORM pendientes de renovación</h2>
-          <span class="prsv-worm-header__note">
-            <i class="fas fa-circle-info" aria-hidden="true"></i>
-            Solo visibilidad — la renovación de retención WORM es un proceso de sistema (reconciliación
-            automática), sin acción manual expuesta.
-          </span>
-        </div>
-        {#if pendientesRenovacionError}
-          <EmptyState
-            icon="fas fa-exclamation-triangle"
-            title="No se pudo cargar el listado"
-            description={mensajeError(pendientesRenovacionError, "Intenta recargar la página.")}
-          />
-        {:else if pendientesRenovacion.length === 0}
-          <EmptyState
-            icon="fas fa-circle-check"
-            title="Sin pendientes"
-            description="No hay artefactos WORM visibles para usted pendientes de renovación."
-          />
-        {:else}
-          <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
-          <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
-          <div
-            class="prsv-table-wrap"
-            role="region"
-            aria-label="Artefactos WORM pendientes de renovación de retención"
-            tabindex="0"
-          >
-            <table class="table is-fullwidth is-hoverable">
-              <caption class="is-sr-only"
-                >Artefactos WORM pendientes de renovación de retención</caption
-              >
-              <thead>
-                <tr>
-                  <th scope="col">Expediente</th>
-                  <th scope="col">Artefacto</th>
-                  <th scope="col">Retención hasta</th>
-                  <th scope="col">Intentos</th>
-                  <th scope="col">Estado</th>
-                  <th scope="col">Último error</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each pendientesRenovacion as row (`${row.expediente_id}-${row.tipo}`)}
-                  <tr>
-                    <td><code>{row.expediente_code}</code></td>
-                    <td>{TIPO_ARTEFACTO_LABELS[row.tipo] ?? row.tipo}</td>
-                    <td>{fmtDatetime(row.worm_retain_until)}</td>
-                    <td>{row.worm_renovacion_intentos}</td>
-                    <td>
-                      {#if row.worm_renovacion_agotado}
-                        <StatusChip status="error" label="Agotado — URGENTE" dot />
-                      {:else}
-                        <StatusChip status="warning" label="En riesgo" dot />
-                      {/if}
-                    </td>
-                    <td class="prsv-cell-truncate">{row.worm_renovacion_ultimo_error ?? "—"}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        {/if}
-      </Card>
-    </div>
+    {#if veSellado}
+      <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
+      <div
+        id="prsv-panel-sellado"
+        role="tabpanel"
+        aria-labelledby="prsv-tab-sellado"
+        hidden={activeTab !== "sellado"}
+        tabindex="0"
+        class="prsv-panel"
+      >
+        <Card>
+          <ArchivoSellado inicial={data.archivoSellado} />
+        </Card>
+      </div>
+    {/if}
 
     {#if veSellos}
       <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
@@ -823,23 +748,6 @@
       font-size: var(--op-font-xs);
       color: var(--op-text-secondary);
       font-family: var(--op-font-family-mono);
-    }
-  }
-
-  .prsv-worm-header {
-    display: flex;
-    flex-direction: column;
-    gap: var(--op-space-1);
-    width: 100%;
-
-    &__note {
-      font-size: var(--op-font-xs);
-      color: var(--op-text-secondary);
-
-      i {
-        color: var(--op-info);
-        margin-right: var(--op-space-1);
-      }
     }
   }
 

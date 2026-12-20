@@ -26,7 +26,8 @@
       backend, no solo reflejarlo).
 
   D-05 — access_token NUNCA en cliente:
-    Todas las escrituras van a /admin/plantillas/api[/id] que leen locals.accessToken.
+    Las escrituras van a /api/v1/plantillas… por el proxy BFF único (ADR-056).
+    Recortar y sanear el cuerpo lo hace la app (`PlantillaCreate`).
 -->
 <script>
   import { onMount } from "svelte";
@@ -114,11 +115,14 @@
     if (!editandoAlcance) return;
     alcanceLoading = true;
     try {
-      const res = await fetch(`/admin/plantillas/api/${editandoAlcance.id}/alcance`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ es_global: fEsGlobal, dependencias: fDependencias }),
-      });
+      const res = await fetch(
+        `/api/v1/plantillas/${encodeURIComponent(editandoAlcance.id)}/alcance`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ es_global: fEsGlobal, dependencias: fDependencias }),
+        },
+      );
       const dataRes = await res.json();
       if (!res.ok) {
         notifyError(mensajeError(dataRes, "Error al guardar el alcance."));
@@ -169,7 +173,7 @@
 
     actionLoading = true;
     try {
-      const res = await fetch("/admin/plantillas/api", {
+      const res = await fetch("/api/v1/plantillas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -212,7 +216,7 @@
     if (!deletingPlantilla) return;
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/plantillas/api/${deletingPlantilla.id}`, {
+      const res = await fetch(`/api/v1/plantillas/${encodeURIComponent(deletingPlantilla.id)}`, {
         method: "DELETE",
       });
 

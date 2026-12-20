@@ -154,6 +154,25 @@ async def test_create_item(client_conn: tuple[AsyncClient, AsyncMock]) -> None:
 
 
 @pytest.mark.asyncio
+async def test_create_item_recorta_y_rechaza_espacios(
+    client_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    """Antes solo el proxy del frontend recortaba (ADR-056)."""
+    client, conn = client_conn
+    for cuerpo in ({"codigo": "   ", "nombre": "X"}, {"codigo": "WHA", "nombre": "  "}):
+        resp = await client.post("/api/v1/catalogos/medios-recepcion", json=cuerpo, headers=_HDRS)
+        assert resp.status_code == 422, cuerpo
+    conn.fetchrow.return_value = _item(codigo="WHA", nombre="WhatsApp")
+    resp = await client.post(
+        "/api/v1/catalogos/medios-recepcion",
+        json={"codigo": " WHA ", "nombre": " WhatsApp "},
+        headers=_HDRS,
+    )
+    assert resp.status_code == 201
+    assert conn.fetchrow.await_args.args[1:3] == ("WHA", "WhatsApp")
+
+
+@pytest.mark.asyncio
 async def test_create_duplicate_409(client_conn: tuple[AsyncClient, AsyncMock]) -> None:
     client, conn = client_conn
     conn.fetchrow.side_effect = asyncpg.UniqueViolationError("dup")
@@ -181,6 +200,20 @@ async def test_update_item(client_conn: tuple[AsyncClient, AsyncMock]) -> None:
     assert resp.status_code == 200
     assert resp.json()["activo"] is False
     assert client.audit_append.await_args.kwargs["action"] == "catalogo.item_actualizado"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cuerpo", [{"nombre": None}, {"activo": None}, {"nombre": "   "}])
+async def test_update_item_rechaza_null_y_blancos(
+    client_conn: tuple[AsyncClient, AsyncMock], cuerpo: dict
+) -> None:
+    """Columnas `NOT NULL`: el proxy filtraba el `null`; sin él llegaba al `UPDATE`."""
+    client, conn = client_conn
+    resp = await client.patch(
+        f"/api/v1/catalogos/causales/{uuid.uuid4()}", json=cuerpo, headers=_HDRS
+    )
+    assert resp.status_code == 422
+    conn.fetchrow.assert_not_awaited()
 
 
 @pytest.mark.asyncio

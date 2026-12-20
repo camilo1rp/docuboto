@@ -10,8 +10,8 @@
 /**
  * busqueda-contract.test.js — test de contrato de `GET /api/v1/search`.
  *
- * Regresión de un fallo real: tanto el `load` de la pantalla como el proxy
- * `/busqueda/api` normalizaban la respuesta con `data.items ?? data.results`,
+ * Regresión de un fallo real: tanto el `load` de la pantalla como su paginación
+ * normalizaban la respuesta con `data.items ?? data.results`,
  * pero `SearchResponse` (services/document-service/app/schemas/search.py) devuelve
  * `{ query, total, hits, page, size }`. Ninguno de los dos nombres existía, así que
  * la búsqueda caía siempre en `[]` y la pantalla no mostraba NUNCA resultados —
@@ -21,8 +21,18 @@
  * pasar desapercibido.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { GET as busquedaProxyGet } from "./api/+server.js";
-import { load as busquedaLoad } from "./+page.server.js";
+import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
+
+vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
+vi.mock("$app/env", () => ({ browser: false, dev: false, building: false }));
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/busqueda") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
+
+const { load: busquedaLoad } = await import("./+page.server.js");
+const { default: Busqueda } = await import("./+page.svelte");
 
 const SESSION_LOCALS = {
   accessToken: "tok-abc",
@@ -74,44 +84,46 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("proxy /busqueda/api — normalización de SearchResponse", () => {
-  it("mapea `hits` a `results` y respeta `total`", async () => {
-    globalThis.fetch = vi.fn(async () => okResponse(SEARCH_RESPONSE));
+/** `data` de la pantalla con una primera página ya cargada y más por pedir. */
+function pageData() {
+  return {
+    tab: "exacta",
+    results: [{ ...SEARCH_RESPONSE.hits[0], id: "ya-cargado", tracking_number: "PRIMERA-PAGINA" }],
+    total: 40,
+    loadError: null,
+    dependencias: [],
+    initialFilters: {
+      q: "contrato",
+      docType: "",
+      status: "",
+      dateFrom: "",
+      dateTo: "",
+      destDeptCode: "",
+      ubicacionDeptCode: "",
+      page: 1,
+    },
+    semanticaResults: null,
+    semanticaError: null,
+    semanticaInitial: { sq: "", stopk: 5 },
+    antecedentesData: null,
+    antecedentesError: null,
+    antecedentesInitial: { aq: "", atr: "", atopk: 5 },
+  };
+}
 
-    const res = await busquedaProxyGet({
-      locals: SESSION_LOCALS,
-      url: new URL("http://localhost/busqueda/api?q=contrato"),
-    });
-    const body = await res.json();
+describe("paginación de /busqueda — lee `hits` de GET /api/v1/search", () => {
+  it("pide la página al backend por el proxy BFF y pinta sus `hits`", async () => {
+    globalThis.fetch = vi.fn(async () => okResponse({ ...SEARCH_RESPONSE, total: 40, page: 2 }));
+    render(Busqueda, { data: pageData() });
 
-    expect(res.status).toBe(200);
-    expect(body.total).toBe(2);
-    expect(body.results).toHaveLength(2);
-    expect(body.results[0].tracking_number).toBe("2026-ICETEX-E-000001");
-  });
+    await fireEvent.click(screen.getByLabelText("Página siguiente"));
 
-  it("no devuelve vacío cuando el backend sí trajo aciertos (regresión del fallo)", async () => {
-    globalThis.fetch = vi.fn(async () => okResponse(SEARCH_RESPONSE));
-
-    const res = await busquedaProxyGet({
-      locals: SESSION_LOCALS,
-      url: new URL("http://localhost/busqueda/api?q=contrato"),
-    });
-
-    expect((await res.json()).results).not.toHaveLength(0);
-  });
-
-  it("sigue aceptando `items` y `results` por respaldo", async () => {
-    for (const campo of ["items", "results"]) {
-      globalThis.fetch = vi.fn(async () => okResponse({ [campo]: SEARCH_RESPONSE.hits, total: 2 }));
-
-      const res = await busquedaProxyGet({
-        locals: SESSION_LOCALS,
-        url: new URL("http://localhost/busqueda/api?q=contrato"),
-      });
-
-      expect((await res.json()).results, `respaldo ${campo}`).toHaveLength(2);
-    }
+    await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
+    expect(screen.queryByText("PRIMERA-PAGINA")).toBeNull();
+    const u = new URL(globalThis.fetch.mock.calls[0][0], "http://localhost");
+    expect(u.pathname).toBe("/api/v1/search");
+    expect(u.searchParams.get("q")).toBe("contrato");
+    expect(u.searchParams.get("page")).toBe("2");
   });
 });
 

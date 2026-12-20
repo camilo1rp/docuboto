@@ -84,7 +84,7 @@
 
     switching = true;
     try {
-      const res = await fetch("/perfil/api/contexto/switch", {
+      const res = await fetch("/api/v1/auth/context/switch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ depe_id: nextDepeId }),

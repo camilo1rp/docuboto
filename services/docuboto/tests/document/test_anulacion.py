@@ -123,7 +123,7 @@ async def test_aprobar_sin_solicitud_404(client_with_conn) -> None:
     mock_conn.fetchrow.return_value = None  # get_active → None
     resp = await client.post(
         f"/api/v1/documents/{uuid.uuid4()}/anulacion/aprobar",
-        json={},
+        json={"observacion": "Procede"},
         headers=TENANT_HEADERS,
     )
     assert resp.status_code == 404
@@ -203,11 +203,11 @@ async def test_rechazar_sin_permiso_403(client_with_conn) -> None:
 
 
 @pytest.mark.asyncio
-async def test_aprobar_emite_evento_annulled(client_with_redis) -> None:
+async def test_aprobar_emite_evento_annulled(client_with_eventos) -> None:
     """Aprobar la anulación publica `document.radicado.annulled` en
     orpycamcp.document.events (ADR-010) — gemelo de `_emit_created`.
     knowledge-service lo consume para purgar PERMANENTEMENTE el chunk indexado."""
-    client, mock_conn, fake_redis = client_with_redis
+    client, mock_conn, eventos = client_with_eventos
     rid = uuid.uuid4()
     tracking = "2026-DEMO-E-000042"
     mock_conn.fetchrow.side_effect = [
@@ -226,8 +226,8 @@ async def test_aprobar_emite_evento_annulled(client_with_redis) -> None:
     )
 
     assert resp.status_code == 200
-    assert fake_redis.xadd.await_count == 1
-    stream, fields = fake_redis.xadd.await_args.args
+    assert len(eventos) == 1
+    stream, fields = eventos.ultimo_plano()
     assert stream == "orpycamcp.document.events"
     assert fields["event_type"] == "document.radicado.annulled"
     assert fields["tenant_slug"] == TENANT_HEADERS["X-Tenant-Slug"]
@@ -237,9 +237,9 @@ async def test_aprobar_emite_evento_annulled(client_with_redis) -> None:
 
 
 @pytest.mark.asyncio
-async def test_rechazar_no_emite_evento(client_with_redis) -> None:
+async def test_rechazar_no_emite_evento(client_with_eventos) -> None:
     """Rechazar NO cambia el estado del radicado: no publica ningún evento."""
-    client, mock_conn, fake_redis = client_with_redis
+    client, mock_conn, eventos = client_with_eventos
     rid = uuid.uuid4()
     mock_conn.fetchrow.side_effect = [
         _clearance_row(),  # resolve_caller_clearance
@@ -256,13 +256,13 @@ async def test_rechazar_no_emite_evento(client_with_redis) -> None:
     )
 
     assert resp.status_code == 200
-    fake_redis.xadd.assert_not_awaited()
+    assert not eventos
 
 
 @pytest.mark.asyncio
-async def test_solicitar_no_emite_evento(client_with_redis) -> None:
+async def test_solicitar_no_emite_evento(client_with_eventos) -> None:
     """Solicitar (paso 1) tampoco cambia el estado del radicado: sin evento."""
-    client, mock_conn, fake_redis = client_with_redis
+    client, mock_conn, eventos = client_with_eventos
     rid = uuid.uuid4()
     # `radicado_estado_y_tipo` (fetchrow) + la fila de la solicitud. El tipo es
     # "S": una Entrada NO se anula, y ese caso tiene su propio test.
@@ -279,15 +279,14 @@ async def test_solicitar_no_emite_evento(client_with_redis) -> None:
     )
 
     assert resp.status_code == 201
-    fake_redis.xadd.assert_not_awaited()
+    assert not eventos
 
 
 @pytest.mark.asyncio
-async def test_aprobar_evento_best_effort_no_revierte_anulacion(client_with_redis) -> None:
-    """Si Redis falla al publicar, la anulación NO se revierte (evento best-effort,
-    gemelo de `test_create_document_survives_event_failure`)."""
-    client, mock_conn, fake_redis = client_with_redis
-    fake_redis.xadd.side_effect = RuntimeError("redis down")
+async def test_aprobar_publica_en_la_conexion_del_acto(client_with_eventos) -> None:
+    """ADR-049: el evento va en la conexión (y la transacción) de la decisión, gemelo de
+    `test_create_document_publica_en_la_conexion_del_acto`."""
+    client, mock_conn, eventos = client_with_eventos
     rid = uuid.uuid4()
     mock_conn.fetchrow.side_effect = [
         _clearance_row(),  # resolve_caller_clearance
@@ -304,8 +303,9 @@ async def test_aprobar_evento_best_effort_no_revierte_anulacion(client_with_redi
         headers={**TENANT_HEADERS, "X-User-Id": _SUPERVISOR},
     )
 
-    assert resp.status_code == 200  # la anulación se aplicó pese al fallo de Redis
+    assert resp.status_code == 200
     assert resp.json()["estado"] == "aprobada"
+    assert [c for c, _s, _e in eventos] == [mock_conn]
 
 
 # ---------------------------------------------------------------------------
@@ -449,7 +449,7 @@ async def test_el_mensaje_ofrece_la_via_alternativa(client_with_conn) -> None:
     ]
     resp = await client.post(
         f"/api/v1/documents/{rid}/anulacion/aprobar",
-        json={},
+        json={"observacion": "La apruebo yo mismo"},
         headers={**TENANT_HEADERS, "X-User-Id": _USER},
     )
     detalle = resp.json()["detail"]["detail"]
@@ -507,3 +507,48 @@ async def test_el_solicitante_SI_puede_rechazar_su_propia_solicitud(client_with_
     )
     assert resp.status_code == 200
     assert resp.json()["estado"] == "rechazada"
+
+
+# ---------------------------------------------------------------------------
+# La decisión lleva SIEMPRE su motivo (ADR-056: la exigencia vivía solo en el
+# proxy del frontend; ahora la fija el esquema)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("cuerpo", [{}, {"observacion": None}, {"observacion": "   "}])
+def test_decidir_sin_motivo_no_valida(cuerpo) -> None:
+    from pydantic import ValidationError
+
+    from document.schemas.anulacion import AnulacionDecision
+
+    with pytest.raises(ValidationError):
+        AnulacionDecision(**cuerpo)
+
+
+def test_el_motivo_de_la_decision_se_guarda_recortado_y_con_tope() -> None:
+    from pydantic import ValidationError
+
+    from document.schemas.anulacion import AnulacionDecision
+
+    assert AnulacionDecision(observacion="  Procede  ").observacion == "Procede"
+    assert len(AnulacionDecision(observacion="x" * 2000).observacion) == 2000
+    with pytest.raises(ValidationError):
+        AnulacionDecision(observacion="x" * 2001)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("accion", ["aprobar", "rechazar"])
+async def test_aprobar_o_rechazar_sin_motivo_es_422_y_no_toca_nada(
+    client_with_conn, accion
+) -> None:
+    """Control negativo por HTTP: ni la solicitud ni el radicado se consultan."""
+    client, mock_conn = client_with_conn
+    mock_conn.fetchval.return_value = True  # tiene PERM_PANU_CODI
+    resp = await client.post(
+        f"/api/v1/documents/{uuid.uuid4()}/anulacion/{accion}",
+        json={"observacion": "  "},
+        headers={**TENANT_HEADERS, "X-User-Id": _SUPERVISOR},
+    )
+    assert resp.status_code == 422
+    assert "El motivo de la decisión es obligatorio." in json.dumps(resp.json(), ensure_ascii=False)
+    mock_conn.fetchrow.assert_not_called()

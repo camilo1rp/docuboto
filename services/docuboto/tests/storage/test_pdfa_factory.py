@@ -11,8 +11,7 @@
 Tests de `app.services.pdfa.factory` (E10 Increment C2b): resolución del
 binario `VERAPDF_BINARY` y wiring de `SubprocessVeraPdfValidator`.
 
-Complementa `test_aip_pdfa.py::test_get_pdfa_validator_falls_back_to_stub_when_verapdf_requested`
-(que cubre "sin `verapdf_binary` en absoluto") con el resto de la matriz:
+Cubre la matriz de resolución del binario:
 ruta relativa, ruta inexistente, ruta no ejecutable, directorio en vez de
 archivo, y el wiring exitoso de los parámetros de tuning
 (`verapdf_timeout_seconds`/`verapdf_max_concurrency`/`verapdf_jvm_max_heap_mb`)

@@ -56,14 +56,20 @@ def _datos_minimos_derivados(monkeypatch, request) -> None:
 
     monkeypatch.setattr(svc.BorradorService, "_datos_minimos_del_borrador", _derivados)
 
-    # Con tipo documental, `create` consulta la plantilla de metadatos con un
-    # `fetchrow` más, que descuadraba las secuencias de estos mocks.
+    # Con tipo documental, `create` exige plantilla (ADR-055 §4). El doble
+    # evita un `fetchrow` extra que descuadraba las secuencias de estos mocks.
     from document.repositories.metadata_repository import MetadataRepository
 
-    async def _sin_plantilla(self, doc_class):
-        return None
+    async def _plantilla(self, doc_class):
+        return {
+            "id": uuid.uuid4(),
+            "tipo_documental": doc_class,
+            "version": 1,
+            "json_schema": {"type": "object"},
+            "activo": True,
+        }
 
-    monkeypatch.setattr(MetadataRepository, "get_active_template", _sin_plantilla)
+    monkeypatch.setattr(MetadataRepository, "get_active_template", _plantilla)
 
 
 NOW = datetime.now(tz=UTC)

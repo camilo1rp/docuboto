@@ -108,9 +108,9 @@
         headers: cuerpo ? { "Content-Type": "application/json" } : undefined,
         body: cuerpo ? JSON.stringify(cuerpo) : undefined,
       });
-      const body = await res.json().catch(() => ({}));
       enviando = false;
       if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
         errorModal = mensajeError(body, `Error ${res.status}`);
         return;
       }
@@ -132,15 +132,15 @@
 
   const guardarObjetivo = () =>
     editando
-      ? enviar(`/admin/pinar/api/objetivos/${editando.id}`, "PATCH", {
+      ? enviar(`/api/v1/pinar/objetivos/${editando.id}`, "PATCH", {
           descripcion: fDescripcion,
         })
-      : enviar(`/admin/pinar/api/planes/${planId}/objetivos`, "POST", {
+      : enviar(`/api/v1/pinar/planes/${planId}/objetivos`, "POST", {
           descripcion: fDescripcion,
         });
 
   const quitarObjetivo = (objetivo) =>
-    enviar(`/admin/pinar/api/objetivos/${objetivo.id}`, "DELETE", null);
+    enviar(`/api/v1/pinar/objetivos/${objetivo.id}`, "DELETE", null);
 
   // ── Proyectos ──────────────────────────────────────────────────────────────
   function abrirProyecto(proyecto = null, objetivoId = "") {
@@ -172,11 +172,11 @@
 
   const guardarProyecto = () =>
     editando
-      ? enviar(`/admin/pinar/api/proyectos/${editando.id}`, "PATCH", cuerpoProyecto())
-      : enviar(`/admin/pinar/api/planes/${planId}/proyectos`, "POST", cuerpoProyecto());
+      ? enviar(`/api/v1/pinar/proyectos/${editando.id}`, "PATCH", cuerpoProyecto())
+      : enviar(`/api/v1/pinar/planes/${planId}/proyectos`, "POST", cuerpoProyecto());
 
   const quitarProyecto = (proyecto) =>
-    enviar(`/admin/pinar/api/proyectos/${proyecto.id}`, "DELETE", null);
+    enviar(`/api/v1/pinar/proyectos/${proyecto.id}`, "DELETE", null);
 
   // ── Articulación con aspectos ──────────────────────────────────────────────
   function abrirArticulacion(proyecto) {
@@ -194,9 +194,8 @@
   }
 
   const guardarArticulacion = () =>
-    enviar(`/admin/pinar/api/proyectos/${editando.id}/aspectos`, "PUT", {
-      aspecto_ids: [...seleccionAspectos],
-    });
+    // El cuerpo es la lista de aspectos, sin objeto que la envuelva.
+    enviar(`/api/v1/pinar/proyectos/${editando.id}/aspectos`, "PUT", [...seleccionAspectos]);
 
   // ── Seguimiento ────────────────────────────────────────────────────────────
   async function abrirSeguimiento(proyecto) {
@@ -209,7 +208,7 @@
     fAvance = "";
     fObservacion = "";
     try {
-      const res = await fetch(`/admin/pinar/api/proyectos/${proyecto.id}/seguimiento`);
+      const res = await fetch(`/api/v1/pinar/proyectos/${proyecto.id}/seguimiento`);
       if (res.ok) seguimiento = await res.json().catch(() => []);
       else seguimientoError = "No se pudo cargar el histórico de avance.";
     } catch {
@@ -218,7 +217,7 @@
   }
 
   const registrarAvance = () =>
-    enviar(`/admin/pinar/api/proyectos/${editando.id}/seguimiento`, "POST", {
+    enviar(`/api/v1/pinar/proyectos/${editando.id}/seguimiento`, "POST", {
       fecha: fFecha,
       avance_pct: Number(fAvance),
       observacion: fObservacion || null,

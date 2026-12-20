@@ -18,7 +18,7 @@
  *
  * Lee `services/*\/<paquete>/routers/*.py` (ver `$lib/guardianes/gatesFastapi.js`) y los
  * `+page.server.js` / `+server.js` de cada área (ver `frontAdminEndpoints.js`); las
- * reglas viven en `contratoAdmin.js`. Patrón de `pinar/pinar-paridad.test.js`.
+ * reglas viven en `contratoAdmin.js`.
  *
  * Si falla: el hallazgo dice qué área y qué ruta. O se corrige el mapa/la pantalla, o
  * el gate (backend), o —solo si es una decisión consciente— se declara en
@@ -69,6 +69,8 @@ const EXCEPCIONES = /** @type {Record<string, string>} */ ({
     "Tipos documentales: archive-service/tipos_documentales.py los lee cualquier autenticado (selector de radicación); su escritura sí está gateada.",
   "tvd GET /tvd":
     "Lista de TVD: archive-service/tvd.py no gatea la lectura (la escritura exige USUA_PERM_TRD); pendiente de decisión si debe cerrarse como la TRD de escritura.",
+  "* GET /documents/causales-reserva":
+    "Catálogo cerrado de causales de la Ley 1712 arts. 18 y 19: document/routers/desclasificacion.py lo deja sin permiso porque es la ley, no un dato de la entidad (ADR-039); lo usa el editor de la TCA (ADR-055 §2), cuya escritura exige USUA_PERM_TRD>=3.",
   "* GET /metadata/templates":
     "Plantillas de metadatos de documento: document-service/metadata.py lectura abierta (las usa el formulario de radicación); la escritura sí está gateada.",
   "* GET /metadata/elements":
@@ -81,8 +83,6 @@ const EXCEPCIONES = /** @type {Record<string, string>} */ ({
     "Parámetros del tenant: tenant-service/config.py lectura abierta (la UI de radicación consulta límites y plazos); PUT/PATCH sí exigen USUA_PERM_ADMIN.",
   "parametros GET /config/asistente":
     "Bandera del asistente por entidad (ADR-037): tenant-service/config.py lectura abierta a todo el tenant (el diseño la clasifica como catálogo; la UI de cada persona ya la recibe por /auth/me); el PUT exige USUA_PERM_ADMIN>=3.",
-  "parametros GET /config/params/{}":
-    "Un parámetro del tenant: misma lectura abierta que la lista, tenant-service/config.py.",
   "parametros GET /config/holidays":
     "Festivos del tenant: tenant-service/config.py lectura abierta (los usa el cálculo de plazos); alta/baja sí exigen USUA_PERM_ADMIN.",
   "parametros GET /business-days/calculate":
@@ -151,12 +151,20 @@ function carpetas() {
 function endpointsFront() {
   const out = [];
   for (const area of carpetas()) {
-    const archivos = walk(join(AQUI, area), (f) =>
-      /\/(\+page\.server\.js|\+server\.js|\+layout\.server\.js)$/.test(f),
-    );
+    // Loaders y `+server.js`, y también páginas, módulos y los componentes propios
+    // del área (`lib/components/features/<área>`): con el proxy BFF único (ADR-056)
+    // las llamadas secundarias viven en el navegador (`/api/v1/…`).
+    const fuente = (/** @type {string} */ f) => /\.(svelte|js)$/.test(f) && !/\.test\.js$/.test(f);
+    const componentes = join(AQUI, "../../../lib/components/features", area);
+    const archivos = [
+      ...walk(join(AQUI, area), fuente),
+      ...(existsSync(componentes) ? walk(componentes, fuente) : []),
+    ];
     for (const f of archivos) {
       const esLoad = f.endsWith("+page.server.js");
-      const rel = f.slice(AQUI.length + 1);
+      const rel = f.startsWith(AQUI)
+        ? f.slice(AQUI.length + 1)
+        : f.slice(resolve(AQUI, "../../..").length + 1);
       for (const e of extraerEndpointsFront(readFileSync(f, "utf8"), rel))
         out.push({ ...e, area, tipo: esLoad ? "entrada" : "secundario" });
     }

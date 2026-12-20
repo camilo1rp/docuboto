@@ -15,7 +15,6 @@ import { describe, it, expect } from "vitest";
 import {
   asistenteActivo,
   puedeUsarConocimiento,
-  puedeAceptarSugerencia,
   tabsBusquedaPermitidas,
   mensajeConocimiento,
 } from "./asistenteAcceso.js";
@@ -52,19 +51,6 @@ describe("puedeUsarConocimiento", () => {
   });
   it("permiso sin bandera: no (aunque tenga nivel 5)", () => {
     expect(puedeUsarConocimiento(usuario(false, 5))).toBe(false);
-  });
-});
-
-describe("puedeAceptarSugerencia", () => {
-  it("nivel 2 con bandera: sí (control positivo)", () => {
-    expect(puedeAceptarSugerencia(usuario(true, 2))).toBe(true);
-  });
-  it("nivel 1 consulta pero no acepta", () => {
-    expect(puedeUsarConocimiento(usuario(true, 1))).toBe(true);
-    expect(puedeAceptarSugerencia(usuario(true, 1))).toBe(false);
-  });
-  it("nivel 2 sin bandera: no", () => {
-    expect(puedeAceptarSugerencia(usuario(false, 2))).toBe(false);
   });
 });
 

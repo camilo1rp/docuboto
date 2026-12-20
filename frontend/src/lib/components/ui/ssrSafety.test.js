@@ -18,9 +18,9 @@
  * jsdom `document` SIEMPRE existe (jsdom no reproduce la ausencia real de
  * `document` del Node del servidor). Por eso este archivo corre en entorno
  * 'node' (`@vitest-environment node`, sin jsdom) y compila Modal.svelte y
- * Drawer.svelte con el compilador de Svelte en modo `generate: "ssr"` — el
+ * Drawer.svelte con el compilador de Svelte en modo `generate: "server"` — el
  * mismo modo que usa `adapter-node` para renderizar en el servidor — y
- * ejecuta `Component.render(props)` directamente, tal como lo haría
+ * ejecuta `render(Component, { props })` de `svelte/server` directamente, tal como lo haría
  * SvelteKit en una request real.
  *
  * Se prueba deliberadamente con `open: true` desde el primer render (no solo
@@ -31,6 +31,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { compile } from "svelte/compiler";
+import { render } from "svelte/server";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
@@ -56,7 +57,7 @@ async function compileForSsr(componentFileName) {
   const absoluteSveltePath = path.join(uiDir, componentFileName);
   const source = readFileSync(absoluteSveltePath, "utf-8");
   const { js } = compile(source, {
-    generate: "ssr",
+    generate: "server",
     filename: componentFileName,
     css: "injected",
   });
@@ -69,13 +70,13 @@ async function compileForSsr(componentFileName) {
 
   try {
     const mod = await import(/* @vite-ignore */ tmpFile);
-    return mod.default;
+    return { render: (props) => render(mod.default, { props }) };
   } finally {
     rmSync(tmpFile, { force: true });
   }
 }
 
-describe("SSR real (generate: ssr) — Modal.svelte no revienta con document (D-16)", () => {
+describe("SSR real (generate: server) — Modal.svelte no revienta con document (D-16)", () => {
   it("open:false (estado por defecto) — no lanza y renderiza vacío", async () => {
     const Modal = await compileForSsr("Modal.svelte");
     const { html } = Modal.render({ open: false, title: "Confirmar" });
@@ -93,7 +94,7 @@ describe("SSR real (generate: ssr) — Modal.svelte no revienta con document (D-
   });
 });
 
-describe("SSR real (generate: ssr) — Drawer.svelte no revienta con document (D-16)", () => {
+describe("SSR real (generate: server) — Drawer.svelte no revienta con document (D-16)", () => {
   it("open:false (estado por defecto) — no lanza y renderiza vacío", async () => {
     const Drawer = await compileForSsr("Drawer.svelte");
     const { html } = Drawer.render({ open: false, title: "Detalle" });
@@ -108,7 +109,7 @@ describe("SSR real (generate: ssr) — Drawer.svelte no revienta con document (D
   });
 });
 
-describe("SSR real (generate: ssr) — DataTable.svelte no revienta con localStorage/window", () => {
+describe("SSR real (generate: server) — DataTable.svelte no revienta con localStorage/window", () => {
   const columns = [
     { key: "radicado", label: "Radicado", sortable: true },
     { key: "estado", label: "Estado", filterType: "select" },

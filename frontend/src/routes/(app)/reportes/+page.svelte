@@ -19,9 +19,9 @@
     - Ubicación actual (solo lo que sigue en trámite, ADR-029)
     - Dependencia de radicación (a quién iba dirigido; instantánea al radicar)
 
-  El botón "Descargar CSV" del encabezado apunta a /reportes/api/csv (proxy SSR)
-  que lee el token de la cookie httpOnly — el token nunca alcanza el cliente
-  (D-05). Exporta el reporte COMPLETO desde el backend, con los mismos filtros
+  El botón "Descargar CSV" del encabezado pide /api/v1/reports/radicados.csv al
+  proxy BFF (ADR-056), que pone el token de la cookie httpOnly — el token nunca
+  alcanza el cliente (D-05). Exporta el reporte COMPLETO desde el backend, con los mismos filtros
   de fecha activos.
 
   Cada uno de los cuatro paneles usa además el DataTable compartido (Sistema de
@@ -92,7 +92,7 @@
 
   // ---------------------------------------------------------------------------
   // Índice de información clasificada y reservada (E08, Ley 1712/2014 art. 20)
-  // — carga perezosa al activar la pestaña (GET /reportes/api/indice-reservado).
+  // — carga perezosa al activar la pestaña (GET /api/v1/reports/indice-reservado).
   // ---------------------------------------------------------------------------
   let indiceLoaded = false;
   let indiceLoading = false;
@@ -113,7 +113,7 @@
     indiceLoading = true;
     indiceError = "";
     try {
-      const res = await fetch("/reportes/api/indice-reservado");
+      const res = await fetch("/api/v1/reports/indice-reservado");
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         indiceError = mensajeError(body, `Error ${res.status} al cargar el índice.`);
@@ -186,7 +186,7 @@
   ];
 
   /**
-   * Descarga el CSV COMPLETO del índice desde el backend (proxy SSR,
+   * Descarga el CSV COMPLETO del índice desde el backend (proxy BFF,
    * `_csv_safe` ya neutraliza la inyección de fórmulas en el servidor) — trae
    * TODO el registro, no solo lo que está paginado/visible en el DataTable.
    */
@@ -194,7 +194,7 @@
     if (indiceCsvLoading) return;
     indiceCsvLoading = true;
     try {
-      const res = await fetch("/reportes/api/indice-reservado/csv");
+      const res = await fetch("/api/v1/reports/indice-reservado.csv");
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         notifyError(mensajeError(body, "Error al descargar el índice en CSV."));
@@ -488,7 +488,7 @@
     if (dateFrom) params.set("date_from", dateFrom);
     if (dateTo) params.set("date_to", dateTo);
     const qs = params.toString();
-    await goto(`/reportes${qs ? `?${qs}` : ""}`, { keepFocus: true });
+    await goto(`/reportes${qs ? `?${qs}` : ""}`, { reset: false });
     loading = false;
   }
 
@@ -501,21 +501,22 @@
 
   // ---------------------------------------------------------------------------
   // Descarga CSV vía fetch → blob con manejo de error (Fix #3).
-  // Llama al proxy SSR /reportes/api/csv que lee el token de la cookie httpOnly.
+  // Pide /api/v1/reports/radicados.csv al proxy BFF, que pone el token de la cookie.
   // Un <a download> simple guardaría el JSON de error como archivo .csv si el
   // upstream falla — la descarga vía fetch permite detectar el error y notificar.
   // ---------------------------------------------------------------------------
 
   /**
-   * Construye la URL del endpoint CSV con los filtros de fecha activos.
+   * Construye la URL del endpoint CSV con los filtros de fecha activos. Solo
+   * viajan fechas YYYY-MM-DD: un valor a medio escribir daría un 422.
    * @returns {string}
    */
   function buildCsvUrl() {
     const p = new URLSearchParams();
     if (dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(dateFrom)) p.set("date_from", dateFrom);
     if (dateTo && /^\d{4}-\d{2}-\d{2}$/.test(dateTo)) p.set("date_to", dateTo);
-    const qs = p.toString();
-    return `/reportes/api/csv${qs ? `?${qs}` : ""}`;
+    // La ruta entera en un literal: el guardián de la lista blanca la lee así.
+    return `/api/v1/reports/radicados.csv?${p.toString()}`;
   }
 
   async function downloadCsv() {

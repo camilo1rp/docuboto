@@ -198,8 +198,8 @@ Circuito del Acuerdo AGN 001/2024 (que compila el 004/2019), modelado como estad
 |---|---|---|---|
 | `borrador` | No | No | Sí (único estado editable en sitio) |
 | `aprobada` | No (aprobación del Comité, condición necesaria pero no suficiente) | No | No |
-| `convalidada` | Sí | Sí | No (salvo `pdfa_profile`; el acto es inmutable a nivel de motor — migración 038) |
-| `migrada` | Sí, **declarándolo** (`serie_estado: "migrada"` en el snapshot; expediente marcado `trd_revision_requerida`) | No | No (salvo `pdfa_profile`) |
+| `convalidada` | Sí | Sí | No (el acto es inmutable a nivel de motor — migración 038) |
+| `migrada` | Sí, **declarándolo** (`serie_estado: "migrada"` en el snapshot; expediente marcado `trd_revision_requerida`) | No | No |
 | `derogada` | No | Solo si el snapshot congelado muestra que **fue convalidada** antes de derogarse (`acto_administrativo` presente) — nunca si derogó una `migrada` que jamás pasó por el circuito | No |
 
 `migrada` es el estado honesto de backfill: "esta serie existía antes del modelo de convalidación; el sistema no sabe si fue convalidada ni bajo qué acto" — nunca se afirma una convalidación que nadie hizo (RF-FIR-15). La **ratificación** (`migrada → convalidada`, con el acto administrativo real) no crea versión nueva y limpia la marca `trd_revision_requerida` de los expedientes cerrados bajo ella. `aprobada` tiene ahora una salida honesta además de `convalidar`: **`devolver`** (migración 038) regresa a `borrador` con motivo, para el caso ordinario de "la instancia convalidante pide ajustes" — antes la única puerta era declarar una convalidación que quizá no correspondía.
@@ -367,7 +367,7 @@ La capa de conocimiento (búsqueda y antecedentes sobre texto completo; generaci
 | 10 | Recibida una **transferencia**, el expediente queda **congelado** | Alteración del acervo transferido |
 | 11 | Todo radicado nace con **tipo documental y dependencia** (E/I → destino; S → origen; Ac. 060 §5.2) | Documento sin serie TRD ni bandeja |
 | 12 | Todo radicado **clasificado o reservado** lleva su fundamento (nunca NULL: lo sostiene la base) | Fila sin motivo en el índice del art. 20 |
-| 13 | El evento de **cambio de nivel** nace en la misma transacción que el cambio (outbox) | Índice semántico sirviendo un nivel obsoleto |
+| 13 | El evento de **cambio de nivel** nace en la misma transacción que el cambio (tabla `eventos`, ADR-049) | Índice semántico sirviendo un nivel obsoleto |
 | 14 | Publicar un radicado **no publica sus anexos**; lo recibido por la ventanilla pública no se publica de oficio | Difusión de datos de terceros (Ley 1581) |
 | 15 | La radicación pública deja **constancia de la autorización de tratamiento** y es **idempotente** por clave | Radicado sin consentimiento; dos consecutivos por un reintento |
 

@@ -215,6 +215,8 @@ INSERT INTO dependencias (codigo, sigla, nombre) VALUES (1, 'DG', 'Dirección Ge
 INSERT INTO tipos_documentales (code, nombre) VALUES
     ('Petición', 'Petición'), ('Oficio', 'Oficio'), ('Memorando', 'Memorando'),
     ('TPLM', 'TPLM'), ('TPL', 'TPL'), ('Derechos de Petición', 'Derechos de Petición');
+INSERT INTO metadata_templates (tipo_documental, json_schema)
+SELECT code, '{"type":"object"}'::jsonb FROM tipos_documentales;
 """
 
 
@@ -229,6 +231,21 @@ async def _provision_tenant_schema(conn: asyncpg.Connection, slug: str) -> str:
         await conn.execute(f'SET LOCAL search_path = "{schema}"')
         await conn.execute(_SEED_SQL)
     return schema
+
+
+async def ensure_type_templates(conn: asyncpg.Connection) -> None:
+    """ADR-055 §4: cada tipo del catálogo necesita plantilla para radicar."""
+    await conn.execute(
+        """
+        INSERT INTO metadata_templates (tipo_documental, json_schema)
+        SELECT t.code, '{"type":"object"}'::jsonb
+          FROM tipos_documentales t
+         WHERE NOT EXISTS (
+            SELECT 1 FROM metadata_templates m
+             WHERE m.tipo_documental = t.code AND m.activo
+         )
+        """
+    )
 
 
 async def membership(

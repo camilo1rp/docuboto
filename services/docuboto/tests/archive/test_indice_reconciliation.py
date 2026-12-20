@@ -48,7 +48,7 @@ def _mock_conn() -> AsyncMock:
 def _signed() -> SignedIndice:
     return SignedIndice(
         firma_id=uuid.uuid4(),
-        minio_key_firmado="file-id/indice.xml",
+        firmado_file_id=uuid.UUID("4b8e445a-436d-5121-9a69-444459a3adae"),
         nivel_conformidad="xades_b_no_acreditado",
         xades_level="XAdES-T",
         tipo_firma="sello_sistema",
@@ -105,14 +105,14 @@ async def test_mark_signed_resets_backoff_columns() -> None:
     indice_id = uuid.uuid4()
     firma_id = uuid.uuid4()
 
-    await repo.mark_signed(indice_id, firma_id, "minio/key.xml")
+    await repo.mark_signed(indice_id, firma_id, uuid.UUID("3abb8e8d-74bc-57a7-a63b-b149be06bb62"))
 
     sql, *params = conn.execute.call_args[0]
     assert "reconcile_intentos=0" in sql
     assert "reconcile_agotado=FALSE" in sql
     assert "reconcile_proximo_at=NULL" in sql
     assert "reconcile_ultimo_error=NULL" in sql
-    assert params == [indice_id, firma_id, "minio/key.xml"]
+    assert params == [indice_id, firma_id, uuid.UUID("3abb8e8d-74bc-57a7-a63b-b149be06bb62")]
 
 
 @pytest.mark.asyncio

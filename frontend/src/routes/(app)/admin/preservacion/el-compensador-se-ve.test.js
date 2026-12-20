@@ -19,13 +19,15 @@
  * Se comprueba sobre la FUENTE porque lo que hay que garantizar es que el
  * número viaje entero de punta a punta: lo emite archive-service en una
  * cabecera, tiene que estar declarado en la lista del gateway (si no, se cae
- * en el trayecto y nada falla), el proxy lo reenvía, la carga lo expone y la
+ * en el trayecto y nada falla), el proxy BFF lo deja pasar, la carga lo expone y la
  * pantalla lo pinta. Un eslabón que se olvide no rompe nada: solo hace
  * desaparecer el dato, que es el modo de fallo caro.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { reenviar } from "$lib/server/bff.server.js";
 
 const { readFileSync } = process.getBuiltinModule("fs");
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -42,11 +44,27 @@ describe("el recuento del compensador llega hasta la pantalla", () => {
     expect(fuente).toContain("count_sellado_diferido");
   });
 
-  it("el proxy de la pantalla lo reenvía", () => {
-    const fuente = leer(
-      "src/routes/(app)/admin/preservacion/api/indices/pendientes-firma/+server.js",
+  it("el proxy BFF único lo deja pasar hasta el navegador", async () => {
+    // La página refresca la cola desde el navegador por `/api/v1/…` (ADR-056):
+    // si el BFF filtrara la cabecera, el dato se perdería sin que nada fallara.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("[]", { status: 200, headers: { [CABECERA]: "3" } })),
     );
-    expect(fuente).toContain(CABECERA);
+    try {
+      const url = new URL(
+        "http://front.test/api/v1/expedientes/indices/pendientes-firma?page=1&size=20",
+      );
+      const res = await reenviar({
+        url,
+        locals: { accessToken: "tok" },
+        request: new Request(url),
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get(CABECERA)).toBe("3");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("la carga lo expone y distingue «no se sabe» de «cero»", () => {

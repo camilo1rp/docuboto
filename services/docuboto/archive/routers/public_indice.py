@@ -86,7 +86,12 @@ async def indice_csv(
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=indice-clasificados.csv"},
+        # `no-store`: es la foto del índice en este momento y una copia cacheada
+        # seguiría publicando una clasificación ya levantada.
+        headers={
+            "Content-Disposition": "attachment; filename=indice-clasificados.csv",
+            "Cache-Control": "no-store",
+        },
     )
 
 

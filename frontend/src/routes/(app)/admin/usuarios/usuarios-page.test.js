@@ -21,13 +21,13 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/admin/usuarios") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/admin/usuarios") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: UsuariosPage } = await import("./+page.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");
@@ -277,5 +277,63 @@ describe("/admin/usuarios — restablecimiento del segundo factor", () => {
     await waitFor(() => expect(screen.getByText(/explique el motivo/i)).toBeTruthy());
     const llamadas = globalThis.fetch.mock.calls.map((c) => String(c[0]));
     expect(llamadas.some((u) => u.includes("/totp"))).toBe(false);
+  });
+  it("llama a la app por el proxy único con el motivo escrito, recortado", async () => {
+    sesion({ userIdInterno: "otra-identidad-interna" });
+    detalleCargado();
+    render(UsuariosPage, { props: { data: baseData() } });
+    await abrirDetalle();
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /restablecer segundo factor/i }),
+    );
+    globalThis.fetch.mockImplementationOnce(() =>
+      respuesta(true, { estado: "revocado", codigos_recuperacion_eliminados: 0 }),
+    );
+    await fireEvent.input(screen.getByLabelText(/motivo del restablecimiento/i), {
+      target: { value: "  Perdió el teléfono  " },
+    });
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /confirmar restablecimiento/i }),
+    );
+
+    await waitFor(() => {
+      const llamada = globalThis.fetch.mock.calls.find((c) => String(c[0]).includes("/totp"));
+      expect(llamada?.[0]).toBe("/api/v1/auth/users/u-1/totp/revoke");
+      expect(llamada?.[1]?.method).toBe("POST");
+      expect(JSON.parse(llamada?.[1]?.body)).toEqual({ motivo: "Perdió el teléfono" });
+    });
+  });
+
+  it("muestra el error del sobre anidado de la app (409 de uno mismo)", async () => {
+    sesion({ userIdInterno: "otra-identidad-interna" });
+    detalleCargado();
+    render(UsuariosPage, { props: { data: baseData() } });
+    await abrirDetalle();
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /restablecer segundo factor/i }),
+    );
+    globalThis.fetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          detail: {
+            error: "restablecimiento_propio_no_permitido",
+            detail: "Hace falta otra persona para restablecer su propio segundo factor.",
+            status: 409,
+          },
+        }),
+      }),
+    );
+    await fireEvent.input(screen.getByLabelText(/motivo del restablecimiento/i), {
+      target: { value: "Perdió el teléfono" },
+    });
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /confirmar restablecimiento/i }),
+    );
+
+    await waitFor(() => expect(screen.getByText(/hace falta otra persona/i)).toBeTruthy());
   });
 });

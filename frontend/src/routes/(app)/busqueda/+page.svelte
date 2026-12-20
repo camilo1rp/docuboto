@@ -27,8 +27,8 @@
     - SSR inicial vía +page.server.js (deep-link/bookmarkable).
     - Nueva búsqueda: goto() actualiza la URL y re-ejecuta el server load sin
       recarga completa del navegador (SvelteKit navigation).
-    - Paginación: usa /busqueda/api (proxy SSR, como bandeja usa /bandeja/api)
-      para navegar entre páginas sin perder el estado del formulario.
+    - Paginación: pide /api/v1/search al proxy BFF (ADR-056) para navegar
+      entre páginas sin perder el estado del formulario.
 
   Fase 6 (cierre desfase API↔UI, E21): tres pestañas — Exacta (esta, sin
   cambios) · Semántica · Antecedentes — resueltas por `?tab=`, igual patrón
@@ -36,9 +36,9 @@
   a un F5 y es enlazable: el `load` de +page.server.js resuelve el backend de
   la pestaña activa según sus propios parámetros (`sq`/`stopk` para
   semántica, `aq`/`atr`/`atopk` para antecedentes). Las búsquedas
-  interactivas de esas dos pestañas usan los proxies dedicados
-  (/busqueda/api/semantica, /busqueda/api/antecedentes,
-  /busqueda/api/by-tracking/[trackingNumber]) para un estado de carga real
+  interactivas de esas dos pestañas piden al proxy BFF (ADR-056)
+  /api/v1/search/semantic, /api/v1/search/precedents y
+  /api/v1/documents/by-tracking/{n} para un estado de carga real
   sin recargar toda la pestaña, y sincronizan la URL con `history.replaceState`
   (sin volver a disparar el `load` SSR, que ya tiene los datos).
 
@@ -55,9 +55,9 @@
 -->
 <script>
   import { onMount } from "svelte";
-  import { browser } from "$app/environment";
+  import { browser } from "$app/env";
   import { goto } from "$app/navigation";
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { formatearFecha } from "$lib/utils/fecha.js";
   import { notifyError } from "$lib/stores/notifications.js";
@@ -93,7 +93,7 @@
    * usa su propio espacio de nombres de query params, así que cambiar de
    * pestaña y volver no descarta lo que el operador ya había buscado). */
   function tabHref(targetTab) {
-    const params = new URLSearchParams($page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     params.set("tab", targetTab);
     return `?${params.toString()}`;
   }
@@ -274,7 +274,7 @@
       return;
     }
     currentPage = 1;
-    await goto(`/busqueda?${buildSearchParams(1).toString()}`, { keepFocus: true });
+    await goto(`/busqueda?${buildSearchParams(1).toString()}`, { reset: false });
   }
 
   function clearFilters() {
@@ -287,13 +287,13 @@
     dateRangeError = "";
     currentPage = 1;
     if (q.trim().length >= 2) {
-      goto(`/busqueda?${buildSearchParams(1).toString()}`, { keepFocus: true });
+      goto(`/busqueda?${buildSearchParams(1).toString()}`, { reset: false });
     }
   }
 
   // ---------------------------------------------------------------------------
-  // Paginación — usa el endpoint proxy local /busqueda/api (sin recarga de UI)
-  // para navegar entre páginas sin perder el estado del formulario (como bandeja).
+  // Paginación — GET /api/v1/search por el proxy BFF (sin recarga de UI) para
+  // navegar entre páginas sin perder el estado del formulario (como bandeja).
   // ---------------------------------------------------------------------------
 
   $: totalPages = Math.ceil(total / pageSize);
@@ -305,19 +305,27 @@
   }
 
   /**
-   * Carga una página de resultados vía el endpoint proxy SSR.
-   * El token nunca alcanza el JS del cliente (D-05).
+   * Carga una página de resultados vía el proxy BFF, que pone el token de la
+   * cookie httpOnly: nunca alcanza el JS del cliente (D-05).
+   *
+   * `q` es opcional en el backend: sin él devolvería radicados SIN filtrar de
+   * texto, así que una consulta borrada a medias no pagina.
    * @param {number} page
    */
   async function loadPage(page) {
+    if (q.trim().length < 2) {
+      qError = "Introduce al menos 2 caracteres para buscar.";
+      return;
+    }
     loading = true;
     try {
       const params = buildSearchParams(page);
-      const res = await fetch(`/busqueda/api?${params.toString()}`);
+      const res = await fetch(`/api/v1/search?${params.toString()}`);
       const result = await res.json();
       if (!res.ok) throw result;
-      results = result.results;
-      total = result.total;
+      // SearchResponse: { query, total, hits, page, size }
+      results = result.hits ?? [];
+      total = result.total ?? 0;
     } catch (err) {
       notifyError(mensajeError(err, "Error al cargar los resultados."));
     } finally {
@@ -337,7 +345,7 @@
   $: searched = !!data.initialFilters?.q;
 
   // ---------------------------------------------------------------------------
-  // Pestaña Semántica — POST /api/v1/knowledge/search vía /busqueda/api/semantica
+  // Pestaña Semántica — POST /api/v1/search/semantic por el proxy BFF
   // ---------------------------------------------------------------------------
   let sq = data.semanticaInitial?.sq ?? "";
   let sTopK = data.semanticaInitial?.stopk ?? 5;
@@ -352,7 +360,7 @@
    * memoria) — `history.replaceState` nativo, no `goto()`. */
   function syncUrlReplace(paramSetter) {
     if (!browser) return;
-    const params = new URLSearchParams($page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     paramSetter(params);
     const qs = params.toString();
     window.history.replaceState(window.history.state, "", qs ? `?${qs}` : "?");
@@ -361,13 +369,15 @@
   async function buscarSemantica() {
     semanticaQError = "";
     const query = sq.trim();
-    if (query.length < 1) {
-      semanticaQError = "Introduce un texto para la búsqueda por conocimiento.";
+    // El backend exige ≥2 caracteres (SearchRequest.query); avisar aquí evita
+    // un 422 de Pydantic sin mensaje útil.
+    if (query.length < 2) {
+      semanticaQError = "Introduce al menos 2 caracteres para la búsqueda por conocimiento.";
       return;
     }
     semanticaLoading = true;
     try {
-      const res = await fetch("/busqueda/api/semantica", {
+      const res = await fetch("/api/v1/search/semantic", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query, top_k: sTopK }),
@@ -380,7 +390,8 @@
           "No se pudo completar la búsqueda por conocimiento.",
         );
       } else {
-        semanticaResults = body.results ?? [];
+        // El backend responde `list[SearchHit]`, sin envoltorio.
+        semanticaResults = Array.isArray(body) ? body : [];
         semanticaError = null;
       }
     } catch {
@@ -411,9 +422,9 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Pestaña Antecedentes — POST /api/v1/knowledge/antecedentes vía
-  // /busqueda/api/antecedentes; modo "radicado" primero resuelve el pivote con
-  // /busqueda/api/by-tracking/[trackingNumber] para que el operador confirme
+  // Pestaña Antecedentes — POST /api/v1/search/precedents por el proxy
+  // BFF; modo "radicado" primero resuelve el pivote con
+  // GET /api/v1/documents/by-tracking/{n} para que el operador confirme
   // que es el documento correcto antes de lanzar la búsqueda de antecedentes.
   // ---------------------------------------------------------------------------
   /** @type {'texto'|'radicado'} */
@@ -446,7 +457,7 @@
     }
     pivotLoading = true;
     try {
-      const res = await fetch(`/busqueda/api/by-tracking/${encodeURIComponent(tracking)}`);
+      const res = await fetch(`/api/v1/documents/by-tracking/${encodeURIComponent(tracking)}`);
       const body = await res.json();
       if (!res.ok) {
         pivotError =
@@ -467,8 +478,9 @@
     antecedentesFieldError = "";
     const query = aq.trim();
     const tracking = atr.trim();
-    if (aMode === "texto" && query.length < 1) {
-      antecedentesFieldError = "Introduce un texto para buscar antecedentes.";
+    // ≥2 caracteres: el mínimo de AntecedentesRequest.query en el backend.
+    if (aMode === "texto" && query.length < 2) {
+      antecedentesFieldError = "Introduce al menos 2 caracteres para buscar antecedentes.";
       return;
     }
     if (aMode === "radicado" && !tracking) {
@@ -479,7 +491,7 @@
     try {
       const payload =
         aMode === "texto" ? { query, top_k: aTopK } : { radicado_ref: tracking, top_k: aTopK };
-      const res = await fetch("/busqueda/api/antecedentes", {
+      const res = await fetch("/api/v1/search/precedents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -824,7 +836,7 @@
   </div>
 
   <!-- -------------------------------------------------------------------------
-    Pestaña Semántica — /busqueda/api/semantica (POST /api/v1/knowledge/search)
+    Pestaña Semántica — POST /api/v1/search/semantic
   ------------------------------------------------------------------------- -->
   {#if tabsPermitidas.includes("semantica")}
     <div
@@ -965,8 +977,8 @@
   {/if}
 
   <!-- -------------------------------------------------------------------------
-    Pestaña Antecedentes — /busqueda/api/antecedentes (POST /api/v1/knowledge/antecedentes)
-    y /busqueda/api/by-tracking/[trackingNumber] (preview del radicado pivote)
+    Pestaña Antecedentes — POST /api/v1/search/precedents
+    y GET /api/v1/documents/by-tracking/{n} (preview del radicado pivote)
   ------------------------------------------------------------------------- -->
   {#if tabsPermitidas.includes("antecedentes")}
     <div

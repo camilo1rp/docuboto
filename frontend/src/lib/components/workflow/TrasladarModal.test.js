@@ -13,8 +13,8 @@
  * Cubre:
  *  - `from_dept` se deriva de `step.to_dept` y se muestra deshabilitado — el
  *    usuario NUNCA lo teclea (el backend responde 422 missing_from_dept si falta).
- *  - `to_dept` es obligatorio: sin seleccionarlo, no se llama al proxy.
- *  - El payload enviado a POST /bandeja/api/transfer trae radicado_id,
+ *  - `to_dept` es obligatorio: sin seleccionarlo, no se llama a la app.
+ *  - El payload enviado a POST /api/v1/workflows/transfer trae radicado_id,
  *    tracking_number, to_dept y from_dept correctos.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -71,26 +71,27 @@ describe("TrasladarModal", () => {
     expect(screen.getByLabelText(/dependencia de origen/i)).toHaveValue("Gestión Jurídica");
   });
 
-  it("no llama al proxy si no se selecciona dependencia destino", async () => {
+  it("no llama a la app si no se selecciona dependencia destino", async () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock;
 
     render(TrasladarModal, { props: { open: true, step: STEP, dependencias: DEPENDENCIAS } });
     await fireEvent.click(screen.getByRole("button", { name: "Trasladar" }));
 
-    expect(fetchMock).not.toHaveBeenCalledWith("/bandeja/api/transfer", expect.anything());
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/v1/workflows/transfer", expect.anything());
     expect(screen.getByText(/la dependencia destino es obligatoria/i)).toBeTruthy();
   });
 
-  it("POST /bandeja/api/transfer con to_dept_code elegido y sin origen (lo deriva el servidor)", async () => {
+  it("POST /api/v1/workflows/transfer con to_dept_code elegido y sin origen (lo deriva el servidor)", async () => {
     const fetchMock = vi.fn(async (url, opts) => {
-      if (url === "/bandeja/api/users?size=100") return jsonResponse({ users: [] });
-      expect(url).toBe("/bandeja/api/transfer");
+      if (url === "/api/v1/auth/users/pickable?size=100") return jsonResponse([]);
+      expect(url).toBe("/api/v1/workflows/transfer");
       const body = JSON.parse(opts.body);
       expect(body).toMatchObject({
         radicado_id: RAD_ID,
         tracking_number: "2026-ICETEX-E-000001",
         to_dept_code: 12,
+        action: "transfer",
       });
       // ADR-032: el origen lo deriva el servidor; el front no lo envía.
       expect(body.from_dept).toBeUndefined();
@@ -107,7 +108,7 @@ describe("TrasladarModal", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Trasladar" }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith("/bandeja/api/transfer", expect.any(Object));
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/workflows/transfer", expect.any(Object));
     });
   });
 
@@ -117,7 +118,7 @@ describe("TrasladarModal", () => {
   // responsable), pero la UI ya no debe mentir sobre el motivo.
   it("I8: un 503 al listar usuarios muestra un aviso junto al picker (la acción sigue siendo posible)", async () => {
     const fetchMock = vi.fn(async (url) => {
-      if (url === "/bandeja/api/users?size=100") {
+      if (url === "/api/v1/auth/users/pickable?size=100") {
         return jsonResponse({ error: "connection_error" }, 503);
       }
       return jsonResponse({ ...STEP, to_dept: "Archivo" });
@@ -138,7 +139,7 @@ describe("TrasladarModal", () => {
   // toda la jornada de su propio plazo.
   it("envía due_at al final del día elegido (T23:59:59), no al inicio", async () => {
     const fetchMock = vi.fn(async (url, opts) => {
-      if (url === "/bandeja/api/users?size=100") return jsonResponse({ users: [] });
+      if (url === "/api/v1/auth/users/pickable?size=100") return jsonResponse([]);
       const body = JSON.parse(opts.body);
       expect(body.due_at).toBe(new Date("2026-08-15T23:59:59").toISOString());
       return jsonResponse({ ...STEP, to_dept: "Archivo" });
@@ -155,7 +156,7 @@ describe("TrasladarModal", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Trasladar" }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith("/bandeja/api/transfer", expect.any(Object));
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/workflows/transfer", expect.any(Object));
     });
   });
 });

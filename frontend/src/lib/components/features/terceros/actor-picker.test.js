@@ -153,12 +153,12 @@ describe("el mismo selector sirve al REMITENTE de una Entrada", () => {
           },
         ),
     );
-    const { component } = render(Picker, {
+    render(Picker, {
+      events: { cambio: (e) => (emitido = e.detail) },
       props: { destinatarios: [], rol: "remitente", max: 1 },
     });
     /** @type {any[]} */
     let emitido = [];
-    component.$on("cambio", (e) => (emitido = e.detail));
 
     await fireEvent.input(screen.getByLabelText(/Buscar remitente/i), {
       target: { value: "Luz" },

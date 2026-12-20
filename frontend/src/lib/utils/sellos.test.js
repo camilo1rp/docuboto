@@ -31,12 +31,12 @@ describe("sellos de archivo en español", () => {
     expect(textoUltimoAviso("algo_nuevo")).toBe("algo_nuevo");
   });
   it("objeto reservado: «Reservado», sin tipo ni id aunque vinieran", () => {
-    expect(textoObjeto({ objeto_reservado: true, objeto_tipo: "aip", objeto_id: "X" })).toBe(
-      "Reservado",
-    );
-    expect(textoObjeto({ objeto_reservado: false, objeto_tipo: "aip", objeto_id: "X" })).toBe(
-      "Paquete AIP · X",
-    );
+    expect(
+      textoObjeto({ objeto_reservado: true, objeto_tipo: "acta_transferencia", objeto_id: "X" }),
+    ).toBe("Reservado");
+    expect(
+      textoObjeto({ objeto_reservado: false, objeto_tipo: "acta_transferencia", objeto_id: "X" }),
+    ).toBe("Acta de transferencia · X");
     expect(textoObjeto({ objeto_reservado: false })).toBe("—");
   });
   it("días: negativo = venció, singular/plural", () => {

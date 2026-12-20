@@ -11,7 +11,7 @@
 
 Gemelo de `document-service/tests/test_rbac_denial_audit.py`. storage-service no
 tenía gate RBAC alguno antes de E10 Increment A — `POST /proteger-indice` fue el
-primer endpoint gateado; `POST /aip` (Increment B) usa el mismo
+primer endpoint gateado con
 `require_permission("USUA_PERM_EXPEDIENTE", min_crud=3)`, así que el contrato de
 auditoría de denegación (verificado aquí sobre `/proteger-indice`, que ejerce el
 mismo `clearance.py` compartido) aplica igual a ambos:

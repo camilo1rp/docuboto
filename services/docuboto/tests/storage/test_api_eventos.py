@@ -64,12 +64,12 @@ async def test_list_events_pide_varios_objetos_en_una_consulta(client_with_conn:
     mock_conn.fetch.return_value = [_evento_row()]
 
     eventos = await storage_api.list_events(
-        tenant_slug=TENANT_SLUG, object_refs=["EXP-1", "file-uuid", "aip-uuid"]
+        tenant_slug=TENANT_SLUG, object_refs=["EXP-1", "file-uuid", "acta-uuid"]
     )
 
     sql, refs = mock_conn.fetch.call_args.args
     assert "ANY($1::text[])" in sql
-    assert refs == ["EXP-1", "file-uuid", "aip-uuid"]
+    assert refs == ["EXP-1", "file-uuid", "acta-uuid"]
     assert eventos[0]["tipo"] == "FIJACION" and eventos[0]["detalle"] == {}
 
 

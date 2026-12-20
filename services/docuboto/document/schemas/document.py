@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationInfo,
+    computed_field,
     field_validator,
     model_validator,
 )
@@ -27,6 +28,7 @@ from document.core.causales_reserva import (
     validar_clasificacion,
 )
 from document.core.datos_minimos import faltantes, mensaje_faltantes
+from document.core.html_sanitizer import sanitize_html
 from document.schemas.tercero import ActorVincular
 
 
@@ -99,8 +101,8 @@ class DocumentCreate(BaseModel):
     # calcula la fecha de vencimiento vía tenant-service. Si una Entrada lo omite
     # y su tipo documental tiene plazo por defecto, usa ese. Si no, no hay plazo.
     response_days: int | None = Field(default=None, ge=1, le=3650)
-    # Metadatos variables del tipo documental (E03, ADR-007). Si el doc_class tiene
-    # una plantilla activa, se validan contra su JSON Schema antes de radicar.
+    # Metadatos variables del tipo documental (E03, ADR-007, ADR-055 §4). El
+    # doc_class tiene que declarar plantilla; si no, `422 metadatos_no_declarados`.
     metadata: dict[str, Any] = Field(default_factory=dict)
     anexos: list[AnexoInput] = []
     # Remitente y destinatarios, POR REFERENCIA al catálogo de terceros
@@ -124,6 +126,15 @@ class DocumentCreate(BaseModel):
     @classmethod
     def _metadata_sin_claves_reservadas(cls, v: dict[str, Any]) -> dict[str, Any]:
         return rechazar_claves_reservadas(v) or {}
+
+    @model_validator(mode="after")
+    def _sanitize_rich_body(self) -> "DocumentCreate":
+        """En Salida/Interno `observations` es el cuerpo del editor (HTML): se sanea
+        aquí, para toda alta, y no solo en la pantalla de radicación (T-12b). En
+        Entrada es texto plano y se deja tal cual."""
+        if self.doc_type in ("S", "I") and self.observations is not None:
+            self.observations = sanitize_html(self.observations) or None
+        return self
 
     @model_validator(mode="after")
     def _require_datos_minimos(self) -> "DocumentCreate":
@@ -244,6 +255,7 @@ class DocumentResponse(BaseModel):
     updated_at: datetime
     due_date: date | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+    inherited_metadata: bool = False
     # Estado del acto de publicación (Ley 1712/2014 art. 12). Aditivo: el acto
     # se podía ejecutar (`POST /{id}/publicacion`) pero su resultado no era
     # legible por ninguna vía, así que la entidad no podía acreditar qué había
@@ -260,6 +272,19 @@ class DocumentResponse(BaseModel):
     ubicacion_dept_code: int | None = None
     ubicacion_dept: str | None = None
     anexos: list[AnexoResponse] = []
+
+    # El cuerpo de Salida/Interno es HTML del editor y la pantalla lo pinta como
+    # tal. Se sanea AL LEER, además de al guardar (`DocumentCreate`): el PATCH,
+    # el lote y la importación escriben `observations` sin pasar por el alta, así
+    # que solo el lado de lectura cubre todos los orígenes. Lo hacía el proxy de
+    # la bandeja; con el BFF único (ADR-056) el navegador recibe esto tal cual.
+    # En Entrada es texto plano: no hay versión HTML que ofrecer.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def observations_html(self) -> str | None:
+        if self.doc_type not in ("S", "I"):
+            return None
+        return sanitize_html(self.observations or "")
 
 
 class DispositionUpdate(BaseModel):
@@ -308,8 +333,11 @@ class PublicacionRequest(BaseModel):
     AMBOS sentidos: publicar difunde información de la entidad a cualquiera en
     internet y retirarla la deja de difundir, y las dos decisiones tienen que
     poder explicarse ante quien las revise. Un campo obligatorio solo en un
-    sentido invita a usar el otro para deshacer sin dar cuentas.
+    sentido invita a usar el otro para deshacer sin dar cuentas. Se mide sin
+    los blancos de los extremos: un fundamento de solo espacios no explica nada.
     """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     publicar: bool
     fundamento: str = Field(..., min_length=1, max_length=500)
@@ -332,6 +360,10 @@ class DispositionResponse(BaseModel):
 
 
 class ReclassifyRequest(BaseModel):
+    # Los textos se miden sin los blancos de los extremos: un motivo de solo
+    # espacios no motiva nada (lo recortaba el proxy de la bandeja, ADR-056).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     nivel_seguridad: int = Field(..., ge=1, le=3)
     # Ley 1712/2014 art.19 y 28: todo acto de clasificación/reserva debe ser motivado.
     motivo: str = Field(..., min_length=1, max_length=500)
@@ -381,7 +413,13 @@ class ReclassifyResponse(BaseModel):
 
 
 class DueDateRequest(BaseModel):
-    """Fecha o días hábiles, y el motivo. Nunca los dos plazos a la vez."""
+    """Fecha o días hábiles, y el motivo. Nunca los dos plazos a la vez.
+
+    Los 10 caracteres del motivo son de texto: se miden sin los blancos de los
+    extremos (lo recortaba el proxy de la bandeja, ADR-056).
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     motivo: str = Field(..., min_length=10, max_length=500)
     due_date: date | None = None

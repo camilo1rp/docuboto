@@ -110,8 +110,8 @@ creation and on every delivery, DNS TOCTOU closed), but **deliveries are not rec
 `logger.warning`—; an administrator who subscribes an external URL with no `event_types` lets all
 unclassified content out and today only rotatable logs keep a trace. The append-only
 `webhook_entregas` table is still pending. Accepted limiter residuals: invalid tokens are not cached
-(one IP can force up to 1200 validations a minute against auth-service) and the limiter fails open
-without Redis. A guardian (`shared/tests/test_la_documentacion_dice_lo_que_hay.py`) ties each of these
+(one IP can force up to 1200 validations a minute against auth-service) and the per-user quota lives in
+process memory, so it resets on restart (the per-IP limit is in `edge`). A guardian (`shared/tests/test_la_documentacion_dice_lo_que_hay.py`) ties each of these
 sentences to the code fact that would make it false.
 
 ## Webhook secret encrypted at rest
@@ -185,7 +185,8 @@ The frontend proxies' session guard was tested on a hand-picked sample (21 of 21
 token cookie flags (`httpOnly`, `sameSite`, `secure`): changing one would make the token readable by
 JavaScript or cross-site without anyone noticing. A tree-derived guardian now walks every `+server.js` of the
 private area (290 verbs), calls each without a session with body, network and cookies blocked, and requires
-401; a test pins the flags in production and development. Forcing the URL of an `/admin` area without its
+401 (since ADR-056 there is one proxy, and `bff.test.js` makes the same claim for every
+non-public route on its whitelist); a test pins the flags in production and development. Forcing the URL of an `/admin` area without its
 permission ends at `/403` (the required permission is each area's real one, and an undeclared area stays
 closed); this is a **UI mirror**, the backend still re-validates every call. **No prior escalation**: a proxy
 without the guard forwarded without a token and the gateway answered 401. **Residual**: the new e2e

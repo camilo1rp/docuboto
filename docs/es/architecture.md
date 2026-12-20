@@ -10,7 +10,7 @@ contenedor `worker`. Los paquetes se hablan de dos formas:
 
 - **Síncrona, por llamada a función**: cada paquete expone su puerta en `<paquete>/api.py` y
   los demás la importan. No hay saltos HTTP entre dominios.
-- **Asíncrona (Redis Streams)**, para eventos de dominio (un radicado creado, un flujo
+- **Asíncrona (bus de eventos en PostgreSQL, ADR-049)**, para eventos de dominio (un radicado creado, un flujo
   asignado, un documento firmado, etc.).
 
 ```mermaid
@@ -30,8 +30,7 @@ graph TB
 
     subgraph infra["Infraestructura"]
         PG[("PostgreSQL 15")]
-        REDIS[("Redis<br/>Streams + cache")]
-        MINIO[("RustFS<br/>Almacén de objetos S3")]
+        MINIO[("Nube S3 de la entidad<br/>réplica y sellos (RustFS en dev)")]
         MAIL["Mailpit<br/>(solo dev)"]
     end
 
@@ -39,18 +38,19 @@ graph TB
     EDGE -->|JWT Bearer| MW
     DOM --> PG
     BG --> PG
-    DOM <--> REDIS
-    BG <--> REDIS
+    BG <-.->|eventos: LISTEN/NOTIFY| PG
     DOM --> MINIO
     DOM --> MAIL
     DOM -.->|PPI, solo con PPI_PROVIDER_URL| PPI["Proveedor de inteligencia<br/>(opcional)"]
 ```
 
 El objetivo de ADR-047 son cuatro contenedores (`app`, `postgres`, `edge`, `frontend`).
-**Todavía no se alcanza**: Keycloak ya salió ([ADR-048](adr/ADR-048-identidad-emitida-por-docuboto.md):
-la identidad la emite la app), pero Redis y el almacén de objetos siguen en los manifiestos
-hasta que los retiren [ADR-049](adr/ADR-049-eventos-en-postgresql-sin-redis.md) y
-[ADR-050](adr/ADR-050-bytes-en-disco-y-archivo-sellado.md).
+**En producción se alcanza**: Keycloak salió ([ADR-048](adr/ADR-048-identidad-emitida-por-docuboto.md):
+la identidad la emite la app), Redis también ([ADR-049](adr/ADR-049-eventos-en-postgresql-sin-redis.md):
+los eventos viven en PostgreSQL) y el almacén de objetos local con
+[ADR-050](adr/ADR-050-bytes-en-disco-y-archivo-sellado.md): los archivos de trabajo viven en disco
+(volumen `app-data`), y la réplica y el archivo sellado van a la nube S3 de la entidad. RustFS
+queda solo en desarrollo y CI.
 
 Docuboto no llama a ningún modelo de lenguaje
 ([ADR-046](adr/ADR-046-conocimiento-sin-modelos.md)) y **no es un servidor de herramientas
@@ -76,7 +76,7 @@ HTTP, los estados de ciclo de vida de la entidad y su veto en el borde (ADR-047 
 | Módulo | Qué hace |
 |---|---|
 | `main.py` | `create_app()`: único sitio con middleware y manejadores; monta los `DOMAIN_ROUTERS` de cada paquete, `/health` y `/metrics` |
-| `config.py` | `CommonSettings` (base, pool, Redis, log) y una clase `Settings` por dominio; los nombres de las variables de entorno no cambian ni llevan prefijo |
+| `config.py` | `CommonSettings` (base, pool, log) y una clase `Settings` por dominio; los nombres de las variables de entorno no cambian ni llevan prefijo |
 | `core/lifespan.py` | Un pool de base de datos y el arranque de las tareas de fondo |
 | `core/tasks.py` | `BackgroundTasks`: consumidores, renovación LTA, migración de formato y las colas `trabajo_fuera` (`app`, ligera; `worker`, pesada, que conserva el nombre en el esquema). Lo pesado toma plaza de `heavy_slot()`, un semáforo de `HEAVY_JOBS_CONCURRENCY` (1 por defecto) |
 | `core/security.py` | `SecurityHeadersMiddleware` (`X-Request-Id`, `nosniff`, `DENY`, `no-referrer`) y `UserRateLimitMiddleware` (`RATE_LIMIT_PER_USER`, 120/min por persona) |
@@ -91,8 +91,7 @@ Los nueve paquetes viven al lado (`services/docuboto/<paquete>/`), con sus prueb
 | `migrate-docuboto` | — | — | Aplica la cadena de migraciones (ADR-053) y termina; `app` lo espera |
 | `frontend` | 3000 | **19300** | SvelteKit SSR — capa de presentación (E22) |
 | PostgreSQL | 5432 | **15432** | Base de datos única, multi-schema |
-| Redis | 6379 | **16379** | Streams de eventos + cache (hasta ADR-049) |
-| RustFS (`minio`) | 9000 | **19900** | Almacén de objetos S3 (sustituye a MinIO, ADR-027; hasta ADR-050). Sin consola web: se inspecciona con `aws-cli` |
+| RustFS (`minio`) | 9000 | **19900** | Solo desarrollo y CI: hace de la nube S3 de la entidad (réplica `-blobs` y archivo sellado `-sealed`, ADR-050); los archivos de trabajo están en el volumen `app-data`. Sin consola web: se inspecciona con `aws-cli` |
 | Mailpit | 1025 (SMTP) / 8025 (web) | 1025 / 8025 | Captura de correos en desarrollo (perfil `dev`) |
 | `edge` | 80 / 443 | 80 / 443 | Solo producción: nginx con TLS, límite de tasa por IP y proxy a `app` y `frontend` |
 
@@ -104,7 +103,7 @@ Los nueve paquetes viven al lado (`services/docuboto/<paquete>/`), con sus prueb
 | `tenant` | Configuración de la entidad de la instalación, dependencias, catálogos, PINAR |
 | `document` | Radicación E/S/I, anexos, respuestas, anulación, import/export, ingesta IMAP, OAI-PMH/CMIS |
 | `archive` | Expedientes, TRD/CCD, índice electrónico, archivo físico, transferencias, eliminación |
-| `storage` | Subida y lectura de archivos en el almacén de objetos, preservación (WORM/Object-Lock) |
+| `storage` | Subida y lectura de archivos en disco, direccionados por contenido (`storage/core/blobs.py`, ADR-050); réplica y sellado (Object Lock y manifiesto firmado) en la nube S3 de la entidad |
 | `workflow` | Flujos de distribución, vistos buenos, reglas, dead-letter |
 | `notification` | Correo/alertas, webhooks salientes, dead-letter |
 | `signature` | Firma electrónica XAdES-B/T/LT/LTA verificable por terceros (ADR-034): personal, sello institucional del índice/acta y renovación del sello de archivo LTA |
@@ -170,7 +169,7 @@ La entidad se da de alta con `scripts/init-tenant.sh`; no hay ruta HTTP para ell
 | Router | Qué gestiona |
 |---|---|
 | `storage` | `POST /upload` (lo usa el frontend); la lectura de bytes es `storage/api.py`, sin ruta |
-| `preservacion` | WORM/Object-Lock, empaquetado AIP BagIt/PREMIS |
+| `preservacion` | Estado de la instancia, plan y eventos PREMIS, migración de formato |
 
 ### `workflow`
 | Router | Qué gestiona |
@@ -178,21 +177,18 @@ La entidad se da de alta con `scripts/init-tenant.sh`; no hay ruta HTTP para ell
 | `workflow` | Pasos de flujo, distribución, tracking |
 | `visto_bueno` | Vistos buenos (cadena de aprobación) |
 | `rules` | Reglas de enrutamiento de flujos |
-| `admin_deadletter` | Inspección/replay/discard de eventos fallidos (DLQ) |
 
 ### `notification`
 | Router | Qué gestiona |
 |---|---|
 | `notifications` | Notificaciones (correo/alertas); el envío lo piden los demás paquetes por `notification/api.py` |
 | `webhooks` | Suscripción y entrega de webhooks salientes firmados (HMAC) |
-| `admin_deadletter` | DLQ de notificaciones |
 
 ### `signature`
 | Router | Qué gestiona |
 |---|---|
 | `signature` | Firma XAdES personal (`/sign-personal`), verificación; el sello institucional solo es alcanzable por `signature/api.py` |
 | `cadena` | Cadena/lote de firmas |
-| `admin_deadletter` | DLQ de firma |
 
 ### `knowledge`
 | Router | Qué gestiona |
@@ -205,7 +201,7 @@ La entidad se da de alta con `scripts/init-tenant.sh`; no hay ruta HTTP para ell
 El enrutado por prefijo lo hace el router del propio FastAPI: cada paquete monta sus rutas con
 `include_router`. Lo que hacía el gateway se repartió así:
 
-- **Límite de tasa por IP** → `edge` (nginx `limit_req`, sin Redis): general, login, altas
+- **Límite de tasa por IP** → `edge` (nginx `limit_req`, sin almacén externo): general, login, altas
   anónimas de ventanilla/PQRS y cosecha OAI-PMH/CMIS, con los presupuestos que tenía el gateway
   (`infra/nginx/orpyca.conf.template`).
 - **Cuota por persona** → `UserRateLimitMiddleware` en la app (`RATE_LIMIT_PER_USER`).
@@ -221,13 +217,17 @@ Reglas de seguridad **por diseño** (no accidentales):
   de objetos desde afuera.
 - **`knowledge` acotado**: solo expone `/search`, `/antecedentes` y el callback de PPI.
 
-## Orquestación asíncrona — Redis Streams
+## Orquestación asíncrona — el bus en PostgreSQL (ADR-049)
 
-Patrón de nombre de stream: `orpycamcp.{servicio}.events`
-(dead-letter: `orpycamcp.{servicio}.deadletter`). Cada worker consumidor usa un grupo
-de consumidores Redis (`XREADGROUP`) y solo hace `XACK` tras procesar con éxito; si
-falla, el mensaje permanece en la PEL para reintento y, tras agotar reintentos, se
-mueve al stream de dead-letter (ADR-021).
+Los eventos viven en la tabla `eventos` del schema de cada entidad; el stream es una
+columna (`orpycamcp.{document,workflow,signature}.events`). Publicar es un `INSERT` en la
+**misma transacción** que el cambio, con un `NOTIFY eventos` que solo despierta: si la
+transacción revierte, el evento no existe. Un solo bucle (`docuboto/core/bus.py`) sirve a
+los cuatro grupos consumidores: toma cada evento insertando su fila en `evento_entregas`
+(`ON CONFLICT DO NOTHING`), lo procesa y lo confirma solo si tuvo éxito; lo que queda sin
+confirmar se reclama a los 60 s (`FOR UPDATE SKIP LOCKED`) y, a la quinta entrega, se
+aparca en `evento_dead_letter` (ADR-021). El barrido de document purga lo confirmado de
+más de `EVENTOS_RETENCION_DIAS` (30).
 
 Ejemplo real de punta a punta — **radicación de un documento de entrada**:
 
@@ -235,14 +235,14 @@ Ejemplo real de punta a punta — **radicación de un documento de entrada**:
 sequenceDiagram
     participant U as Usuario
     participant DOC as document
-    participant R as Redis Streams
+    participant R as Bus (tabla eventos)
     participant WF as workflow
     participant SIG as signature
     participant NOT as notification
 
     U->>DOC: POST /api/v1/documents (radicar entrada)
     DOC->>DOC: asigna tracking number (SELECT FOR UPDATE)
-    DOC->>R: publica en orpycamcp.document.events
+    DOC->>R: INSERT en eventos, en la tx del radicado
     par Consumo en paralelo por grupo
         R->>WF: document.created
         WF->>WF: crea pasos de flujo / asigna dependencia
@@ -256,10 +256,11 @@ sequenceDiagram
 ```
 
 **Si un consumidor falla** (ej. `notification` no puede enviar el correo):
-el mensaje permanece en su PEL, se reintenta con backoff y, si sigue fallando, se
-mueve al stream `orpycamcp.notification.deadletter`. Un administrador con
+la entrega queda sin confirmar, la reclamación la reintenta y, a la quinta, se aparca
+en `evento_dead_letter` con su último error. Un administrador con
 `PERM_DLQ_ADMIN` puede inspeccionar, reintentar (`replay`) o descartar
-(`discard`) esas entradas vía `admin_deadletter.py` de cada paquete (ADR-021).
+(`discard`) esas entradas en la consola única `/api/v1/admin/deadletter/{grupo}`
+(`docuboto/routers/admin_deadletter.py`, ADR-021, ADR-049 §4), también las de inteligencia.
 
 ## Multi-tenancy: aislamiento por schema
 
@@ -276,8 +277,9 @@ Una instalación sirve a **una entidad** (ADR-047 §3), y esa entidad conserva s
 `tenant_{slug}`. En cada request, `get_tenant_conn` (`orpycamcp_common.database`) fija el
 `search_path` de la conexión asyncpg según el `tenant_slug` del JWT — nunca se recibe el tenant
 desde el body ni desde un header manipulable por el cliente. `public.tenants` es la fila de
-configuración de la entidad, sin estados de ciclo de vida. El almacén sigue usando buckets
-prefijados por entidad (`orpycamcp-{slug}-documents`) hasta ADR-050.
+configuración de la entidad, sin estados de ciclo de vida. Los archivos viven en un
+árbol por entidad, `{DATA_DIR}/{slug}/{aa}/{sha256}` (ADR-050); la réplica y el archivo sellado
+usan buckets prefijados por entidad (`orpycamcp-{slug}-blobs` y `orpycamcp-{slug}-sealed`).
 
 ## Flujo de autenticación
 
@@ -309,7 +311,7 @@ para una función de `<paquete>/api.py`.
 |---|---|---|
 | HTTP | API REST de la app | Operaciones de usuario que requieren respuesta inmediata |
 | Llamada a función | `<paquete>/api.py` (argumentos por nombre, `tenant_slug` y actor explícitos) | Un paquete necesita algo de otro: bytes (`storage/api.py`, el único cliente del almacén), sello (`signature/api.py`), envío de correo (`notification/api.py`), días hábiles (`tenant/api.py`)… Un paquete solo puede importar el `api` de otro (`shared/tests/test_contrato_api.py`) |
-| Asíncrona | Redis Streams (`orpycamcp.{servicio}.events`) | Eventos de dominio consumidos por uno o más paquetes |
+| Asíncrona | Bus de eventos en PostgreSQL (`orpycamcp.{servicio}.events`) | Eventos de dominio consumidos por uno o más paquetes |
 
 ## Librería compartida — `orpycamcp_common`
 
@@ -318,9 +320,8 @@ repo). Lo que más de un paquete necesita se define una sola vez aquí; entre ot
 
 - **`audit.py`** — único punto de escritura de `public.audit_log`, con cadena de hash
   por tenant (ADR-008): `compute_hash`, `append`, `append_denial`, `verify_chain`.
-- **`events.py`** — sobre canónico de eventos sobre Redis Streams (ADR-010):
-  `build_event`, `publish`, `emit`, `ensure_group`, `trim_deadletter`,
-  `reclaim_stale`.
+- **`events.py`** — sobre canónico de eventos y su bus en PostgreSQL (ADR-010, ADR-049):
+  `build_event`, `publish`, `emit`, `leer`, `ack`, `reclaim_stale`, `purgar`.
 - **`database.py`** — un pool; `get_conn`, `get_vetted_conn`, `get_tenant_conn`,
   `acquire_tenant` para lo que corre fuera de una petición.
 - **`clearance.py`** — los gates de permiso: `require_permission`,

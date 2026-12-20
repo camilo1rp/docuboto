@@ -24,14 +24,13 @@
 
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
-vi.mock("$app/environment", () => ({ browser: false, dev: false, building: false }));
-vi.mock("$app/stores", () => ({
-  page: writable({ url: new URL("http://localhost/reportes") }),
-  navigating: writable(null),
-  updated: writable(false),
+vi.mock("$app/env", () => ({ browser: false, dev: false, building: false }));
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/reportes") },
+  navigating: { to: null },
+  updated: { current: false },
 }));
 
 const { default: Reportes } = await import("./+page.svelte");

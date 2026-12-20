@@ -10,20 +10,28 @@
 """Schemas for batch API operations."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from document.core.datos_minimos import faltantes, mensaje_faltantes
 
 
 class BatchDocumentCreate(BaseModel):
-    """Single document in batch create request."""
+    """Single document in batch create request.
 
-    doc_type: str = Field(..., description="E (Entrada), S (Salida), I (Interno)")
-    subject: str
+    Mismas reglas de forma que `DocumentCreate`: el tipo es la lista cerrada y el
+    asunto no queda vacío ni hecho de espacios. Las recortaba solo el proxy de la
+    pantalla (ADR-056); por la API un ítem así entraba al lote y fallaba después.
+    La dependencia viaja solo por código (ADR-032): el nombre libre no se acepta.
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    doc_type: Literal["E", "S", "I"] = Field(..., description="E (Entrada), S (Salida), I (Interno)")
+    subject: str = Field(..., min_length=1, max_length=2000)
     doc_class: str | None = None
-    dest_dept: str | None = None
     #: Códigos del organigrama (Ac. AGN 060/2001 §5.2, AREA-09-02): E e I exigen
     #: el destino, S exige el origen. Sin ellos el lote era una segunda puerta
     #: por la que entraba lo que `POST /documents` rechaza.

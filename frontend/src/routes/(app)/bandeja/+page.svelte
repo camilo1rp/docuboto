@@ -24,7 +24,7 @@
     → Implementar en T-11; aquí solo los que el backend soporta directamente.
 
   Acciones inline implementadas (T-08; anular, devolver, responder y VoBo
-  también, por sus proxies bajo bandeja/api/[id]/):
+  también, contra /api/v1/… por el proxy BFF único, ADR-056):
     - Ver detalle en drawer (sin navegar)
     - El estado del radicado NO se edita aquí (ADR-028): lo mueve el flujo en
       el backend. Desde el detalle, el POSEEDOR del paso activo puede «Marcar en
@@ -38,15 +38,16 @@
   } from "$lib/utils/radicado.js";
   import { onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
+  import { toStore } from "svelte/store";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { crearContextoDependencias } from "$lib/stores/dependencias.js";
   import { mapaNombres } from "$lib/utils/dependenciaNombre.js";
   import { formatearFecha, formatearFechaHora } from "$lib/utils/fecha.js";
   import { permissions, permissionLevels, userId, sessionUser } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
-  // Las llamadas al gateway se realizan a través de los endpoints locales /bandeja/api[/id]
-  // que leen la cookie httpOnly en el servidor — el token nunca llega al cliente (D-05).
+  // Las llamadas van a /api/v1/… por el proxy BFF único, que pone el token de la
+  // cookie httpOnly en el servidor — el token nunca llega al cliente (D-05, ADR-056).
   import HistorialAcceso from "$lib/components/features/radicados/HistorialAcceso.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import SchemaValue from "$lib/components/ui/SchemaValue.svelte";
@@ -142,7 +143,7 @@
    * @param {string} targetVista
    */
   function vistaHref(targetVista) {
-    const params = new URLSearchParams($page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     params.set("vista", targetVista);
     return `?${params.toString()}`;
   }
@@ -168,14 +169,14 @@
    * Construye la URL de navegación para un cambio de filtro/página,
    * preservando el resto de los parámetros vigentes (p. ej. `vista`).
    * Es SOLO para reflejar el estado en la URL (deep-link/bookmarkeable) —
-   * el dato en pantalla lo trae `loadDocuments()` (endpoint local
-   * /bandeja/api, D-05). No se leen los datos que devuelve el `load()` que
+   * el dato en pantalla lo trae `loadDocuments()` (GET /api/v1/documents por
+   * el BFF, D-05). No se leen los datos que devuelve el `load()` que
    * este `goto()` vuelve a ejecutar, así que no hay bucle entre el load del
    * servidor y esta escritura del cliente (#1 de la revisión UX Fase 1).
    * @param {{docType: string, status: string, page: number}} filters
    */
   function buildFilterUrl({ docType, status, page: pageNum }) {
-    const params = new URLSearchParams($page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     if (docType) params.set("doc_type", docType);
     else params.delete("doc_type");
     if (status) params.set("status", status);
@@ -190,9 +191,9 @@
   function syncUrl(filters) {
     // replaceState: no llenar el historial con cada tecleo de filtro/página
     // (el usuario esperaría que "Atrás" lo saque de la bandeja, no que lo
-    // pasee por sus propios filtros). keepFocus/noScroll: la escritura de la
+    // pasee por sus propios filtros). reset: false: la escritura de la
     // URL no debe robarle el foco al operador ni saltar el scroll.
-    goto(buildFilterUrl(filters), { replaceState: true, keepFocus: true, noScroll: true });
+    goto(buildFilterUrl(filters), { replaceState: true, reset: false });
   }
 
   // ---------------------------------------------------------------------------
@@ -233,7 +234,7 @@
     metaDocSchema = null;
     try {
       const res = await fetch(
-        `/bandeja/api/metadata-template?${new URLSearchParams({ tipo_documental: tipo })}`,
+        `/api/v1/metadata/templates?${new URLSearchParams({ tipo_documental: tipo })}`,
       );
       const lista = await res.json().catch(() => null);
       if (!res.ok || !Array.isArray(lista)) throw new Error("plantilla");
@@ -253,14 +254,13 @@
 
   // Estado de la anulación del radicado abierto en el drawer (si tiene una),
   // para que el solicitante vea en qué quedó su solicitud (T-Fase0 anulaciones).
-  // Reutiliza el proxy de /anulaciones (GET /documents/{id}/anulacion) — no se
-  // duplica el proxy en /bandeja/api.
+  // GET /api/v1/documents/{id}/anulacion.
   /** @type {import('$lib/types/api.js').AnulacionResponse|null} */
   let anulacionStatus = null;
   let anulacionStatusLoading = false;
 
   // T-ASIGNAR: si el radicado abierto en el drawer YA tiene un paso de flujo
-  // activo (GET /bandeja/api/[id]/current). Determina si "Asignar a flujo" es
+  // activo (GET /api/v1/workflows/{id}/current). Determina si "Asignar a flujo" es
   // una acción válida aquí (solo aplica a radicados SIN paso — para los que ya
   // tienen uno existe "Trasladar" en el Tablero). null = aún no se sabe (carga
   // en curso o la consulta falló con un error distinto de 404): en ese caso NO
@@ -401,8 +401,7 @@
 
   /**
    * Carga la página actual de radicados con los filtros activos.
-   * Llama al endpoint local /bandeja/api que lee la cookie httpOnly en el servidor.
-   * El token nunca alcanza el JS del cliente (D-05).
+   * GET /api/v1/documents: lista sin envoltorio y el total en `X-Total-Count`.
    */
   async function loadDocuments() {
     loading = true;
@@ -414,13 +413,13 @@
       if (filterDocType) params.set("doc_type", filterDocType);
       if (filterStatus) params.set("status", filterStatus);
 
-      const res = await fetch(`/bandeja/api?${params}`);
+      const res = await fetch(`/api/v1/documents?${params}`);
       const result = await res.json();
       if (!res.ok) {
         throw result;
       }
-      documents = result.documents;
-      total = result.total;
+      documents = Array.isArray(result) ? result : [];
+      total = Number(res.headers.get("X-Total-Count") ?? documents.length);
     } catch (err) {
       notifyError(mensajeError(err, "Error al cargar los radicados."));
     } finally {
@@ -465,7 +464,7 @@
 
   /**
    * id → username para nombrar al responsable (`flujo_usuario` es un auth_users.id).
-   * Carga perezosa y UNA sola vez por sesión de la pantalla. `/bandeja/api/users` exige
+   * Carga perezosa y UNA sola vez por sesión de la pantalla. `/auth/users/pickable` exige
    * PERM_RADI: quien solo tiene PERM_TRAMITAR no la llama (sería un 403 en cada apertura)
    * y, si la llamada falla por lo que sea, tampoco se repite ni se avisa: el detalle dice
    * «a cargo de un responsable de la dependencia» (responsableTexto) en vez de un error.
@@ -477,14 +476,13 @@
     if (usuariosPorIdIntentado || !$permissions.includes("PERM_RADI")) return;
     usuariosPorIdIntentado = true;
     try {
-      const res = await fetch("/bandeja/api/users?size=500");
+      const res = await fetch("/api/v1/auth/users/pickable?size=500");
       const result = await res.json();
       if (!res.ok) throw result;
       usuariosPorId = Object.fromEntries(
-        (result.users ?? []).map((/** @type {{id:string; username:string}} */ u) => [
-          u.id,
-          u.username,
-        ]),
+        (Array.isArray(result) ? result : []).map(
+          (/** @type {{id:string; username:string}} */ u) => [u.id, u.username],
+        ),
       );
     } catch {
       // Silencioso a propósito (ver arriba): no se reintenta en cada apertura.
@@ -495,7 +493,7 @@
    * Abre el drawer con el detalle completo del radicado.
    * Si el item ya está en el listado usamos esos datos; luego cargamos el
    * detalle completo (con anexos, metadata) en background.
-   * Llama al endpoint local /bandeja/api/[id] — el token permanece en el servidor.
+   * GET /api/v1/documents/{id} por el BFF — el token permanece en el servidor.
    * Acepta un objeto parcial (ver openDrawerFromStep): el fetch de detalle de
    * abajo reemplaza `selectedDoc` con el `DocumentResponse` completo apenas llega.
    * @param {Pick<import('$lib/types/api.js').DocumentResponse, 'id'> & Partial<import('$lib/types/api.js').DocumentResponse>} doc
@@ -516,7 +514,7 @@
     // Cargar detalle completo (incluye anexos y metadata)
     detailLoading = true;
     try {
-      const res = await fetch(`/bandeja/api/${doc.id}`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(doc.id)}`);
       const result = await res.json();
       if (!res.ok) throw result;
       selectedDoc = result;
@@ -532,7 +530,7 @@
     // notifica como error — solo se omite la sección.
     anulacionStatusLoading = true;
     try {
-      const res = await fetch(`/anulaciones/api/${encodeURIComponent(doc.id)}`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(doc.id)}/anulacion`);
       if (res.ok) {
         anulacionStatus = await res.json();
       } else {
@@ -549,7 +547,7 @@
     void cargarDesclasificacion(doc.id);
 
     // ¿Ya tiene un paso de flujo? Determina si "Asignar a flujo" aplica aquí
-    // (T-ASIGNAR). GET /bandeja/api/[id]/current: 200 = tiene paso activo,
+    // (T-ASIGNAR). GET /api/v1/workflows/{id}/current: 200 = tiene paso activo,
     // 404 no_active_step = no tiene (caso normal, no se notifica como error).
     // Cualquier otro resultado (403, 5xx, red caída) deja hasActiveStep en
     // null — no se ofrece el botón, pero tampoco se afirma que no tiene paso.
@@ -559,7 +557,7 @@
     // (no toda Entrada tiene respuesta vinculada) — no se notifica como error.
     respuestasLoading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(doc.id)}/respuestas`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(doc.id)}/respuestas`);
       respuestas = res.ok ? await res.json() : [];
     } catch {
       respuestas = [];
@@ -572,7 +570,7 @@
     // así que no se avisa como error: la sección sencillamente no aparece.
     actoresLoading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(doc.id)}/actores`);
+      const res = await fetch(`/api/v1/terceros/radicado/${encodeURIComponent(doc.id)}/actores`);
       const datos = res.ok ? await res.json() : [];
       actores = Array.isArray(datos) ? datos : [];
     } catch {
@@ -592,7 +590,7 @@
   async function cargarPasoActual(docId) {
     hasActiveStepLoading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(docId)}/current`);
+      const res = await fetch(`/api/v1/workflows/${encodeURIComponent(docId)}/current`);
       if (res.status === 200) {
         currentStep = await res.json().catch(() => null);
         hasActiveStep = true;
@@ -613,7 +611,7 @@
   /** Pasos del radicado; ante cualquier fallo, null (ni Finalizar ni Asignar: fail-closed). */
   async function cargarHistorialPasos(docId) {
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(docId)}/history`);
+      const res = await fetch(`/api/v1/workflows/${encodeURIComponent(docId)}/history`);
       if (!res.ok) return null;
       const datos = await res.json().catch(() => null);
       return Array.isArray(datos?.steps) ? datos.steps : null;
@@ -635,7 +633,7 @@
     }
     descLoading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(id)}/desclasificacion`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(id)}/desclasificacion`);
       const lista = res.ok ? await res.json() : [];
       // El drawer pudo cambiar de radicado mientras se esperaba la respuesta.
       if (selectedDoc?.id !== id) return;
@@ -654,7 +652,7 @@
     descRetirando = true;
     try {
       const res = await fetch(
-        `/desclasificaciones/api/${encodeURIComponent(descPendiente.id)}/retirar`,
+        `/api/v1/desclasificaciones/${encodeURIComponent(descPendiente.id)}/retirar`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
       );
       const result = await res.json().catch(() => ({}));
@@ -707,7 +705,7 @@
 
   /**
    * El paso de flujo se creó desde el drawer de detalle.
-   * POST /bandeja/api/assign se ejecuta dentro de AsignarModal; aquí solo se
+   * POST /api/v1/workflows/assign se ejecuta dentro de AsignarModal; aquí solo se
    * cierra y se refresca (mismo patrón que las demás acciones de operador).
    */
   async function onAsignarSuccess() {
@@ -720,7 +718,7 @@
    * A3 (revisión UX): "Ver detalle" en una tarjeta del tablero abre el mismo
    * cajón que la vista Lista. FlowStepResponse no trae el asunto del
    * documento (limitación real del contrato, ver WorkflowBoard.svelte); por
-   * eso openDrawer() vuelve a resolverlo con GET /bandeja/api/[id].
+   * eso openDrawer() vuelve a resolverlo con GET /api/v1/documents/{id}.
    * @param {import('$lib/types/api.js').FlowStepResponse} step
    */
   function openDrawerFromStep(step) {
@@ -780,12 +778,12 @@
   }
 
   // ---------------------------------------------------------------------------
-  // T-08b: funciones de acción (llaman a los endpoints proxy SSR)
+  // T-08b: funciones de acción (/api/v1/… por el proxy BFF único)
   // ---------------------------------------------------------------------------
 
   /**
    * Solicita la anulación del radicado seleccionado.
-   * POST /bandeja/api/[id]/anulacion → /api/v1/documents/{id}/anulacion
+   * POST /api/v1/documents/{id}/anulacion
    */
   async function requestAnulacion() {
     if (!selectedDoc || actionLoading) return;
@@ -803,7 +801,7 @@
 
     actionLoading = true;
     try {
-      const res = await fetch(`/bandeja/api/${selectedDoc.id}/anulacion`, {
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(selectedDoc.id)}/anulacion`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -828,7 +826,7 @@
 
   /**
    * Devuelve el radicado seleccionado en flujo.
-   * POST /bandeja/api/[id]/devolver → /api/v1/workflows/{id}/devolver
+   * POST /api/v1/workflows/{id}/devolver
    */
   async function devolver() {
     if (!selectedDoc || actionLoading) return;
@@ -855,7 +853,7 @@
 
     actionLoading = true;
     try {
-      const res = await fetch(`/bandeja/api/${selectedDoc.id}/devolver`, {
+      const res = await fetch(`/api/v1/workflows/${encodeURIComponent(selectedDoc.id)}/devolver`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -880,7 +878,7 @@
 
   /**
    * Crea un radicado de Salida vinculado al Entrada seleccionado.
-   * POST /bandeja/api/[id]/respuesta → /api/v1/documents/{id}/respuesta
+   * POST /api/v1/documents/{id}/respuesta
    */
   async function responder() {
     if (!selectedDoc || actionLoading) return;
@@ -888,7 +886,7 @@
     actionLoading = true;
     try {
       const days = parseInt(respResponseDays, 10);
-      const res = await fetch(`/bandeja/api/${selectedDoc.id}/respuesta`, {
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(selectedDoc.id)}/respuesta`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -919,7 +917,7 @@
 
   /**
    * Registra la decisión del usuario sobre un Visto Bueno pendiente.
-   * POST /bandeja/api/[id]/vobo → /api/v1/workflows/{id}/vistos-buenos/decidir
+   * POST /api/v1/workflows/{id}/vistos-buenos/decidir
    */
   async function voboDecidir() {
     if (!selectedDoc || actionLoading) return;
@@ -931,14 +929,17 @@
     actionLoading = true;
     try {
       const aprobar = voboAprobarStr === "true";
-      const res = await fetch(`/bandeja/api/${selectedDoc.id}/vobo`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          aprobar,
-          ...(voboComentario.trim() ? { comentario: voboComentario.trim() } : {}),
-        }),
-      });
+      const res = await fetch(
+        `/api/v1/workflows/${encodeURIComponent(selectedDoc.id)}/vistos-buenos/decidir`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            aprobar,
+            ...(voboComentario.trim() ? { comentario: voboComentario.trim() } : {}),
+          }),
+        },
+      );
       const result = await res.json();
       if (!res.ok) throw result;
 
@@ -955,7 +956,7 @@
 
   /**
    * Abre el modal de creación de cadena de VoBo y carga los usuarios del tenant
-   * vía el proxy SSR (D-05 — el token vive en la cookie httpOnly, no en el cliente).
+   * (GET /api/v1/auth/users/pickable por el BFF, D-05).
    * T-08c.
    */
   async function openModalCrearCadena() {
@@ -965,10 +966,10 @@
     // Recargar siempre: el universo de usuarios puede cambiar entre aperturas.
     cadenaUsersLoading = true;
     try {
-      const res = await fetch("/bandeja/api/users?size=100");
+      const res = await fetch("/api/v1/auth/users/pickable?size=100");
       const result = await res.json();
       if (!res.ok) throw result;
-      cadenaUsers = result.users ?? [];
+      cadenaUsers = Array.isArray(result) ? result : [];
       if (cadenaUsers.length === 0) {
         cadenaUsersError = "No hay usuarios disponibles para conformar la cadena.";
       }
@@ -982,7 +983,7 @@
 
   /**
    * Crea la cadena de vistos buenos (revisores ordenados) sobre el radicado.
-   * POST /bandeja/api/[id]/vobo-cadena → /api/v1/workflows/{id}/vistos-buenos
+   * POST /api/v1/workflows/{id}/vistos-buenos
    * T-08c.
    */
   async function crearCadena() {
@@ -995,11 +996,14 @@
     actionLoading = true;
     cadenaUsersError = "";
     try {
-      const res = await fetch(`/bandeja/api/${selectedDoc.id}/vobo-cadena`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revisores: cadenaRevisores }),
-      });
+      const res = await fetch(
+        `/api/v1/workflows/${encodeURIComponent(selectedDoc.id)}/vistos-buenos`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ revisores: cadenaRevisores }),
+        },
+      );
       const result = await res.json();
       if (!res.ok) throw result;
 
@@ -1102,7 +1106,7 @@
     tick().then(() => tituloEl?.focus());
   }
 
-  /** Fecha o días hábiles, más el motivo. El proxy no acepta `origen`. */
+  /** Fecha o días hábiles, más el motivo (PUT /api/v1/documents/{id}/due-date). */
   async function corregirPlazo() {
     if (!selectedDoc || plazoLoading) return;
     const fecha = String(plazoFecha ?? "").trim();
@@ -1124,8 +1128,8 @@
     else cuerpo.business_days = Number(dias);
     plazoLoading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(selectedDoc.id)}/due-date`, {
-        method: "POST",
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(selectedDoc.id)}/due-date`, {
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(cuerpo),
       });
@@ -1147,8 +1151,8 @@
   }
 
   /**
-   * Envía la reclasificación al proxy SSR.
-   * POST /bandeja/api/[id]/security-level → PATCH /api/v1/documents/{id}/security-level.
+   * Envía la reclasificación: PATCH /api/v1/documents/{id}/security-level, o la
+   * solicitud de desclasificación, POST /api/v1/documents/{id}/desclasificacion.
    * Valida en cliente antes de enviar; traduce 404/403/422 a mensajes claros.
    */
   async function reclasificar() {
@@ -1212,12 +1216,17 @@
         }
       }
 
-      const ruta = esSolicitud ? "desclasificacion" : "security-level";
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(selectedDoc.id)}/${ruta}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(reqBody),
-      });
+      const id = encodeURIComponent(selectedDoc.id);
+      const res = await fetch(
+        esSolicitud
+          ? `/api/v1/documents/${id}/desclasificacion`
+          : `/api/v1/documents/${id}/security-level`,
+        {
+          method: esSolicitud ? "POST" : "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(reqBody),
+        },
+      );
       const result = await res.json().catch(() => ({}));
 
       if (res.ok && esSolicitud) {
@@ -1262,14 +1271,14 @@
    * «Marcar en trámite»: transacción de catálogo `marcar_leido` (ADR-028). Solo
    * la ofrece la tenencia del paso activo; el backend la re-valida (404
    * `no_active_step` a un no-poseedor) y es quien mueve el estado a `in_progress`.
-   * POST /bandeja/api/[id]/transactions
+   * POST /api/v1/workflows/{id}/transactions
    * @param {string} docId
    */
   async function marcarEnTramite(docId) {
     if (actionLoading) return;
     actionLoading = true;
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(docId)}/transactions`, {
+      const res = await fetch(`/api/v1/workflows/${encodeURIComponent(docId)}/transactions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tipo_tx: "marcar_leido" }),
@@ -1289,7 +1298,7 @@
   async function refrescarTrasActo(docId) {
     await loadDocuments();
     try {
-      const res = await fetch(`/bandeja/api/${encodeURIComponent(docId)}`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(docId)}`);
       if (res.ok && selectedDoc?.id === docId) selectedDoc = await res.json();
     } catch {
       /* el listado ya se refrescó; el detalle se actualiza al reabrir */
@@ -1404,11 +1413,13 @@
   // `ultimoRadicadoAbierto` evita reabrir el drawer en cada actualización del
   // store (y por tanto releer el detalle) cuando el parámetro no ha cambiado.
   let ultimoRadicadoAbierto = null;
+  // `$:` no sigue el estado de `$app/state`: se envuelve en un store.
+  const pageUrl = toStore(() => page.url);
   $: {
-    const idPedido = $page.url.searchParams.get("radicado");
+    const idPedido = $pageUrl.searchParams.get("radicado");
     if (idPedido && idPedido !== ultimoRadicadoAbierto) {
       ultimoRadicadoAbierto = idPedido;
-      // El drawer se alimenta de `/bandeja/api/{id}`, que resuelve cualquier
+      // El drawer se alimenta de `/api/v1/documents/{id}`, que resuelve cualquier
       // radicado y aplica sus propias reglas de acceso: uno por encima del
       // clearance responde 404 y se ve el error, no una pantalla en blanco.
       openDrawer({ id: idPedido });
@@ -1892,6 +1903,14 @@
             <dd>{selectedDoc.doc_class}</dd>
           {/if}
 
+          {#if selectedDoc.inherited_metadata}
+            <dt>Metadatos</dt>
+            <dd>
+              Este radicado se importó o es histórico y se admitió sin la plantilla de metadatos del
+              tipo. La deuda queda a la vista hasta que se complete.
+            </dd>
+          {/if}
+
           {#if selectedDoc.nivel_seguridad}
             {@const nivelChip = getNivelChip(selectedDoc.nivel_seguridad)}
             <dt>Nivel de seguridad</dt>
@@ -1925,9 +1944,9 @@
             {selectedDoc.doc_type === "E" ? "Observaciones" : "Cuerpo del documento"}
           </h4>
           {#if selectedDoc.doc_type === "S" || selectedDoc.doc_type === "I"}
-            <!-- Cuerpo rico (T-12b): observations_html ya viene saneado del server (D-05). -->
+            <!-- Cuerpo rico (T-12b): observations_html ya viene saneado de la app (D-05). -->
             <div class="doc-detail__obs doc-detail__obs--rich">
-              <!-- `observations_html` lo produce el saneo server-side (attachSafeBody);
+              <!-- `observations_html` lo sanea la app al leer (`DocumentResponse`);
                    el crudo `observations` nunca se renderiza como HTML. -->
               <!-- eslint-disable-next-line svelte/no-at-html-tags -->
               {@html selectedDoc.observations_html ?? ""}
@@ -2276,7 +2295,7 @@
 <!-- =========================================================================
   T-08b: Modales de acciones de operador
   Cada modal pide confirmación explícita antes de la acción (ADR-020 §3).
-  Los endpoints proxy leen el token de la cookie httpOnly (nunca el cliente).
+  El proxy BFF único lee el token de la cookie httpOnly (nunca el cliente).
 ========================================================================= -->
 
 <!-- Modal: Solicitar anulación -->

@@ -22,14 +22,13 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
-import { writable } from "svelte/store";
 
 const invalidateAll = vi.fn(() => Promise.resolve());
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll }));
-vi.mock("$app/stores", () => ({
-  page: writable({ url: new URL("http://localhost/admin/parametros") }),
-  navigating: writable(null),
-  updated: writable(false),
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/admin/parametros") },
+  navigating: { to: null },
+  updated: { current: false },
 }));
 
 const { default: ParametrosPage } = await import("./+page.svelte");
@@ -75,6 +74,13 @@ describe("/admin/parametros — precarga de festivos", () => {
 
     // Lo que arregla el defecto: la vista se invalida sola.
     await waitFor(() => expect(invalidateAll).toHaveBeenCalledTimes(1));
+    // Llama a la app por el proxy único (ADR-056), con los años como números.
+    const [url, init] = /** @type {any} */ (globalThis.fetch).mock.calls[0];
+    expect(url).toBe("/api/v1/config/holidays/seed");
+    expect(JSON.parse(init.body)).toEqual({
+      year_from: new Date().getFullYear(),
+      year_to: new Date().getFullYear() + 1,
+    });
     // Y el aviso ya no traslada el trabajo a la persona.
     expect(screen.queryByText(/recarga la página/i)).toBeNull();
   });

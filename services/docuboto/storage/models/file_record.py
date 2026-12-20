@@ -19,8 +19,6 @@ class FileRecord:
     mime_type: str | None
     file_size: int
     sha256: str
-    bucket: str
-    object_key: str
     uploaded_by: uuid.UUID | None
     uploaded_at: datetime
     version: int = 1
@@ -33,8 +31,7 @@ class FileRecord:
     deleted_by: uuid.UUID | None = None
     # Veredicto PDF/A durable del objeto (E10 C2b follow-up, ingesta E07,
     # migración 013). NULL/"pendiente" = no terminal (ver
-    # `storage/services/pdfa_ingest_service.py`); reusado por
-    # `AipService.empaquetar_aip` si el perfil coincide.
+    # `storage/services/pdfa_ingest_service.py`).
     pdfa_status: str | None = None
     pdfa_profile: str | None = None
     pdfa_checked_at: datetime | None = None

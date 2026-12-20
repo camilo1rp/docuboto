@@ -14,10 +14,11 @@
 
   Todo el estado de la vista (filtros, página) vive en la URL: los cambios usan
   goto() y re-ejecutan +page.server.js#load (navegación cliente de SvelteKit,
-  sin recarga completa). El listado en sí es SSR-puro; el ÚNICO endpoint
-  proxy bajo /expedientes/api es GET metadata-templates (D-05), usado por el
-  Modal de creación al elegir una serie TRD (T-12 Form Builder, §1 del
-  contrato orfeo-architect) — el access_token nunca sale del servidor.
+  sin recarga completa). El listado en sí es SSR-puro; la ÚNICA llamada del
+  cliente es GET /api/v1/expediente-metadata/templates por el proxy BFF único
+  (D-05, ADR-056), usada por el Modal de creación al elegir una serie TRD (T-12
+  Form Builder, §1 del contrato orfeo-architect) — el access_token nunca sale
+  del servidor.
 
   Filtros soportados por /api/v1/expedientes/search:
     - q (texto libre, opcional; se omite del backend si tiene <2 caracteres)
@@ -44,7 +45,8 @@
   import { onMount } from "svelte";
   import { goto, invalidateAll } from "$app/navigation";
   import { enhance } from "$app/forms";
-  import { navigating } from "$app/stores";
+  import { navigating } from "$app/state";
+  import { toStore } from "svelte/store";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { formatearFecha } from "$lib/utils/fecha.js";
   import { permissions } from "$lib/stores/auth.js";
@@ -97,7 +99,9 @@
   // $navigating: solo mientras SvelteKit resuelve una navegación HACIA esta
   // misma vista (filtro/página/reintentar). Una navegación de salida (p. ej.
   // "Abrir" a /expedientes/{id}) no debe hacer parpadear la tabla a esqueleto.
-  $: loading = $navigating?.to?.route?.id === "/(app)/expedientes";
+  // `$:` no sigue el estado de `$app/state`: se envuelve en un store.
+  const navigatingTo = toStore(() => navigating.to);
+  $: loading = $navigatingTo?.route?.id === "/(app)/expedientes";
 
   // ---------------------------------------------------------------------------
   // Autorización (espejo del RBAC; el backend siempre re-valida — ADR-013/020)
@@ -150,7 +154,7 @@
       dateRangeError = "La fecha inicio no puede ser posterior a la fecha fin.";
       return;
     }
-    goto(`/expedientes?${buildParams(1).toString()}`, { keepFocus: true });
+    goto(`/expedientes?${buildParams(1).toString()}`, { reset: false });
   }
 
   function clearFilters() {
@@ -159,7 +163,7 @@
     filterDateFrom = "";
     filterDateTo = "";
     dateRangeError = "";
-    goto("/expedientes", { keepFocus: true });
+    goto("/expedientes", { reset: false });
   }
 
   /** @param {CustomEvent<{page: number}>} e */
@@ -189,7 +193,7 @@
 
   // ---------------------------------------------------------------------------
   // Form Builder (T-12): campos dinámicos de la plantilla de metadatos de la
-  // serie TRD elegida. Se traen del proxy GET /expedientes/api/metadata-templates
+  // serie TRD elegida. Se traen de GET /api/v1/expediente-metadata/templates
   // (D-05, contrato §1) al cambiar `createTrdSerieId` — no del `load` SSR:
   // el Modal tiene estado local y un reload SSR a mitad de formulario lo
   // perdería.
@@ -267,7 +271,7 @@
     loadingTemplate = true;
     try {
       const params = new URLSearchParams({ trd_serie_id: createTrdSerieId });
-      const res = await fetch(`/expedientes/api/metadata-templates?${params}`);
+      const res = await fetch(`/api/v1/expediente-metadata/templates?${params}`);
       /** @type {any[]} */
       const templates = await res.json();
       if (!res.ok) throw templates;

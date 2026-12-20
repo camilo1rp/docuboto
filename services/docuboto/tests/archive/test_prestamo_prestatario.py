@@ -38,6 +38,7 @@ from pydantic import ValidationError
 
 from archive.schemas.fisico import PrestamoCreate
 from archive.services.fisico_service import FisicoService
+from docuboto.core.local_time import local_today
 from tests.archive.conftest import TENANT_HEADERS, TENANT_SLUG, USER_ID
 from tests.archive.test_fisico import _audit_log_calls, _diag, _prestamo_row, _unidad_row
 
@@ -95,7 +96,7 @@ def test_el_interno_es_solo_un_user_id() -> None:
 
 
 def test_la_devolucion_esperada_no_puede_estar_en_el_pasado() -> None:
-    hoy = datetime.now(tz=UTC).date()
+    hoy = local_today()
     PrestamoCreate(prestatario=EXTERNO, fecha_devolucion_esperada=hoy)  # hoy vale
     with pytest.raises(ValidationError):
         PrestamoCreate(prestatario=EXTERNO, fecha_devolucion_esperada=hoy - timedelta(days=1))
@@ -559,7 +560,7 @@ def _externo():
         tercero_documento_numero="1020304050", tercero_entidad="Juzgado 5", tercero_cargo="Escribiente",
         tercero_correo="ana.perez@juzgado.gov.co", tercero_telefono="3001234567",
         prestado_por=uuid.uuid4(), fecha_prestamo=datetime.now(tz=UTC),
-        fecha_devolucion_esperada=datetime.now(tz=UTC).date(), fecha_devolucion_real=None,
+        fecha_devolucion_esperada=local_today(), fecha_devolucion_real=None,
         estado="prestado", vencido=False,
     )
 

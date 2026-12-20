@@ -16,19 +16,19 @@
  * garantía de que la UI nunca "ofrece" más de lo que el backend permitiría
  * (aunque el backend SIEMPRE re-valida, defensa en profundidad).
  *
- * `$app/stores` se mockea porque el componente solo se monta aquí de forma
+ * `$app/state` se mockea porque el componente solo se monta aquí de forma
  * aislada (sin el router real de SvelteKit) — es el patrón estándar para
  * testear componentes SvelteKit con Vitest.
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { writable } from "svelte/store";
 
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/dashboard") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/dashboard") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: SidebarNav } = await import("./SidebarNav.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");

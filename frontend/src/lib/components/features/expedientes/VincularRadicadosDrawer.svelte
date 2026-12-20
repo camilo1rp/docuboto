@@ -18,9 +18,10 @@
   capacidad no se puede ejercer desde la interfaz.
 
   Los radicados candidatos salen del buscador ya existente
-  `GET /busqueda/api` (mismo proxy que usan /busqueda y la cola de
-  anulaciones) — no se inventa un segundo camino de búsqueda. La respuesta
-  real es `SearchHit` (document-service, `app/schemas/search.py`):
+  `GET /api/v1/search` (el mismo que usan /busqueda y la cola de anulaciones,
+  por el proxy BFF, ADR-056) — no se inventa un segundo camino de búsqueda.
+  Responde `{ query, total, hits, page, size }`; cada `hits[]` es un
+  `SearchHit` (document-service, `app/schemas/search.py`):
   { id, tracking_number, doc_type, subject, sender_name, sender_entity,
     dest_dept, ubicacion_dept_code, ubicacion_dept, status, registered_at, rank }. `id` es el `radicado_id` que
   exige `RadicadoLink`.
@@ -28,7 +29,9 @@
   El flujo prioriza el caso normal: seleccionar VARIOS resultados y
   vincularlos de una vez (POST .../radicados/batch). Con una sola selección
   usa el endpoint singular (POST .../radicados) — mismo resultado, sin forzar
-  un lote de 1 al backend.
+  un lote de 1 al backend. Cada ítem lleva solo `radicado_id` y
+  `tracking_number`: tipología, dependencia productora, formato y huella los
+  resuelve archive-service del propio radicado (`RadicadoLink`).
 
   Props:
     open         boolean  — controla la visibilidad (bindable vía on:close)
@@ -49,8 +52,8 @@
   prop de una vía, la intersección entre `selectedMap` y la página actual —
   nunca se usa `bind:selected` aquí para no pelear por la fuente de verdad.
 
-  Paginación real (corrección UX Alto A1): el backend (`/busqueda/api`, que
-  reenvía `X-Total-Count`/`total` de `GET /search`) sabe cuántos resultados
+  Paginación real (corrección UX Alto A1): el backend (`GET /api/v1/search`,
+  con `total` y `X-Total-Count`) sabe cuántos resultados
   hay en total; este drawer respeta ese número en vez de fingir que la
   primera página es todo lo que existe.
 -->
@@ -86,7 +89,7 @@
 
   // Fuente de verdad de la selección — sobrevive a re-búsquedas y a cambios
   // de página (ver comentario del componente arriba).
-  /** @type {Map<string, {radicado_id: string, tracking_number: string, tipologia: string|null}>} */
+  /** @type {Map<string, {radicado_id: string, tracking_number: string}>} */
   let selectedMap = new Map();
   $: selectedList = [...selectedMap.values()];
   // Lo que le pasamos a DataTable: solo los ids de la página actual que ya
@@ -107,15 +110,7 @@
     const next = new Map(selectedMap);
     for (const row of results) {
       if (nowSelected.has(row.id)) {
-        // La tipología se captura AQUÍ, del resultado de búsqueda, porque es
-        // el único momento en que está a mano: archive-service no lee la tabla
-        // de radicados, así que el <tipologia> del índice electrónico solo
-        // puede llegar aportado por quien vincula (E15 perfil v4, RT-15).
-        next.set(row.id, {
-          radicado_id: row.id,
-          tracking_number: row.tracking_number,
-          tipologia: row.doc_class ?? null,
-        });
+        next.set(row.id, { radicado_id: row.id, tracking_number: row.tracking_number });
       } else {
         next.delete(row.id);
       }
@@ -140,14 +135,14 @@
     searching = true;
     try {
       const params = new URLSearchParams({ q, page: String(targetPage), size: String(PAGE_SIZE) });
-      const res = await fetch(`/busqueda/api?${params.toString()}`);
+      const res = await fetch(`/api/v1/search?${params.toString()}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw data;
       // El estado llega como lo nombra la API (`in_progress`) y esta tabla lo
       // pintaba tal cual, mientras la bandeja —la misma información, dos clics
       // más allá— dice «En trámite». `etiquetaEstadoRadicado` ya existía con su
       // test; lo que faltaba era leerla aquí.
-      results = (data.results ?? [])
+      results = (data.hits ?? [])
         .filter((r) => !linkedIds.has(r.id))
         .map((r) => ({ ...r, status: etiquetaEstadoRadicado(r.status) }));
       total = Number(data.total ?? results.length);
@@ -191,16 +186,12 @@
     if (selectedList.length === 0) return;
     linking = true;
     try {
-      const items = selectedList.map((r) => ({
-        radicado_id: r.radicado_id,
-        tracking_number: r.tracking_number,
-        tipologia: r.tipologia,
-      }));
+      const items = selectedList;
 
       let res;
       let data;
       if (items.length === 1) {
-        res = await fetch(`/expedientes/${expedienteId}/api/radicados`, {
+        res = await fetch(`/api/v1/expedientes/${expedienteId}/radicados`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(items[0]),
@@ -209,7 +200,7 @@
         if (!res.ok) throw data;
         notifySuccess(`Radicado ${items[0].tracking_number} vinculado al expediente.`);
       } else {
-        res = await fetch(`/expedientes/${expedienteId}/api/radicados/batch`, {
+        res = await fetch(`/api/v1/expedientes/${expedienteId}/radicados/batch`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ radicados: items }),

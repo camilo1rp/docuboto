@@ -76,6 +76,23 @@ async def test_create_urd(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cambio",
+    [{"depe_id": 0}, {"depe_id": 1_000_000}, {"depe_id": "abc"}, {"rol_id": "no-es-uuid"}],
+)
+async def test_create_urd_cuerpo_invalido_422(client: AsyncClient, cambio: dict) -> None:
+    # Antes lo filtraba también el proxy de /admin/usuarios; ahora solo la app (ADR-056).
+    conn = _conn()
+    _override(conn)
+    body = {"depe_id": 120, "rol_id": str(uuid.uuid4()), **cambio}
+    resp = await client.post(
+        f"/api/v1/auth/users/{USER_ID}/urd", json=body, headers=TENANT_HEADERS
+    )
+    assert resp.status_code == 422
+    conn.fetchrow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_create_urd_duplicate_409(client: AsyncClient) -> None:
     conn = _conn()
     conn.fetchrow.side_effect = asyncpg.UniqueViolationError("dup")

@@ -73,7 +73,7 @@ async def test_radicar_con_tipo_del_catalogo_pasa(client_with_conn) -> None:
     """Control positivo: la validación no cierra el camino legítimo."""
     client, conn = client_with_conn
     conn.fetchval.side_effect = _fetchval_catalogo(tipos={"Oficio"})
-    conn.fetchrow.side_effect = [None, {"code": "DEMO"}, make_radicado_record()]
+    conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, make_radicado_record()]
     conn.fetch.return_value = []
     resp = await client.post(
         "/api/v1/documents",
@@ -206,7 +206,7 @@ async def test_el_asiento_de_creacion_lleva_from_borrador(client_with_conn) -> N
     from document.services.document_service import DocumentService
 
     _c, conn = client_with_conn
-    conn.fetchrow.side_effect = [None, {"code": "DEMO"}, make_radicado_record()]
+    conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, make_radicado_record()]
     conn.fetchval.side_effect = _fetchval_catalogo(tipos={"Oficio"})
     conn.fetch.return_value = []
     bid = str(uuid.uuid4())
@@ -228,7 +228,7 @@ async def test_sin_borrador_el_asiento_no_inventa_from_borrador(client_with_conn
     from document.services.document_service import DocumentService
 
     _c, conn = client_with_conn
-    conn.fetchrow.side_effect = [None, {"code": "DEMO"}, make_radicado_record()]
+    conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, make_radicado_record()]
     conn.fetchval.side_effect = _fetchval_catalogo(tipos={"Oficio"})
     conn.fetch.return_value = []
     doc = DocumentCreate(doc_type="E", subject="x", doc_class="Oficio", dest_dept_code=1)
@@ -250,7 +250,12 @@ async def test_el_patch_de_metadata_preserva_las_claves_reservadas(client_with_c
         doc_id=doc_id, metadata={"from_borrador": bid, "canal": "x", "viejo": 1}
     )
     conn.fetchval.side_effect = _fetchval_catalogo(tipos={"Oficio"})
-    conn.fetchrow.side_effect = [_CLEARANCE, previo, None, make_radicado_record(doc_id=doc_id)]
+    conn.fetchrow.side_effect = [
+        _CLEARANCE,
+        previo,
+        {"id": uuid.uuid4(), "json_schema": {"type": "object"}},
+        make_radicado_record(doc_id=doc_id),
+    ]
     conn.fetch.return_value = []
     resp = await client.patch(
         f"/api/v1/documents/{doc_id}", json={"metadata": {"nuevo": 2}}, headers=_HEADERS
@@ -357,7 +362,12 @@ async def test_reenviar_el_mismo_tipo_ya_inactivo_en_el_patch_no_da_422(client_w
     doc_id = uuid.uuid4()
     conn.fetchval.side_effect = _fetchval_catalogo(tipos=set())  # ningún tipo activo
     previo = make_radicado_record(doc_id=doc_id, doc_class="Oficio")
-    conn.fetchrow.side_effect = [_CLEARANCE, previo, None, previo]
+    conn.fetchrow.side_effect = [
+        _CLEARANCE,
+        previo,
+        {"id": uuid.uuid4(), "json_schema": {"type": "object"}},
+        previo,
+    ]
     conn.fetch.return_value = []
     resp = await client.patch(
         f"/api/v1/documents/{doc_id}", json={"doc_class": "Oficio"}, headers=_HEADERS

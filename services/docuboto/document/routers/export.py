@@ -24,7 +24,7 @@ from orpycamcp_common.clearance import require_permission
 from orpycamcp_common.database import get_tenant_conn
 from orpycamcp_common.rbac import resolve_caller_clearance
 from orpycamcp_common.usuario import id_opcional, slug_de
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from document.core.operacion_pesada import OperacionPesadaOcupadaError, una_operacion_pesada
 from document.services.export_service import (
@@ -38,6 +38,10 @@ router = APIRouter(prefix="/api/v1/export", tags=["export"])
 
 
 class ExportRequest(BaseModel):
+    # El comentario se recorta antes de contar los 500 (lo hacía solo el proxy de
+    # la pantalla, ADR-056); uno hecho de espacios no queda en el manifiesto.
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     comentario: str | None = Field(None, max_length=500)
     year: int | None = Field(None, ge=2000, le=2100)
     doc_type: str | None = Field(None, pattern="^[ESI]$")

@@ -27,14 +27,14 @@
  *    resta muda entre lo que el lote declara y lo que se ve.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/svelte";
-import { writable } from "svelte/store";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
-vi.mock("$app/stores", () => {
-  const page = writable({ url: new URL("http://localhost/admin/eliminacion") });
-  return { page, navigating: writable(null), updated: writable(false) };
-});
+vi.mock("$app/state", () => ({
+  page: { url: new URL("http://localhost/admin/eliminacion") },
+  navigating: { to: null },
+  updated: { current: false },
+}));
 
 const { default: Pagina } = await import("./+page.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");
@@ -65,7 +65,7 @@ const item = (o = {}) => ({
   fecha_extrema_final: "2020-12-31",
   nivel_seguridad: 1,
   radicados_incluidos: 12,
-  worm_retain_until: null,
+  seal_retain_until: null,
   ...o,
 });
 
@@ -116,8 +116,8 @@ const acta = (o = {}) => ({
   acreditado: false,
   firmado_at: "2026-08-29T10:00:05Z",
   last_error: null,
-  worm_protegido_at: "2026-08-29T10:00:10Z",
-  worm_retain_until: "2126-08-29T10:00:10Z",
+  seal_status: "sealed",
+  seal_retain_until: "2126-08-29T10:00:10Z",
   ...o,
 });
 
@@ -253,27 +253,39 @@ describe("/admin/eliminacion — el acta (fase 4)", () => {
     expect(screen.queryByRole("button", { name: /Reintentar el sellado/i })).toBeNull();
   });
 
-  it("dice si el acta está de verdad PROTEGIDA contra borrado, no solo firmada", () => {
-    // Durante una fase entera el WORM del acta estuvo declarado como
-    // pendiente: quien mira tiene derecho a ver la diferencia.
+  it("dice si el acta está de verdad SELLADA contra borrado, no solo firmada", () => {
+    // Firmada no es sellada: quien mira tiene derecho a ver la diferencia.
     const l = avalado();
     render(Pagina, { props: { data: { ...conDetalle(l), acta: acta() } } });
-    expect(texto()).toMatch(/Protección WORM/i);
-    expect(texto()).toMatch(/Protegida hasta/i);
-    expect(texto()).toMatch(/Object-Lock/i);
+    const datos = screen.getByText(/^Sello$/).closest("div");
+    expect(datos.textContent).toMatch(/Sellada hasta/i);
   });
 
-  it("firmada pero SIN candado todavía se dice «pendiente», no se calla", () => {
+  it("firmada con el sello aún pendiente se dice «sello pendiente», no se calla", () => {
     const l = avalado();
     render(Pagina, {
       props: {
         data: {
           ...conDetalle(l),
-          acta: acta({ worm_protegido_at: null, worm_retain_until: null }),
+          acta: acta({ seal_status: "pending", seal_retain_until: null }),
         },
       },
     });
-    const datos = screen.getByText(/Protección WORM/i).closest("div");
+    const datos = screen.getByText(/^Sello$/).closest("div");
+    expect(datos.textContent).toMatch(/Sello pendiente/i);
+  });
+
+  it("firmada pero SIN sello pedido todavía se dice «pendiente», no se calla", () => {
+    const l = avalado();
+    render(Pagina, {
+      props: {
+        data: {
+          ...conDetalle(l),
+          acta: acta({ seal_status: null, seal_retain_until: null }),
+        },
+      },
+    });
+    const datos = screen.getByText(/^Sello$/).closest("div");
     expect(datos.textContent).toMatch(/Pendiente/i);
   });
 
@@ -463,5 +475,85 @@ describe("/admin/eliminacion — la ejecución (fase 5)", () => {
     initSession(sesion(4, "u-otra"));
     render(Pagina, { props: { data: { ...conDetalle(l), acta: acta() } } });
     expect(screen.getByRole("button", { name: /Ejecutar la eliminación/i })).toBeInTheDocument();
+  });
+});
+
+describe("/admin/eliminacion — las acciones van al API por el proxy único (ADR-056)", () => {
+  beforeEach(() => {
+    clearSession();
+    initSession(sesion());
+  });
+  afterEach(() => {
+    clearSession();
+    vi.unstubAllGlobals();
+  });
+
+  it("ejecutar llama a la app SIN cuerpo y deja el resultado en el modal", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            lote_id: "11111111-1111-4111-8111-111111111111",
+            estado: "avalado",
+            expedientes_eliminados: 0,
+            radicados_eliminados: 0,
+            anexos_eliminados: 0,
+            fallidos: [
+              {
+                expediente_id: "e-1",
+                expediente_code: "EXP-2020-0001",
+                detalle: "El almacén no respondió",
+                motivo: null,
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const l = avalado();
+    render(Pagina, { props: { data: { ...conDetalle(l), acta: acta() } } });
+    await fireEvent.click(screen.getByRole("button", { name: /Ejecutar la eliminación/i }));
+    await fireEvent.input(document.getElementById("ejecutar-confirmacion"), {
+      target: { value: "LOTE-2026-001" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /Eliminar definitivamente/i }));
+
+    await waitFor(() => expect(texto()).toMatch(/No se eliminaron 1/));
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`/api/v1/eliminacion/lotes/${l.id}/ejecutar`);
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
+    expect(texto()).toMatch(/EXP-2020-0001: El almacén no respondió/);
+  });
+
+  it("retirar envía el motivo a la app y muestra su rechazo tal cual", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            detail: {
+              error: "lote_no_anulable",
+              detail: "El lote ya se ejecutó: no se puede retirar.",
+              status: 409,
+            },
+          }),
+          { status: 409 },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const l = lote();
+    render(Pagina, { props: { data: conDetalle(l) } });
+    await fireEvent.click(screen.getByRole("button", { name: /Retirar el lote/i }));
+    await fireEvent.input(document.getElementById("anular-motivo"), {
+      target: { value: "Oposición de un tercero admitida" },
+    });
+    const botones = screen.getAllByRole("button", { name: /Retirar el lote/i });
+    await fireEvent.click(botones[botones.length - 1]);
+
+    await waitFor(() => expect(texto()).toMatch(/El lote ya se ejecutó: no se puede retirar\./));
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`/api/v1/eliminacion/lotes/${l.id}/anular`);
+    expect(JSON.parse(init.body)).toEqual({ motivo: "Oposición de un tercero admitida" });
   });
 });

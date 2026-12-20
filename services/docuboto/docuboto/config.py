@@ -10,7 +10,7 @@
 """La configuración del proceso (ADR-047): una clase `Settings` por familia.
 
 Había nueve `core/config.py`, uno por servicio, con la base de datos, el pool,
-Redis y el emisor de identidad repetidos en cada uno. Aquí `CommonSettings` lleva lo común y
+el bus de eventos y el emisor de identidad repetidos en cada uno. Aquí `CommonSettings` lleva lo común y
 cada dominio tiene su `Settings` con lo suyo; las instancias se llaman como el
 dominio (`docuboto.config.archive`, `docuboto.config.storage`, …).
 
@@ -27,12 +27,13 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from orpycamcp_common import kek as _kek
+from orpycamcp_common.retencion import MAX_ANIOS_RETENCION
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class CommonSettings(BaseSettings):
-    """Lo que comparten todas las familias: base de datos, pool, Redis, log."""
+    """Lo que comparten todas las familias: base de datos, pool, log."""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
 
@@ -43,8 +44,24 @@ class CommonSettings(BaseSettings):
     # Tope por CONSULTA: sin él, una consulta atascada retiene su conexión
     # indefinidamente y el pool se agota sin que nada lo delate.
     db_command_timeout: float = 120.0
-    redis_url: str = "redis://redis:6379/0"
     log_level: str = "info"
+
+    # Zona horaria legal: decide el AÑO del número de radicado, la fecha base del
+    # plazo de respuesta y el «hoy» de los plazos de archivo (préstamos, TRD,
+    # disposición, publicidad). Ver `docuboto.core.local_time`.
+    #
+    # Se tomaba en UTC. Colombia es UTC-5 todo el año, así que entre las 19:00 y
+    # las 23:59 del 31 de diciembre el servidor ya estaba en el año siguiente: un
+    # radicado con fecha impresa 31/12/2026 recibía el número 2027-…-000001. El
+    # número y la fecha del acuse se contradicen, y el consecutivo del año que
+    # cierra queda cortado antes de tiempo — sobre un número que es inmutable por
+    # Ley 594.
+    #
+    # Es del DESPLIEGUE, no de la entidad, y se dice aquí para no repetir el
+    # error de declarar que algo «lo decide la entidad» y leerlo de una variable
+    # de entorno. Cuando el registro de entidades guarde su propia zona, este
+    # valor pasa a ser el respaldo.
+    tz_radicacion: str = "America/Bogota"
 
     @property
     def database_url_asyncpg(self) -> str:
@@ -258,9 +275,6 @@ class DocumentSettings(CommonSettings):
     purga_huerfanos_max_intentos: int = 20
     # Un lote 'pending'/'processing' más joven que esto no se reanuda: lo está
     # arrancando su propia petición.
-    # B10: tope de callbacks postales en cola por tenant mientras la entidad está suspendida;
-    # pasado el tope se vuelve al 503 + Retry-After (contrapresión hacia el operador).
-    postal_diferidos_max: int = 10000
     # B10: intentos del drenaje antes de descartar (con asiento) una fila que no se puede
     # aplicar por un error no HTTP que se repite; sin tope bloqueaba la cola entera del tenant.
     postal_diferido_max_intentos: int = 10
@@ -268,22 +282,14 @@ class DocumentSettings(CommonSettings):
     # Retención de lotes COMPLETADOS sin errores (0 = no se purgan). Los que
     # terminaron con errores se conservan: alguien tiene que revisarlos.
     batch_retencion_dias: int = 90
-
-    # Zona horaria con la que se decide el AÑO del número de radicado y la fecha
-    # base del plazo de respuesta.
-    #
-    # Se tomaba en UTC. Colombia es UTC-5 todo el año, así que entre las 19:00 y
-    # las 23:59 del 31 de diciembre el servidor ya estaba en el año siguiente: un
-    # radicado con fecha impresa 31/12/2026 recibía el número 2027-…-000001. El
-    # número y la fecha del acuse se contradicen, y el consecutivo del año que
-    # cierra queda cortado antes de tiempo — sobre un número que es inmutable por
-    # Ley 594.
-    #
-    # Es del DESPLIEGUE, no de la entidad, y se dice aquí para no repetir el
-    # error de declarar que algo «lo decide la entidad» y leerlo de una variable
-    # de entorno. Cuando el registro de entidades guarde su propia zona, este
-    # valor pasa a ser el respaldo.
-    tz_radicacion: str = "America/Bogota"
+    # Retención de los eventos del bus ya confirmados por todos sus grupos
+    # (ADR-049). Es también la ventana de los datos personales que viajan en el
+    # sobre; un consumidor parado más tiempo que esto pierde lo purgado.
+    eventos_retencion_dias: int = Field(default=30, ge=1)
+    # Dead-letters ya resueltos o descartados (ADR-021, ADR-049 §4): se conservan
+    # este tiempo y luego se retiran. Lo pendiente no se purga nunca; la decisión
+    # sobre cada uno ya quedó en `audit_log`.
+    deadletter_retencion_dias: int = Field(default=90, ge=1)
 
     # --- E19: cuentas de correo en base de datos ---
     #
@@ -397,7 +403,7 @@ class ArchiveSettings(CommonSettings):
     # `valoracion_pendiente`. Ya no es un clamp de `retain_until`. Debe SUPERAR el piso
     # de storage (`PRESERVATION_MIN_RETENTION_DAYS`, 365): con exactamente el piso, un
     # día de bisiesto en la aritmética de años dejaría una retención natural por debajo.
-    worm_piso_margen_dias: int = 400
+    seal_floor_margin_days: int = 400
     # Valoración de la TVD (ADR-043): expedientes cuyo hold `valoracion_pendiente` se
     # levanta de forma síncrona al registrar el acto; el resto lo aplica la fase
     # `run_once_valoracion_holds` en lotes de `valoracion_hold_batch_size` por barrida.
@@ -458,53 +464,20 @@ class ArchiveSettings(CommonSettings):
     # `archive.core.params_entidad`).
     acta_firma_personal_require: Literal["off", "clasificados", "todos"] = "clasificados"
 
-    # --- Renovación de retención WORM para series CT (E10 debt) ---
-    # Ventana de antelación (días) antes del vencimiento de `worm_retain_until`
-    # en la que un objeto de serie CT se vuelve elegible para renovación (ver
-    # `IndexRepository.list_worm_renovacion_pending`/`app/jobs/
-    # indice_reconciliation.py::run_once_worm_renovacion`) -- ventana rodante,
-    # `nueva = now() + total_TRD`, NUNCA una fecha lejana/9999. Debe superar
-    # holgadamente el intervalo de barrida + horizonte de backoff de
-    # `indice_reconciliation_*` (reutilizados sin duplicar, ver ese job) o el
-    # lock COMPLIANCE podría vencer antes de que una renovación tenga éxito.
-    worm_renovacion_ventana_dias: int = 400
-
-    # --- AIP índice-only para expedientes 100% físicos (E10 AIP wiring
-    # follow-up) --- Kill-switch: True (default) -- cuando un expediente no
-    # tiene NINGÚN anexo digital vinculado, `AipWiringService.
-    # intentar_empaquetar` empaqueta igual un AIP OAIS cuyo único objeto
-    # sustantivo es el índice electrónico firmado (`documentos=[]`,
-    # `indice_file_id` -- ver `app.services.aip_builder._is_indice_only_mode`
-    # en storage-service). `False` restaura el comportamiento previo
-    # (`estado='omitido'`, TERMINAL, sin AIP) -- ventana de transición/seguro
-    # operacional para un consumidor que trate `omitido` como "sin AIP".
-    aip_indice_only_enabled: bool = True
-
-    # --- C-6 (ADR-042): reempaquetado del AIP al renovar el sello de archivo ---
-    # Cadencia de la fase `run_once_aip_reempaquetado` (barrido contra el XML vigente de
-    # signature-service) y del repaso de cada AIP sin cambios. `0` apaga la fase.
-    aip_reempaquetado_intervalo_s: int = 86400
-
+    # --- Renovación de los sellos de series CT (ADR-050) ---
+    # Ventana de antelación (días) antes del vencimiento de la retención de un sello
+    # en la que, si su expediente es de conservación total, se renueva
+    # (`indice_reconciliation.py::run_once_seal_renovacion`) -- ventana rodante,
+    # `nueva = hoy + total_TRD`, NUNCA una fecha lejana/9999. Debe superar
+    # holgadamente el intervalo de barrida, o la retención COMPLIANCE podría vencer
+    # antes de que una renovación tenga éxito.
+    seal_renewal_window_days: int = 400
 
 
 archive = ArchiveSettings()
 
 
-def _same_endpoint(a: str, b: str) -> bool:
-    """¿Dos endpoints de almacén son el mismo host? Normaliza esquema, mayúsculas y
-    barra final: `http://MinIO:9000/` y `minio:9000` son el mismo destino."""
-
-    def _norm(e: str) -> str:
-        e = e.strip().lower()
-        for pref in ("https://", "http://"):
-            if e.startswith(pref):
-                e = e[len(pref) :]
-        return e.rstrip("/")
-
-    return _norm(a) == _norm(b)
-
-
-# Modos de retención WORM válidos (espejo de miniopy_async.commonconfig.{GOVERNANCE,COMPLIANCE}).
+# Modos de retención válidos del sellado (espejo de miniopy_async.commonconfig.{GOVERNANCE,COMPLIANCE}).
 _VALID_RETENTION_MODES = frozenset({"GOVERNANCE", "COMPLIANCE"})
 
 
@@ -520,11 +493,15 @@ class StorageSettings(CommonSettings):
     minio_access_key: str = ""
     minio_secret_key: str = ""
     minio_use_ssl: bool = False
-    presigned_url_expiry: int = 3600  # seconds
+
+    # Nivel caliente (ADR-050 §1): los bytes de cada archivo viven aquí, en
+    # `{data_dir}/{slug}/{aa}/{sha256}`. Es un volumen propio del contenedor y
+    # entra en el respaldo; el almacén S3 queda solo para la preservación.
+    data_dir: str = "/data/blobs"
 
     # Entorno de despliegue ("development" | "production"); no hay indicador común
     # en el proyecto, así que storage-service define el suyo (autocontenido). Solo
-    # gatea el guard de arranque de preservación WORM (ver `preservation_startup_guard`).
+    # gatea el guard de arranque del sellado (ver `preservation_startup_guard`).
     app_env: str = "development"
 
     # Export de expediente (E02/export): el ZIP se arma en un fichero temporal en
@@ -535,12 +512,11 @@ class StorageSettings(CommonSettings):
     export_min_free_bytes: int = 256 * 1024 * 1024
     export_tmp_dir: str = ""
 
-    # Preservación WORM del índice electrónico firmado (E10 Increment A, ADR-016/E15).
-    # Feature flag/kill-switch: con False, POST /preservacion/proteger-indice responde 503.
+    # Sellado (ADR-050). Interruptor: con False el bucle `seal-pending` no corre (los
+    # sellos se registran y esperan) y fijar/levantar un hold responde 503.
     preservation_enabled: bool = False
-    preservation_bucket_suffix: str = "preservation"
     # COMPLIANCE = ni siquiera root puede acortar/eliminar la retención (irreversible,
-    # el valor legalmente correcto para el índice electrónico). GOVERNANCE existe
+    # el valor legalmente correcto para lo sellado). GOVERNANCE existe
     # solo para necesidades operativas explícitas — ver guard de arranque abajo.
     preservation_retention_mode: str = "COMPLIANCE"
     # Piso de seguridad: rechaza `retain_until` que implique menos días que esto,
@@ -548,27 +524,30 @@ class StorageSettings(CommonSettings):
     preservation_min_retention_days: int = 365
     # Techo de cordura: una fecha de retención absurdamente lejana suele ser un bug
     # del llamador (unidades mal convertidas), no una decisión TRD deliberada.
-    preservation_max_retention_years: int = 100
+    # Por omisión, el mismo techo que archivo aplica al total de la TRD.
+    preservation_max_retention_years: int = MAX_ANIOS_RETENCION
 
-    # Réplica del AIP empaquetado (E10 Increment C1b, RF-FIR-15). Feature
-    # flag/kill-switch: con False, `empaquetar_aip` se comporta EXACTAMENTE
-    # igual que antes de este incremento (sin réplica alguna).
-    preservation_replica_enabled: bool = False
-    preservation_replica_bucket_suffix: str = "preservation-replica"
-    # Segundo endpoint MinIO opcional (réplica CROSS-SITE real, capacidad de
-    # producción). Si NO se configura, la réplica es LOCAL: un segundo bucket
-    # del MISMO MinIO primario — honestamente NO es copia geográfica (ver
-    # `aip_replica_service.ReplicaResult.detalle`). Credenciales secretas:
-    # nunca se loguean.
-    minio_secondary_endpoint: str | None = None
-    minio_secondary_access_key: str | None = None
-    minio_secondary_secret_key: str | None = None
-    minio_secondary_use_ssl: bool = False
+    # Réplica de cada blob al almacén de objetos de la entidad (ADR-050, nivel
+    # nube — réplica). Bucket versionado `orpycamcp-{slug}-blobs`, clave = sha256.
+    # Va al almacén de `MINIO_ENDPOINT`; el PR 2b lo apunta a la nube de la entidad.
+    blob_replica_enabled: bool = False
+    blob_replica_interval_seconds: int = 60
+    blob_replica_batch_size: int = 200
+    # Verificación periódica de fixity (ADR-050, «Consecuencias»): rehash de los
+    # blobs en disco y comprobación de su réplica. Cada entidad la corre según la
+    # `periodicidad_fixity_dias` de su plan de preservación vigente, o cada
+    # `fixity_default_period_days` si no tiene plan. El bucle solo mira cada
+    # `fixity_check_interval_seconds` a quién le toca.
+    fixity_check_enabled: bool = False
+    fixity_check_interval_seconds: int = 3600
+    fixity_default_period_days: int = 7
+    # Sellado (ADR-050 §1): el bucle `seal-pending` sella lo que los hechos piden.
+    # Corre con `PRESERVATION_ENABLED`; sin él los sellos se registran y esperan.
+    seal_pending_interval_seconds: int = 30
+    seal_pending_batch_size: int = 20
 
-    # Validación PDF/A del AIP en ingesta (E10 Increment C2a, RF-PRE-02, ISO
-    # 19005, OAIS). Gate maestro/kill-switch: con False (default),
-    # `empaquetar_aip` NO invoca validador alguno — se comporta exactamente
-    # igual que antes de este incremento.
+    # Validación PDF/A en ingesta (E10 Increment C2a, RF-PRE-02, ISO 19005).
+    # Gate maestro/kill-switch: con False (default) no se invoca validador alguno.
     preservation_pdfa_validation_enabled: bool = False
     # "stub" (default, HONESTO: siempre `outcome=not_evaluated`, ver
     # `storage/services/pdfa/stub.py`) | "verapdf" (E10 Increment C2b, roadmap —
@@ -582,9 +561,7 @@ class StorageSettings(CommonSettings):
     # por-serie que aplicar (E10 C2b follow-up, `storage/services/pdfa_ingest_service.py`).
     pdfa_profile: str = "2b"
     # Validación PDF/A en el flujo de INGESTA/captura de anexos (E07, E10
-    # Increment C2b follow-up) -- distinto del empaquetado del AIP (que
-    # siempre valida, si el gate `preservation_pdfa_validation_enabled` está
-    # activo). "advisory" (default): la validación corre ASÍNCRONA
+    # Increment C2b follow-up). "advisory" (default): la validación corre ASÍNCRONA
     # best-effort DESPUÉS de responder al cliente (nunca bloquea la
     # radicación -- PDF/A es requisito de PRESERVACIÓN, Ley 594/2000 +
     # Acuerdo AGN 060/2001, no de radicación). "strict" (opt-in): la
@@ -717,7 +694,7 @@ class StorageSettings(CommonSettings):
         return upper
 
     def preservation_startup_guard(self) -> list[str]:
-        """Avisos de arranque sobre la config de preservación WORM.
+        """Avisos de arranque sobre la config del sellado.
 
         En ``app_env=="production"`` con modo distinto de COMPLIANCE, el llamador
         (``main.py::lifespan``) trata estos avisos como FATALES (rechaza el arranque):
@@ -730,7 +707,7 @@ class StorageSettings(CommonSettings):
         if self.preservation_retention_mode != "COMPLIANCE":
             warnings.append(
                 f"PRESERVATION_RETENTION_MODE={self.preservation_retention_mode} "
-                "(no COMPLIANCE): la retención WORM del índice electrónico es evadible "
+                "(no COMPLIANCE): la retención de lo sellado es evadible "
                 "por un usuario con permiso bypass-governance de MinIO."
             )
         # AREA-08-02: el validador PDF/A se pidió real y no hay binario utilizable.
@@ -745,36 +722,6 @@ class StorageSettings(CommonSettings):
                     "PDFA_VALIDATOR=verapdf con PRESERVATION_PDFA_VALIDATION_ENABLED=true, "
                     f"pero VERAPDF_BINARY={self.verapdf_binary!r} no es un ejecutable real: "
                     "la validación PDF/A degradaría a «no evaluado» sin que nadie lo note."
-                )
-        # AREA-08-04: un «segundo endpoint» que es el mismo del primario no es una
-        # réplica geográfica; se declara aquí en vez de etiquetarla cross-site.
-        if (
-            self.preservation_replica_enabled
-            and self.minio_secondary_endpoint
-            and _same_endpoint(self.minio_secondary_endpoint, self.minio_endpoint)
-        ):
-            warnings.append(
-                "MINIO_SECONDARY_ENDPOINT apunta al mismo endpoint que MINIO_ENDPOINT: "
-                "la réplica se etiqueta «local» (no cross-site); configure un host distinto "
-                "o deje el secundario vacío."
-            )
-        _prod = self.app_env.strip().lower() not in {
-            "development",
-            "dev",
-            "local",
-            "test",
-            "testing",
-            "ci",
-        }
-        if _prod and self.preservation_enabled:
-            if not (self.minio_secondary_endpoint or "").strip():
-                warnings.append(
-                    "MINIO_SECONDARY_ENDPOINT vacío: el cubo de preservación tiene que "
-                    "vivir fuera de este servidor."
-                )
-            if not self.preservation_replica_enabled:
-                warnings.append(
-                    "PRESERVATION_REPLICA_ENABLED=false: la copia WORM no sale del servidor."
                 )
         return warnings
 
@@ -873,21 +820,7 @@ storage = StorageSettings()
 
 
 class WorkflowSettings(CommonSettings):
-
-    # DLQ buffer retention (ADR-021 Fase 4 — MVP-2).
-    # How many days to keep Redis DLQ entries before XTRIM MINID pruning.
-    # The authoritative copy lives in Postgres (evento_dead_letter + audit_log),
-    # so 30 days is a very generous operational buffer.
-    retention_dlq_days: int = Field(default=30, ge=1)
-    # How often (in seconds) the worker loop triggers the DLQ trim sweep.
-    retention_interval_seconds: int = 86400  # 24 h
-    # Dead-letter Postgres retention (ADR-021 Fase 4 — MVP-3).
-    # Grace period (in days) after which rows with status 'resolved' or 'discarded'
-    # are eligible for deletion from evento_dead_letter.  'pending' rows are NEVER
-    # purged — they represent unresolved failures awaiting human decision.
-    # 90 days gives forensic slack; legal copy lives in audit_log (immutable).
-    retention_deadletter_days: int = Field(default=90, ge=1)
-
+    """Workflow no tiene ajustes propios: su consumidor y su dead-letter son del bus."""
 
 
 workflow = WorkflowSettings()
@@ -906,25 +839,8 @@ class NotificationSettings(CommonSettings):
     # 7 days is generous: the actual redelivery / reclaim window is minutes.
     # ge=1 guards against a misconfigured 0/negative TTL purging in-flight markers.
     retention_dedup_days: int = Field(default=7, ge=1)
-    # How often (in seconds) the worker loop triggers the retention sweep.
+    # How often (in seconds) the worker loop triggers the dedup retention sweep.
     retention_interval_seconds: int = 86400  # 24 h
-
-    # DLQ buffer retention (ADR-021 Fase 4 — MVP-2).
-    # How many days to keep Redis DLQ entries before XTRIM MINID pruning.
-    # The authoritative copy lives in Postgres (evento_dead_letter + audit_log),
-    # so 30 days is a very generous operational buffer.
-    retention_dlq_days: int = Field(default=30, ge=1)
-
-    #: Días que se conservan los streams de DOMINIO antes de recortarlos.
-    #:
-    #: Llevan el asunto y el nombre del ciudadano de cada radicación, así que sin
-    #: caducidad son un almacén paralelo de datos personales fuera de la Tabla de
-    #: Retención Documental. 30 días es holgado para cualquier consumidor que
-    #: funcione, y acota la ventana de exposición a un mes en vez de para siempre.
-    #:
-    #: Un consumidor detenido más tiempo que esto pierde los eventos recortados:
-    #: por eso el valor es generoso y configurable, no un tope de entradas.
-    retention_streams_days: int = Field(default=30, ge=1)
 
     # SSRF de webhooks salientes (hallazgo Media, auditoría de seguridad — no
     # bloqueante). `WebhookCreate.url` (app/schemas/webhook.py) validaba forma,
@@ -939,12 +855,6 @@ class NotificationSettings(CommonSettings):
     # closed por defecto, no al revés.
     webhook_allow_private_targets: bool = False
 
-    # evento_dead_letter terminal-row retention (ADR-021 Fase 4 — MVP-3, Fase 5 Inc.2).
-    # Grace period (days) after resolved_at before a resolved/discarded dead-letter
-    # row is purged. 'pending' rows are NEVER purged regardless of age (they await
-    # a human decision). ge=1 guards against a misconfigured 0/negative TTL that
-    # would widen the purge window to include very recent closures.
-    retention_deadletter_days: int = Field(default=90, ge=1)
 
     # ── Secreto HMAC de los webhooks, cifrado en reposo ───────────────────
     # El secreto con el que se firma cada entrega se guarda cifrado (AES-256-GCM,
@@ -1015,20 +925,6 @@ class SignatureSettings(CommonSettings):
     # Cadencia del bucle (s). 0 = el job no se arranca (kill-switch).
     lta_renovacion_intervalo_s: int = Field(default=86400, ge=0)
     lta_renovacion_retraso_inicial_s: int = Field(default=120, ge=0)
-
-    # DLQ buffer retention (ADR-021 Fase 4 — MVP-2).
-    # How many days to keep Redis DLQ entries before XTRIM MINID pruning.
-    # The authoritative copy lives in Postgres (evento_dead_letter + audit_log),
-    # so 30 days is a very generous operational buffer.
-    retention_dlq_days: int = Field(default=30, ge=1)
-    # How often (in seconds) the worker loop triggers the DLQ trim sweep.
-    retention_interval_seconds: int = 86400  # 24 h
-    # Dead-letter Postgres retention (ADR-021 Fase 4 — MVP-3).
-    # Grace period (in days) after which rows with status 'resolved' or 'discarded'
-    # are eligible for deletion from evento_dead_letter.  'pending' rows are NEVER
-    # purged — they represent unresolved failures awaiting human decision.
-    # 90 days gives forensic slack; legal copy lives in audit_log (immutable).
-    retention_deadletter_days: int = Field(default=90, ge=1)
 
     # --- 2FA por OTP-correo en la firma personal (E06 Inc.2, RF-FIR-13) ---
     # Kill-switch: True (default) exige challenge_id+otp en POST /sign y POST

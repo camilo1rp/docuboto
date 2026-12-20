@@ -263,11 +263,14 @@
    */
   async function attemptSign(body) {
     try {
-      const res = await fetch(`/firmas/api/${encodeURIComponent(solicitudId)}/sign`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body ?? {}),
-      });
+      const res = await fetch(
+        `/api/v1/signature/requests/${encodeURIComponent(solicitudId)}/sign`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body ?? {}),
+        },
+      );
       const result = await res.json().catch(() => ({}));
 
       if (res.ok) {
@@ -337,7 +340,7 @@
   async function tieneTotpActivo() {
     if (totpDisponible !== null) return totpDisponible;
     try {
-      const res = await fetch("/perfil/api/totp");
+      const res = await fetch("/api/v1/auth/me/totp");
       const cuerpo = res.ok ? await res.json().catch(() => null) : null;
       totpDisponible = cuerpo?.estado === "activo";
     } catch {
@@ -381,9 +384,10 @@
     otpError = "";
     otpValue = "";
     try {
-      const res = await fetch(`/firmas/api/${encodeURIComponent(solicitudId)}/challenge`, {
-        method: "POST",
-      });
+      const res = await fetch(
+        `/api/v1/signature/requests/${encodeURIComponent(solicitudId)}/challenge`,
+        { method: "POST" },
+      );
       const result = await res.json().catch(() => ({}));
 
       if (res.ok) {

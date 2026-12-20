@@ -8,7 +8,7 @@
 # SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 """Aislamiento físico por tenant (Postgres real) del inventario TOTAL de
-anexos (E10 debt, cableado del AIP al cierre del expediente):
+anexos (sello del cierre del expediente, ADR-050):
 `DocumentRepository.list_anexos_for_radicados_internal`
 (`document/repositories/document_repository.py`).
 
@@ -43,7 +43,7 @@ async def _seed_radicado_con_anexo(
         f"""
         INSERT INTO "{schema}".radicados
             (tracking_number, doc_type, year, sequence, subject, tenant_code)
-        VALUES ($1, 'E', 2026, 1, 'itest aislamiento AIP', 'ITEST')
+        VALUES ($1, 'E', 2026, 1, 'itest aislamiento sello', 'ITEST')
         RETURNING id
         """,
         tracking_number,
@@ -154,7 +154,7 @@ async def test_clearance_aware_omits_over_clearance_includes_empty_visible(
 ) -> None:
     """E02/export (RF-SEG-08): con `max_clearance`, los radicados sobre-clearance
     se OMITEN (ni su existencia), y un visible sin anexos aparece con lista vacía.
-    Con `max_clearance=None` (AIP), el gate no aplica (omit-empty, todos los niveles)."""
+    Con `max_clearance=None` (sello del cierre), el gate no aplica (omit-empty, todos los niveles)."""
     slug, conn = tenant_ctx
     schema = tenant_schema(slug)
     pub = await _seed_radicado_nivel(conn, schema, tracking="2026-ITEST-E-000010", nivel=1, con_anexo=True)
@@ -170,7 +170,7 @@ async def test_clearance_aware_omits_over_clearance_includes_empty_visible(
     assert len(res[pub]) == 1
     assert res[pub_vacio] == []
 
-    # Modo AIP (sin gate): el clasificado SÍ aparece; el visible sin anexos NO (omit-empty).
+    # Modo sistema (sin gate): el clasificado SÍ aparece; el visible sin anexos NO (omit-empty).
     res_total = await repo.list_anexos_for_radicados_internal([pub, pub_vacio, clasif], max_clearance=None)
     assert clasif in res_total
     assert pub_vacio not in res_total

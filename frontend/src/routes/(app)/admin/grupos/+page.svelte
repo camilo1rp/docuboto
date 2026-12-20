@@ -13,19 +13,15 @@
   /admin/grupos — Administración de grupos: membresías, permisos y clearance
   (E08, Fase 5 cierre de desfase API↔UI).
 
-  QUÉ NO EXISTE en el backend (rbac.py / clearance.py): actualizar ni borrar
-  un grupo (solo alta + lectura de la lista). Tampoco existe NINGÚN endpoint
-  de LECTURA de membresías, permisos asignados ni clearance de un grupo YA
-  existente — solo altas/bajas "ciegas" (POST/DELETE members, PUT
-  permissions, PUT clearance). CatalogCrudPanel encaja sin extensión: como
-  esta página nunca fija `editTarget`/`deleteTarget` ni abre `editOpen`/
-  `deleteOpen`, esos modales simplemente no se activan (no hace falta un
-  prop `canEdit`/`canDelete` — el propio patrón de "no invocar lo que no
-  existe" ya lo cubre).
+  QUÉ NO OFRECE esta pantalla: renombrar ni borrar un grupo (el backend sí
+  tiene `PATCH`/`DELETE /auth/groups/{id}`; aquí solo hay alta y lectura).
+  CatalogCrudPanel encaja sin extensión: como esta página nunca fija
+  `editTarget`/`deleteTarget` ni abre `editOpen`/`deleteOpen`, esos modales
+  no se activan.
 
-  El drawer de detalle NO puede mostrar "el estado actual" del grupo (no hay
-  de dónde leerlo) — se advierte explícitamente arriba de cada sección y las
-  acciones se aplican de inmediato, sin confirmación de "antes/después".
+  El drawer de detalle lee del servidor la membresía, los permisos concedidos
+  y la clearance vigente del grupo (`GET /api/v1/auth/groups/{id}/…`, por el
+  proxy único de ADR-056), y los relee tras cada cambio.
 
   RIESGO DE DOMINIO: igual que admin/usuarios, esta pantalla toca permisos y
   clearance — superficie de escalada de privilegios. El backend SIEMPRE
@@ -80,7 +76,7 @@
     }
     actionLoading = true;
     try {
-      const res = await fetch("/admin/grupos/api", {
+      const res = await fetch("/api/v1/auth/groups", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: fName.trim(), description: fDescription.trim() || null }),
@@ -128,15 +124,18 @@
   let membersError = "";
   let membersTotal = 0;
 
+  // El backend pagina los miembros (20 por defecto, 100 como tope): se piden
+  // 100 y la cuenta real llega en `X-Total-Count`, que la pantalla enseña.
+
   /** Estado del grupo (miembros, permisos y clearance) desde el servidor. */
   async function cargarDetalle(groupId) {
     membersLoading = true;
     membersError = "";
     try {
       const [resMiembros, resPermisos, resClearance] = await Promise.all([
-        fetch(`/admin/grupos/api/${groupId}/members`),
-        fetch(`/admin/grupos/api/${groupId}/permissions`),
-        fetch(`/admin/grupos/api/${groupId}/clearance`),
+        fetch(`/api/v1/auth/groups/${encodeURIComponent(groupId)}/members?size=100`),
+        fetch(`/api/v1/auth/groups/${encodeURIComponent(groupId)}/permissions`),
+        fetch(`/api/v1/auth/groups/${encodeURIComponent(groupId)}/clearance`),
       ]);
 
       if (resMiembros.ok) {
@@ -176,7 +175,9 @@
   async function recargarMiembros() {
     if (!selectedGroup) return;
     try {
-      const res = await fetch(`/admin/grupos/api/${selectedGroup.id}/members`);
+      const res = await fetch(
+        `/api/v1/auth/groups/${encodeURIComponent(selectedGroup.id)}/members?size=100`,
+      );
       if (res.ok) {
         members = await res.json();
         membersTotal = Number(res.headers.get("X-Total-Count") ?? members.length);
@@ -199,7 +200,7 @@
     if (pickableUsers.length === 0) {
       pickableLoading = true;
       try {
-        const res = await fetch("/admin/grupos/api/users-pickable");
+        const res = await fetch("/api/v1/auth/users/pickable?size=500");
         if (res.ok) {
           pickableUsers = await res.json();
         } else {
@@ -228,9 +229,12 @@
     if (!user) return;
     memberActionLoading = true;
     try {
-      const res = await fetch(`/admin/grupos/api/${selectedGroup.id}/members/${user.id}`, {
-        method: "POST",
-      });
+      const res = await fetch(
+        `/api/v1/auth/groups/${encodeURIComponent(selectedGroup.id)}/members/${encodeURIComponent(user.id)}`,
+        {
+          method: "POST",
+        },
+      );
       if (res.status === 201 || res.ok) {
         fMemberToAdd = "";
         notifySuccess(`${user.username} agregado al grupo.`);
@@ -250,9 +254,12 @@
     if (!selectedGroup) return;
     memberActionLoading = true;
     try {
-      const res = await fetch(`/admin/grupos/api/${selectedGroup.id}/members/${user.id}`, {
-        method: "DELETE",
-      });
+      const res = await fetch(
+        `/api/v1/auth/groups/${encodeURIComponent(selectedGroup.id)}/members/${encodeURIComponent(user.id)}`,
+        {
+          method: "DELETE",
+        },
+      );
       if (res.status === 204 || res.ok) {
         notifySuccess(`${user.username} quitado del grupo.`);
         await recargarMiembros();
@@ -291,7 +298,7 @@
     permissionLoading = { ...permissionLoading, [permission.id]: true };
     try {
       const res = await fetch(
-        `/admin/grupos/api/${selectedGroup.id}/permissions/${permission.id}`,
+        `/api/v1/auth/groups/${encodeURIComponent(selectedGroup.id)}/permissions/${encodeURIComponent(permission.id)}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -321,11 +328,14 @@
     if (!selectedGroup || !fClearanceLevel) return;
     clearanceLoading = true;
     try {
-      const res = await fetch(`/admin/grupos/api/${selectedGroup.id}/clearance`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ max_level: Number(fClearanceLevel) }),
-      });
+      const res = await fetch(
+        `/api/v1/auth/groups/${encodeURIComponent(selectedGroup.id)}/clearance`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ max_level: Number(fClearanceLevel) }),
+        },
+      );
       if (res.status === 204 || res.ok) {
         notifySuccess("Clearance del grupo actualizada.");
       } else {

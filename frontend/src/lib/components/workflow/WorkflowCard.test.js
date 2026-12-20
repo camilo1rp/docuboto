@@ -46,10 +46,14 @@ function step(overrides = {}) {
 
 describe("WorkflowCard — Ver detalle (A3)", () => {
   it("siempre ofrece 'Ver detalle' y dispara verDetalle al hacer clic", async () => {
-    const { component } = render(WorkflowCard, { props: { step: step() } });
     let detailFired = false;
-    component.$on("verDetalle", () => {
-      detailFired = true;
+    render(WorkflowCard, {
+      props: { step: step() },
+      events: {
+        verDetalle: () => {
+          detailFired = true;
+        },
+      },
     });
 
     await fireEvent.click(screen.getByRole("button", { name: /ver detalle/i }));

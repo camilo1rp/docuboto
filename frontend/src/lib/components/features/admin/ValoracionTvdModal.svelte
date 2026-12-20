@@ -72,7 +72,7 @@
     errorCarga = "";
     estado = null;
     try {
-      const res = await fetch(`/admin/tvd/api/${encodeURIComponent(id)}/valoracion`);
+      const res = await fetch(`/api/v1/tvd/${encodeURIComponent(id)}/valoracion`);
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw d;
       estado = d;
@@ -97,12 +97,13 @@
     }
     try {
       const res = await fetch(
-        `/admin/tvd/api/${encodeURIComponent(id)}/valoracion/seleccion-pendiente?size=50`,
+        `/api/v1/tvd/${encodeURIComponent(id)}/valoracion/seleccion-pendiente?size=50`,
       );
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw d;
-      pendientesSeleccion = d.items ?? [];
-      totalSeleccion = d.total ?? pendientesSeleccion.length;
+      // La app devuelve la página como lista y el total en `X-Total-Count`.
+      pendientesSeleccion = Array.isArray(d) ? d : [];
+      totalSeleccion = Number(res.headers.get("X-Total-Count") ?? pendientesSeleccion.length);
     } catch (err) {
       errorCarga = mensajeError(err, "No se pudo consultar la selección pendiente.");
     }
@@ -115,7 +116,7 @@
     seleccionando = exp.expediente_id;
     try {
       const res = await fetch(
-        `/admin/tvd/api/${encodeURIComponent(item.id)}/valoracion/expedientes/${encodeURIComponent(exp.expediente_id)}/seleccion`,
+        `/api/v1/tvd/${encodeURIComponent(item.id)}/valoracion/expedientes/${encodeURIComponent(exp.expediente_id)}/seleccion`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -142,7 +143,7 @@
     if ("error" in c) return notifyError(c.error);
     enviando = true;
     try {
-      const res = await fetch(`/admin/tvd/api/${encodeURIComponent(item.id)}/valoracion`, {
+      const res = await fetch(`/api/v1/tvd/${encodeURIComponent(item.id)}/valoracion`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(c.ok),

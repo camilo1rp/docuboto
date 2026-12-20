@@ -33,10 +33,11 @@ function hit(id, overrides = {}) {
   };
 }
 
-function mockSearchResponse(results, total) {
+/** `GET /api/v1/search` responde `SearchResponse`: los aciertos van en `hits`. */
+function mockSearchResponse(hits, total) {
   return {
     ok: true,
-    json: async () => ({ results, total }),
+    json: async () => ({ query: "contrato", total, hits, page: 1, size: 20 }),
   };
 }
 
@@ -102,11 +103,14 @@ describe("VincularRadicadosDrawer — selección persistente entre búsquedas (C
     const batchCall = global.fetch.mock.calls.find((c) =>
       String(c[0]).includes("/radicados/batch"),
     );
+    expect(String(batchCall[0])).toBe("/api/v1/expedientes/exp-1/radicados/batch");
     expect(batchCall).toBeTruthy();
     const body = JSON.parse(batchCall[1].body);
     // Los DOS radicados de la primera búsqueda se vinculan realmente — no se
     // descartan en silencio por ya no estar en `results` tras la 2ª búsqueda.
     expect(body.radicados.map((r) => r.radicado_id).sort()).toEqual(["a", "b"]);
+    // Lo demás (tipología, productora, huella) lo resuelve archive-service.
+    expect(Object.keys(body.radicados[0]).sort()).toEqual(["radicado_id", "tracking_number"]);
   });
 
   it("permite quitar un elemento de la lista revisable de seleccionados", async () => {
@@ -160,6 +164,7 @@ describe("VincularRadicadosDrawer — paginación real contra el total del backe
     await waitFor(() => screen.getByText("2024-E-z"));
 
     const secondCallUrl = String(global.fetch.mock.calls[1][0]);
+    expect(secondCallUrl.startsWith("/api/v1/search?")).toBe(true);
     expect(secondCallUrl).toContain("page=2");
   });
 });

@@ -29,8 +29,8 @@ describe("Modal — accesibilidad del diálogo (foco, Escape, confirmación)", (
   });
 
   it("al abrir, el foco entra al modal (foco inicial en el botón de cerrar)", async () => {
-    const { component } = render(ModalHarness, { props: { open: false } });
-    await component.$set({ open: true });
+    const { rerender } = render(ModalHarness, { props: { open: false } });
+    await rerender({ open: true });
     await tick();
 
     const dialog = screen.getByRole("dialog", { name: "Confirmar acción" });
@@ -60,11 +60,11 @@ describe("Modal — accesibilidad del diálogo (foco, Escape, confirmación)", (
   });
 
   it("Escape cierra el modal y devuelve el foco al disparador externo", async () => {
-    const { component, rerender } = render(ModalHarness, { props: { open: false } });
+    const { rerender } = render(ModalHarness, { props: { open: false } });
     const trigger = screen.getByTestId("trigger");
     trigger.focus();
 
-    await component.$set({ open: true });
+    await rerender({ open: true });
     await tick();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
@@ -81,11 +81,11 @@ describe("Modal — accesibilidad del diálogo (foco, Escape, confirmación)", (
 
 describe("Modal — acción de escritura: confirmación explícita antes de proceder", () => {
   it("el botón de confirmación vive dentro del diálogo (role=dialog) — no hay atajo fuera de él", async () => {
-    const { component } = render(ModalHarness, { props: { open: false } });
+    const { rerender } = render(ModalHarness, { props: { open: false } });
     // Antes de abrir, la acción de confirmación ni siquiera existe en el DOM.
     expect(screen.queryByTestId("confirm")).not.toBeInTheDocument();
 
-    await component.$set({ open: true });
+    await rerender({ open: true });
     await tick();
 
     const dialog = screen.getByRole("dialog", { name: "Confirmar acción" });

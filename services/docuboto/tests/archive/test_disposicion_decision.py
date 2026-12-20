@@ -36,11 +36,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from docuboto.core.local_time import local_today
 from tests.archive.conftest import TENANT_HEADERS
 
 EXP = uuid.uuid4()
 RUTA = f"/api/v1/trd/disposicion-vencida/{EXP}/decidir"
-MANANA = (date.today() + timedelta(days=90)).isoformat()
+MANANA = (local_today() + timedelta(days=90)).isoformat()
 
 
 def _vencimiento(*, code: str = "E", serie_estado: str = "convalidada", acto="Res. 1") -> dict:

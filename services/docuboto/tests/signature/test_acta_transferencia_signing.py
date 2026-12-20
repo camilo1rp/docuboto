@@ -115,14 +115,14 @@ async def test_sign_xml_acta_transferencia_minio_filename_uses_acta_prefix(
 
 
 @pytest.mark.asyncio
-async def test_sign_xml_acta_transferencia_two_signatures_never_share_minio_key(
+async def test_sign_xml_acta_transferencia_two_signatures_never_share_xml_file_id(
     signature_env,
 ) -> None:
     """S1: dos sellados exitosos de la MISMA entidad (p. ej. intento síncrono
     post-commit vs. job de reconciliación bajo carrera) deben producir keys
     de MinIO DISTINTAS — cada firma sube su propio XML según su propio
     `firma_id`, así que la segunda nunca sobrescribe el objeto de la primera
-    y `minio_key_firmado` persistido en cada fila sigue apuntando a SU XML."""
+    y `firmado_file_id` persistido en cada fila sigue apuntando a SU XML."""
     client, conn, table, uploads, install_seal, install_tsa_seal = signature_env
     cert_pem, key_pem = _generate_cert("orpycamcp-dev")
     install_seal(_signer_ref(cert_pem, key_pem))
@@ -139,7 +139,7 @@ async def test_sign_xml_acta_transferencia_two_signatures_never_share_minio_key(
     assert body1["firma_id"] in uploads[0]["filename"]
     assert body2["firma_id"] in uploads[1]["filename"]
     # object_key deriva de filename (fake_upload) — sin colisión de key real.
-    assert body1["minio_key_firmado"] != body2["minio_key_firmado"]
+    assert body1["firmado_file_id"] != body2["firmado_file_id"]
 
 
 @pytest.mark.asyncio
@@ -174,15 +174,12 @@ async def test_sign_xml_indice_still_publishes_event_retrocompat(
 
     mock_publish = AsyncMock()
     monkeypatch.setattr("signature.services.signing_service.publish_indice_firmado", mock_publish)
-    # `get_redis()` no está inicializado en el entorno de test (sin lifespan) —
-    # se patchea también para que la llamada llegue a `publish_indice_firmado`
-    # en vez de fallar antes en `get_redis()` (best-effort, capturado por el
-    # mismo `try/except` que protege el evento).
-    monkeypatch.setattr("signature.services.signing_service.get_redis", lambda: object())
 
     resp = await _sign_indice(conn)
     assert resp.status_code == 201
     mock_publish.assert_awaited_once()
+    # ADR-049: se publica con la conexión del acto, dentro de su transacción.
+    assert mock_publish.await_args.args[0] is conn
 
 
 @pytest.mark.asyncio

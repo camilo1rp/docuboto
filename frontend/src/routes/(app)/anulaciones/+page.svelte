@@ -23,8 +23,8 @@
   pendientes — ni un filtro de estado en `GET /documents`, ni un campo que
   delate una anulación en trámite. Esta pantalla NO inventa ese endpoint.
   En su lugar, localiza radicados por texto (reutilizando la búsqueda E09,
-  `/anulaciones/api/buscar`) y consulta el estado real de cada uno por
-  radicado (`/anulaciones/api/[id]`, GET /documents/{id}/anulacion). El
+  GET /search) y consulta el estado real de cada uno por radicado
+  (GET /documents/{id}/anulacion). El
   banner de la cabecera lo explica siempre visible — no se disimula.
 
   RBAC (espejo del backend, D-05):
@@ -34,8 +34,8 @@
     - El backend re-valida en cada operación; esta UI solo filtra visibilidad.
 
   D-05 — access_token NUNCA en cliente:
-    Todas las llamadas van a /anulaciones/api/* que leen locals.accessToken
-    en el servidor. El token nunca llega al JS del cliente.
+    Todas las llamadas van a /api/v1/* por el proxy BFF (ADR-056), que pone el
+    token en el servidor. El token nunca llega al JS del cliente.
 -->
 <script>
   import { onMount, tick } from "svelte";
@@ -75,11 +75,13 @@
   async function recargarCola() {
     colaCargando = true;
     try {
-      const res = await fetch("/anulaciones/api/cola");
+      const res = await fetch("/api/v1/anulaciones?page=1&size=20");
       const cuerpo = await res.json().catch(() => null);
-      if (res.ok && cuerpo) {
-        cola = cuerpo.items ?? [];
-        colaTotal = cuerpo.total ?? cola.length;
+      if (res.ok && Array.isArray(cuerpo)) {
+        cola = cuerpo;
+        // `X-Total-Count` lo recorta el backend por clearance igual que las
+        // filas: el recuento no delata solicitudes que no se pueden ver.
+        colaTotal = Number(res.headers.get("X-Total-Count") ?? cola.length);
       }
     } finally {
       colaCargando = false;
@@ -112,7 +114,7 @@
   });
 
   // Motivo de la decisión: acto con efectos jurídicos (Ley 594/2000 art. 28);
-  // el proxy rechaza (422) lo que exceda este límite (M9, revisión UX Fase 0).
+  // el backend lo exige y rechaza (422) lo que exceda este límite (M9).
   const MOTIVO_MAX_LENGTH = 2000;
 
   // ---------------------------------------------------------------------------
@@ -136,7 +138,7 @@
   /**
    * Estado de la anulación de cada fila visible, por `row.id` (A5b, revisión
    * UX Fase 0). El buscador solo devuelve el radicado; para saber si HAY algo
-   * que resolver hay que consultar `/anulaciones/api/{id}` una vez por fila
+   * que resolver hay que consultar `GET /documents/{id}/anulacion` una vez por fila
    * (mismo endpoint que "Ver anulación" usaba una por una). Se dispara en
    * paralelo tras cada búsqueda — nunca bloquea el render de la tabla: cada
    * fila arranca en `loading: true` y se va resolviendo por su cuenta.
@@ -147,7 +149,7 @@
   /** @param {any} row */
   async function fetchRowStatus(row) {
     try {
-      const res = await fetch(`/anulaciones/api/${encodeURIComponent(row.id)}`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(row.id)}/anulacion`);
       // 404 es el caso NORMAL "este radicado no tiene solicitud de
       // anulación" (mismo criterio no-read-up del backend) — no un error.
       if (res.status === 404) return { estado: null, notFound: true, error: false };
@@ -209,10 +211,11 @@
     searched = true;
     searchFailed = false;
     try {
-      const res = await fetch(`/anulaciones/api/buscar?q=${encodeURIComponent(q)}`);
+      const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&page=1&size=20`);
       const result = await res.json();
       if (!res.ok) throw result;
-      searchResults = result.results ?? [];
+      // `SearchResponse` del backend: los resultados vienen en `hits`.
+      searchResults = result.hits ?? [];
       searchTotal = result.total ?? searchResults.length;
       if (searchResults.length > 0) {
         // No se espera esta promesa: la tabla ya se renderiza con las filas,
@@ -258,7 +261,7 @@
     drawerOpen = true;
     detailLoading = true;
     try {
-      const res = await fetch(`/anulaciones/api/${encodeURIComponent(row.id)}`);
+      const res = await fetch(`/api/v1/documents/${encodeURIComponent(row.id)}/anulacion`);
       if (res.status === 404) {
         drawerOpen = false;
         notifyError(`El radicado ${row.tracking_number} no tiene ninguna anulación registrada.`);
@@ -281,7 +284,7 @@
    * No se pasa la fila tal cual: `verAnulacion` espera `id` = identificador del
    * RADICADO, y en una fila de cola `id` es el de la SOLICITUD de anulación.
    * Pasarla directa usaría el identificador equivocado sin que nada fallara a
-   * la vista — el proxy devolvería 404 y la pantalla diría «no tiene ninguna
+   * la vista — el backend devolvería 404 y la pantalla diría «no tiene ninguna
    * anulación registrada» sobre una solicitud que sí existe.
    *
    * @param {any} pendiente fila de `GET /api/v1/anulaciones`
@@ -310,7 +313,7 @@
   let fMotivoError = "";
   let decisionLoading = false;
 
-  // M9 (revisión UX Fase 0): el proxy ahora rechaza (422) un motivo por
+  // M9 (revisión UX Fase 0): el backend rechaza (422) un motivo por
   // encima de MOTIVO_MAX_LENGTH en vez de recortarlo en silencio; en el
   // cliente se recorta a la vez que se teclea para que nunca llegue a
   // dispararse ese 422 en el uso normal, y el contador (hint de FormField,
@@ -354,12 +357,16 @@
 
     decisionLoading = true;
     try {
+      const radicadoId = encodeURIComponent(selectedRow.id);
+      // El backend llama `observacion` al motivo de la decisión, y lo exige.
       const res = await fetch(
-        `/anulaciones/api/${encodeURIComponent(selectedRow.id)}/${decisionAccion}`,
+        decisionAccion === "aprobar"
+          ? `/api/v1/documents/${radicadoId}/anulacion/aprobar`
+          : `/api/v1/documents/${radicadoId}/anulacion/rechazar`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ motivo: fMotivo.trim() }),
+          body: JSON.stringify({ observacion: fMotivo.trim() }),
         },
       );
       const result = await res.json();

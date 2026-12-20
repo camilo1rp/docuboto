@@ -33,7 +33,7 @@
 
   RBAC: lectura con USUA_PERM_EXPEDIENTE; firmar-personal con
   USUA_PERM_EXPEDIENTE crud>=3 (misma faceta que "gestionar transferencias"
-  en el listado). D-05: toda escritura va a `/transferencias/api/*`.
+  en el listado). Toda escritura va por el proxy BFF a `/api/v1/transferencias/*` (ADR-056).
 -->
 <script>
   import { onMount } from "svelte";
@@ -200,8 +200,8 @@
   async function refrescarActaYVerificacion() {
     try {
       const [actaRes, verifRes] = await Promise.all([
-        fetch(`/transferencias/api/${transferencia.id}/acta`),
-        fetch(`/transferencias/api/${transferencia.id}/acta/verificacion`),
+        fetch(`/api/v1/transferencias/${transferencia.id}/acta`),
+        fetch(`/api/v1/transferencias/${transferencia.id}/acta/verificacion`),
       ]);
       if (actaRes.ok) {
         actaLocal = await actaRes.json();
@@ -236,7 +236,7 @@
   async function verificarSello() {
     verificandoSello = true;
     try {
-      const res = await fetch(`/transferencias/api/${transferencia.id}/acta?verify=true`);
+      const res = await fetch(`/api/v1/transferencias/${transferencia.id}/acta?verify=true`);
       const result = await res.json().catch(() => ({}));
       if (!res.ok) {
         notifyError(mensajeError(result, "No se pudo verificar el sello del acta."));
@@ -284,7 +284,7 @@
   async function reintentarSelloInstitucional() {
     reintentandoSello = true;
     try {
-      const res = await fetch(`/transferencias/api/${transferencia.id}/acta/firmar`, {
+      const res = await fetch(`/api/v1/transferencias/${transferencia.id}/acta/firmar`, {
         method: "POST",
       });
       const result = await res.json().catch(() => ({}));
@@ -324,7 +324,7 @@
     }
     firmarLoading = true;
     try {
-      const res = await fetch(`/transferencias/api/${transferencia.id}/acta/firmar-personal`, {
+      const res = await fetch(`/api/v1/transferencias/${transferencia.id}/acta/firmar-personal`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

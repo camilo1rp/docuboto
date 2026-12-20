@@ -290,8 +290,8 @@ async def ejecutar_lote(
     previa cumplida, aval del Comité y acta firmada.
 
     Exige `USUA_PERM_TRD` con **`crud>=4`**, y que quien ejecuta **no sea
-    quien avaló** (409 `separacion_de_funciones`) y el acta esté **protegida
-    bajo WORM** (409 `acta_sin_worm`); las tres se comprueban ANTES de destruir
+    quien avaló** (409 `separacion_de_funciones`) y el acta esté **sellada**
+    (409 `acta_sin_sello`); las tres se comprueban ANTES de destruir
     el primer expediente.
 
     **No lleva cuerpo, y es deliberado**: no hay nada que el cliente pueda

@@ -94,7 +94,7 @@ async def test_create_document_entrada(
     # next_sequence:   fetchval returns sequence 1
     # create:          fetchrow returns radicado row
     # _get_anexos:     fetch returns [] (no anexos in payload)
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -126,7 +126,7 @@ async def test_create_document_without_response_days_has_no_due_date(
     """Sin response_days no se llama a tenant-service y due_date queda None."""
     client, mock_conn, fake_client = client_with_deps
     record = make_radicado_record(due_date=None)
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -147,7 +147,7 @@ async def test_create_document_with_response_days_sets_due_date(
 
     fake_client.due_date = date(2024, 1, 22)
     record = make_radicado_record(due_date=date(2024, 1, 22))
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -199,7 +199,7 @@ async def test_create_document_with_valid_dest_dependencia(
     # El radicado persistido refleja el nombre denormalizado y el código.
     record = make_radicado_record(dest_dept="Registro y Control")
     record["dest_dept_code"] = 120
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
@@ -258,38 +258,39 @@ async def test_create_document_inactive_dependencia_is_400(
 
 
 @pytest.mark.asyncio
-async def test_create_document_emits_event(client_with_redis) -> None:
+async def test_create_document_emits_event(client_with_eventos) -> None:
     """Al radicar se publica un evento en orpycamcp.document.events (ADR-010)."""
-    client, mock_conn, fake_redis = client_with_redis
+    client, mock_conn, eventos = client_with_eventos
     record = make_radicado_record(tracking_number="2024-DEMO-E-000001")
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
     response = await client.post("/api/v1/documents", json=_CREATE_PAYLOAD, headers=TENANT_HEADERS)
 
     assert response.status_code == 201
-    # Se hizo XADD al stream del dominio con el sobre canónico.
-    assert fake_redis.xadd.await_count == 1
-    stream, fields = fake_redis.xadd.await_args.args
+    # Se publicó en el stream del dominio con el sobre canónico.
+    assert len(eventos) == 1
+    stream, fields = eventos.ultimo_plano()
     assert stream == "orpycamcp.document.events"
     assert fields["event_type"] == "document.radicado.created"
     assert fields["tenant_slug"] == "demo"
 
 
 @pytest.mark.asyncio
-async def test_create_document_survives_event_failure(client_with_redis) -> None:
-    """Si Redis falla, la radicación NO se revierte (evento best-effort)."""
-    client, mock_conn, fake_redis = client_with_redis
-    fake_redis.xadd.side_effect = RuntimeError("redis down")
+async def test_create_document_publica_en_la_conexion_del_acto(client_with_eventos) -> None:
+    """ADR-049: el evento se publica con la MISMA conexión que escribe el radicado —
+    por tanto en su transacción—: si la radicación revierte, el evento no existe."""
+    client, mock_conn, eventos = client_with_eventos
     record = make_radicado_record()
-    mock_conn.fetchrow.side_effect = [None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 
     response = await client.post("/api/v1/documents", json=_CREATE_PAYLOAD, headers=TENANT_HEADERS)
 
-    assert response.status_code == 201  # el radicado se creó pese al fallo de Redis
+    assert response.status_code == 201
+    assert [c for c, _s, _e in eventos] == [mock_conn]
 
 
 @pytest.mark.asyncio
@@ -793,11 +794,9 @@ async def test_update_document(
 
 
 @pytest.mark.asyncio
-async def test_update_encola_document_radicado_updated(
-    client_with_conn: tuple[AsyncClient, AsyncMock],
-) -> None:
+async def test_update_encola_document_radicado_updated(client_with_eventos) -> None:
     """Un cambio de datos deja `document.radicado.updated` en la misma transacción."""
-    client, mock_conn = client_with_conn
+    client, mock_conn, eventos = client_with_eventos
     doc_id = uuid.uuid4()
     antes = make_radicado_record(doc_id=doc_id, subject="Asunto anterior")
     despues = make_radicado_record(doc_id=doc_id, subject="Asunto actualizado")
@@ -820,10 +819,9 @@ async def test_update_encola_document_radicado_updated(
     )
 
     assert response.status_code == 200
-    assert any(
-        "document.radicado.updated" in str(call.args)
-        for call in mock_conn.execute.await_args_list
-    )
+    (conn, _stream, evento), = eventos
+    assert evento["event_type"] == "document.radicado.updated"
+    assert conn is mock_conn
 
 
 @pytest.mark.asyncio
@@ -888,7 +886,7 @@ async def test_create_document_returns_nivel_seguridad(
     record = make_radicado_record(nivel_seguridad=2)
     # No-write-up: radicar en nivel 2 resuelve primero el clearance del actor
     # (fetchrow, is_root → CLASIFICADA=3 ≥ 2), luego template → tenant_code → create.
-    mock_conn.fetchrow.side_effect = [{"is_root": True}, None, {"code": "DEMO"}, record]
+    mock_conn.fetchrow.side_effect = [{"is_root": True}, {"id": __import__("uuid").uuid4(), "json_schema": {"type": "object"}}, {"code": "DEMO"}, record]
     mock_conn.fetchval.return_value = 1
     mock_conn.fetch.return_value = []
 

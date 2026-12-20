@@ -38,10 +38,9 @@
  *   - Todo el estado de la vista vive en la URL. Los cambios de filtro y de
  *     página usan goto() para actualizar la URL, lo que re-ejecuta este load
  *     (navegación cliente de SvelteKit, sin recarga completa del navegador).
- *   - NO hay ningún +server.js/proxy para esta vista: cada filtro/página es
- *     un ciclo SSR completo. Un proxy solo añadiría superficie de ataque
- *     (D-05) para ahorrar una latencia que aquí no es crítica (listado, no
- *     edición inline).
+ *   - Cada filtro/página es un ciclo SSR completo: el listado no pasa por el
+ *     proxy único (las plantillas de metadatos, sí: `+page.svelte`), porque
+ *     ahorrar una latencia aquí no es crítico (listado, no edición inline).
  *   - El access_token NO se expone en $page.data — nunca alcanza el JS del
  *     cliente.
  *
@@ -191,9 +190,9 @@ export async function load({ cookies, parent, url, fetch }) {
     trdSeries,
     tvdAgrupaciones,
     // token y tenant NO se exponen (D-05) — no hace falta: la única llamada
-    // client-side de esta vista es GET /expedientes/api/metadata-templates
-    // (D-05, lee la cookie httpOnly en el servidor), más la navegación
-    // (goto) y el form action `create`.
+    // client-side de esta vista es GET /api/v1/expediente-metadata/templates
+    // (proxy BFF único, ADR-056), más la navegación (goto) y el form action
+    // `create`.
   };
 }
 

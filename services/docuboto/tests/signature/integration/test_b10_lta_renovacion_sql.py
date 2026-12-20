@@ -9,14 +9,14 @@
 
 """B10 §8 — el JOB de renovación del ArchiveTimeStamp contra Postgres REAL.
 
-Storage (descarga, subida, herencia WORM) va con dobles; la TSA es la local de pruebas. Lo que se
+Storage (descarga, subida, sello del XML renovado) va con dobles; la TSA es la local de pruebas. Lo que se
 ejercita de verdad: la tabla `firma_sello_archivo`, la selección de candidatas, la tx del eslabón +
 asiento, el reintento del paso de storage y las salidas «no se renueva».
 
 Mutaciones: quitar la verificación previa (`verify_xades`) del job (cae
 `test_no_renueva_una_firma_que_no_verifica`); quitar la comparación de plazo de la TSA (cae
 `test_no_renueva_con_una_tsa_sin_mas_plazo`); reintentar TODO en la vuelta siguiente en vez de solo el
-paso de storage (cae `test_pendiente_worm_reintenta_solo_storage`: sube dos veces)."""
+paso de storage (cae `test_pendiente_sello_reintenta_solo_storage`: sube dos veces)."""
 
 from __future__ import annotations
 
@@ -49,11 +49,11 @@ pytestmark = pytest.mark.asyncio
 
 
 async def _sembrar(conn, slug, monkeypatch, *, xml_alterado=None):
-    """Firma LTA real + su fila `firma` + el eslabón 0. Devuelve (doc, firma_id, minio_key, xml)."""
+    """Firma LTA real + su fila `firma` + el eslabón 0. Devuelve (doc, firma_id, xml_file_id, xml)."""
     doc, _cert_sello, _ca = await _firmar_lta(monkeypatch)
     await conn.execute(f'SET search_path TO "{tenant_schema(slug)}"')
     firma_id = uuid.uuid4()
-    minio_key = f"{uuid.uuid4()}/indice-X-v1-{firma_id}-firmado.xml"
+    xml_file_id = uuid.uuid4()
     xml = xml_alterado or doc.signed_xml
     xml_sha = hashlib.sha256(xml).hexdigest()
     ex = doc.extra
@@ -63,7 +63,7 @@ async def _sembrar(conn, slug, monkeypatch, *, xml_alterado=None):
             "firmante_id": uuid.uuid4(), "payload_sha256": doc.payload_sha256,
             "firma_blob": doc.signature_value_b64, "provider": doc.provider,
             "sello_tiempo": datetime.now(UTC), "certificado_pem": doc.certificado_pem,
-            "minio_key_firmado": minio_key, "nivel_conformidad": doc.nivel_conformidad,
+            "firmado_file_id": xml_file_id, "nivel_conformidad": doc.nivel_conformidad,
             "xades_level": doc.xades_level, "tipo_firma": "sello_sistema",
             "certificado_fingerprint": doc.certificado_fingerprint, "signed_xml_sha256": xml_sha,
             "tsa_token": ex.get("tsa_token"),
@@ -80,7 +80,7 @@ async def _sembrar(conn, slug, monkeypatch, *, xml_alterado=None):
     )
     cert_tsa = tsa.certificados_de_token(b64decode(ex["archive_timestamp_token"]))[0]
     await FirmaRepository(conn).insert_sello_archivo(
-        firma_id=firma_id, ordinal=0, minio_key=minio_key, xml_sha256=xml_sha,
+        firma_id=firma_id, ordinal=0, xml_file_id=xml_file_id, xml_sha256=xml_sha,
         gen_time=datetime.fromisoformat(ex["archive_timestamp_at"]),
         tsa_cert_fingerprint=ex["archive_tsa_cert_fingerprint"],
         tsa_cert_not_after=cert_tsa.not_valid_after_utc,
@@ -88,7 +88,7 @@ async def _sembrar(conn, slug, monkeypatch, *, xml_alterado=None):
         tsa_revocacion_fuente="autofirmada",
         revocacion_tsa_previa=None,
     )
-    return doc, firma_id, minio_key, xml
+    return doc, firma_id, xml_file_id, xml
 
 
 def _tsa_larga(monkeypatch) -> None:
@@ -119,11 +119,20 @@ def storage(monkeypatch):
     """Dobles de storage: descarga lo que el test fije, sube con una clave nueva."""
     est = type("E", (), {})()
     est.descargar = AsyncMock()
-    est.subir = AsyncMock(side_effect=lambda **kw: f"{uuid.uuid4()}/{kw['filename']}")
-    est.renovar = AsyncMock(return_value={"protegido": True})
+    est.subir = AsyncMock(side_effect=lambda **kw: uuid.uuid4())
+    # El nombre del XML original sale de `files` (ADR-050: la clave ya no lo lleva).
+    est.nombre = AsyncMock(side_effect=lambda **kw: "indice-X-v1-firmado.xml")
+    # ADR-050: por defecto el XML anterior está sellado y el renovado se sella heredándolo.
+    est.sellados = AsyncMock(side_effect=lambda **kw: set(kw["file_ids"]))
+    est.seal_id = uuid.uuid4()
+    est.sellar = AsyncMock(
+        return_value=storage_api.SealRequestOutcome(est.seal_id, "pending", True)
+    )
     monkeypatch.setattr(storage_api, "read_object", est.descargar)
     monkeypatch.setattr(storage_api, "upload_signed_xml", est.subir)
-    monkeypatch.setattr(storage_api, "renew_artifact", est.renovar)
+    monkeypatch.setattr(storage_api, "sealed_files", est.sellados)
+    monkeypatch.setattr(storage_api, "seal_renewal", est.sellar)
+    monkeypatch.setattr(storage_api, "get_filename", est.nombre)
     monkeypatch.setattr(settings, "lta_renovacion_margen_dias", 400)  # el sello de pruebas vence en 365 d
     return est
 
@@ -140,7 +149,7 @@ async def _asientos(conn, slug, action):
 
 async def test_renueva_y_la_cadena_verifica_con_la_tsa_nueva_anclada(tenant_ctx, monkeypatch, storage) -> None:
     slug, conn = tenant_ctx
-    doc, firma_id, minio_key, xml = await _sembrar(conn, slug, monkeypatch)
+    doc, firma_id, xml_file_id, xml = await _sembrar(conn, slug, monkeypatch)
     storage.descargar.return_value = xml
     _tsa_larga(monkeypatch)
 
@@ -149,10 +158,16 @@ async def test_renueva_y_la_cadena_verifica_con_la_tsa_nueva_anclada(tenant_ctx,
     assert resumen["renovadas"] == 1, resumen
     sellos = await _sellos(conn, firma_id)
     assert [(s["ordinal"], s["estado"]) for s in sellos] == [(0, "vigente"), (1, "vigente")]
-    storage.renovar.assert_awaited_once()
-    kw = storage.renovar.await_args.kwargs
+    storage.sellados.assert_awaited_once()
+    assert storage.sellados.await_args.kwargs["file_ids"] == [xml_file_id]
+    assert storage.sellados.await_args.kwargs["include_pending"] is True
+    storage.sellar.assert_awaited_once()
+    kw = storage.sellar.await_args.kwargs
+    assert kw["tenant_slug"] == slug
     assert kw["firma_id"] == firma_id and kw["ordinal"] == 1
-    assert str(kw["file_id_anterior"]) == minio_key.split("/")[0]
+    assert kw["previous_file_id"] == xml_file_id
+    assert kw["new_file_id"] == sellos[1]["xml_file_id"]
+    assert kw["metadata"] == {"xml_sha256": sellos[1]["xml_sha256"]}
     assert storage.subir.await_args.kwargs["filename"].endswith("-firmado-lta1.xml")
     assert await _asientos(conn, slug, "firma.lta_renovada") == 1
     # El XML subido es una cadena LTA de 2 sellos que verifica con la TSA nueva anclada.
@@ -164,26 +179,25 @@ async def test_renueva_y_la_cadena_verifica_con_la_tsa_nueva_anclada(tenant_ctx,
     assert salida.valida and salida.archive_timestamp_count == 2, salida.motivo
     # La vista resuelve el artefacto del último eslabón vigente.
     vigente = await FirmaRepository(conn).artefacto_vigente(firma_id)
-    assert vigente["ordinal"] == 1 and vigente["minio_key"] == sellos[1]["minio_key"]
+    assert vigente["ordinal"] == 1 and vigente["xml_file_id"] == sellos[1]["xml_file_id"]
     # Una segunda pasada no renueva: el último sello ya vence a 5 años.
     assert (await renovacion_lta.renovar_tenant(conn, slug))["renovadas"] == 0
 
 
-async def test_pendiente_worm_reintenta_solo_storage(tenant_ctx, monkeypatch, storage) -> None:
+async def test_pendiente_sello_reintenta_solo_storage(tenant_ctx, monkeypatch, storage) -> None:
     slug, conn = tenant_ctx
     _doc, firma_id, _key, xml = await _sembrar(conn, slug, monkeypatch)
     storage.descargar.return_value = xml
     _tsa_larga(monkeypatch)
-    storage.renovar.side_effect = storage_api.StorageError("storage caído")
+    storage.sellar.side_effect = storage_api.StorageError("storage caído")
 
     r1 = await renovacion_lta.renovar_tenant(conn, slug)
-    assert r1["pendiente_worm"] == 1
+    assert r1["pendiente_sello"] == 1
     assert [(s["ordinal"], s["estado"]) for s in await _sellos(conn, firma_id)] == [
-        (0, "vigente"), (1, "pendiente_worm"),
+        (0, "vigente"), (1, "pendiente_sello"),
     ]
 
-    storage.renovar.side_effect = None
-    storage.renovar.return_value = {"protegido": True}
+    storage.sellar.side_effect = None
     r2 = await renovacion_lta.renovar_tenant(conn, slug)
 
     assert r2["pendientes_completados"] == 1 and r2["renovadas"] == 0
@@ -191,7 +205,50 @@ async def test_pendiente_worm_reintenta_solo_storage(tenant_ctx, monkeypatch, st
         (0, "vigente"), (1, "vigente"),
     ]
     assert storage.subir.await_count == 1, "el XML ya estaba en storage: no se sube de nuevo"
-    assert storage.renovar.await_count == 2
+    assert storage.sellar.await_count == 2
+
+
+async def test_sello_invalido_queda_pendiente_sello(tenant_ctx, monkeypatch, storage) -> None:
+    """`SealInvalidError` es un `StorageError`: el eslabón no pasa a `vigente` sin sello.
+    Mutación: pasar a `vigente` aunque `seal_renewal` falle -> cae (estado y asiento)."""
+    slug, conn = tenant_ctx
+    _doc, firma_id, _key, xml = await _sembrar(conn, slug, monkeypatch)
+    storage.descargar.return_value = xml
+    _tsa_larga(monkeypatch)
+    storage.sellar.side_effect = storage_api.SealInvalidError("no está sellado")
+
+    r = await renovacion_lta.renovar_tenant(conn, slug)
+
+    assert r["pendiente_sello"] == 1 and r["renovadas"] == 0
+    assert [(s["ordinal"], s["estado"]) for s in await _sellos(conn, firma_id)] == [
+        (0, "vigente"), (1, "pendiente_sello"),
+    ]
+    assert await _asientos(conn, slug, "firma.lta_sello_vigente") == 0
+
+
+async def test_sin_sello_previo_queda_vigente_sin_sellar(tenant_ctx, monkeypatch, storage) -> None:
+    """ADR-050: si el XML anterior no está en ningún sello no hay retención que heredar; el eslabón
+    pasa directo a `vigente` y el asiento no lleva sello. Mutación: llamar a `seal_renewal` siempre
+    (cae `assert_not_awaited`) o dejar `pendiente_sello` (cae el estado)."""
+    slug, conn = tenant_ctx
+    _doc, firma_id, _key, xml = await _sembrar(conn, slug, monkeypatch)
+    storage.descargar.return_value = xml
+    _tsa_larga(monkeypatch)
+    storage.sellados.side_effect = lambda **kw: set()
+
+    r = await renovacion_lta.renovar_tenant(conn, slug)
+
+    assert r["renovadas"] == 1, r
+    assert [(s["ordinal"], s["estado"]) for s in await _sellos(conn, firma_id)] == [
+        (0, "vigente"), (1, "vigente"),
+    ]
+    storage.sellar.assert_not_awaited()
+    tiene_sello = await conn.fetchval(
+        "SELECT payload ? 'seal_id' FROM public.audit_log"
+        " WHERE tenant_slug = $1 AND action = 'firma.lta_sello_vigente'",
+        slug,
+    )
+    assert tiene_sello is False
 
 
 async def test_no_renueva_una_firma_que_no_verifica(tenant_ctx, monkeypatch, storage) -> None:
@@ -238,25 +295,26 @@ async def test_no_es_candidata_si_su_sello_vence_lejos(tenant_ctx, monkeypatch, 
 
 
 async def test_al_quedar_vigente_publica_firma_lta_renovada(tenant_ctx, monkeypatch, storage) -> None:
-    """Mutación: quitar la publicación de `_completar_worm` (cae); publicarla ANTES de que storage
-    registre la herencia WORM (cae `esperado` en la rama `pendiente_worm`)."""
+    """Mutación: quitar la publicación de `_completar_sello` (cae); publicarla ANTES de que storage
+    selle el XML renovado (cae `assert_not_awaited` en la rama `pendiente_sello`)."""
     slug, conn = tenant_ctx
     _doc, firma_id, _key, xml = await _sembrar(conn, slug, monkeypatch)
     storage.descargar.return_value = xml
     _tsa_larga(monkeypatch)
     publicar = AsyncMock()
     monkeypatch.setattr(renovacion_lta, "publish_lta_renovada", publicar)
-    monkeypatch.setattr(renovacion_lta, "get_redis", lambda: object())
 
-    storage.renovar.side_effect = storage_api.StorageError("caído")
+    storage.sellar.side_effect = storage_api.StorageError("caído")
     await renovacion_lta.renovar_tenant(conn, slug)
-    publicar.assert_not_awaited()  # pendiente_worm: aún no es vigente
+    publicar.assert_not_awaited()  # pendiente_sello: aún no es vigente
 
-    storage.renovar.side_effect = None
+    storage.sellar.side_effect = None
     await renovacion_lta.renovar_tenant(conn, slug)
     publicar.assert_awaited_once()
     kw = publicar.await_args.kwargs
     assert kw["firma_id"] == str(firma_id) and kw["ordinal"] == 1 and kw["tenant_slug"] == slug
+    # ADR-049: con la conexión del acto, en la transacción que lo deja vigente.
+    assert publicar.await_args.args[0] is conn
 
 
 # --- Correcciones de auditoría B10 (lane L) -------------------------------------------------
@@ -316,18 +374,24 @@ async def test_el_rechazo_se_asienta_una_sola_vez_por_motivo(tenant_ctx, monkeyp
 
 async def test_el_paso_a_vigente_deja_asiento(tenant_ctx, monkeypatch, storage) -> None:
     """SEG #9: `vigente` es lo que hace que /verify acepte el XML nuevo. Mutación: quitar el
-    asiento de `_completar_worm` -> cae."""
+    asiento de `_completar_sello` -> cae."""
     slug, conn = tenant_ctx
     _doc, firma_id, _key, xml = await _sembrar(conn, slug, monkeypatch)
     storage.descargar.return_value = xml
     _tsa_larga(monkeypatch)
-    storage.renovar.side_effect = storage_api.StorageError("caído")
+    storage.sellar.side_effect = storage_api.StorageError("caído")
     await renovacion_lta.renovar_tenant(conn, slug)
-    assert await _asientos(conn, slug, "firma.lta_sello_vigente") == 0  # aún pendiente_worm
+    assert await _asientos(conn, slug, "firma.lta_sello_vigente") == 0  # aún pendiente_sello
 
-    storage.renovar.side_effect = None
+    storage.sellar.side_effect = None
     await renovacion_lta.renovar_tenant(conn, slug)
     assert await _asientos(conn, slug, "firma.lta_sello_vigente") == 1
+    # ADR-050: el asiento lleva el sello que protege el XML renovado.
+    assert await conn.fetchval(
+        "SELECT payload->>'seal_id' FROM public.audit_log"
+        " WHERE tenant_slug = $1 AND action = 'firma.lta_sello_vigente'",
+        slug,
+    ) == str(storage.seal_id)
 
 
 async def test_sin_la_crl_de_la_tsa_anterior_no_se_renueva(tenant_ctx, monkeypatch, storage) -> None:

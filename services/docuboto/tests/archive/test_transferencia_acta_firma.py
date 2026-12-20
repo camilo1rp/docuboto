@@ -51,7 +51,7 @@ def _mock_conn() -> AsyncMock:
 def _signed(*, xades_level: str = "XAdES-T", acreditado: bool = False) -> SignedIndice:
     return SignedIndice(
         firma_id=uuid.uuid4(),
-        minio_key_firmado="file-id/acta-transferencia.xml",
+        firmado_file_id=uuid.UUID("20d16015-675e-545d-ac47-72022d83007a"),
         nivel_conformidad="xades_b_no_acreditado",
         xades_level=xades_level,
         tipo_firma="sello_sistema",
@@ -65,7 +65,7 @@ def _acta_firma_row(**kw) -> dict:
         "transferencia_id": uuid.uuid4(),
         "estado": "pendiente_firma",
         "firma_id": None,
-        "minio_key_firmado": None,
+        "firmado_file_id": None,
         "xades_level": None,
         "acreditado": False,
         "last_error": None,
@@ -106,7 +106,7 @@ async def test_mark_acta_firmada_resets_backoff_and_guards_estado() -> None:
     firma_id = uuid.uuid4()
 
     affected = await repo.mark_acta_firmada(
-        tid, firma_id=firma_id, minio_key="k/acta.xml", xades_level="XAdES-T", acreditado=False
+        tid, firma_id=firma_id, xml_file_id=uuid.UUID("1e657b79-6f2f-501c-ba63-0ab9b2afb47b"), xades_level="XAdES-T", acreditado=False
     )
 
     assert affected == 1
@@ -115,7 +115,7 @@ async def test_mark_acta_firmada_resets_backoff_and_guards_estado() -> None:
     assert "reconcile_intentos=0" in sql
     assert "reconcile_agotado=false" in sql
     assert "estado <> 'firmado'" in sql
-    assert params == [tid, firma_id, "k/acta.xml", "XAdES-T", False]
+    assert params == [tid, firma_id, uuid.UUID("1e657b79-6f2f-501c-ba63-0ab9b2afb47b"), "XAdES-T", False]
 
 
 @pytest.mark.asyncio
@@ -125,7 +125,7 @@ async def test_mark_acta_firmada_lost_race_returns_zero() -> None:
     repo = TransferenciaRepository(conn, TENANT)
 
     affected = await repo.mark_acta_firmada(
-        uuid.uuid4(), firma_id=uuid.uuid4(), minio_key=None, xades_level=None, acreditado=False
+        uuid.uuid4(), firma_id=uuid.uuid4(), xml_file_id=None, xades_level=None, acreditado=False
     )
 
     assert affected == 0
@@ -349,7 +349,7 @@ async def test_acta_firma_block_verify_true_downloads_and_verifies() -> None:
     svc = _service(conn)
     firma_id = uuid.uuid4()
     row = _acta_firma_row(
-        estado="firmado", firma_id=firma_id, minio_key_firmado="k/acta.xml", xades_level="XAdES-T"
+        estado="firmado", firma_id=firma_id, firmado_file_id=uuid.UUID("1e657b79-6f2f-501c-ba63-0ab9b2afb47b"), xades_level="XAdES-T"
     )
 
     with (
@@ -378,7 +378,7 @@ async def test_acta_firma_block_verify_true_signed_xml_unavailable() -> None:
     conn = _mock_conn()
     svc = _service(conn)
     row = _acta_firma_row(
-        estado="firmado", firma_id=uuid.uuid4(), minio_key_firmado="k/acta.xml"
+        estado="firmado", firma_id=uuid.uuid4(), firmado_file_id=uuid.UUID("1e657b79-6f2f-501c-ba63-0ab9b2afb47b")
     )
 
     with patch(

@@ -21,6 +21,8 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/svelte";
+import { get } from "svelte/store";
+import { toasts } from "$lib/stores/notifications.js";
 import PublicacionExpedienteDrawer from "./PublicacionExpedienteDrawer.svelte";
 
 const BASE = {
@@ -103,11 +105,11 @@ describe("PublicacionExpedienteDrawer", () => {
       );
     });
 
-    const { component } = render(PublicacionExpedienteDrawer, {
+    render(PublicacionExpedienteDrawer, {
+      events: { changed: (e) => cambios.push(e.detail) },
       props: { open: true, expediente: BASE },
     });
     const cambios = [];
-    component.$on("changed", (e) => cambios.push(e.detail));
 
     await fireEvent.input(screen.getByLabelText(/Fundamento de la publicación/i), {
       target: { value: "  Numeral 4.3 del esquema  " },
@@ -115,11 +117,42 @@ describe("PublicacionExpedienteDrawer", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Publicar/ }));
 
     await waitFor(() => expect(cambios.length).toBe(1));
-    expect(llamadas[0].url).toBe(`/expedientes/${BASE.id}/api/publicacion`);
+    expect(llamadas[0].url).toBe(`/api/v1/expedientes/${BASE.id}/publicacion`);
     expect(JSON.parse(llamadas[0].opts.body)).toEqual({
       publicar: true,
       fundamento: "Numeral 4.3 del esquema",
     });
     expect(cambios[0].publicable).toBe(true);
+  });
+
+  it("el 404 neutro del backend no distingue causas ni cuenta como cambio", async () => {
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            detail: { error: "expediente_not_found", detail: "No existe", status: 404 },
+          }),
+          { status: 404 },
+        ),
+    );
+    const cambios = [];
+    render(PublicacionExpedienteDrawer, {
+      events: { changed: (e) => cambios.push(e.detail) },
+      props: { open: true, expediente: BASE },
+    });
+
+    await fireEvent.input(screen.getByLabelText(/Fundamento de la publicación/i), {
+      target: { value: "Numeral 4.3 del esquema" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /Publicar/ }));
+
+    await waitFor(() =>
+      expect(
+        get(toasts).some(
+          (t) => t.type === "error" && /no existe, no tiene acceso a él/.test(t.message),
+        ),
+      ).toBe(true),
+    );
+    expect(cambios).toEqual([]);
   });
 });

@@ -25,13 +25,14 @@
  * Las URLs PÚBLICAS (para el navegador del usuario) están en config.js.
  */
 
-import { env } from "$env/dynamic/private";
+import { INTERNAL_API_URL, PORTAL_TENANT_SLUG } from "$app/env/private";
 
 // ---------------------------------------------------------------------------
 // api-gateway — URL interna (accesible desde el contenedor SSR)
 // ---------------------------------------------------------------------------
 
-const INTERNAL_API_BASE = env.INTERNAL_API_URL ?? "http://app:8000";
+// El valor por defecto (http://app:8000) se declara en `src/env.js`.
+const INTERNAL_API_BASE = INTERNAL_API_URL;
 
 /** Prefijo versionado del api-gateway para llamadas server-side (SSR, +server.js). */
 export const API_V1 = `${INTERNAL_API_BASE}/api/v1`;
@@ -52,9 +53,11 @@ export const API_V1 = `${INTERNAL_API_BASE}/api/v1`;
 // apuntar a un inquilino inventado. Un default aquí mandaría las peticiones de
 // los ciudadanos a la entidad equivocada.
 // NO se llama `PUBLIC_…`: ese prefijo lo reserva SvelteKit para lo que puede
-// viajar al navegador, y `$env/dynamic/private` **excluye** esas variables. Con
+// viajar al navegador, y el `$env/dynamic/private` de entonces **excluía** esas variables. Con
 // el nombre anterior la variable existía en el contenedor y llegaba aquí como
 // `undefined`, así que las pantallas públicas se declaraban «no habilitadas»
-// con la configuración puesta — un fallo mudo. El slug no se necesita en el
-// cliente: el proxy lo usa server-side, y así no se expone nada de más.
-export const PUBLIC_TENANT = env.PORTAL_TENANT_SLUG ?? "";
+// con la configuración puesta — un fallo mudo. Desde ADR-056 el slug SÍ viaja al
+// navegador (lo entrega `routes/(public)/+layout.server.js`): las páginas públicas
+// llaman `/api/v1/public/{slug}/…` por el proxy único. No es un secreto: es el
+// identificador público de esas rutas, el mismo que sirve el host del API.
+export const PUBLIC_TENANT = PORTAL_TENANT_SLUG;

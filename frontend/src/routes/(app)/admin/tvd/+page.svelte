@@ -31,14 +31,13 @@
   RBAC (espejo real): el backend gatea con USUA_PERM_TRD (ADR-026 reutiliza
   el permiso de TRD a propósito -- misma potestad archivística/Comité).
 
-  D-05 — access_token NUNCA en cliente: todas las escrituras van a
-  /admin/tvd/api/* que leen locals.accessToken.
+  D-05 — access_token NUNCA en cliente: todas las escrituras van por el proxy
+  BFF único (`/api/v1/…`, ADR-056), que pone el token de la sesión.
 
   Append-only fuera de "borrador" (ADR-026, mismo mecanismo que TRD/ADR-025):
-  el PATCH completo solo se ofrece mientras la versión está en borrador; en
-  cualquier otro estado el formulario deshabilita todo salvo el perfil
-  PDF/A (única excepción editable en sitio) -- no se ofrece un botón que el
-  backend respondería con 409 (regla dura de este proyecto).
+  «Editar» solo se ofrece mientras la versión está en borrador -- no se
+  ofrece un botón que el backend respondería con 409 (regla dura de este
+  proyecto).
 -->
 <script>
   import { onMount } from "svelte";
@@ -49,6 +48,7 @@
 
   import CatalogCrudPanel from "$lib/components/features/admin/CatalogCrudPanel.svelte";
   import InstrumentLifecycleActions from "$lib/components/features/admin/InstrumentLifecycleActions.svelte";
+  import TcaEditor from "$lib/components/features/trd/TcaEditor.svelte";
   import ValoracionTvdModal from "$lib/components/features/admin/ValoracionTvdModal.svelte";
   import { admiteValoracion } from "$lib/utils/valoracion.js";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -111,16 +111,6 @@
     { value: "S", label: "S — Selección" },
     { value: "M", label: "M — Microfilmación/Digitalización" },
   ];
-  const PDFA_PROFILES = [
-    { value: "1a", label: "PDF/A-1a" },
-    { value: "1b", label: "PDF/A-1b" },
-    { value: "2a", label: "PDF/A-2a" },
-    { value: "2b", label: "PDF/A-2b" },
-    { value: "2u", label: "PDF/A-2u" },
-    { value: "3a", label: "PDF/A-3a" },
-    { value: "3b", label: "PDF/A-3b" },
-    { value: "3u", label: "PDF/A-3u" },
-  ];
 
   const ESTADO_LABELS = {
     borrador: "Borrador",
@@ -160,7 +150,6 @@
   let cJustificacion = "";
   let cArchivoCentral = "";
   let cDisposition = "CT";
-  let cPdfaProfile = "";
 
   let cCodeError = "";
   let cNameError = "";
@@ -180,7 +169,6 @@
     cJustificacion = "";
     cArchivoCentral = "";
     cDisposition = "CT";
-    cPdfaProfile = "";
     cCodeError = "";
     cNameError = "";
     cFondoError = "";
@@ -223,7 +211,7 @@
     if (!validateCreate()) return;
     actionLoading = true;
     try {
-      const res = await fetch("/admin/tvd/api", {
+      const res = await fetch("/api/v1/tvd", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -237,7 +225,6 @@
           justificacion_valoracion: cJustificacion.trim(),
           archivo_central_years: Number(cArchivoCentral),
           disposition: cDisposition,
-          pdfa_profile: cPdfaProfile || null,
         }),
       });
       const resData = await res.json();
@@ -257,11 +244,8 @@
 
   // ---------------------------------------------------------------------------
   // Editar agrupación TVD — append-only fuera de "borrador" (D-02 §honestidad):
-  // el formulario solo habilita el resto de campos cuando editTarget.estado
-  // === 'borrador'; en cualquier otro estado, ÚNICAMENTE pdfa_profile viaja
-  // al PATCH (enviar los demás, aunque sin cambios, dispararía un 409:
-  // `has_substantive_change` del backend mira "¿viene definido?", no
-  // "¿cambió?").
+  // «Editar» solo se ofrece sobre un borrador (ver row-actions); fuera de él
+  // el backend responde 409 a cualquier campo enviado.
   // ---------------------------------------------------------------------------
   let eName = "";
   let eDescription = "";
@@ -271,7 +255,6 @@
   let eJustificacion = "";
   let eArchivoCentral = "";
   let eDisposition = "";
-  let ePdfaProfile = "";
 
   function openEdit(item) {
     editTarget = item;
@@ -283,30 +266,28 @@
     eJustificacion = item.justificacion_valoracion ?? "";
     eArchivoCentral = item.archivo_central_years != null ? String(item.archivo_central_years) : "";
     eDisposition = item.disposition ?? "";
-    ePdfaProfile = item.pdfa_profile ?? "";
     editOpen = true;
   }
 
   async function guardarAgrupacion() {
     if (!editTarget) return;
-    const isBorrador = editTarget.estado === "borrador";
-    /** @type {Record<string, unknown>} */
-    const payload = { pdfa_profile: ePdfaProfile || null };
-    if (isBorrador) {
-      Object.assign(payload, {
-        name: eName.trim(),
-        description: eDescription.trim() || null,
-        fondo_nombre: eFondoNombre.trim(),
-        fecha_extrema_inicial: eFechaInicial,
-        fecha_extrema_final: eFechaFinal,
-        justificacion_valoracion: eJustificacion.trim(),
-        ...(eArchivoCentral !== "" ? { archivo_central_years: Number(eArchivoCentral) } : {}),
-        disposition: eDisposition,
-      });
-    }
+    // Lo que queda en blanco no se envía: el PATCH deja el valor que tiene.
+    const campos = {
+      name: eName.trim(),
+      fondo_nombre: eFondoNombre.trim(),
+      fecha_extrema_inicial: eFechaInicial,
+      fecha_extrema_final: eFechaFinal,
+      justificacion_valoracion: eJustificacion.trim(),
+      disposition: eDisposition,
+    };
+    const payload = {
+      ...Object.fromEntries(Object.entries(campos).filter(([, v]) => v)),
+      description: eDescription.trim() || null,
+      ...(eArchivoCentral !== "" ? { archivo_central_years: Number(eArchivoCentral) } : {}),
+    };
     actionLoading = true;
     try {
-      const res = await fetch(`/admin/tvd/api/${editTarget.id}`, {
+      const res = await fetch(`/api/v1/tvd/${encodeURIComponent(editTarget.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -440,10 +421,10 @@
           on:click={() => (valoracionItem = item)}>Valoración del Comité</Button
         >
       {/if}
+      <TcaEditor {item} canWrite={canWriteLevel3} />
       <InstrumentLifecycleActions
         {item}
         canWrite={canWriteLevel3}
-        basePath="/admin/tvd/api"
         instrumentLabel="TVD"
         on:changed={onLifecycleChanged}
       />
@@ -521,14 +502,6 @@
           bind:value={cDisposition}
           options={DISPOSICIONES}
         />
-        <FormField
-          id="tvd-pdfa"
-          label="Perfil PDF/A (opcional)"
-          type="select"
-          bind:value={cPdfaProfile}
-          options={PDFA_PROFILES}
-          placeholder="— usar el default global —"
-        />
       </form>
     </svelte:fragment>
     <svelte:fragment slot="create-footer">
@@ -542,32 +515,19 @@
       <form class="tvd-form" on:submit|preventDefault={guardarAgrupacion} novalidate>
         <p class="tvd-form__hint">
           Código <code>{item.code}</code> v{item.version} — inmutable.
-          {#if item.estado !== "borrador"}
-            <strong>Instrumento append-only</strong> en estado "{ESTADO_LABELS[item.estado] ??
-              item.estado}": solo puede cambiarse el perfil PDF/A aquí. Para el resto del contenido,
-            use "Nueva versión".
-          {/if}
         </p>
-        <FormField
-          id="tvd-edit-name"
-          label="Nombre"
-          required
-          bind:value={eName}
-          disabled={item.estado !== "borrador"}
-        />
+        <FormField id="tvd-edit-name" label="Nombre" required bind:value={eName} />
         <FormField
           id="tvd-edit-description"
           label="Descripción"
           type="textarea"
           bind:value={eDescription}
-          disabled={item.estado !== "borrador"}
         />
         <FormField
           id="tvd-edit-fondo"
           label="Fondo / productora"
           required
           bind:value={eFondoNombre}
-          disabled={item.estado !== "borrador"}
         />
         <div class="tvd-form__row">
           <FormField
@@ -576,7 +536,6 @@
             type="date"
             required
             bind:value={eFechaInicial}
-            disabled={item.estado !== "borrador"}
           />
           <FormField
             id="tvd-edit-fecha-final"
@@ -584,7 +543,6 @@
             type="date"
             required
             bind:value={eFechaFinal}
-            disabled={item.estado !== "borrador"}
           />
         </div>
         <FormField
@@ -593,7 +551,6 @@
           type="textarea"
           required
           bind:value={eJustificacion}
-          disabled={item.estado !== "borrador"}
         />
         <div class="tvd-form__row">
           <FormField
@@ -601,7 +558,6 @@
             label="Archivo central (años)"
             type="number"
             bind:value={eArchivoCentral}
-            disabled={item.estado !== "borrador"}
           />
         </div>
         <FormField
@@ -610,15 +566,6 @@
           type="select"
           bind:value={eDisposition}
           options={DISPOSICIONES}
-          disabled={item.estado !== "borrador"}
-        />
-        <FormField
-          id="tvd-edit-pdfa"
-          label="Perfil PDF/A"
-          type="select"
-          bind:value={ePdfaProfile}
-          options={PDFA_PROFILES}
-          placeholder="— usar el default global —"
         />
       </form>
     </svelte:fragment>
