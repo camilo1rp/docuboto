@@ -131,6 +131,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Fixed
 
+- `fix(frontend)`: **el índice público de clasificados vuelve a pasar Prettier.**
+  *Por qué*: ADR-055 PR 7 dejó una línea de 118 caracteres en `(public)/indice-clasificados/+page.svelte`. `test-frontend` corre `prettier --check` y fallaba en cualquier PR que trajera `main`.
+  *Qué cambia*: la línea se parte en el límite de 100. El texto de la pantalla no cambia.
+
 - `fix(frontend)`: **cuatro pruebas de la suite autenticada que fallaban en `main`.**
   *Por qué*: corrida contra la pila real, la suite daba cuatro fallos ajenos a cualquier cambio en curso, y una suite que falla siempre deja de avisar.
   *Qué cambia*:
