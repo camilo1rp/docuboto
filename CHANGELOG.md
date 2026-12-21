@@ -24,6 +24,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `refactor(frontend)`: **CR-001 PR-20 — Radicar partida en bloques y con el estado del formulario en un store (UI-20).**
+  *Por qué*: `radicar/+page.svelte` tenía 2.553 líneas: estado, lectura del documento, cinco pasos, confirmación, éxito y 690 líneas de estilos. PR-21 (Radicar en una pantalla) y el autoguardado necesitan mover bloques enteros y leer el formulario desde fuera.
+  *Qué cambia*:
+  - **Bloques** en `lib/components/features/radicar/`: `RemitenteBloque`, `DocumentoBloque`, `MetadatosBloque`, `DestinoBloque`, `CargaAnexos`, `ResumenRadicado` y `ExitoRadicado`, los del plan; y `TipoRadicadoBloque`, `ClasificacionTrd` y `ConfirmarRadicado`, para bajar del máximo de 1.500 líneas sin tocar la lectura del documento del paso 0.
+  - **`lib/stores/radicarForm.js`**: el formulario es un store que crea cada montaje de la página (no uno de módulo, que conservaría el radicado anterior al volver). También arma el cuerpo del POST (`construirPayload`) y los anexos (`nuevoAnexo`).
+  - **Estilos compartidos** (rejilla, campos, errores, zona de carga) bajo `.radicar-page :global`: los campos de los bloques son hijos de la rejilla de la página.
+  - La página queda en 1.420 líneas, y ningún archivo de Radicar pasa de 1.500.
+  *Pruebas*: `radicar-page.test.js` sigue igual y en verde. Son nuevos el guardián `styles/la-pagina-no-crece.test.js`, con el tope de la página que solo puede bajar, y `radicarForm.test.js`.
+  *Impacto*: sin cambio visible ni de contrato. Radicar ya usaba el proxy único (ADR-056); no queda carga de datos que migrar.
+
 - `feat(frontend)`: **CR-001 PR-05 — las filas del panel principal abren su radicado (UI-09).**
   *Por qué*: el panel decía qué estaba pendiente, pero para abrirlo había que ir a la bandeja y buscarlo.
   *Qué cambia*: cada fila de Radicados pendientes, Actividad reciente y Alertas es un enlace a `/bandeja?radicado={id}`, la dirección que ya usa la búsqueda. La fila entera es el enlace.
