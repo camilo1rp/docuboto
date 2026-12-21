@@ -93,7 +93,7 @@ class DocumentCreate(BaseModel):
     clasificacion_causal: str | None = Field(default=None, max_length=200)
     # Art. 19: 1..180 meses (15 años, art. 22), obligatorio; art. 18: sin plazo.
     clasificacion_plazo_meses: int | None = Field(default=None, ge=1, le=PLAZO_MAX_MESES)
-    # Cita normativa PUBLICABLE y controlada por formato (Decreto 103/2015 art. 40,
+    # Cita normativa PUBLICABLE y controlada por formato (DUR 1081/2015 art. 2.1.1.5.2.2,
     # «fundamento constitucional o legal»). Distinta del `clasificacion_fundamento`
     # libre, que es interno. Opcional; solo con nivel >= 2.
     clasificacion_norma: str | None = Field(default=None, max_length=160)
@@ -375,7 +375,7 @@ class ReclassifyRequest(BaseModel):
     # público, porque podría transportar contenido).
     fundamento_juridico: str | None = Field(default=None, max_length=300)
     plazo_reserva_meses: int | None = Field(default=None, ge=1, le=PLAZO_MAX_MESES)
-    # Cita normativa PUBLICABLE y controlada por formato (Decreto 103/2015 art. 40).
+    # Cita normativa PUBLICABLE y controlada por formato (DUR 1081/2015 art. 2.1.1.5.2.2).
     fundamento_norma: str | None = Field(default=None, max_length=160)
 
     @model_validator(mode="after")

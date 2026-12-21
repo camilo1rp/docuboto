@@ -8,7 +8,7 @@
 
 ## Contexto
 
-La Fase 3 implementa el corazón archivístico del SGDEA: la **Tabla de Retención Documental (TRD)** y el **Cuadro de Clasificación Documental (CCD)**, exigidos por la Ley 594/2000 y el Acuerdo AGN 004/2013. La TRD gobierna cuánto vive un documento y cuál es su destino final; sin ella, el sistema es un gestor de archivos, no un SGDEA.
+La Fase 3 implementa el corazón archivístico del SGDEA: la **Tabla de Retención Documental (TRD)** y el **Cuadro de Clasificación Documental (CCD)**, exigidos por la Ley 594/2000 art. 24. El procedimiento vigente de elaboración, aprobación, convalidación, RUSD y publicación está en el Acuerdo AGN 001 de 2024, Título 5. El Acuerdo AGN 004 de 2013, que este ADR citaba como fundamento, quedó **derogado** por el Acuerdo AGN 004 de 2019 art. 29; el 004/2019 fue derogado a su vez por el Acuerdo AGN 001 de 2024 art. 10.1. La TRD gobierna cuánto vive un documento y cuál es su destino final; sin ella, el sistema es un gestor de archivos, no un SGDEA.
 
 Estructura archivística colombiana (AGN):
 
@@ -31,7 +31,7 @@ Estado actual: existe `trd_series` (code, name, `retention_years`, `total_retent
 
 4. **Cálculo de retención/disposición** — el destino de un expediente se **deriva de su serie** y de su fecha de cierre: `fin_gestion = cierre + archivo_gestion_years`, `fin_central = fin_gestion + archivo_central_years`, y en `fin_central` se aplica la disposición final. El cálculo es una función pura sobre la fila de la serie (sin estado adicional); el resultado se materializa en la disposición del expediente/radicado (E03) al cerrar.
 
-5. **Versionado** — la TRD evoluciona por convalidación del Comité (Acuerdo AGN 004/2013). Se modela con `version INTEGER` + `valid_from DATE` por serie; una reclasificación crea una **fila nueva** (mismo `code`, `version+1`) y la anterior se marca `is_active=false`. El expediente ya clasificado conserva su clasificación histórica (no se reescribe). La **lógica de cambio de versión en caliente** (reclasificación masiva) se difiere; F3 entrega el modelo y el cálculo.
+5. **Versionado** — la TRD evoluciona por convalidación del Comité (Acuerdo AGN 001 de 2024, Título 5; el 004/2013, derogado, regulaba ese circuito cuando se escribió este ADR). Se modela con `version INTEGER` + `valid_from DATE` por serie; una reclasificación crea una **fila nueva** (mismo `code`, `version+1`) y la anterior se marca `is_active=false`. El expediente ya clasificado conserva su clasificación histórica (no se reescribe). La **lógica de cambio de versión en caliente** (reclasificación masiva) se difiere; F3 entrega el modelo y el cálculo.
 
 ## Consecuencias
 

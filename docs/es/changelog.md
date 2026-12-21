@@ -18,6 +18,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `docs(adr)`: **ADR-055 (PR 8) — `conformidad.md` sustituye al roadmap.**
+  *Por qué*: una casilla no prueba que una obligación se cumple. El roadmap tenía pendientes abiertos dentro de casillas marcadas y afirmaciones que el código contradecía.
+  *Qué cambia*: `docs/es/conformidad.md` lista cada obligación con la norma, el archivo y el nombre de la prueba. Sin prueba, la fila dice `no demostrado`. El guardián `test_conformidad_nombra_pruebas_que_existen.py` exige que cada prueba y cada archivo citados existan. El roadmap queda como remisión; el texto anterior pasa a `docs/es/historia/roadmap.md`. Se retira el guardián que comparaba casillas abiertas ES/EN. ADR-055 queda implementado.
+  *Impacto*: la referencia de conformidad es la lista con pruebas, no el roadmap.
+
 - `feat(archive,frontend)`: **ADR-055 (PR 6) — el foliado se escribe.**
   *Por qué*: `GET /foliado` calculaba el folio por posición. Ese número no constaba en ningún sitio y se renumeraba al excluir un documento.
   *Qué cambia*:
@@ -267,6 +272,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   *Pruebas*: los dos guardianes, con casos del extractor; se actualizan `dashboard-page.test.js` («Está al día», «Métricas de la entidad»), `firmas/rol-gate-ui.test.js` y `firmas/circuito.test.js`.
   *Impacto*: solo textos. Las excepciones de `admin/*` salen en PR-41.
 
+- `docs(adr)`: **ADR-055 (PR 7) — las citas normativas marcadas se verifican o se retiran.**
+  *Por qué*: una cita con `[confirmar]` no puede sostener una función de cumplimiento.
+  *Qué cambia*:
+  - **ADR-039**: el tope de 15 años desde la generación es el DUR 1081 art. 2.1.1.4.2.3; los campos del índice están en el art. 2.1.1.5.2.2, para cada información calificada. Agrupar por serie queda como decisión de producto. La clasificada sin plazo es la Ley 1712 art. 18 parágrafo.
+  - **ADR-043**: el hold `ddhh_memoria_historica` deja de sostenerse en la Ley 1448 art. 144. La conservación permanente es el Acuerdo 001/2024 art. 9.1.2.2 y la Ley 594 arts. 19 parágrafo 2 y 49. El levantamiento solo por acto de autoridad competente queda como decisión de producto.
+  - **ADR-026**: el Acuerdo 002/2004 está derogado por el 001/2024 art. 10.1. No hay tabla de correspondencia; se cita solo el 001/2024 Título 5 Capítulo 2.
+  - **ADR-015**: el Acuerdo 004/2013 está derogado por el 004/2019 art. 29. El fundamento vigente es la Ley 594 art. 24 y el Acuerdo 001/2024 Título 5.
+  - `docs/es/domain.md` cuenta el plazo de reserva desde la generación, no desde `clasificado_at`, y deja de atribuir al art. 20 el agrupamiento del índice por serie.
+  *Impacto*: solo citas y comentarios. El comportamiento del hold y del índice no cambia.
+
 - `refactor(document,knowledge,frontend)!`: **ADR-055 (PR 3) — buscar asistido y antecedentes viven en `document` (§7).**
   *Por qué*: ADR-051 dejó pendiente el destino de `/knowledge/search` y `/knowledge/antecedentes`. Su respaldo local era la búsqueda de document vista desde fuera, con un viaje de ida y vuelta por `document.api.search`.
   *Qué cambia*:
@@ -393,6 +408,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   *Impacto*: diferencias deliberadas en `public`: no existen `auth_audit_logs` (obsoleta desde ADR-010), `_migrations` ni `_tenant_migrations`; no se instala `pgcrypto`; `chk_audit_log_hash_forma` nace validada; todas las particiones mensuales de `audit_log` rechazan `TRUNCATE` con `reject_audit_log_mutation_d03()`. Un volumen de desarrollo existente debe recrearse con `scripts/reset-entorno.sh`.
 
 ### Fixed
+
+- `fix(frontend)`: **cuatro pruebas de la suite autenticada que fallaban en `main`.**
+  *Por qué*: corrida contra la pila real, la suite daba cuatro fallos ajenos a cualquier cambio en curso, y una suite que falla siempre deja de avisar.
+  *Qué cambia*:
+  - **`Stepper`** (Radicar, Perfil): el nombre accesible del paso incluye el número que se ve: «Metadatos, paso 3 de 6» (WCAG 2.1 A 2.5.3). Quien maneja la pantalla por voz puede decir el número.
+  - **`bandeja-operador.spec.js`**: filtra con `doc_type=E`, que es lo que lee la página; con `tipo=E` abría una Salida.
+  - **`firma-gate-orden.spec.js`**: el primer firmante entra en un contexto sin sesión; heredaba la del usuario ajeno y no llegaba al formulario.
+  *Pruebas*: `Stepper.test.js` espera el nombre nuevo. Sin cambio de contrato.
 
 - `fix(document,ci,scripts)`: **Adaptador IMAP: mover ya no borra correos ajenos, LIST entiende cualquier servidor y las carpetas con tilde se abren.**
   *Por qué*: el spike de ADR-052 contra un Dovecot real destapó tres defectos en `document/clients/imap_adaptador.py` que los dobles de pruebas no veían.

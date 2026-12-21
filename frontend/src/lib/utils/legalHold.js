@@ -27,7 +27,7 @@ export const MOTIVOS_MANUALES = [
 
 /**
  * Longitud mínima del fundamento de LEVANTAR una retención por DDHH / memoria histórica
- * (Ley 1448/2011 art. 144 [confirmar]): solo la levanta un acto de autoridad competente,
+ * (conservación permanente, Acuerdo AGN 001/2024 art. 9.1.2.2): solo la levanta un acto de autoridad competente,
  * explicado con holgura. Espejo de `FUNDAMENTO_MIN_LEVANTAR_DDHH` (archive-service).
  */
 export const FUNDAMENTO_MIN_LEVANTAR_DDHH = 50;

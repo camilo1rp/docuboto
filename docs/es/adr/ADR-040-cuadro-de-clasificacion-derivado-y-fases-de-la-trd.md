@@ -167,8 +167,8 @@ elige B** (migración `070`, `trd_serie_dependencia_productora`).
   subseries bajo cada productora del cuadro.
 - **Deuda de publicidad del CCD**: el cuadro convalidado debería poder leerse públicamente (Ley 1712/2014,
   art. 9; Res. MinTIC 1519/2020 [confirmar el anexo exacto]) y hoy solo lo ve el autenticado del tenant.
-  Tampoco hay CCD de la **TVD** de fondo acumulado (Ac. AGN 002/2004: cuadro de clasificación del fondo
-  acumulado), que no lleva productora, ni un **acto de adopción del esquema de publicación** (Ley 1712,
+  Tampoco hay CCD de la **TVD** de fondo acumulado (Acuerdo AGN 001 de 2024 art. 5.2.4: cuadro de clasificación del fondo
+  acumulado; el 002/2004 quedó derogado por el 001/2024 art. 10.1), que no lleva productora, ni un **acto de adopción del esquema de publicación** (Ley 1712,
   art. 12) que asiente cuándo y con qué fundamento la entidad aprobó el conjunto de tipos publicables:
   hoy cada cambio de `publicable` deja su asiento, pero no existe el acto colegiado que los reúne.
 - Cuadro «a fecha» histórica: tenant-service no guarda historial de `parent_id`; la `ruta_convalidada` es la

@@ -839,7 +839,7 @@ class DocumentRepository:
         `clasificacion_fundamento`; son las únicas columnas que el índice necesita
         (ni siquiera el id sale en el índice público: archive lo usa solo para unir).
         `clasificacion_norma` SÍ viaja: es la cita normativa controlada y publicable
-        (Decreto 103/2015 art. 40), a diferencia del fundamento libre. `fecha_generacion`
+        (DUR 1081/2015 art. 2.1.1.5.2.2), a diferencia del fundamento libre. `fecha_generacion`
         es la del documento (`registered_at`) para el rango por grupo.
         """
         return list(

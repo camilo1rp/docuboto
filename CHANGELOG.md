@@ -8,7 +8,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Added
 
-- `feat(archive,tenant,infra)`: **ADR-055 — lo que la Ley 1712 obliga a publicar se publica. En implementación.**
+- `feat(archive,tenant,infra)`: **ADR-055 — lo que la Ley 1712 obliga a publicar se publica. Implementado.**
   *Por qué*: el sistema implementaba los instrumentos archivísticos y no los publicaba: la TRD y el cuadro exigían sesión y el PINAR, `USUA_PERM_ADMIN`.
   *Qué cambia*:
   - **PR 1**: `/api/v1/public/archive/instruments/{tenant}`, sin sesión ni ALTCHA: índice, CCD en JSON, CSV y XML, `/trd/{code}`, `/tvd/{code}` y `/pinar`. Solo lo que rige, con listas blancas propias; una entidad inexistente responde igual que una sin nada publicado; `edge` las limita con el cubo de la cosecha.
@@ -17,7 +17,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   - **PR 4**: la tabla de control de acceso (TCA) por versión de serie (`trd_series_tca`), con las causales de la Ley 1712 arts. 18 y 19. Se declara en borrador en `/admin/trd` y `/admin/tvd`, va en el índice firmado como `<tablaControlAcceso>` (la política del expediente no cambia) y se publica en `…/{tenant}/tca` y en `/instrumentos/tca`.
   - **PR 5**: metadatos mínimos obligatorios. Convalidar exige plantilla de la serie (`409 trd_serie_sin_plantilla`); radicar y abrir expediente exigen plantilla (`422 metadatos_no_declarados`); el import marca `inherited_metadata`.
   - **PR 6**: el foliado se escribe. `POST /foliado` asigna `folio_from`/`folio_to`; `GET /foliado` lee lo escrito y responde `409 expediente_sin_foliar` si aún no hay acto; la re-foliación es `POST /foliado/refoliate`.
-  - Plan de implementación en el ADR: ocho PR, de la publicación a `conformidad.md`.
+  - **PR 7**: las citas `[confirmar]` de ADR-039, ADR-043, ADR-026 y ADR-015 se contrastan con el texto oficial. El tope de reserva y el índice se citan al DUR 1081; el hold de memoria histórica, al Acuerdo 001/2024 art. 9.1.2.2; los acuerdos 002/2004 y 004/2013 quedan marcados como derogados.
+  - **PR 8**: `docs/es/conformidad.md` sustituye al roadmap. Cada fila nombra la norma, el archivo y la prueba; sin prueba dice `no demostrado`. El roadmap pasa a `historia/`.
   *Pruebas*: `tests/archive/test_public_instruments.py`, `tests/archive/test_tca.py`, `tests/document/test_metadata.py`, contra Postgres real `tests/archive/integration/test_public_instruments_integration.py`, `test_tca_integration.py` y `test_metadatos_obligatorios_integration.py`, `frontend/src/routes/(public)/instrumentos/instrumentos.test.js` y `TcaEditor.test.js`.
   *Impacto*: rutas y páginas públicas nuevas; `radicados.inherited_metadata`; un tipo o una serie sin plantilla deja de aceptar altas nativas.
 
@@ -164,6 +165,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   *Impacto*: no hay instalaciones con datos (ADR-046, «Residuos declarados»). Un volumen de desarrollo existente conserva la extensión `vector` en su catálogo: recrearlo con `scripts/reset-entorno.sh`.
 
 ### Fixed
+
+- `fix(frontend)`: **cuatro pruebas de la suite autenticada que fallaban en `main`.**
+  *Por qué*: corrida contra la pila real, la suite daba cuatro fallos ajenos a cualquier cambio en curso, y una suite que falla siempre deja de avisar.
+  *Qué cambia*:
+  - **`Stepper`** (Radicar, Perfil): el nombre accesible del paso incluye el número que se ve: «Metadatos, paso 3 de 6» (WCAG 2.1 A 2.5.3). Quien maneja la pantalla por voz puede decir el número.
+  - **`bandeja-operador.spec.js`**: filtra con `doc_type=E`, que es lo que lee la página; con `tipo=E` abría una Salida.
+  - **`firma-gate-orden.spec.js`**: el primer firmante entra en un contexto sin sesión; heredaba la del usuario ajeno y no llegaba al formulario.
+  *Pruebas*: `Stepper.test.js` espera el nombre nuevo. Sin cambio de contrato.
 
 - `fix(document,ci,scripts)`: **Adaptador IMAP: mover ya no borra correos ajenos, LIST entiende cualquier servidor y las carpetas con tilde se abren.**
   *Por qué*: el spike de ADR-052 contra un Dovecot real destapó tres defectos en `document/clients/imap_adaptador.py` que los dobles de pruebas no veían.

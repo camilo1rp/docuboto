@@ -50,7 +50,7 @@ docker compose exec document-service pytest tests/ -v
    - `docs/es/api.md` — if you changed an endpoint or schema
    - `docs/es/getting-started.md` — if you added a user-visible feature
    - `CHANGELOG.md` and `docs/es/changelog.md` — entry per commit in Keep a Changelog format
-   - `docs/es/roadmap.md` — mark completed items with `[x]`
+   - `docs/es/conformidad.md` — if you add or change a legal obligation, name the test that proves it or mark the row `no demostrado`
    - `docs/adr/` — if the change is architecture-level, create or update an ADR
 
 4. **Code quality gates** (enforced before merge):
@@ -256,7 +256,7 @@ Release checklist:
 
 - [ ] All commits on `main` with clear messages
 - [ ] `CHANGELOG.md` and `docs/es/changelog.md` updated
-- [ ] `docs/es/roadmap.md` updated
+- [ ] `docs/es/conformidad.md` updated
 - [ ] All tests passing
 - [ ] Build Docker images and test locally
 - [ ] Tag commit: `git tag v0.2.0`
