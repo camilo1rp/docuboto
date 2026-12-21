@@ -28,10 +28,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   *Por qué*: Radicar mostraba códigos de requisito («RF-SEG-08», «RF-RAD-04»), «checksum SHA-256» y «tenant», y la aplicación mezclaba tú y usted (ADR-057 §7).
   *Qué cambia*:
   - **Glosario versionado** en `frontend/src/lib/textos/glosario.js`: términos con su uso y variantes que se evitan, patrones prohibidos y marcadores de tuteo.
-  - **Extractor de texto visible** (`lib/textos/marcado.js`): deja fuera `<script>`, `<style>`, comentarios, expresiones `{…}` y atributos que no se ven.
-  - **Dos guardianes nuevos**: `sin-codigos-en-pantalla.test.js` y `usted-siempre.test.js`. Cada uno nace con su lista de excepciones (20 y 30 archivos) y falla si un archivo fuera de ella incumple o si uno de la lista ya cumple: la lista solo encoge. Al traer `main`, sale `login/callback/+page.svelte`: el ADR-048 borró esa página. El inicio de sesión reescrito sigue en usted porque todavía tutea.
-  - **Limpieza**: Radicar, Bandeja, Borradores, Firmas, Envíos y Panel quedan fuera de las dos listas; también la página 403. Los mensajes de error de Radicar y Firmas que se arman en el script pasan a usted.
-  *Pruebas*: los dos guardianes, con casos del extractor; se actualizan `dashboard-page.test.js` («Está al día», «Métricas de la entidad»), `firmas/rol-gate-ui.test.js` y `firmas/circuito.test.js`.
+  - **Extractor de texto visible** (`lib/textos/marcado.js`): deja fuera `<script>`, `<style>`, comentarios y atributos que no se ven. De cada expresión `{…}` conserva los literales de texto, que sí se pintan; ignora las condiciones de bloque (`{#if can("PERM_…")}`).
+  - **Dos guardianes nuevos**: `sin-codigos-en-pantalla.test.js` y `usted-siempre.test.js`. Cada uno nace con su lista de excepciones (21 y 33 archivos) y falla si un archivo fuera de ella incumple o si uno de la lista ya cumple: la lista solo encoge. Al traer `main`, sale `login/callback/+page.svelte`: el ADR-048 borró esa página. El inicio de sesión reescrito sigue en usted porque todavía tutea.
+  - **Limpieza**: Radicar, Bandeja, Borradores, Firmas, Envíos y Panel quedan fuera de las dos listas; también `403` y `+error`. Radicar deja de decir «Indexado». Envíos deja de nombrar `PERM_RADI_SALIDA`. El tablero de Bandeja habla de usted. Los mensajes de error de esas pantallas dejan «servidor de…».
+  *Pruebas*: los dos guardianes, con casos del extractor; se actualizan `dashboard-page.test.js` («Está al día», «Métricas de la entidad»), `firmas/rol-gate-ui.test.js`, `firmas/circuito.test.js` y `WorkflowBoard.test.js`.
   *Impacto*: solo textos. Las excepciones de `admin/*` salen en PR-41.
 
 - `refactor(docuboto,document,auth,archive,storage,notification,signature,workflow,knowledge,shared,infra,ci,scripts)`: **ADR-052 — lo estándar con una librería: guardián de dependencias, fijaciones exactas, `filetype`, `pyotp`, una sola suma de años de retención y un solo módulo de dead-letter. Implementado.**

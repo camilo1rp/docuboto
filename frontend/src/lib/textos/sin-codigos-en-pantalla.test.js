@@ -12,9 +12,9 @@
  * sin-codigos-en-pantalla.test.js — Ningún código interno ni jerga en el texto
  * visible (ADR-057 §7 y §10, CR-001 UI-01).
  *
- * Mira solo el marcado: deja fuera `<script>`, `<style>`, comentarios, las
- * expresiones `{…}` y los atributos que no se ven (`marcado.js`). Los patrones
- * viven en `glosario.js`.
+ * Mira solo el marcado: deja fuera `<script>`, `<style>`, comentarios y los
+ * atributos que no se ven. De cada `{…}` lee los literales de texto
+ * (`marcado.js`). Los patrones viven en `glosario.js`.
  *
  * **La lista de excepciones solo puede encogerse** (plan del CR-001, §1.2). Es
  * lo que incumplía el día que nació el guardián. Un archivo que ya cumple
@@ -41,6 +41,7 @@ const EXCEPCIONES = [
   "src/routes/(app)/admin/colas/+page.svelte",
   "src/routes/(app)/admin/correo/+page.svelte",
   "src/routes/(app)/admin/correo/oauth/callback/+page.svelte",
+  "src/routes/(app)/admin/dependencias/+page.svelte",
   "src/routes/(app)/admin/eliminacion/+page.svelte",
   "src/routes/(app)/admin/grupos/+page.svelte",
   "src/routes/(app)/admin/interoperabilidad/+page.svelte",
@@ -71,6 +72,16 @@ describe("sin códigos internos ni jerga en pantalla", () => {
     const fuente =
       '<script>const p = "PERM_X";</script>\n<p>Requisito RF-RAD-04</p>\n<a href="/tenant">ok</a>';
     expect(hallazgos(fuente, PATRONES).map((h) => h.linea)).toEqual([2]);
+  });
+
+  it("el extractor lee el texto que vive dentro de una expresión", () => {
+    const fuente = '<p>{ok ? "PERM_RADI_SALIDA" : "Sin permiso"}</p>';
+    expect(hallazgos(fuente, PATRONES).map((h) => h.coincide)).toEqual(["PERM_RADI_SALIDA"]);
+  });
+
+  it("el extractor ignora un código que solo está en la condición de un bloque", () => {
+    const fuente = '{#if can("USUA_PERM_EXPEDIENTE")}<p>Sin permiso</p>{/if}';
+    expect(hallazgos(fuente, PATRONES)).toEqual([]);
   });
 
   it("ningún componente fuera de la lista muestra códigos o jerga", () => {

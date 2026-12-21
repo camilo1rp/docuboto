@@ -232,7 +232,7 @@
       selectedIds = new Set();
       await loadPendientes();
     } catch {
-      notifyError("No se pudo conectar al servidor de firmas.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
     } finally {
       batchLoading = false;
     }
@@ -262,7 +262,7 @@
         drawerOpen = false;
       }
     } catch {
-      notifyError("No se pudo conectar al servidor de firmas.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
       drawerOpen = false;
     } finally {
       detailLoading = false;
@@ -402,7 +402,7 @@
         cerrarModalRechazar();
       }
     } catch {
-      notifyError("No se pudo conectar al servidor de firmas.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
     } finally {
       rejectLoading = false;
     }
@@ -445,7 +445,7 @@
         handleSignError(res.status, result);
       }
     } catch {
-      notifyError("No se pudo conectar al servidor de firmas.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
     } finally {
       voboLoading = false;
     }
@@ -1031,7 +1031,7 @@
     </p>
     <p class="firma-modal-form__hint">
       Los documentos que requieran un código de verificación (reservados/clasificados) se omitirán
-      del lote — fírmalos individualmente desde "Ver / Firmar" para completar la verificación.
+      del lote — fírmelos individualmente desde "Ver / Firmar" para completar la verificación.
     </p>
   </div>
   <svelte:fragment slot="footer">
