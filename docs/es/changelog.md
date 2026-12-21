@@ -364,6 +364,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Fixed
 
+- `fix(frontend)`: **cuatro pruebas de la suite autenticada que fallaban en `main`.**
+  *Por qué*: corrida contra la pila real, la suite daba cuatro fallos ajenos a cualquier cambio en curso, y una suite que falla siempre deja de avisar.
+  *Qué cambia*:
+  - **`Stepper`** (Radicar, Perfil): el nombre accesible del paso incluye el número que se ve: «Metadatos, paso 3 de 6» (WCAG 2.1 A 2.5.3). Quien maneja la pantalla por voz puede decir el número.
+  - **`bandeja-operador.spec.js`**: filtra con `doc_type=E`, que es lo que lee la página; con `tipo=E` abría una Salida.
+  - **`firma-gate-orden.spec.js`**: el primer firmante entra en un contexto sin sesión; heredaba la del usuario ajeno y no llegaba al formulario.
+  *Pruebas*: `Stepper.test.js` espera el nombre nuevo. Sin cambio de contrato.
+
 - `fix(document,ci,scripts)`: **Adaptador IMAP: mover ya no borra correos ajenos, LIST entiende cualquier servidor y las carpetas con tilde se abren.**
   *Por qué*: el spike de ADR-052 contra un Dovecot real destapó tres defectos en `document/clients/imap_adaptador.py` que los dobles de pruebas no veían.
   *Qué cambia*:
