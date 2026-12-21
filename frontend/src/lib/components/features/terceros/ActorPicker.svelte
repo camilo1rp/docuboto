@@ -37,7 +37,7 @@
   el dato se puede completar en el mismo sitio.
 -->
 <script>
-  import { createEventDispatcher } from "svelte";
+  import { createEventDispatcher, onDestroy, tick } from "svelte";
 
   import CascadaDivipola from "$lib/components/features/terceros/CascadaDivipola.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -56,6 +56,9 @@
       destinatarios; el tope se aplica ocultando el buscador, no rechazando
       después, para que el límite se vea antes de chocar con él. */
   export let max = 99;
+  /** Para la pantalla de ventanilla: sin explicación, sin botón «Buscar» y con
+      los resultados flotando sobre los campos siguientes. */
+  export let compacto = false;
 
   $: esRemitente = rol === "remitente";
   $: rotulo = esRemitente ? "remitente" : "destinatario";
@@ -112,7 +115,63 @@
   let cDireccion = "";
   let cTelefono = "";
 
+  /** Buscar al escribir (CR-001 UI-21): espera a que se deje de teclear. */
+  const ESPERA_MS = 300;
+  const MINIMO = 3;
+  /** @type {ReturnType<typeof setTimeout>|null} */
+  let reloj = null;
+  /** Solo pinta la última búsqueda: una lenta no pisa a la que vino después. */
+  let turno = 0;
+  /** @type {HTMLDivElement} */
+  let raiz;
+
+  function cancelarEspera() {
+    if (reloj) clearTimeout(reloj);
+    reloj = null;
+  }
+  onDestroy(cancelarEspera);
+
+  function alEscribir() {
+    cancelarEspera();
+    if (consulta.trim().length < MINIMO) {
+      // Los resultados de lo que ya no está escrito engañan.
+      turno += 1;
+      buscado = false;
+      buscando = false;
+      return;
+    }
+    reloj = setTimeout(buscar, ESPERA_MS);
+  }
+
+  /**
+   * Enter busca sin esperar y lleva al primer resultado; con el campo vacío o sin
+   * coincidencias no hace nada aquí, y la pantalla pasa al campo siguiente.
+   *
+   * @param {KeyboardEvent} e
+   */
+  async function alTeclear(e) {
+    if (e.key === "Escape" && buscado) {
+      e.preventDefault();
+      cerrarResultados();
+      return;
+    }
+    const conModificador = e.ctrlKey || e.metaKey || e.altKey;
+    if (e.key !== "Enter" || conModificador || !consulta.trim()) return;
+    if (buscado && !reloj && resultados.length === 0) return;
+    e.preventDefault();
+    if (reloj || !buscado) await buscar();
+    await tick();
+    /** @type {HTMLElement|null} */ (raiz?.querySelector(".dest__resultados button"))?.focus();
+  }
+
+  function cerrarResultados() {
+    buscado = false;
+    raiz?.querySelector("input")?.focus();
+  }
+
   async function buscar() {
+    cancelarEspera();
+    const mio = ++turno;
     buscando = true;
     buscado = false;
     try {
@@ -120,14 +179,18 @@
       const q = encodeURIComponent(consulta.trim().slice(0, 120));
       const res = await fetch(`/api/v1/terceros?q=${q}&limit=20`);
       const body = await res.json().catch(() => []);
+      if (mio !== turno) return;
       resultados = res.ok && Array.isArray(body) ? body : [];
       if (!res.ok) notifyError(mensajeError(body, "No se pudo buscar en el directorio."));
     } catch {
+      if (mio !== turno) return;
       resultados = [];
       notifyError("No se pudo buscar en el catálogo de terceros.");
     } finally {
-      buscando = false;
-      buscado = true;
+      if (mio === turno) {
+        buscando = false;
+        buscado = true;
+      }
     }
   }
 
@@ -155,6 +218,7 @@
       },
     ];
     dispatch("cambio", destinatarios);
+    dispatch("elegido", tercero);
   }
 
   function quitar(indice) {
@@ -274,13 +338,15 @@
   }
 </script>
 
-<div class="dest">
-  <p class="dest__intro">
-    {#if esRemitente}Toda Entrada tiene <strong>un remitente</strong>, y buscarlo en el directorio
-      es lo que evita que la misma persona acabe treinta veces en el catálogo.{:else}Un radicado de
-      salida puede tener <strong>uno o varios destinatarios</strong>.{/if} Busca antes de crear: la mayoría
-    de los duplicados aparecen por no encontrar la ficha que ya existe.
-  </p>
+<div class="dest" class:dest--compacto={compacto} bind:this={raiz}>
+  {#if !compacto}
+    <p class="dest__intro">
+      {#if esRemitente}Toda Entrada tiene <strong>un remitente</strong>, y buscarlo en el directorio
+        es lo que evita que la misma persona acabe treinta veces en el catálogo.{:else}Un radicado
+        de salida puede tener <strong>uno o varios destinatarios</strong>.{/if} Busque antes de crear:
+      la mayoría de los duplicados aparecen por no encontrar la ficha que ya existe.
+    </p>
+  {/if}
 
   <!--
     Con el cupo lleno el buscador desaparece en vez de rechazar después: un
@@ -297,7 +363,8 @@
     anexos ya subidos y el formulario entero relleno.
   -->
   {#if !completo}
-    <div class="dest__buscador">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="dest__buscador" on:keydown={alTeclear}>
       <FormField
         id="tercero-buscar"
         name="q"
@@ -305,54 +372,84 @@
         bind:value={consulta}
         {disabled}
         hint="Por nombre o entidad. No distingue tildes ni mayúsculas."
+        autocomplete="off"
+        on:input={alEscribir}
       />
-      <Button variant="secondary" loading={buscando} {disabled} on:click={buscar}>Buscar</Button>
+      {#if !compacto}
+        <Button variant="secondary" loading={buscando} {disabled} on:click={buscar}>Buscar</Button>
+      {/if}
     </div>
-  {:else}
+  {:else if !compacto}
     <p class="dest__intro">
-      Ya hay {rotulo} para este radicado. Quítalo si quieres elegir otro.
+      Ya hay {rotulo} para este radicado. Quítelo si quiere elegir otro.
     </p>
   {/if}
 
-  {#if buscado && !completo}
-    {#if resultados.length === 0}
-      <EmptyState
-        icon="fas fa-user-slash"
-        title="No hay ninguna ficha que coincida"
-        description="Si de verdad no está en el catálogo, regístralo. Antes prueba con menos palabras: buscar «Pérez» encuentra más que «José Pérez Gómez»."
-      />
-      {#if !disabled}
-        <Button variant="primary" icon="fas fa-user-plus" on:click={abrirAlta}>
-          Registrar un tercero nuevo
-        </Button>
-      {/if}
-    {:else}
-      <ul class="dest__resultados">
-        {#each resultados as t (t.id)}
-          <li>
-            <span class="dest__nombre">{t.nombre}</span>
-            {#if t.numero_documento}
-              <span class="dest__doc">{t.tipo_documento} {t.numero_documento}</span>
-            {/if}
-            {#if t.entidad}<span class="dest__sub">{t.entidad}</span>{/if}
-            {#if yaElegido(t)}
-              <span class="dest__sub">Ya está en la lista</span>
-            {:else if !disabled}
-              <Button size="sm" variant="ghost" on:click={() => anadir(t)}>Añadir</Button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-      {#if !disabled}
-        <Button size="sm" variant="ghost" on:click={abrirAlta}>
-          Ninguno es: registrar uno nuevo
-        </Button>
-      {/if}
+  <p class="sr-only" role="status">
+    {#if buscado && !completo}
+      {resultados.length === 0
+        ? "Sin coincidencias."
+        : `${resultados.length} ${resultados.length === 1 ? "coincidencia" : "coincidencias"}.`}
     {/if}
+  </p>
+
+  {#if buscado && !completo}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="dest__panel"
+      on:keydown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        cerrarResultados();
+      }}
+    >
+      {#if resultados.length === 0 && compacto}
+        <p class="dest__intro">
+          No hay ninguna ficha que coincida. Escriba el nombre en el campo siguiente o registre a la
+          persona.
+        </p>
+        {#if !disabled}
+          <Button size="sm" variant="ghost" on:click={abrirAlta}>Registrar un tercero nuevo</Button>
+        {/if}
+      {:else if resultados.length === 0}
+        <EmptyState
+          icon="fas fa-user-slash"
+          title="No hay ninguna ficha que coincida"
+          description="Si de verdad no está en el catálogo, regístrelo. Antes pruebe con menos palabras: buscar «Pérez» encuentra más que «José Pérez Gómez»."
+        />
+        {#if !disabled}
+          <Button variant="primary" icon="fas fa-user-plus" on:click={abrirAlta}>
+            Registrar un tercero nuevo
+          </Button>
+        {/if}
+      {:else}
+        <ul class="dest__resultados">
+          {#each resultados as t (t.id)}
+            <li>
+              <span class="dest__nombre">{t.nombre}</span>
+              {#if t.numero_documento}
+                <span class="dest__doc">{t.tipo_documento} {t.numero_documento}</span>
+              {/if}
+              {#if t.entidad}<span class="dest__sub">{t.entidad}</span>{/if}
+              {#if yaElegido(t)}
+                <span class="dest__sub">Ya está en la lista</span>
+              {:else if !disabled}
+                <Button size="sm" variant="ghost" on:click={() => anadir(t)}>Añadir</Button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if !disabled}
+          <Button size="sm" variant="ghost" on:click={abrirAlta}>
+            Ninguno es: registrar uno nuevo
+          </Button>
+        {/if}
+      {/if}
+    </div>
   {/if}
 
   {#if destinatarios.length > 0}
-    <h4 class="dest__titulo">
+    <h4 class="dest__titulo" class:sr-only={compacto}>
       {esRemitente ? "Remitente" : "Destinatarios"} de este radicado ({destinatarios.length})
     </h4>
     <ul class="dest__lista">
@@ -389,10 +486,11 @@
           {#if faltaParaCanal(d)}
             <p class="dest__aviso" role="alert">
               Marcado para envío <strong>{d.canal}</strong> y le falta {faltaParaCanal(d)}.
-              Complétalo aquí o cambia el canal: sin ese dato el envío no se puede hacer.
+              Complételo aquí o cambie el canal: sin ese dato el envío no se puede hacer.
             </p>
           {/if}
-          {#if !(d.email ?? "").trim() && !(d.direccion ?? "").trim()}
+          <!-- En compacto ya lo dice la línea del contacto. -->
+          {#if !compacto && !(d.email ?? "").trim() && !(d.direccion ?? "").trim()}
             <p class="dest__aviso" role="status">
               Sin correo ni dirección no se le puede enviar por ningún canal.
             </p>
@@ -460,7 +558,7 @@
   on:close={() => (modal = null)}
 >
   <p class="dest__aviso">
-    Lo que cambies aquí vale <strong>solo para este radicado</strong> y queda congelado con él: no modifica
+    Lo que cambie aquí vale <strong>solo para este radicado</strong> y queda congelado con él: no modifica
     la ficha del catálogo. Es lo que permite enviar a una dirección concreta sin que cambie lo que dicen
     los envíos anteriores.
   </p>
@@ -487,6 +585,52 @@
   .dest__sub {
     color: var(--op-text-secondary);
     font-size: var(--op-font-sm);
+  }
+  .dest--compacto {
+    position: relative;
+
+    .dest__buscador {
+      margin-bottom: 0;
+
+      > :global(.op-field) {
+        flex: 1;
+      }
+    }
+
+    // Flota: buscar no puede empujar el formulario fuera de la pantalla.
+    .dest__panel {
+      position: absolute;
+      z-index: 5;
+      inset-inline-start: 0;
+      width: max(100%, min(26rem, 80vw));
+      max-height: 16rem;
+      overflow-y: auto;
+      padding: var(--op-space-2);
+      background: var(--op-surface);
+      border: 1px solid var(--op-control-border);
+      border-radius: var(--op-radius);
+      box-shadow: var(--op-shadow);
+    }
+
+    .dest__lista {
+      margin: 0;
+    }
+
+    .dest__item {
+      align-items: center;
+      gap: var(--op-space-2);
+      margin-bottom: 0;
+      padding: var(--op-space-1) var(--op-space-2);
+    }
+
+    .dest__item-datos {
+      flex-basis: 12rem;
+      min-width: 0;
+    }
+
+    .dest__item-canal {
+      flex-basis: 9rem;
+    }
   }
   .dest__buscador {
     display: flex;

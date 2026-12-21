@@ -60,13 +60,18 @@
   export let rows = 3;
   /** Chip de sugerencia junto al label (p. ej. «IA»). Fuera del <label>. */
   export let chip = "";
-  /** Se llama al editar el control (input o change). */
+  /** Se llama al editar el control (input o change; en un `select`, solo change). */
   export let onEdit = undefined;
 
   /** @type {HTMLDivElement} */
   let root;
 
-  function handleEdit() {
+  /** @param {Event} e */
+  function handleEdit(e) {
+    // En un `select` el navegador dispara `input` ANTES del `change` con el que
+    // Svelte escribe `value`: avisar entonces daba el valor viejo, y si quien
+    // escucha repintaba, la elección se perdía. Las opciones avisan en `change`.
+    if (e.type === "input" && e.target instanceof HTMLSelectElement) return;
     if (typeof onEdit === "function") onEdit();
   }
 

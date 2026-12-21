@@ -17,6 +17,9 @@
   export let anexos = [];
   /** @type {any[]} */
   export let trdSeries = [];
+  /** Para decir el tipo documental por su nombre y no por su código.
+      @type {{ value: string, label: string }[]} */
+  export let tiposOptions = [];
 </script>
 
 <div class="radicar-resumen" aria-labelledby="resumen-title">
@@ -44,7 +47,7 @@
     {#if $form.docClass}
       <div>
         <dt>Tipo documental</dt>
-        <dd>{$form.docClass}</dd>
+        <dd>{tiposOptions.find((t) => t.value === $form.docClass)?.label ?? $form.docClass}</dd>
       </div>
     {/if}
     <div>

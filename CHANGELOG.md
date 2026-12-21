@@ -24,6 +24,20 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **CR-001 PR-21 — una entrada se radica en una sola pantalla y sin ratón (UI-21, UI-22, UI-23, UI-27, UI-28).**
+  *Por qué*: radicar un papel en ventanilla pedía pasar por seis pasos y una confirmación. El primero ofrecía leer el documento aunque la entidad no tuviera con qué leerlo.
+  *Qué cambia*:
+  - **Ventanilla** (`VentanillaRadicar.svelte`): remitente, documento, metadatos y destino a la izquierda; archivos, resumen y «Radicar» a la derecha. Cabe a 1366×768 con cuatro metadatos. Salidas e internas siguen por pasos.
+  - **El paso «Documento»** solo aparece si la entidad tiene proveedor de inteligencia. Quien no radica entradas empieza por el tipo.
+  - **Datos mínimos** antes de enviar, los mismos que exige el servidor: tipo documental, y dependencia destino (entradas e internas) u origen (salidas).
+  - **Teclado**: el foco empieza en el buscador de remitentes, que busca al escribir; `Enter` pasa al campo siguiente y `Ctrl+Enter` radica. Los archivos se suben al adjuntarlos.
+  - **Tipo sin plantilla**: el formulario lo dice y no deja radicar.
+  - **«Radicar otro»** conserva el tipo y la dependencia destino.
+  - **Autoguardado** en `sessionStorage`, por persona y entidad: al volver ofrece recuperar lo escrito y nombra los archivos que hay que adjuntar de nuevo.
+  *Corrige*: elegir el tipo documental con el teclado lo dejaba en blanco (`FormField` avisaba en `input`, antes de que `change` guardara el valor); al pasar de Salida a Entrada, Observaciones quedaba con `<p></p>`.
+  *Pruebas*: `radicarReglas.test.js`, `radicarAutoguardado.test.js`, casos nuevos en `radicar-page.test.js`, `actor-picker.test.js` y `FormField.test.js`, y `e2e/authenticated/radicar-ventanilla.spec.js`, que radica con tres archivos solo con el teclado. En `radicar-page.test.js` cambia el recorrido de las pruebas de entradas, porque ya no hay pasos; se conservan sus aserciones.
+  *Impacto*: sin cambio de contrato. El canal de recepción que pide el plan no se guarda: el servidor no tiene ese campo.
+
 - `refactor(frontend)`: **CR-001 PR-20 — Radicar partida en bloques y con el estado del formulario en un store (UI-20).**
   *Por qué*: `radicar/+page.svelte` tenía 2.553 líneas: estado, lectura del documento, cinco pasos, confirmación, éxito y 690 líneas de estilos. PR-21 (Radicar en una pantalla) y el autoguardado necesitan mover bloques enteros y leer el formulario desde fuera.
   *Qué cambia*:

@@ -39,6 +39,8 @@
   export let cargandoPlantilla = false;
   /** Se llama al cambiar el tipo documental, con el valor ya escrito. */
   export let alCambiarTipo = () => {};
+  /** En ventanilla las observaciones ocupan una línea. */
+  export let compacto = false;
 
   const chip = (/** @type {string} */ clave) => (marcados.has(clave) ? "IA" : "");
 </script>
@@ -64,6 +66,8 @@
     id="doc_class"
     label="Tipo documental"
     type="select"
+    required={true}
+    error={errores.docClass ?? ""}
     bind:value={$form.docClass}
     options={tiposOptions}
     hint="Clasifica el documento según el catálogo"
@@ -103,7 +107,7 @@
 <slot />
 
 <!-- Folios -->
-<div class="radicar-step__field" on:input={() => desmarcar("pages")}>
+<div class="radicar-step__field radicar-step__field--corto" on:input={() => desmarcar("pages")}>
   <FormField
     id="pages"
     label="Folios"
@@ -118,10 +122,13 @@
 
 <!-- Plazo de respuesta (días hábiles) -->
 {#if $form.docType === "E"}
-  <div class="radicar-step__field" on:input={() => desmarcar("response_days")}>
+  <div
+    class="radicar-step__field radicar-step__field--corto"
+    on:input={() => desmarcar("response_days")}
+  >
     <FormField
       id="response_days"
-      label="Plazo de respuesta (días hábiles)"
+      label={compacto ? "Plazo (días hábiles)" : "Plazo de respuesta (días hábiles)"}
       type="number"
       bind:value={$form.responseDays}
       placeholder="ej. 15"
@@ -146,7 +153,7 @@
 {:else}
   <!-- Observaciones para Entradas -->
   <div
-    class="radicar-step__field radicar-step__field--full"
+    class="radicar-step__field {compacto ? '' : 'radicar-step__field--full'}"
     on:input={() => desmarcar("observations")}
   >
     <FormField
@@ -154,8 +161,8 @@
       label="Observaciones"
       type="textarea"
       bind:value={$form.observations}
-      rows={3}
-      placeholder="Notas adicionales (opcional)"
+      rows={compacto ? 1 : 3}
+      placeholder={compacto ? "Opcional" : "Notas adicionales (opcional)"}
       chip={chip("observations")}
       onEdit={() => desmarcar("observations")}
     />

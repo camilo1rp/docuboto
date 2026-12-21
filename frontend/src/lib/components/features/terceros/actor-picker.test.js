@@ -22,7 +22,7 @@
  *  - **Sugerir que corregir el contacto cambia el catálogo**: vale solo para
  *    este envío, y queda congelado con él.
  */
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
@@ -209,5 +209,67 @@ describe("el mismo selector sirve al REMITENTE de una Entrada", () => {
 
     expect(texto()).toMatch(/Remitente de este radicado \(1\)/);
     expect(screen.queryAllByRole("button", { name: /^Añadir$/i })).toHaveLength(0);
+  });
+});
+
+describe("ActorPicker — busca al escribir (CR-001 UI-21)", () => {
+  const originalFetch = globalThis.fetch;
+  const ficha = (/** @type {string} */ nombre) => ({ id: nombre, nombre });
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    globalThis.fetch = originalFetch;
+  });
+
+  const escribir = (/** @type {string} */ value) =>
+    fireEvent.input(screen.getByLabelText(/Buscar remitente/i), { target: { value } });
+
+  it("espera a que se deje de teclear y pide una sola vez", async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => [ficha("Ana Ruiz")] }));
+    render(Picker, { props: { rol: "remitente", max: 1 } });
+    await escribir("ana");
+    await vi.advanceTimersByTimeAsync(299);
+    await escribir("ana r");
+    await vi.advanceTimersByTimeAsync(299);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Ana Ruiz")).toBeInTheDocument();
+  });
+
+  it("con menos de tres letras no busca y retira los resultados anteriores", async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => [ficha("Ana Ruiz")] }));
+    render(Picker, { props: { rol: "remitente", max: 1 } });
+    await escribir("ana");
+    await vi.advanceTimersByTimeAsync(300);
+    await escribir("an");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Ana Ruiz")).toBeNull();
+  });
+
+  it("una respuesta lenta no pisa a la búsqueda posterior", async () => {
+    globalThis.fetch = vi.fn(async (url) => {
+      const lenta = String(url).includes("ana&");
+      await new Promise((r) => setTimeout(r, lenta ? 1000 : 10));
+      return { ok: true, json: async () => [ficha(lenta ? "Vieja" : "Nueva")] };
+    });
+    render(Picker, { props: { rol: "remitente", max: 1 } });
+    await escribir("ana");
+    await vi.advanceTimersByTimeAsync(300);
+    await escribir("ana ruiz");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(screen.getByText("Nueva")).toBeInTheDocument();
+    expect(screen.queryByText("Vieja")).toBeNull();
+  });
+
+  it("Enter busca sin esperar y lleva al primer resultado", async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => [ficha("Ana Ruiz")] }));
+    render(Picker, { props: { rol: "remitente", max: 1, compacto: true } });
+    await escribir("ana");
+    await fireEvent.keyDown(screen.getByLabelText(/Buscar remitente/i), { key: "Enter" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole("button", { name: "Añadir" })).toHaveFocus();
   });
 });

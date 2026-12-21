@@ -26,6 +26,8 @@
   export let marcados = new Set();
   /** @type {(clave: string) => void} */
   export let desmarcar = () => {};
+  /** En ventanilla: buscador sin explicación, y nombre y entidad solo si no se eligió ficha. */
+  export let compacto = false;
 
   const chip = (/** @type {string} */ clave) => (marcados.has(clave) ? "IA" : "");
 
@@ -72,13 +74,15 @@
       bind:destinatarios={$form.remitentes}
       rol="remitente"
       max={1}
+      {compacto}
+      on:elegido
       on:cambio={() => sincronizarPrincipal($form.remitentes)}
     />
   </div>
 {/if}
 
 <!-- Remitente / entidad (solo E y S) -->
-{#if $form.docType === "E" || $form.docType === "S"}
+{#if ($form.docType === "E" || $form.docType === "S") && !(compacto && $form.remitentes.length)}
   <div class="radicar-step__field" on:input={() => desmarcar("sender_name")}>
     <FormField
       id="sender_name"
