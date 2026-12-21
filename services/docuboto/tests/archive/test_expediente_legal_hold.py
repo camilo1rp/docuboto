@@ -385,8 +385,9 @@ async def test_el_endpoint_viejo_no_existe(client_with_conn: tuple[AsyncClient, 
 
 
 def test_levantar_ddhh_exige_el_acto_de_la_autoridad_explicado() -> None:
-    """DDHH / memoria histórica (Ley 1448/2011 art. 144 [confirmar]): no la levanta el paso del
-    tiempo ni una valoración; el fundamento del levantamiento exige holgura."""
+    """DDHH / memoria histórica (conservación permanente, Acuerdo 001/2024 art. 9.1.2.2):
+    no la levanta el paso del tiempo ni una valoración; el fundamento del levantamiento
+    exige holgura."""
     import pytest
     from pydantic import ValidationError
 

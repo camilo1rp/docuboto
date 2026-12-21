@@ -37,7 +37,7 @@ class DesclasificacionRequest(BaseModel):
     causal_reserva: CausalCodigo | None = None
     fundamento_juridico: str | None = Field(default=None, max_length=300)
     plazo_reserva_meses: int | None = Field(default=None, ge=1, le=PLAZO_MAX_MESES)
-    # Cita normativa PUBLICABLE y controlada por formato (Decreto 103/2015 art. 40).
+    # Cita normativa PUBLICABLE y controlada por formato (DUR 1081/2015 art. 2.1.1.5.2.2).
     fundamento_norma: str | None = Field(default=None, max_length=160)
 
     @model_validator(mode="after")

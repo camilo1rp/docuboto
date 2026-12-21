@@ -211,7 +211,7 @@ async def test_la_consulta_de_series_solo_cuenta_vinculos_vigentes_y_no_trae_dat
 
 
 def test_el_rango_de_generacion_y_la_cita_normativa_salen_por_grupo() -> None:
-    """Decreto 103/2015 art. 40: rango de generación y fundamento legal publicable; la cita
+    """DUR 1081/2015 art. 2.1.1.5.2.2: rango de generación y fundamento legal publicable; la cita
     parte el grupo (dos citas distintas no se mezclan) y el fundamento libre no sale."""
     a = _rad(dia=5, norma="Ley 1581 de 2012, art. 5", gen=datetime(2020, 2, 3, tzinfo=UTC))
     b = _rad(dia=9, norma="Ley 1581 de 2012, art. 5", gen=datetime(2021, 7, 9, tzinfo=UTC))

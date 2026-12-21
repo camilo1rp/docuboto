@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `docs(adr)`: **ADR-055 (PR 8) — `conformidad.md` replaces the roadmap.**
+  Each obligation lists the rule, the file and the test that proves it. A row without a test says `no demostrado`. The previous roadmap text moves to `historia/`. ADR-055 is implemented.
+
 - `feat(archive,frontend)`: **ADR-055 (PR 6) — foliation is written.**
   `POST /expedientes/{id}/foliado` writes `folio_from`/`folio_to` on each vigente link. `GET /foliado` reads those ranges and returns `409 expediente_sin_foliar` when the expediente has not been foliated. Re-foliation is a separate act at `crud≥3`. The electronic index snapshots the range.
 
@@ -76,6 +79,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
   Every blob is replicated to the tenant's versioned `orpycamcp-{slug}-blobs` bucket (key and metadata = sha256) by the `blob-replica` loop (`BLOB_REPLICA_ENABLED`); `files.replicated_at` and `files.replica_version_id` track what is pending. Collecting a blob from disk also deletes its replica, every version, so an executed elimination does not leave the document in the cloud. The `fixity` loop (`FIXITY_CHECK_ENABLED`) runs per tenant on the preservation plan's `periodicidad_fixity_dias` (7 days without a plan): it rehashes every blob on disk, checks each replica's declared hash and size (re-queuing what is missing), and deletes cloud objects no row names. Each pass writes a `fixity_run` row and a `fixity.checked` audit entry. Dev enables both loops against the local RustFS; production enables fixity and keeps the replica off until PR 2b points the store at the tenant's cloud. Schema edited in place (run `reset-entorno.sh`).
 
 ### Changed
+
+- `docs(adr)`: **ADR-055 (PR 7) — marked legal citations are verified or withdrawn.**
+  The 15-year reserve cap and the classified index now cite DUR 1081. The historical-memory hold cites Acuerdo 001/2024 art. 9.1.2.2. Acuerdos 002/2004 and 004/2013 are marked repealed. Grouping the classified index by series, and lifting the hold only by a competent authority's act, are recorded as product decisions. `domain.md` no longer attributes series grouping to Law 1712 art. 20.
 
 - `refactor(document,knowledge,frontend)!`: **ADR-055 (PR 3) — assisted search and precedents live in `document`.**
   `POST /api/v1/search/semantic` and `POST /api/v1/search/precedents` replace `/knowledge/search` and `/knowledge/antecedentes`, with the same contract and gates. Delegation to the intelligence provider is kept, now requested through `knowledge.api.delegated_search`; the local fallback calls document's full-text search directly. The public instruments screen moves from `/instruments` to `/instrumentos`.

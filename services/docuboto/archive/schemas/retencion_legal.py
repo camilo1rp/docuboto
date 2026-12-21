@@ -28,10 +28,12 @@ MotivoHold = Literal[
     "valoracion_pendiente",
 ]
 
-#: Criterio de levantamiento de la retención por DDHH / memoria histórica (Ley 1448/2011
-#: art. 144 [confirmar]): ni el vencimiento de la retención de la TRD ni una valoración la
-#: levantan; solo un acto de autoridad competente, explicado con holgura. Por eso su
-#: fundamento de levantamiento exige más que el mínimo común.
+#: Criterio de levantamiento de la retención por DDHH / memoria histórica
+#: (conservación permanente: Acuerdo AGN 001/2024 art. 9.1.2.2; Ley 594 arts. 19
+#: parágrafo 2 y 49). El procedimiento de levantamiento es decisión de producto:
+#: ni el vencimiento de la retención de la TRD ni una valoración la levantan; solo
+#: un acto de autoridad competente, explicado con holgura. Por eso su fundamento
+#: de levantamiento exige más que el mínimo común.
 FUNDAMENTO_MIN_LEVANTAR_DDHH = 50
 
 

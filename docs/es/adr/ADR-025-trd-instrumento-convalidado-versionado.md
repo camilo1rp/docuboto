@@ -4,7 +4,7 @@
 
 **Fecha**: 2026-07-31 (Increment 1+2); addendum 2026-08-01 (migración 038).
 
-**Contexto normativo**: Ley 594/2000 arts. 24-26; **Acuerdo AGN 001/2024** (Acuerdo Único de la Función Archivística), que **compila** el derogado **Acuerdo AGN 004/2019** (elaboración, aprobación por el Comité Institucional de Gestión y Desempeño, **convalidación** por el Consejo Departamental/Distrital de Archivos, publicación e inscripción en el **RUSD**) — el procedimiento sustantivo que cita este ADR se conserva íntegro en la compilación, así que las referencias de código/mensajes de error se normalizan a "Ac. AGN 001/2024, que compila el 004/2019"; Acuerdo AGN 004/2013 (derogado en lo pertinente, citado en ADR-015); Acuerdo AGN 001/2024 art. 4.3.2.6 (retención del expediente electrónico).
+**Contexto normativo**: Ley 594/2000 arts. 24-26; **Acuerdo AGN 001/2024** (Acuerdo Único de la Función Archivística), que **compila** el derogado **Acuerdo AGN 004/2019** (elaboración, aprobación por el Comité Institucional de Gestión y Desempeño, **convalidación** por el Consejo Departamental/Distrital de Archivos, publicación e inscripción en el **RUSD**) — el procedimiento sustantivo que cita este ADR se conserva íntegro en la compilación, así que las referencias de código/mensajes de error se normalizan a "Ac. AGN 001/2024, que compila el 004/2019"; Acuerdo AGN 004/2013 (derogado por el Acuerdo 004/2019 art. 29; ADR-015 lo marcó así en ADR-055 PR 7); Acuerdo AGN 001/2024 art. 4.3.2.6 (retención del expediente electrónico).
 
 ---
 
