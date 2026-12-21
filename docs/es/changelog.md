@@ -234,7 +234,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   - **`lib/stores/radicarForm.js`**: el formulario es un store que crea cada montaje de la página (no uno de módulo, que conservaría el radicado anterior al volver). También arma el cuerpo del POST (`construirPayload`) y los anexos (`nuevoAnexo`).
   - **Estilos compartidos** (rejilla, campos, errores, zona de carga) bajo `.radicar-page :global`: los campos de los bloques son hijos de la rejilla de la página.
   - La página queda en 1.420 líneas, y ningún archivo de Radicar pasa de 1.500.
-  *Pruebas*: `radicar-page.test.js` sigue igual y en verde. Son nuevos el guardián `styles/la-pagina-no-crece.test.js`, con el tope de la página que solo puede bajar, y `radicarForm.test.js`.
+  *Pruebas*: `radicar-page.test.js` sigue igual y en verde. `radicado.test.js` lee ahora `ExitoRadicado.svelte` para sus dos controles de la pantalla de éxito, con la misma aserción. Son nuevos el guardián `styles/la-pagina-no-crece.test.js`, con el tope de la página que solo puede bajar, y `radicarForm.test.js`.
   *Impacto*: sin cambio visible ni de contrato. Radicar ya usaba el proxy único (ADR-056); no queda carga de datos que migrar.
 
 - `feat(frontend)`: **CR-001 PR-05 — las filas del panel principal abren su radicado (UI-09).**
