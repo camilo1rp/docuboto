@@ -46,13 +46,16 @@ const EXCEPCIONES = [
   "src/routes/(app)/admin/grupos/+page.svelte",
   "src/routes/(app)/admin/notificaciones/+page.svelte",
   "src/routes/(app)/admin/pinar/+page.svelte",
+  "src/routes/(app)/admin/preservacion/+page.svelte",
   "src/routes/(app)/admin/seguridad/claves/+page.svelte",
+  "src/routes/(app)/admin/terceros/+page.svelte",
   "src/routes/(app)/admin/trd/+page.svelte",
   "src/routes/(app)/anulaciones/+page.svelte",
   "src/routes/(app)/archivo-fisico/+page.svelte",
   "src/routes/(app)/busqueda/+page.svelte",
   "src/routes/(app)/correo/[cuentaId]/+page.svelte",
   "src/routes/(app)/transferencias/+page.svelte",
+  "src/routes/(app)/transferencias/[id]/+page.svelte",
   "src/routes/(public)/+page.svelte",
   "src/routes/(public)/login/+page.svelte",
   "src/routes/(public)/logout/+page.svelte",
@@ -77,6 +80,7 @@ describe("usted siempre", () => {
     expect(hallazgos("<p>Está al día</p>", PATRONES)).toHaveLength(0);
     expect(hallazgos("<p>Estás al día</p>", PATRONES)).toHaveLength(1);
     expect(hallazgos("<p>Tutela</p>", PATRONES)).toHaveLength(0);
+    expect(hallazgos('<p>{ok ? "Tu usuario" : "Su usuario"}</p>', PATRONES)).toHaveLength(1);
   });
 
   it("ningún componente fuera de la lista tutea", () => {

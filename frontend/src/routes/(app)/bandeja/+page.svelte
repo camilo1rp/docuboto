@@ -1255,7 +1255,7 @@
         notifyError(mensajeError(result, "No se pudo reclasificar el nivel de seguridad."));
       }
     } catch {
-      notifyError("No se pudo conectar al servidor de documentos.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
     } finally {
       reclasificarLoading = false;
     }

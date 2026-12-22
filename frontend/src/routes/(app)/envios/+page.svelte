@@ -221,7 +221,7 @@
       }
       trackingResult = result;
     } catch {
-      trackingError = "No se pudo conectar al servidor de rastreo.";
+      trackingError = "No se pudo consultar el rastreo.";
       trackingResult = null;
     } finally {
       trackingLoading = false;
@@ -703,15 +703,15 @@
        decía «No hay registros que coincidan con los criterios seleccionados»,
        afirmando que la entidad no tiene envíos postales cuando lo que pasa es
        que no puede verlos. El mismo string tapaba también un servidor caído.
-       El idioma correcto ya estaba en `/admin/colas`: nombrar el permiso. -->
+       El idioma correcto es decir que falta permiso, sin nombrar el código. -->
   {#if loadError}
     <EmptyState
       icon={loadError.status === 403 ? "fas fa-lock" : "fas fa-triangle-exclamation"}
       title={loadError.status === 403
         ? "Sin permiso para ver los envíos postales"
-        : "No se pudo consultar el servidor de envíos"}
+        : "No se pudieron consultar los envíos"}
       description={loadError.status === 403
-        ? "Tu usuario no tiene el permiso PERM_RADI_SALIDA necesario para esta pantalla. Esto no significa que no haya envíos registrados."
+        ? "Usted no tiene permiso para ver los envíos postales. Esto no significa que no haya envíos registrados."
         : loadError.detail}
     />
   {:else}

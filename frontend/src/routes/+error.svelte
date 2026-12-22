@@ -34,17 +34,17 @@
     404: {
       titulo: "No encontramos esta página",
       cuerpo:
-        "La dirección no existe o el documento fue movido. Revisa el enlace o vuelve al panel principal.",
+        "La dirección no existe o el documento fue movido. Revise el enlace o vuelva al panel principal.",
     },
     403: {
       titulo: "Acceso denegado",
       cuerpo:
-        "Tu cuenta no tiene permiso para esta sección. Si crees que deberías tenerlo, contacta al administrador de tu entidad.",
+        "Su cuenta no tiene permiso para esta sección. Si cree que debería tenerlo, pida al administrador de su entidad que revise su rol.",
     },
     503: {
       titulo: "Servicio no disponible",
       cuerpo:
-        "El sistema no puede atender la solicitud en este momento. Vuelve a intentarlo en unos minutos.",
+        "El sistema no puede atender la solicitud en este momento. Vuelva a intentarlo en unos minutos.",
     },
   };
 
