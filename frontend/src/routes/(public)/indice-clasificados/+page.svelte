@@ -70,8 +70,8 @@
   <p class="indice__intro">
     En cumplimiento del artículo 20 de la Ley 1712 de 2014, esta entidad publica las categorías de
     información que tiene <strong>clasificada</strong> (artículo 18) o <strong>reservada</strong>
-    (artículo 19). Esta pantalla las organiza por serie documental. El índice no revela el contenido ni los números de
-    los documentos protegidos.
+    (artículo 19). Esta pantalla las organiza por serie documental. El índice no revela el contenido ni
+    los números de los documentos protegidos.
   </p>
 
   {#if !data.disponible}

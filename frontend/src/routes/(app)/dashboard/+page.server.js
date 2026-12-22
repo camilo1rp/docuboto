@@ -199,7 +199,7 @@ export async function load({ cookies, parent, fetch }) {
   const pendientesOk = pendientesSettled.status === "fulfilled";
   const openError = pendientesOk
     ? null
-    : (pendientesSettled.reason?.message ?? "No se pudo conectar al servidor de documentos.");
+    : (pendientesSettled.reason?.message ?? "No se pudieron consultar los radicados.");
 
   const pendientesItems = pendientesOk ? pendientesSettled.value.items : [];
   const pendientesTotal = pendientesOk ? pendientesSettled.value.total : 0;
@@ -224,7 +224,7 @@ export async function load({ cookies, parent, fetch }) {
 
   const alertasError =
     alertasSettled.status === "rejected"
-      ? (alertasSettled.reason?.message ?? "No se pudo conectar al servidor de documentos.")
+      ? (alertasSettled.reason?.message ?? "No se pudieron consultar los radicados.")
       : null;
 
   // ---- Actividad reciente (módulo 02) -----------------------------------
@@ -232,7 +232,7 @@ export async function load({ cookies, parent, fetch }) {
   const recientesItems = recentSettled.status === "fulfilled" ? recentSettled.value.items : [];
   const recientesError =
     recentSettled.status === "rejected"
-      ? (recentSettled.reason?.message ?? "No se pudo conectar al servidor de documentos.")
+      ? (recentSettled.reason?.message ?? "No se pudieron consultar los radicados.")
       : null;
 
   // ---- Métricas agregadas (sección secundaria) --------------------------
@@ -240,7 +240,7 @@ export async function load({ cookies, parent, fetch }) {
   const summary = summarySettled.status === "fulfilled" ? summarySettled.value : null;
   const summaryError =
     summarySettled.status === "rejected"
-      ? (summarySettled.reason?.message ?? "No se pudo conectar al servidor de reportes.")
+      ? (summarySettled.reason?.message ?? "No se pudieron consultar las métricas.")
       : null;
 
   return {

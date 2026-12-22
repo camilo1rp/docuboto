@@ -141,7 +141,7 @@
   const ETIQUETA_ESTADO = {
     received: "Recibido",
     processing: "Procesando",
-    indexed: "Indexado",
+    indexed: "Leído",
     failed: "Falló",
   };
 

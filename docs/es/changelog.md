@@ -276,10 +276,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   *Por qué*: Radicar mostraba códigos de requisito («RF-SEG-08», «RF-RAD-04»), «checksum SHA-256» y «tenant», y la aplicación mezclaba tú y usted (ADR-057 §7).
   *Qué cambia*:
   - **Glosario versionado** en `frontend/src/lib/textos/glosario.js`: términos con su uso y variantes que se evitan, patrones prohibidos y marcadores de tuteo.
-  - **Extractor de texto visible** (`lib/textos/marcado.js`): deja fuera `<script>`, `<style>`, comentarios, expresiones `{…}` y atributos que no se ven.
-  - **Dos guardianes nuevos**: `sin-codigos-en-pantalla.test.js` y `usted-siempre.test.js`. Cada uno nace con su lista de excepciones (20 y 30 archivos) y falla si un archivo fuera de ella incumple o si uno de la lista ya cumple: la lista solo encoge. Al traer `main`, sale `login/callback/+page.svelte`: el ADR-048 borró esa página. El inicio de sesión reescrito sigue en usted porque todavía tutea.
-  - **Limpieza**: Radicar, Bandeja, Borradores, Firmas, Envíos y Panel quedan fuera de las dos listas; también la página 403. Los mensajes de error de Radicar y Firmas que se arman en el script pasan a usted.
-  *Pruebas*: los dos guardianes, con casos del extractor; se actualizan `dashboard-page.test.js` («Está al día», «Métricas de la entidad»), `firmas/rol-gate-ui.test.js` y `firmas/circuito.test.js`.
+  - **Extractor de texto visible** (`lib/textos/marcado.js`): deja fuera `<script>`, `<style>`, comentarios y atributos que no se ven. De cada expresión `{…}` conserva los literales de texto, que sí se pintan; ignora las condiciones de bloque (`{#if can("PERM_…")}`).
+  - **Dos guardianes nuevos**: `sin-codigos-en-pantalla.test.js` y `usted-siempre.test.js`. Cada uno nace con su lista de excepciones (21 y 33 archivos) y falla si un archivo fuera de ella incumple o si uno de la lista ya cumple: la lista solo encoge. Al traer `main`, sale `login/callback/+page.svelte`: el ADR-048 borró esa página. El inicio de sesión reescrito sigue en usted porque todavía tutea.
+  - **Limpieza**: Radicar, Bandeja, Borradores, Firmas, Envíos y Panel quedan fuera de las dos listas; también `403` y `+error`. Radicar deja de decir «Indexado». Envíos deja de nombrar `PERM_RADI_SALIDA`. El tablero de Bandeja habla de usted. Los mensajes de error de esas pantallas dejan «servidor de…».
+  *Pruebas*: los dos guardianes, con casos del extractor; se actualizan `dashboard-page.test.js` («Está al día», «Métricas de la entidad»), `firmas/rol-gate-ui.test.js`, `firmas/circuito.test.js` y `WorkflowBoard.test.js`.
   *Impacto*: solo textos. Las excepciones de `admin/*` salen en PR-41.
 
 - `docs(adr)`: **ADR-055 (PR 7) — las citas normativas marcadas se verifican o se retiran.**
@@ -418,6 +418,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   *Impacto*: diferencias deliberadas en `public`: no existen `auth_audit_logs` (obsoleta desde ADR-010), `_migrations` ni `_tenant_migrations`; no se instala `pgcrypto`; `chk_audit_log_hash_forma` nace validada; todas las particiones mensuales de `audit_log` rechazan `TRUNCATE` con `reject_audit_log_mutation_d03()`. Un volumen de desarrollo existente debe recrearse con `scripts/reset-entorno.sh`.
 
 ### Fixed
+
+- `fix(frontend)`: **el índice público de clasificados vuelve a pasar Prettier.**
+  *Por qué*: ADR-055 PR 7 dejó una línea de 118 caracteres en `(public)/indice-clasificados/+page.svelte`. `test-frontend` corre `prettier --check` y fallaba en cualquier PR que trajera `main`.
+  *Qué cambia*: la línea se parte en el límite de 100. El texto de la pantalla no cambia.
 
 - `fix(frontend)`: **cuatro pruebas de la suite autenticada que fallaban en `main`.**
   *Por qué*: corrida contra la pila real, la suite daba cuatro fallos ajenos a cualquier cambio en curso, y una suite que falla siempre deja de avisar.

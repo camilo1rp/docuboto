@@ -63,7 +63,7 @@ export async function load({ cookies, parent, url }) {
       loadError = mensajeError(body, `Error ${res.status}`);
     }
   } catch {
-    loadError = "No se pudo conectar al servidor de firmas.";
+    loadError = "No se pudieron consultar las firmas.";
   }
 
   return {
