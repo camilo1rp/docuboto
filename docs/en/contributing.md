@@ -5,7 +5,7 @@ Thank you for your interest in improving OrpycaMCP!
 ## Before Contributing
 
 1. Read the [architecture](architecture.md) and the [ADRs](adrs.md)
-2. Review the [roadmap](roadmap.md) to see what is planned
+2. Review the [conformance list](conformidad.md) to see which obligations are demonstrated
 3. Open an issue on GitLab describing your proposal before coding
 
 ## Contribution Rules

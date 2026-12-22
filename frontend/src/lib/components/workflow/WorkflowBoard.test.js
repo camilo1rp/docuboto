@@ -371,14 +371,14 @@ describe("WorkflowBoard — vacío con filtro activo no afirma ausencia general 
     expect(screen.getByRole("button", { name: /ver todos/i })).toBeTruthy();
   });
 
-  it("fuente 'pending' vacía: 'no hay pasos pendientes visibles para tu nivel de acceso'", async () => {
+  it("fuente 'pending' vacía: 'no hay pasos pendientes visibles para su nivel de acceso'", async () => {
     globalThis.fetch = mockFetchRouter([["/api/v1/workflows/pending", () => listResponse([], 0)]]);
 
     render(WorkflowBoard, { props: { source: "pending", dependencias: [] } });
 
     await waitFor(() =>
       expect(
-        screen.getByText(/no hay pasos pendientes visibles para tu nivel de acceso/i),
+        screen.getByText(/no hay pasos pendientes visibles para su nivel de acceso/i),
       ).toBeTruthy(),
     );
   });

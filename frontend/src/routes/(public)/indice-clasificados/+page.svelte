@@ -10,8 +10,9 @@
 -->
 
 <!--
-  Índice público de información clasificada y reservada, por serie documental
-  (Ley 1712 de 2014, art. 20; ADR-039). Sin sesión.
+  Índice público de información clasificada y reservada
+  (Ley 1712 de 2014, art. 20; ADR-039). Sin sesión. Esta pantalla lo agrupa
+  por serie documental: decisión de producto.
 
   Cada fila dice QUÉ categoría de información está protegida en una serie, con
   qué causal de la ley, desde cuándo y hasta cuándo, y quién responde por ella.
@@ -69,8 +70,8 @@
   <p class="indice__intro">
     En cumplimiento del artículo 20 de la Ley 1712 de 2014, esta entidad publica las categorías de
     información que tiene <strong>clasificada</strong> (artículo 18) o <strong>reservada</strong>
-    (artículo 19), organizadas por serie documental. El índice no revela el contenido ni los números de
-    los documentos protegidos.
+    (artículo 19). Esta pantalla las organiza por serie documental. El índice no revela el contenido ni
+    los números de los documentos protegidos.
   </p>
 
   {#if !data.disponible}

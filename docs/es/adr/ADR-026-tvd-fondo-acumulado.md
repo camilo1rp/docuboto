@@ -4,7 +4,7 @@
 
 **Fecha**: 2026-08-01
 
-**Contexto normativo**: Ley 594/2000 arts. 24-26 (obligatoriedad de los instrumentos de retención y valoración); **Acuerdo AGN 001/2024** (Acuerdo Único de la Función Archivística), que **compila** el derogado **Acuerdo AGN 004/2019** — y que regula **TRD y TVD con el mismo circuito**: elaboración, aprobación por el Comité Institucional de Gestión y Desempeño, **convalidación** por el Consejo Departamental/Distrital de Archivos, publicación e inscripción en el **RUSD**. El régimen de **organización de fondos acumulados** (históricamente Acuerdo AGN 002/2004) queda igualmente recogido en la compilación; **la correspondencia exacta de artículos dentro del 001/2024 debe confirmarla `archival-compliance-auditor` antes de citarla en mensajes de error o en la UI** — este ADR no la afirma.
+**Contexto normativo**: Ley 594/2000 arts. 24-26 (obligatoriedad de los instrumentos de retención y valoración); **Acuerdo AGN 001/2024** (Acuerdo Único de la Función Archivística), que **compila** el derogado **Acuerdo AGN 004/2019** — y que regula **TRD y TVD con el mismo circuito**: elaboración, aprobación por el Comité Institucional de Gestión y Desempeño, **convalidación** por el Consejo Departamental/Distrital de Archivos, publicación e inscripción en el **RUSD**. El régimen de **organización de fondos acumulados** está hoy en el Acuerdo AGN 001 de 2024, Título 5 Capítulo 2 (arts. 5.2.1 y siguientes; TVD en arts. 5.1.1.4, 5.2.6 y 5.2.7). El Acuerdo AGN 002 de 2004 quedó **derogado** por el Acuerdo 001 de 2024 art. 10.1. El 001/2024 no publica una tabla de correspondencia artículo a artículo con el 002/2004, y esa correspondencia **no se afirma**: las citas vigentes remiten solo al 001/2024.
 
 ---
 

@@ -57,7 +57,9 @@ test.describe("Bandeja — vista consolidada de operador (requiere la pila levan
     // `acto_no_aplica_al_tipo` —no 403—, y la interfaz no debe ofrecer el acto.
     // Se comprueba la AUSENCIA, que es segura: el test no ejecuta nada
     // irreversible sobre el tenant.
-    await page.goto("/bandeja?vista=lista&tipo=E");
+    // `doc_type`, que es el filtro que lee la página: con otro nombre se ignora y la
+    // primera fila puede ser una Salida.
+    await page.goto("/bandeja?vista=lista&doc_type=E");
 
     await expect(page.getByRole("row").nth(1)).toBeVisible();
     await page
