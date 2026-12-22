@@ -652,8 +652,8 @@ async def test_el_select_interno_es_content_free(tenant_ctx) -> None:
         assert set(f.keys()) == {
             "radicado_id", "nivel_seguridad", "clasificacion_causal",
             "clasificacion_plazo_meses", "clasificado_at",
-            # 051: la cita normativa PUBLICABLE y la fecha de generación (Decreto 103/2015
-            # art. 40). El fundamento libre, el número y el asunto siguen fuera.
+            # 051: la cita normativa PUBLICABLE y la fecha de generación (DUR 1081/2015
+            # art. 2.1.1.5.2.2). El fundamento libre, el número y el asunto siguen fuera.
             "clasificacion_norma", "fecha_generacion",
         }
 

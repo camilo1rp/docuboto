@@ -37,7 +37,9 @@ const TITULO = /Circuito de dos turnos sobre un borrador/;
 
 /** El id del circuito del borrador, visto desde la bandeja del primer firmante. */
 async function circuitoDelBorrador(browser, baseURL) {
-  const ctx = await browser.newContext({ baseURL });
+  // `browser.newContext()` hereda el `storageState` de `test.use`: sin vaciarlo, `/login`
+  // ve la sesión del ajeno, redirige al panel y el formulario no aparece nunca.
+  const ctx = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
   try {
     const page = await ctx.newPage();
     await iniciarSesion(page, { usuario: "jefe" });

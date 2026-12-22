@@ -16,29 +16,33 @@ const steps = ["Tipo documental", "Metadatos", "Anexos", "Confirmación"];
 describe("Stepper — pasos guiados (radicación)", () => {
   it("marca el paso activo con aria-current=step", () => {
     render(Stepper, { props: { steps, current: 1 } });
-    const active = screen.getByRole("button", { name: "Metadatos" });
+    const active = screen.getByRole("button", { name: "Metadatos, paso 2 de 4" });
     expect(active).toHaveAttribute("aria-current", "step");
   });
 
   it("los pasos completados se marcan como '(completado)' para lectores de pantalla", () => {
     render(Stepper, { props: { steps, current: 2 } });
     expect(
-      screen.getByRole("button", { name: "Tipo documental (completado)" }),
+      screen.getByRole("button", { name: "Tipo documental, paso 1 de 4 (completado)" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Metadatos (completado)" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Metadatos, paso 2 de 4 (completado)" }),
+    ).toBeInTheDocument();
   });
 
   it("los pasos futuros están deshabilitados (no se puede saltar adelante)", () => {
     render(Stepper, { props: { steps, current: 0 } });
-    expect(screen.getByRole("button", { name: "Metadatos" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Anexos" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Metadatos, paso 2 de 4" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Anexos, paso 3 de 4" })).toBeDisabled();
   });
 
   it("clic en un paso completado (canGoBack=true, default) retrocede y emite stepChange", async () => {
     const onStepChange = vi.fn();
     render(Stepper, { events: { stepChange: onStepChange }, props: { steps, current: 2 } });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Tipo documental (completado)" }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Tipo documental, paso 1 de 4 (completado)" }),
+    );
 
     expect(onStepChange).toHaveBeenCalledOnce();
     expect(onStepChange.mock.calls[0][0].detail).toEqual({ step: 0 });
@@ -46,8 +50,12 @@ describe("Stepper — pasos guiados (radicación)", () => {
 
   it("canGoBack=false deshabilita los pasos anteriores (no se puede retroceder)", () => {
     render(Stepper, { props: { steps, current: 2, canGoBack: false } });
-    expect(screen.getByRole("button", { name: "Tipo documental (completado)" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Metadatos (completado)" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Tipo documental, paso 1 de 4 (completado)" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Metadatos, paso 2 de 4 (completado)" }),
+    ).toBeDisabled();
   });
 
   it("nav tiene aria-label descriptivo y la lista usa semántica de lista", () => {

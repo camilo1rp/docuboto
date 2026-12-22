@@ -448,9 +448,9 @@ def test_la_clave_del_lock_es_estable_y_distingue_tenant_y_expediente() -> None:
 
 
 def test_levantar_ddhh_exige_el_acto_de_la_autoridad_explicado() -> None:
-    """`ddhh_memoria_historica` (Ley 1448/2011 art. 144 [confirmar]) es un motivo válido y su
-    levantamiento exige un fundamento de al menos 50 caracteres (defensa en profundidad del
-    mismo criterio que archive-service)."""
+    """`ddhh_memoria_historica` (conservación permanente, Acuerdo 001/2024 art. 9.1.2.2)
+    es un motivo válido y su levantamiento exige un fundamento de al menos 50 caracteres
+    (defensa en profundidad del mismo criterio que archive-service)."""
     HoldFijarRequest(
         expediente_id=_EXP, motivo_tipo="ddhh_memoria_historica",
         fundamento="Orden de preservación de archivos de DDHH", acta_ref="A-1",

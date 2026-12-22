@@ -610,7 +610,7 @@ GitHub Actions (`.github/workflows/ci.yml`, ADR-053 §3). On every PR and push t
 
 The biggest risks are not missing features but production readiness: CI does not gate on the full suites, backup/restore and the full stack against an S3 cloud were never validated end to end, and the preservation and accredited-signature stack ships switched off or on a development CA. After that come two structural debts: a handful of very large files, and per-service copies of security-sensitive code that have started to diverge.
 
-Priority below is a suggested starting point from this review, not a decision; leads should re-rank it. Sources: code, `docs/es/roadmap.md`, `docs/es/security-audit.md`, `docs/es/plan-pruebas.md` and the CHANGELOG "Deuda / No se hizo" notes.
+Priority below is a suggested starting point from this review, not a decision; leads should re-rank it. Sources: code, `docs/es/conformidad.md`, `docs/es/security-audit.md`, `docs/es/plan-pruebas.md` and the CHANGELOG "Deuda / No se hizo" notes.
 
 ### Debt register
 
@@ -630,7 +630,7 @@ Priority below is a suggested starting point from this review, not a decision; l
 | Edge rate limits are only tested by reading the nginx template | edge | A broken `limit_req` zone fails at nginx startup, not in CI | Smoke the template with `nginx -t` in CI | Low | Open |
 | Overdue detection only on manual `POST /overdue/scan` | workflow | Legal response deadlines can pass without alert | Add a periodic job like the archive loops | Medium | Open |
 | Annulment can be decided by one person end to end | document | Separation-of-duties gap flagged in roadmap | Require approver ≠ requester, as in declassification | Medium | Open |
-| Bloque C residue: reserve term does not expire automatically; `GET /trd/cuadro` has no `require_permission`; rolling renewal ignores S series marked `conservar`; `agotada` hold row cannot be reactivated | document, archive | Known compliance edge cases | Work the roadmap list (`docs/es/roadmap.md` L120–128) as a batch | Medium | Open |
+| Bloque C residue: reserve term does not expire automatically; `GET /trd/cuadro` has no `require_permission`; rolling renewal ignores S series marked `conservar`; `agotada` hold row cannot be reactivated | document, archive | Known compliance edge cases | Work the undeclared rows in `docs/es/conformidad.md` as a batch | Medium | Open |
 | Postal operator connector is a stub (deterministic tracking, no status query) | document | Shipments cannot be tracked with real carriers | Implement 4-72 / Servientrega providers behind `postal_provider` | Medium | Open |
 | Export/import are synchronous and in memory (export cap 5,000 radicados; import 20,000 entries / 256 MiB) | document | Large institutions hit 422s | Background job + streaming ZIP | Medium | Open |
 | Signing chains can only be created from the UI on a draft; radicado, expediente and document chains have API routes no view calls | frontend | Built capability users cannot reach | Add entry points on radicado and expediente screens | Medium | Open |
