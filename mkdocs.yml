@@ -130,6 +130,7 @@ plugins:
             Referencia API: API reference
             Despliegue: Deployment
             Integraciones externas: External integrations
+            Conformidad: Conformance
             Plan de inteligencia: Intelligence plan
             Contribuir: Contributing
             Seguridad: Security
@@ -216,7 +217,7 @@ nav:
   - Referencia API: api.md
   - Despliegue: deployment.md
   - Integraciones externas: integraciones-externas.md
-  - Roadmap: roadmap.md
+  - Conformidad: conformidad.md
   - Plan de inteligencia: plan-inteligencia.md
   - Plan de brechas de Silvania: plan-brechas-silvania.md
   - Solicitud de cambio CR-001 (interfaz de Silvania): cr/CR-001-interfaz-primer-corte-silvania.md

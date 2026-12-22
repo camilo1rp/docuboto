@@ -60,7 +60,7 @@
           type="button"
           class="op-stepper__marker"
           aria-current={isActive ? "step" : undefined}
-          aria-label="{label}{isDone ? ' (completado)' : ''}"
+          aria-label="{label}, paso {i + 1} de {totalSteps}{isDone ? ' (completado)' : ''}"
           disabled={isFuture || (!canGoBack && i < current)}
           on:click={() => goTo(i)}
         >

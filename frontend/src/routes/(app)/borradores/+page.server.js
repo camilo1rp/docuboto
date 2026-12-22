@@ -66,7 +66,7 @@ export async function load({ cookies, parent, url, fetch }) {
     const body = await borradoresRes.value.json().catch(() => ({}));
     loadError = mensajeError(body, `Error ${borradoresRes.value.status}`);
   } else {
-    loadError = "No se pudo conectar al servidor de borradores.";
+    loadError = "No se pudieron consultar los borradores.";
   }
 
   // ---------------------------------------------------------------------------

@@ -87,7 +87,7 @@ export async function load({ cookies, parent, url, fetch }) {
       loadError = mensajeError(body, `Error ${res.status}`);
     }
   } catch {
-    loadError = "No se pudo conectar al servidor de documentos.";
+    loadError = "No se pudieron consultar los radicados.";
   }
 
   // Dependencias activas (mismo endpoint que radicar/+page.server.js) — solo

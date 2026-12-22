@@ -359,7 +359,8 @@ class StorageService:
         legal hold, or while a legal hold is registered, even if `file_id` itself is
         not a sealed object. Seals of CONTROL INSTRUMENTS (the transfer act and its
         signatures) do NOT block content disposition: the act survives the content
-        as evidence (Ley 594/2000 art. 26, Ac. AGN 004/2013 art. 22) and must not
+        as evidence (Ley 594/2000 art. 26; Acuerdo AGN 001/2024 art. 4.4.3
+        parágrafo 4 and art. 4.5.4 num. 7) and must not
         postpone disposition mandated by the TRD (Ley 594 arts. 24-26). A legal hold
         reaches those seals too, but the register gate already covers it.
 

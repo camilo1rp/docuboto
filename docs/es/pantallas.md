@@ -172,7 +172,7 @@ Presentes en **todas** las pantallas `(app)/`, provistas por `AppLayout` y `Side
   agresiva, pero no rompe la semántica nativa de `<table>` para lectores de pantalla.
   La usan `/busqueda`, `/expedientes`, `/firmas`, `/envios` y los cuatro paneles de
   `/reportes`; `/bandeja` y `/archivo-fisico` siguen con tabla propia (ver
-  [Roadmap](roadmap.md)).
+  [conformidad](conformidad.md)).
 - **Edición de texto enriquecido** (respuestas, observaciones): usa TipTap 3, con el
   HTML saneado **server-side** antes de guardar y antes de renderizar — nunca se
   interpola HTML crudo del usuario.
