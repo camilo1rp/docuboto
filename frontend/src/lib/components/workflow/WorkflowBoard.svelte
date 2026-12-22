@@ -401,7 +401,7 @@
         icon="fas fa-route"
         title="Sin pasos activos"
         description={source === "pending"
-          ? "No hay pasos pendientes visibles para tu nivel de acceso."
+          ? "No hay pasos pendientes visibles para su nivel de acceso."
           : "No hay radicados asignados en esta bandeja."}
       />
     {/if}

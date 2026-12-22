@@ -64,7 +64,7 @@ export async function load({ cookies, parent, url }) {
       loadError = { detail: mensajeError(body, `Error ${res.status}`), status: res.status };
     }
   } catch {
-    loadError = { detail: "No se pudo conectar al servidor de envíos.", status: 0 };
+    loadError = { detail: "No se pudieron consultar los envíos.", status: 0 };
   }
 
   // Causales de devolución postal (catálogo del tenant, ámbito

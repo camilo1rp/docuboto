@@ -6,7 +6,7 @@ Thank you for your interest in improving OrpycaMCP!
 ## Antes de contribuir / Before Contributing
 
 1. Lee la [arquitectura](architecture.md) y los [ADRs](adrs.md)
-2. Revisa el [roadmap](roadmap.md) para ver qué está planificado
+2. Revisa la [lista de conformidad](conformidad.md) para ver qué obligación está demostrada
 3. Abre un issue en GitLab describiendo tu propuesta antes de codificar
 
 ## Reglas de contribución / Contribution Rules

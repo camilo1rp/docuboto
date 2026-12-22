@@ -9,7 +9,8 @@
 
 /**
  * (public)/indice-clasificados — Índice público de información clasificada y
- * reservada, por serie documental (Ley 1712 de 2014, art. 20; ADR-039 / C12).
+ * reservada (Ley 1712 de 2014, art. 20; ADR-039 / C12). Esta pantalla lo
+ * agrupa por serie documental: decisión de producto, no mandato del art. 20.
  *
  * Es una OBLIGACIÓN LEGAL de publicidad: se sirve sin sesión y no depende de que
  * la entidad haya habilitado la interoperabilidad pública. El contenido es

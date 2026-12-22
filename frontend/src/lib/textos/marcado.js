@@ -11,10 +11,11 @@
  * marcado.js — Extrae de un `.svelte` el texto que puede llegar a la pantalla.
  *
  * Lo usan los guardianes de texto del ADR-057 §10. Deja fuera lo que no se ve:
- * `<script>`, `<style>`, comentarios, expresiones `{…}` y los atributos que son
- * maquinaria (`class`, `href`, `bind:`, `on:`…). Conserva el texto entre
- * etiquetas y los atributos que se leen (`label`, `hint`, `placeholder`,
- * `title`, `aria-label`…).
+ * `<script>`, `<style>`, comentarios y los atributos que son maquinaria
+ * (`class`, `href`, `bind:`, `on:`…). De cada expresión `{…}` conserva solo
+ * los literales de texto, que sí pueden llegar a la pantalla. Conserva el
+ * texto entre etiquetas y los atributos que se leen (`label`, `hint`,
+ * `placeholder`, `title`, `aria-label`…).
  *
  * Los saltos de línea se conservan para que cada hallazgo apunte a su línea.
  */
@@ -79,7 +80,56 @@ function blanquear(tramo) {
   return tramo.replace(/[^\n]/g, " ");
 }
 
-/** Quita las expresiones `{…}`, respetando llaves y comillas anidadas. */
+/**
+ * De una expresión `{…}` deja solo el contenido de los literales de texto.
+ * El código se blanquea; los saltos de línea se conservan.
+ *
+ * @param {string} tramo
+ */
+function textoDeExpresion(tramo) {
+  let salida = "";
+  let i = 0;
+  if (tramo[0] === "{") {
+    salida += " ";
+    i = 1;
+  }
+  const fin = tramo.endsWith("}") ? tramo.length - 1 : tramo.length;
+  while (i < fin) {
+    const c = tramo[i];
+    if (c === '"' || c === "'" || c === "`") {
+      const comilla = c;
+      salida += " ";
+      i++;
+      while (i < fin) {
+        const d = tramo[i];
+        if (d === "\\") {
+          salida += " ";
+          i++;
+          if (i < fin) {
+            salida += tramo[i] === "\n" ? "\n" : tramo[i];
+            i++;
+          }
+          continue;
+        }
+        if (d === comilla) {
+          salida += " ";
+          i++;
+          break;
+        }
+        // Una comilla dentro del literal rompería el atributo reconstruido.
+        salida += d === '"' ? " " : d;
+        i++;
+      }
+      continue;
+    }
+    salida += c === "\n" ? "\n" : " ";
+    i++;
+  }
+  if (tramo.endsWith("}")) salida += " ";
+  return salida;
+}
+
+/** Conserva de `{…}` el texto que puede verse; el resto se blanquea. */
 function sinExpresiones(texto) {
   let salida = "";
   let i = 0;
@@ -105,10 +155,16 @@ function sinExpresiones(texto) {
         break;
       }
     }
-    // Queda como `"   "` para que `attr={…}` siga siendo un atributo con valor
-    // vacío y no se trague al siguiente.
+    // Queda como `"…"` para que `attr={…}` siga siendo un atributo y no se
+    // trague al siguiente. Dentro van solo los literales de la expresión.
+    // `{#if can("PERM_X")}` es código: el literal no se pinta.
     const tramo = texto.slice(inicio, i);
-    salida += tramo.length >= 2 ? `"${blanquear(tramo.slice(1, -1))}"` : blanquear(tramo);
+    const interior = tramo.slice(1, -1).trimStart();
+    const esBloque = /^[#:/@]/.test(interior);
+    salida +=
+      tramo.length >= 2
+        ? `"${esBloque ? blanquear(tramo.slice(1, -1)) : textoDeExpresion(tramo)}"`
+        : blanquear(tramo);
   }
   return salida;
 }

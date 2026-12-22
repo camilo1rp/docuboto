@@ -147,7 +147,7 @@ que iba por IP) y **60/0** con la cuota repartida por identidades.
 Los cinco rojos que esta suite mantuvo a propósito entre el 19 y el 24 de septiembre
 **están cerrados**: los provocaba un `span.sr-only` (1 px, `position: absolute`) dentro
 de las cabeceras de las tablas anchas, que se resolvía contra el documento en vez de
-contra el envoltorio que recorta. Detalle en [`roadmap.md`](../../../docs/es/roadmap.md).
+contra el envoltorio que recorta. Detalle en [`conformidad.md`](../../../docs/es/conformidad.md).
 
 La primera corrida completa dio **35 verdes y 17 rojos**, y los 17 eran todos los
 casos de móvil: un **único** defecto global —la barra superior desbordaba por el

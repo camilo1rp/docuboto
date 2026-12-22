@@ -170,7 +170,7 @@ Present on **every** `(app)/` screen, provided by `AppLayout` and `SidebarNav`:
   it does not break the native `<table>` semantics for screen readers. It is used
   by `/busqueda`, `/expedientes`, `/firmas`, `/envios` and the four panels of
   `/reportes`; `/bandeja` and `/archivo-fisico` still use their own table (see the
-  [Roadmap](roadmap.md)).
+  [conformance list](conformidad.md)).
 - **Rich-text editing** (replies, observations): uses TipTap 3, with the HTML
   sanitized **server-side** before saving and before rendering — raw user HTML is
   never interpolated.

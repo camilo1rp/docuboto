@@ -8,7 +8,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Added
 
-- `feat(archive,tenant,infra)`: **ADR-055 — lo que la Ley 1712 obliga a publicar se publica. En implementación.**
+- `feat(archive,tenant,infra)`: **ADR-055 — lo que la Ley 1712 obliga a publicar se publica. Implementado.**
   *Por qué*: el sistema implementaba los instrumentos archivísticos y no los publicaba: la TRD y el cuadro exigían sesión y el PINAR, `USUA_PERM_ADMIN`.
   *Qué cambia*:
   - **PR 1**: `/api/v1/public/archive/instruments/{tenant}`, sin sesión ni ALTCHA: índice, CCD en JSON, CSV y XML, `/trd/{code}`, `/tvd/{code}` y `/pinar`. Solo lo que rige, con listas blancas propias; una entidad inexistente responde igual que una sin nada publicado; `edge` las limita con el cubo de la cosecha.
@@ -17,7 +17,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   - **PR 4**: la tabla de control de acceso (TCA) por versión de serie (`trd_series_tca`), con las causales de la Ley 1712 arts. 18 y 19. Se declara en borrador en `/admin/trd` y `/admin/tvd`, va en el índice firmado como `<tablaControlAcceso>` (la política del expediente no cambia) y se publica en `…/{tenant}/tca` y en `/instrumentos/tca`.
   - **PR 5**: metadatos mínimos obligatorios. Convalidar exige plantilla de la serie (`409 trd_serie_sin_plantilla`); radicar y abrir expediente exigen plantilla (`422 metadatos_no_declarados`); el import marca `inherited_metadata`.
   - **PR 6**: el foliado se escribe. `POST /foliado` asigna `folio_from`/`folio_to`; `GET /foliado` lee lo escrito y responde `409 expediente_sin_foliar` si aún no hay acto; la re-foliación es `POST /foliado/refoliate`.
-  - Plan de implementación en el ADR: ocho PR, de la publicación a `conformidad.md`.
+  - **PR 7**: las citas `[confirmar]` de ADR-039, ADR-043, ADR-026 y ADR-015 se contrastan con el texto oficial. El tope de reserva y el índice se citan al DUR 1081; el hold de memoria histórica, al Acuerdo 001/2024 art. 9.1.2.2; los acuerdos 002/2004 y 004/2013 quedan marcados como derogados.
+  - **PR 8**: `docs/es/conformidad.md` sustituye al roadmap. Cada fila nombra la norma, el archivo y la prueba; sin prueba dice `no demostrado`. El roadmap pasa a `historia/`.
   *Pruebas*: `tests/archive/test_public_instruments.py`, `tests/archive/test_tca.py`, `tests/document/test_metadata.py`, contra Postgres real `tests/archive/integration/test_public_instruments_integration.py`, `test_tca_integration.py` y `test_metadatos_obligatorios_integration.py`, `frontend/src/routes/(public)/instrumentos/instrumentos.test.js` y `TcaEditor.test.js`.
   *Impacto*: rutas y páginas públicas nuevas; `radicados.inherited_metadata`; un tipo o una serie sin plantilla deja de aceptar altas nativas.
 
@@ -56,10 +57,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   *Por qué*: Radicar mostraba códigos de requisito («RF-SEG-08», «RF-RAD-04»), «checksum SHA-256» y «tenant», y la aplicación mezclaba tú y usted (ADR-057 §7).
   *Qué cambia*:
   - **Glosario versionado** en `frontend/src/lib/textos/glosario.js`: términos con su uso y variantes que se evitan, patrones prohibidos y marcadores de tuteo.
-  - **Extractor de texto visible** (`lib/textos/marcado.js`): deja fuera `<script>`, `<style>`, comentarios, expresiones `{…}` y atributos que no se ven.
-  - **Dos guardianes nuevos**: `sin-codigos-en-pantalla.test.js` y `usted-siempre.test.js`. Cada uno nace con su lista de excepciones (20 y 30 archivos) y falla si un archivo fuera de ella incumple o si uno de la lista ya cumple: la lista solo encoge. Al traer `main`, sale `login/callback/+page.svelte`: el ADR-048 borró esa página. El inicio de sesión reescrito sigue en usted porque todavía tutea.
-  - **Limpieza**: Radicar, Bandeja, Borradores, Firmas, Envíos y Panel quedan fuera de las dos listas; también la página 403. Los mensajes de error de Radicar y Firmas que se arman en el script pasan a usted.
-  *Pruebas*: los dos guardianes, con casos del extractor; se actualizan `dashboard-page.test.js` («Está al día», «Métricas de la entidad»), `firmas/rol-gate-ui.test.js` y `firmas/circuito.test.js`.
+  - **Extractor de texto visible** (`lib/textos/marcado.js`): deja fuera `<script>`, `<style>`, comentarios y atributos que no se ven. De cada expresión `{…}` conserva los literales de texto, que sí se pintan; ignora las condiciones de bloque (`{#if can("PERM_…")}`).
+  - **Dos guardianes nuevos**: `sin-codigos-en-pantalla.test.js` y `usted-siempre.test.js`. Cada uno nace con su lista de excepciones (21 y 33 archivos) y falla si un archivo fuera de ella incumple o si uno de la lista ya cumple: la lista solo encoge. Al traer `main`, sale `login/callback/+page.svelte`: el ADR-048 borró esa página. El inicio de sesión reescrito sigue en usted porque todavía tutea.
+  - **Limpieza**: Radicar, Bandeja, Borradores, Firmas, Envíos y Panel quedan fuera de las dos listas; también `403` y `+error`. Radicar deja de decir «Indexado». Envíos deja de nombrar `PERM_RADI_SALIDA`. El tablero de Bandeja habla de usted. Los mensajes de error de esas pantallas dejan «servidor de…».
+  *Pruebas*: los dos guardianes, con casos del extractor; se actualizan `dashboard-page.test.js` («Está al día», «Métricas de la entidad»), `firmas/rol-gate-ui.test.js`, `firmas/circuito.test.js` y `WorkflowBoard.test.js`.
   *Impacto*: solo textos. Las excepciones de `admin/*` salen en PR-41.
 
 - `refactor(docuboto,document,auth,archive,storage,notification,signature,workflow,knowledge,shared,infra,ci,scripts)`: **ADR-052 — lo estándar con una librería: guardián de dependencias, fijaciones exactas, `filetype`, `pyotp`, una sola suma de años de retención y un solo módulo de dead-letter. Implementado.**
@@ -158,6 +159,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   *Impacto*: no hay instalaciones con datos (ADR-046, «Residuos declarados»). Un volumen de desarrollo existente conserva la extensión `vector` en su catálogo: recrearlo con `scripts/reset-entorno.sh`.
 
 ### Fixed
+
+- `fix(frontend)`: **el índice público de clasificados vuelve a pasar Prettier.**
+  *Por qué*: ADR-055 PR 7 dejó una línea de 118 caracteres en `(public)/indice-clasificados/+page.svelte`. `test-frontend` corre `prettier --check` y fallaba en cualquier PR que trajera `main`.
+  *Qué cambia*: la línea se parte en el límite de 100. El texto de la pantalla no cambia.
+
+- `fix(frontend)`: **cuatro pruebas de la suite autenticada que fallaban en `main`.**
+  *Por qué*: corrida contra la pila real, la suite daba cuatro fallos ajenos a cualquier cambio en curso, y una suite que falla siempre deja de avisar.
+  *Qué cambia*:
+  - **`Stepper`** (Radicar, Perfil): el nombre accesible del paso incluye el número que se ve: «Metadatos, paso 3 de 6» (WCAG 2.1 A 2.5.3). Quien maneja la pantalla por voz puede decir el número.
+  - **`bandeja-operador.spec.js`**: filtra con `doc_type=E`, que es lo que lee la página; con `tipo=E` abría una Salida.
+  - **`firma-gate-orden.spec.js`**: el primer firmante entra en un contexto sin sesión; heredaba la del usuario ajeno y no llegaba al formulario.
+  *Pruebas*: `Stepper.test.js` espera el nombre nuevo. Sin cambio de contrato.
 
 - `fix(document,ci,scripts)`: **Adaptador IMAP: mover ya no borra correos ajenos, LIST entiende cualquier servidor y las carpetas con tilde se abren.**
   *Por qué*: el spike de ADR-052 contra un Dovecot real destapó tres defectos en `document/clients/imap_adaptador.py` que los dobles de pruebas no veían.
