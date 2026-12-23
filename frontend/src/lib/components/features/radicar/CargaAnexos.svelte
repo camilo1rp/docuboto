@@ -24,6 +24,8 @@
   export let anexos = [];
   /** Aviso de la validación del paso. */
   export let error = "";
+  /** Sube cada archivo al añadirlo, sin pedir «Subir archivos». */
+  export let autosubir = false;
 
   let uploadingAll = false;
   let dragOver = false;
@@ -31,6 +33,7 @@
   /** @param {File[]} files */
   function addFiles(files) {
     for (const file of files) anexos = [...anexos, nuevoAnexo(file)];
+    if (autosubir) void uploadPendingAnexos();
   }
 
   /** @param {DragEvent} e */
@@ -61,7 +64,7 @@
     uploadingAll = true;
     await Promise.allSettled(
       pending.map(async (item) => {
-        anexos = anexos.map((a) => (a.id === item.id ? { ...a, uploading: true } : a));
+        anexos = anexos.map((a) => (a.id === item.id ? { ...a, uploading: true, error: "" } : a));
         try {
           const form = new FormData();
           form.append("file", item.file);
@@ -81,7 +84,7 @@
         }
       }),
     );
-    uploadingAll = false;
+    uploadingAll = anexos.some((a) => a.uploading);
   }
 
   // Reorder via dnd
@@ -168,25 +171,27 @@
     {/each}
   </div>
 
-  <div class="anexos-actions">
-    <Button
-      variant="secondary"
-      disabled={uploadingAll || anexos.every((a) => a.uploaded || !!a.error)}
-      on:click={uploadPendingAnexos}
-    >
-      {#if uploadingAll}
-        <Loader size="sm" />
-        Subiendo...
-      {:else}
-        <i class="fas fa-upload" aria-hidden="true"></i>
-        Subir archivos
-      {/if}
-    </Button>
-    <span class="anexos-actions__count">
-      {anexos.filter((a) => a.uploaded).length} / {anexos.length} subidos
-    </span>
-  </div>
-{:else}
+  {#if !autosubir || anexos.some((a) => a.error)}
+    <div class="anexos-actions">
+      <Button
+        variant="secondary"
+        disabled={uploadingAll || anexos.every((a) => a.uploaded)}
+        on:click={uploadPendingAnexos}
+      >
+        {#if uploadingAll}
+          <Loader size="sm" />
+          Subiendo...
+        {:else}
+          <i class="fas fa-upload" aria-hidden="true"></i>
+          {autosubir ? "Volver a subir" : "Subir archivos"}
+        {/if}
+      </Button>
+      <span class="anexos-actions__count">
+        {anexos.filter((a) => a.uploaded).length} / {anexos.length} subidos
+      </span>
+    </div>
+  {/if}
+{:else if !autosubir}
   <p class="radicar-step__empty">No hay archivos adjuntos. Puede continuar sin anexos.</p>
 {/if}
 

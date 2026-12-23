@@ -31,7 +31,6 @@ function componentes() {
 /** Lo que incumplía al nacer el guardián. Se vacía por fases; nunca crece. */
 const EXCEPCIONES = [
   "src/lib/components/features/firmas/SignAssistant.svelte",
-  "src/lib/components/features/terceros/ActorPicker.svelte",
   "src/lib/components/features/terceros/CascadaDivipola.svelte",
   "src/lib/components/layout/AppLayout.svelte",
   "src/lib/components/workflow/FinalizarTramiteModal.svelte",

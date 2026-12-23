@@ -29,22 +29,30 @@
 -->
 
 <script>
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { vigilarInactividad } from "$lib/utils/inactividad.js";
   import { permissions } from "$lib/stores/auth.js";
   import {
     DOC_TYPE_OPTIONS,
     construirPayload,
     crearFormularioRadicar,
-    formatSize,
     nuevoAnexo,
+    textoPlano,
   } from "$lib/stores/radicarForm.js";
+  import { crearAutoguardado } from "$lib/stores/radicarAutoguardado.js";
   import { notify } from "$lib/stores/notifications.js";
+  import {
+    NOMBRES_DE_PASO,
+    PASO,
+    comienzo,
+    empiezaPorDocumento,
+    erroresDePaso,
+    erroresDeVentanilla,
+  } from "$lib/utils/radicarReglas.js";
   import { campoError, codigoError, mensajeError } from "$lib/utils/apiError.js";
   import Stepper from "$lib/components/ui/Stepper.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import Loader from "$lib/components/ui/Loader.svelte";
   import { resolveSchemaControl, ubicarErrorDeCampo } from "$lib/utils/schemaField.js";
   import CargaAnexos from "$lib/components/features/radicar/CargaAnexos.svelte";
   import ClasificacionTrd from "$lib/components/features/radicar/ClasificacionTrd.svelte";
@@ -52,10 +60,13 @@
   import DestinoBloque from "$lib/components/features/radicar/DestinoBloque.svelte";
   import DocumentoBloque from "$lib/components/features/radicar/DocumentoBloque.svelte";
   import ExitoRadicado from "$lib/components/features/radicar/ExitoRadicado.svelte";
+  import LecturaDocumento from "$lib/components/features/radicar/LecturaDocumento.svelte";
   import MetadatosBloque from "$lib/components/features/radicar/MetadatosBloque.svelte";
+  import RecuperarBorrador from "$lib/components/features/radicar/RecuperarBorrador.svelte";
   import RemitenteBloque from "$lib/components/features/radicar/RemitenteBloque.svelte";
   import ResumenRadicado from "$lib/components/features/radicar/ResumenRadicado.svelte";
   import TipoRadicadoBloque from "$lib/components/features/radicar/TipoRadicadoBloque.svelte";
+  import VentanillaRadicar from "$lib/components/features/radicar/VentanillaRadicar.svelte";
   import {
     TOPE_INGESTA_BYTES,
     EXTRACT_INTENTOS,
@@ -77,37 +88,35 @@
   // ---------------------------------------------------------------------------
   // Stepper
   // ---------------------------------------------------------------------------
-  const STEP_DOCUMENTO = 0;
-  const STEP_TIPO = 1;
-  const STEP_METADATOS = 2;
-  const STEP_ANEXOS = 3;
-  const STEP_TRD = 4;
-  const STEP_FLUJO = 5;
-  const STEP_LABELS = [
-    "Documento",
-    "Tipo",
-    "Metadatos",
-    "Anexos",
-    "Clasificación TRD",
-    "Flujo / Destino",
-  ];
-  let currentStep = 0;
+  // Sin proveedor de inteligencia no hay paso «Documento», y quien radica entradas
+  // abre directamente en la pantalla de ventanilla (`$lib/utils/radicarReglas.js`).
+  const inteligencia = empiezaPorDocumento(data.user);
+  const inicio = comienzo(data.user);
+  const primerPaso = inteligencia ? PASO.DOCUMENTO : PASO.TIPO;
+  const nombresDePaso = NOMBRES_DE_PASO.slice(primerPaso);
+  let currentStep = inicio.paso;
 
   // ---------------------------------------------------------------------------
-  // Paso 0 — Tipo de radicado
-  // ---------------------------------------------------------------------------
-
-  // ---------------------------------------------------------------------------
-  // Paso 1 — Metadatos
+  // Formulario
   // ---------------------------------------------------------------------------
   // Los campos del formulario viven en un store propio de esta página, que
   // comparten los bloques (`$lib/components/features/radicar/`).
-  const form = crearFormularioRadicar();
+  const form = crearFormularioRadicar({ docType: inicio.docType });
+
+  /** Una entrada se radica en una sola pantalla; salidas e internas, por pasos. */
+  $: ventanilla = $form.docType === "E" && currentStep > PASO.TIPO;
+
+  // Al pasar a Entrada, el cuerpo del editor se queda en texto plano.
+  $: if ($form.docType === "E" && $form.observations.startsWith("<")) {
+    $form.observations = textoPlano($form.observations);
+  }
 
   /** @type {any} plantilla activa del tipo documental (null = sin plantilla) */
   let activeTemplate = null;
   /** @type {boolean} */
   let loadingTemplate = false;
+  /** El tipo elegido no tiene plantilla: el servidor no lo deja radicar. */
+  let sinPlantilla = false;
 
   // Errores de validación por campo
   let errors = /** @type {Record<string, string>} */ ({});
@@ -138,12 +147,6 @@
   let aiMarked = new Set();
   /** Valor que dejó el extracto, para detectar edición. */
   let aiValues = /** @type {Record<string, string>} */ ({});
-  const ETIQUETA_ESTADO = {
-    received: "Recibido",
-    processing: "Procesando",
-    indexed: "Leído",
-    failed: "Falló",
-  };
 
   function unmark(key) {
     if (!aiMarked.has(key)) return;
@@ -260,6 +263,7 @@
    */
   async function cargarPlantilla(tipo) {
     activeTemplate = null;
+    sinPlantilla = false;
     $form.extraMetadata = {};
     if (!tipo) return null;
     loadingTemplate = true;
@@ -273,6 +277,7 @@
       /** @type {any} */
       const found = Array.isArray(templates) ? templates.find((t) => t.activo) : null;
       activeTemplate = found ?? null;
+      sinPlantilla = !found;
       if (activeTemplate?.json_schema?.properties) {
         $form.extraMetadata = Object.fromEntries(
           Object.keys(activeTemplate.json_schema.properties).map((k) => [k, ""]),
@@ -320,32 +325,12 @@
     aiMarked = new Set();
     aiValues = {};
     errors = {};
-    currentStep = STEP_TIPO;
+    currentStep = PASO.TIPO;
   }
 
   function elegirArchivo() {
     entryMode = "file";
     errors = {};
-  }
-
-  /**
-   * @param {Event} e
-   */
-  function onEntryFile(e) {
-    const input = /** @type {HTMLInputElement} */ (e.currentTarget);
-    const file = input.files?.[0] ?? null;
-    input.value = "";
-    if (file) void recibirArchivo(file);
-  }
-
-  /**
-   * @param {DragEvent} e
-   */
-  function onEntryDrop(e) {
-    e.preventDefault();
-    dragOver = false;
-    const file = e.dataTransfer?.files?.[0];
-    if (file) void recibirArchivo(file);
   }
 
   /**
@@ -448,7 +433,7 @@
       }
       ingestError = "";
       ponerAnexoIngerido();
-      currentStep = STEP_TIPO;
+      currentStep = PASO.TIPO;
     } catch (err) {
       const codigo = codigoError(err);
       // `app_timeout` es el plazo agotado según el proxy BFF; `proveedor`, como
@@ -459,7 +444,7 @@
           ? "La lectura del documento tardó demasiado. Vuelva a intentarlo o llene el formulario."
           : mensajeError(err, "No se pudieron extraer los datos");
       ponerAnexoIngerido();
-      currentStep = STEP_TIPO;
+      currentStep = PASO.TIPO;
     } finally {
       extractTerminado = true;
       extractEnCurso = false;
@@ -533,8 +518,6 @@
   // ---------------------------------------------------------------------------
   /** @type {import('$lib/stores/radicarForm.js').AnexoItem[]} */
   let anexos = [];
-  /** Zona de carga del documento del paso 0. */
-  let dragOver = false;
 
   // ---------------------------------------------------------------------------
   // Paso 3 — Clasificación TRD/CCD
@@ -551,7 +534,7 @@
   // sugerencia; se captura en el paso 1 y se confirma aquí.
 
   // Sincroniza el destino de Flujo con el del paso 1 al llegar al paso 4
-  $: if (currentStep === STEP_FLUJO) {
+  $: if (currentStep === PASO.FLUJO) {
     if (!$form.destDeptCodeFlujo && $form.destDeptCode)
       $form.destDeptCodeFlujo = $form.destDeptCode;
   }
@@ -588,6 +571,7 @@
       if (!res.ok) throw doc;
       createdDocument = doc;
       showConfirmModal = false;
+      guardado?.borrar();
       void borrarPreparacion();
       notify({ type: "success", message: `Radicado creado: ${doc.tracking_number}` });
     } catch (err) {
@@ -620,6 +604,8 @@
               },
             }
           : { ...errors, extraMetadata: detail };
+      } else if (codigo === "metadatos_no_declarados") {
+        sinPlantilla = true;
       } else if (codigo === "invalid_dependencia") {
         errors = { ...errors, destDeptCode: detail };
       }
@@ -632,82 +618,98 @@
   // Validación por paso
   // ---------------------------------------------------------------------------
   function validateStep(step) {
-    errors = {};
-    switch (step) {
-      case STEP_DOCUMENTO:
-        if (entryMode === "form") return true;
-        if (entryMode === "file" && ingestState === "indexed") return true;
-        if (!entryMode) {
-          errors.entry = "Elija subir un documento o llenar el formulario.";
-          return false;
-        }
-        errors.entry = "Espere a que termine la lectura del documento, o llene el formulario.";
-        return false;
-      case STEP_TIPO:
-        if (!$form.docType) {
-          errors.docType = "Seleccione el tipo de radicado";
-          return false;
-        }
-        break;
-      case STEP_METADATOS:
-        if (!$form.subject.trim()) {
-          errors.subject = "El asunto es obligatorio";
-          return false;
-        }
-        if ($form.docType === "E" && !$form.senderName.trim()) {
-          errors.senderName = "El nombre del remitente es obligatorio para Entradas";
-          return false;
-        }
-        break;
-      case STEP_ANEXOS: {
-        const pending = anexos.filter((a) => !a.uploaded && !a.error);
-        if (pending.length > 0) {
-          errors.anexos = `Hay ${pending.length} archivo(s) sin subir. Use «Subir archivos» antes de continuar.`;
-          return false;
-        }
-        const failed = anexos.filter((a) => a.error);
-        if (failed.length > 0) {
-          errors.anexos = `Hay ${failed.length} archivo(s) con error. Elimínalos o reinténtalos.`;
-          return false;
-        }
-        break;
-      }
-      case STEP_TRD:
-        break;
-      case STEP_FLUJO:
-        break;
-    }
-    return true;
+    errors = erroresDePaso(step, {
+      form: $form,
+      anexos,
+      plantilla: activeTemplate,
+      modoEntrada: entryMode,
+      lectura: ingestState,
+    });
+    return Object.keys(errors).length === 0;
+  }
+
+  /** Ventanilla: dice todo lo que falta de una vez, y si no falta nada, radica. */
+  function radicarEntrada() {
+    if (submitting) return;
+    errors = erroresDeVentanilla({ form: $form, anexos, plantilla: activeTemplate });
+    if (Object.keys(errors).length === 0) void submitRadicacion();
   }
 
   function goNext() {
     if (!validateStep(currentStep)) return;
-    if (currentStep < STEP_LABELS.length - 1) currentStep++;
+    if (currentStep < PASO.FLUJO) currentStep++;
   }
 
   function goBack() {
-    if (currentStep > 0) currentStep--;
+    if (currentStep > primerPaso) currentStep--;
   }
 
-  // Resetear el formulario para una nueva radicación
+  // «Radicar otro» conserva el tipo y el destino, y vuelve a los datos (UI-27).
   function resetForm() {
     void borrarPreparacion();
-    entryMode = "";
+    entryMode = "form";
     entryFile = null;
     entryFileId = null;
     aiMarked = new Set();
     aiValues = {};
-    form.reiniciar();
+    form.reiniciar({ docType: $form.docType, destDeptCode: $form.destDeptCode });
     activeTemplate = null;
+    sinPlantilla = false;
     anexos = [];
     errors = {};
+    faltantes = [];
     createdDocument = null;
-    currentStep = 0;
+    currentStep = PASO.DATOS;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Autoguardado en este navegador (UI-28)
+  // ---------------------------------------------------------------------------
+  /** @type {ReturnType<typeof crearAutoguardado>|null} */
+  let guardado = null;
+  /** @type {import('$lib/stores/radicarAutoguardado.js').Borrador|null} */
+  let recuperable = null;
+  /** Archivos que hay que volver a adjuntar tras recuperar. @type {string[]} */
+  let faltantes = [];
+
+  onMount(() => {
+    guardado = crearAutoguardado({
+      usuario: data.user?.user_id ?? data.user?.sub ?? "",
+      entidad: data.user?.tenant_slug ?? "",
+    });
+    recuperable = guardado.leer();
+    return () => guardado?.guardarYa();
+  });
+
+  $: if (guardado && !createdDocument) {
+    guardado.programar({ form: $form, anexos: anexos.map((a) => a.name) });
+  }
+
+  async function recuperar() {
+    if (!recuperable) return;
+    const { form: escrito, anexos: nombres } = recuperable;
+    const metadatos = { ...escrito.extraMetadata };
+    recuperable = null;
+    faltantes = nombres;
+    entryMode = "form";
+    errors = {};
+    form.set(escrito);
+    currentStep = escrito.docType ? PASO.DATOS : PASO.TIPO;
+    // Cargar la plantilla vacía sus campos: se reponen después.
+    await cargarPlantilla(escrito.docClass);
+    $form.extraMetadata = { ...$form.extraMetadata, ...metadatos };
+  }
+
+  function descartar() {
+    recuperable = null;
+    guardado?.borrar();
   }
 
   // Anuncio de accesibilidad al cambiar de paso
   let stepAnnounce = "";
-  $: stepAnnounce = `Paso ${currentStep + 1} de ${STEP_LABELS.length}: ${STEP_LABELS[currentStep]}`;
+  $: stepAnnounce = ventanilla
+    ? ""
+    : `Paso ${currentStep - primerPaso + 1} de ${nombresDePaso.length}: ${NOMBRES_DE_PASO[currentStep]}`;
 
   // Permiso de radicación
   // D-07: RADICAR_* → PERM_RADI_* (nombres reales del catálogo RBAC, migración 004)
@@ -731,7 +733,7 @@
   {stepAnnounce}
 </div>
 
-<div class="radicar-page">
+<div class="radicar-page" class:radicar-page--ventanilla={ventanilla && !createdDocument}>
   {#if !canRadicar}
     <!-- Acceso denegado en cliente (el backend re-valida) -->
     <div class="radicar-page__denied">
@@ -741,25 +743,60 @@
   {:else if createdDocument}
     <ExitoRadicado documento={createdDocument} on:otro={resetForm} />
   {:else}
-    <!-- -------------------------------------------------------------------- -->
-    <!-- Stepper principal                                                       -->
-    <!-- -------------------------------------------------------------------- -->
     <div class="radicar-header">
       <h1 class="radicar-header__title">
         <i class="fas fa-file-alt" aria-hidden="true"></i>
-        Radicar documento
+        {ventanilla ? "Radicar entrada" : "Radicar documento"}
       </h1>
+      {#if ventanilla}
+        <Button size="sm" variant="ghost" on:click={() => (currentStep = PASO.TIPO)}>
+          Radicar una salida o un interno
+        </Button>
+      {/if}
     </div>
 
-    <div class="radicar-stepper-wrap">
-      <Stepper steps={STEP_LABELS} bind:current={currentStep} canGoBack={true} />
-    </div>
+    <RecuperarBorrador
+      borrador={recuperable}
+      {faltantes}
+      on:recuperar={recuperar}
+      on:descartar={descartar}
+      on:entendido={() => (faltantes = [])}
+    />
+
+    {#if !ventanilla}
+      <div class="radicar-stepper-wrap">
+        <Stepper
+          steps={nombresDePaso}
+          current={currentStep - primerPaso}
+          canGoBack={true}
+          on:stepChange={(e) => (currentStep = e.detail.step + primerPaso)}
+        />
+      </div>
+    {/if}
 
     <div class="radicar-content">
+      {#if ventanilla}
+        <VentanillaRadicar
+          {form}
+          bind:anexos
+          errores={errors}
+          marcados={aiMarked}
+          desmarcar={unmark}
+          {tiposOptions}
+          {nivelSeguridadOptions}
+          {dependenciaOptions}
+          plantilla={activeTemplate}
+          {sinPlantilla}
+          cargandoPlantilla={loadingTemplate}
+          alCambiarTipo={onDocClassChange}
+          enviando={submitting}
+          on:radicar={radicarEntrada}
+        />
+      {/if}
       <!-- ================================================================ -->
       <!-- PASO 0 — Documento                                               -->
       <!-- ================================================================ -->
-      {#if currentStep === STEP_DOCUMENTO}
+      {#if !ventanilla && currentStep === PASO.DOCUMENTO}
         <section class="radicar-step" aria-labelledby="step0-title">
           <h2 id="step0-title" class="radicar-step__title">
             ¿Empieza con un documento o el formulario?
@@ -768,117 +805,26 @@
             Suba el archivo para que se lean sus datos, o llene el formulario a mano.
           </p>
 
-          <div class="entry-grid">
-            <button
-              type="button"
-              class="entry-card"
-              class:entry-card--selected={entryMode === "file"}
-              on:click={elegirArchivo}
-            >
-              <i class="fas fa-file-upload entry-card__icon" aria-hidden="true"></i>
-              <span class="entry-card__label">Subir documento</span>
-              <span class="entry-card__desc">Se lee el archivo y se proponen los campos</span>
-            </button>
-            <button
-              type="button"
-              class="entry-card"
-              class:entry-card--selected={entryMode === "form"}
-              on:click={elegirFormulario}
-            >
-              <i class="fas fa-keyboard entry-card__icon" aria-hidden="true"></i>
-              <span class="entry-card__label">Llenar el formulario</span>
-              <span class="entry-card__desc">Siga los pasos sin leer un documento</span>
-            </button>
-          </div>
-
-          {#if entryMode === "file"}
-            <div
-              class="drop-zone"
-              class:drop-zone--over={dragOver}
-              role="region"
-              aria-label="Zona de carga del documento"
-              on:dragover|preventDefault={() => (dragOver = true)}
-              on:dragleave={() => (dragOver = false)}
-              on:drop={onEntryDrop}
-            >
-              <i class="fas fa-cloud-upload-alt drop-zone__icon" aria-hidden="true"></i>
-              <p class="drop-zone__text">Arrastre el archivo aquí o</p>
-              <label class="drop-zone__label">
-                <span class="button is-small">Seleccionar archivo</span>
-                <input
-                  type="file"
-                  class="sr-only"
-                  aria-label="Seleccionar archivo para radicar"
-                  on:change={onEntryFile}
-                />
-              </label>
-            </div>
-
-            {#if entryFile}
-              <p class="entry-file" data-testid="entry-file">
-                <i class="fas fa-file-alt" aria-hidden="true"></i>
-                {entryFile.name}
-                <span class="entry-file__size">{formatSize(entryFile.size)}</span>
-              </p>
-            {/if}
-
-            {#if ingestState}
-              <p
-                class="entry-status"
-                class:entry-status--failed={ingestState === "failed"}
-                data-testid="ingest-state"
-                aria-live="polite"
-              >
-                {ETIQUETA_ESTADO[ingestState] ?? ingestState}
-                {#if ingestError}
-                  <span class="entry-status__code">{ingestError}</span>
-                {/if}
-              </p>
-            {/if}
-
-            {#if ingestBusy}
-              <Loader size="sm" />
-            {/if}
-
-            {#if ingestState === "failed"}
-              <div class="entry-failed">
-                <Button
-                  variant="secondary"
-                  on:click={() => void iniciarIngesta()}
-                  disabled={!entryFile}
-                >
-                  Reintentar
-                </Button>
-                <Button variant="primary" on:click={elegirFormulario}>Llenar el formulario</Button>
-              </div>
-            {/if}
-
-            {#if ingestState === "indexed" && ingestError}
-              <div class="entry-failed">
-                <Button
-                  variant="secondary"
-                  on:click={() => void extraerYPrefill()}
-                  disabled={ingestBusy}
-                  loading={ingestBusy}
-                >
-                  Volver a extraer
-                </Button>
-                <Button variant="primary" on:click={() => (currentStep = STEP_TIPO)}>
-                  Continuar el formulario
-                </Button>
-              </div>
-            {/if}
-          {/if}
-
-          {#if errors.entry}
-            <p class="radicar-step__error" role="alert">{errors.entry}</p>
-          {/if}
+          <LecturaDocumento
+            modo={entryMode}
+            archivo={entryFile}
+            estado={ingestState}
+            aviso={ingestError}
+            ocupado={ingestBusy}
+            error={errors.entry ?? ""}
+            on:archivo={elegirArchivo}
+            on:formulario={elegirFormulario}
+            on:recibir={(e) => void recibirArchivo(e.detail)}
+            on:reintentar={() => void iniciarIngesta()}
+            on:extraer={() => void extraerYPrefill()}
+            on:continuar={() => (currentStep = PASO.TIPO)}
+          />
         </section>
 
         <!-- ================================================================ -->
         <!-- PASO 1 — Tipo de radicado                                        -->
         <!-- ================================================================ -->
-      {:else if currentStep === STEP_TIPO}
+      {:else if currentStep === PASO.TIPO}
         <section class="radicar-step" aria-labelledby="step1-tipo-title">
           {#if ingestError && fileRef}
             <div class="extract-retry" data-testid="extract-error" role="alert">
@@ -905,7 +851,7 @@
         <!-- ================================================================ -->
         <!-- PASO 1 — Metadatos                                               -->
         <!-- ================================================================ -->
-      {:else if currentStep === STEP_METADATOS}
+      {:else if !ventanilla && currentStep === PASO.DATOS}
         <section class="radicar-step" aria-labelledby="step1-title">
           <h2 id="step1-title" class="radicar-step__title">
             Datos del documento
@@ -937,6 +883,7 @@
             <MetadatosBloque
               {form}
               plantilla={activeTemplate}
+              {sinPlantilla}
               errores={errors}
               marcados={aiMarked}
               desmarcar={unmark}
@@ -947,7 +894,7 @@
         <!-- ================================================================ -->
         <!-- PASO 2 — Anexos                                                  -->
         <!-- ================================================================ -->
-      {:else if currentStep === STEP_ANEXOS}
+      {:else if currentStep === PASO.ANEXOS}
         <section class="radicar-step" aria-labelledby="step2-title">
           <h2 id="step2-title" class="radicar-step__title">Anexos</h2>
           <p class="radicar-step__subtitle">
@@ -961,7 +908,7 @@
         <!-- ================================================================ -->
         <!-- PASO 3 — Clasificación TRD/CCD                                  -->
         <!-- ================================================================ -->
-      {:else if currentStep === STEP_TRD}
+      {:else if currentStep === PASO.TRD}
         <section class="radicar-step" aria-labelledby="step3-title">
           <h2 id="step3-title" class="radicar-step__title">Clasificación TRD/CCD</h2>
           <p class="radicar-step__subtitle">
@@ -974,7 +921,7 @@
         <!-- ================================================================ -->
         <!-- PASO 4 — Flujo / Destino                                         -->
         <!-- ================================================================ -->
-      {:else if currentStep === STEP_FLUJO}
+      {:else if currentStep === PASO.FLUJO}
         <section class="radicar-step" aria-labelledby="step4-title">
           <h2 id="step4-title" class="radicar-step__title">Flujo y destino</h2>
           <p class="radicar-step__subtitle">
@@ -994,7 +941,7 @@
             />
           </div>
 
-          <ResumenRadicado {form} {anexos} trdSeries={data.trdSeries} />
+          <ResumenRadicado {form} {anexos} {tiposOptions} trdSeries={data.trdSeries} />
 
           <p class="radicar-step__note">
             <i class="fas fa-info-circle" aria-hidden="true"></i>
@@ -1006,32 +953,38 @@
       <!-- ---------------------------------------------------------------- -->
       <!-- Navegación del stepper                                             -->
       <!-- ---------------------------------------------------------------- -->
-      <div class="radicar-nav">
-        <Button variant="secondary" disabled={currentStep === STEP_DOCUMENTO} on:click={goBack}>
-          <i class="fas fa-arrow-left" aria-hidden="true"></i>
-          Anterior
-        </Button>
+      {#if !ventanilla}
+        <div class="radicar-nav">
+          <Button variant="secondary" disabled={currentStep === primerPaso} on:click={goBack}>
+            <i class="fas fa-arrow-left" aria-hidden="true"></i>
+            Anterior
+          </Button>
 
-        {#if currentStep === STEP_DOCUMENTO}
-          {#if ingestState === "indexed"}
+          {#if currentStep === PASO.DOCUMENTO}
+            {#if ingestState === "indexed"}
+              <Button variant="primary" on:click={goNext}>
+                Siguiente
+                <i class="fas fa-arrow-right" aria-hidden="true"></i>
+              </Button>
+            {/if}
+          {:else if currentStep < PASO.FLUJO}
             <Button variant="primary" on:click={goNext}>
               Siguiente
               <i class="fas fa-arrow-right" aria-hidden="true"></i>
             </Button>
+          {:else}
+            <!-- Último paso: botón de confirmación -->
+            <Button
+              variant="primary"
+              on:click={openConfirmModal}
+              disabled={submitting || sinPlantilla}
+            >
+              <i class="fas fa-check" aria-hidden="true"></i>
+              Radicar
+            </Button>
           {/if}
-        {:else if currentStep < STEP_LABELS.length - 1}
-          <Button variant="primary" on:click={goNext}>
-            Siguiente
-            <i class="fas fa-arrow-right" aria-hidden="true"></i>
-          </Button>
-        {:else}
-          <!-- Último paso: botón de confirmación -->
-          <Button variant="primary" on:click={openConfirmModal} disabled={submitting}>
-            <i class="fas fa-check" aria-hidden="true"></i>
-            Radicar
-          </Button>
-        {/if}
-      </div>
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -1054,6 +1007,19 @@
     margin: 0 auto;
     padding: var(--op-space-5);
 
+    &--ventanilla {
+      max-width: none;
+      padding: var(--op-space-3) var(--op-space-4);
+
+      .radicar-header {
+        margin-bottom: var(--op-space-2);
+      }
+
+      .radicar-content {
+        padding: var(--op-space-4);
+      }
+    }
+
     &__denied {
       text-align: center;
       padding: var(--op-space-8);
@@ -1069,6 +1035,11 @@
   }
 
   .radicar-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--op-space-2);
     margin-bottom: var(--op-space-5);
 
     &__title {
@@ -1098,95 +1069,6 @@
     border-radius: var(--op-radius-lg);
     padding: var(--op-space-6);
     box-shadow: var(--op-shadow-sm);
-  }
-
-  .entry-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--op-space-3);
-    margin-bottom: var(--op-space-5);
-  }
-
-  .entry-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--op-space-2);
-    padding: var(--op-space-5) var(--op-space-3);
-    border: 2px solid var(--op-border);
-    border-radius: var(--op-radius-lg);
-    background: var(--op-surface);
-    cursor: pointer;
-    font: inherit;
-    color: inherit;
-    transition:
-      border-color var(--op-transition),
-      box-shadow var(--op-transition),
-      background var(--op-transition);
-
-    &:hover,
-    &:focus-visible {
-      border-color: var(--db-brand);
-      background: var(--db-brand-light);
-      outline: none;
-    }
-
-    &--selected {
-      border-color: var(--db-brand);
-      background: var(--db-brand-light);
-      box-shadow: 0 0 0 3px var(--op-focus-ring);
-    }
-
-    &__icon {
-      font-size: 1.75rem;
-      color: var(--db-brand);
-    }
-
-    &__label {
-      font-weight: var(--op-weight-bold);
-    }
-
-    &__desc {
-      font-size: var(--op-font-xs);
-      color: var(--op-text-secondary);
-      text-align: center;
-    }
-  }
-
-  .entry-file {
-    display: flex;
-    align-items: center;
-    gap: var(--op-space-2);
-    margin: 0 0 var(--op-space-3);
-    font-size: var(--op-font-sm);
-
-    &__size {
-      color: var(--op-text-secondary);
-    }
-  }
-
-  .entry-status {
-    font-size: var(--op-font-sm);
-    font-weight: var(--op-weight-medium);
-    color: var(--db-brand-dark);
-    margin: 0 0 var(--op-space-3);
-
-    &--failed {
-      color: var(--op-error-fg);
-    }
-
-    &__code {
-      display: block;
-      font-weight: var(--op-weight-regular);
-      margin-top: var(--op-space-1);
-    }
-  }
-
-  .entry-failed {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--op-space-2);
-    margin-bottom: var(--op-space-3);
   }
 
   .extract-retry {
@@ -1363,6 +1245,12 @@
 
       &__label {
         cursor: pointer;
+
+        // El control enfocado es el `input` invisible: se marca su botón.
+        &:focus-within .button {
+          outline: 2px solid var(--op-primary);
+          outline-offset: 2px;
+        }
 
         .button {
           background: var(--op-primary);

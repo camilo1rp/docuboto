@@ -15,6 +15,7 @@ import {
   crearFormularioRadicar,
   formatSize,
   nuevoAnexo,
+  textoPlano,
   valoresIniciales,
 } from "./radicarForm.js";
 
@@ -55,12 +56,18 @@ describe("construirPayload", () => {
   it("el destino confirmado en Flujo manda sobre el de Datos", () => {
     const f = {
       ...valoresIniciales(),
-      docType: "E",
+      docType: "I",
       destDeptCode: "100",
       destDeptCodeFlujo: "200",
     };
     const p = construirPayload(/** @type {any} */ (f), { anexos: [], plantilla: null });
     expect(p.dest_dept_code).toBe(200);
+  });
+
+  it("en una entrada manda el destino que está en pantalla", () => {
+    const f = { ...valoresIniciales(), docType: "E", destDeptCode: "100", destDeptCodeFlujo: "9" };
+    const p = construirPayload(/** @type {any} */ (f), { anexos: [], plantilla: null });
+    expect(p.dest_dept_code).toBe(100);
   });
 
   it("solo viajan los anexos subidos, y el primero es el principal", () => {
@@ -84,6 +91,18 @@ describe("construirPayload", () => {
     };
     const p = construirPayload(/** @type {any} */ (f), { anexos: [], plantilla });
     expect(p.metadata).toEqual({ folios: 3 });
+  });
+});
+
+describe("textoPlano", () => {
+  it("el editor vacío no deja etiquetas escritas", () => {
+    expect(textoPlano("<p></p>")).toBe("");
+  });
+  it("conserva el texto y los párrafos", () => {
+    expect(textoPlano("<p>Uno <b>dos</b></p><p>Tres</p>")).toBe("Uno dos\nTres");
+  });
+  it("un texto sin etiquetas queda igual, aunque lleve signos", () => {
+    expect(textoPlano("folios < 10 & sellos")).toBe("folios < 10 & sellos");
   });
 });
 

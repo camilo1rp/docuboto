@@ -20,9 +20,15 @@
  * router real de SvelteKit) — mismo patrón que expedientes-page.test.js. El
  * flujo se conduce con docType="E" para no montar RichEditor (TipTap,
  * dependencia opcional solo usada en Salida/Interno).
+ *
+ * Desde CR-001 PR-21 una Entrada se radica en una sola pantalla: tras elegir el
+ * tipo no hay más pasos. El fixture lleva proveedor de inteligencia para seguir
+ * cubriendo el paso «Documento»; sin él, ver el último bloque.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, within, waitFor } from "@testing-library/svelte";
+import ClasificacionTrd from "$lib/components/features/radicar/ClasificacionTrd.svelte";
+import { crearFormularioRadicar } from "$lib/stores/radicarForm.js";
 import { plantillaMetadatos } from "$lib/testing/plantillaMetadatos.js";
 
 const gotoMock = vi.fn();
@@ -46,8 +52,11 @@ function sessionWith({ permissions = [] } = {}) {
 /** @param {Partial<{dependencias: any[], trdSeries: any[], tiposDocumentales: any[]}>} overrides */
 function baseData(overrides = {}) {
   return {
-    user: sessionWith({ permissions: ["PERM_RADI_ENTRADA"] }),
-    dependencias: [],
+    user: {
+      ...sessionWith({ permissions: ["PERM_RADI_ENTRADA"] }),
+      intelligence_provider: "ppi",
+    },
+    dependencias: [{ codigo: 100, nombre: "Planeación" }],
     trdSeries: [],
     // `nombre`, NO `name`: es lo que devuelve de verdad
     // `archive-service/routers/tipos_documentales.py`. Este fixture decía
@@ -92,6 +101,13 @@ async function goToMetadataStep() {
 async function selectDocClass() {
   await fireEvent.change(screen.getByLabelText("Tipo documental", { exact: false }), {
     target: { value: "RES" },
+  });
+}
+
+/** Elige la dependencia destino, obligatoria en una Entrada. */
+async function elegirDestino() {
+  await fireEvent.change(screen.getByLabelText("Dependencia destino", { exact: false }), {
+    target: { value: "100" },
   });
 }
 
@@ -260,13 +276,8 @@ describe("/radicar — campo dinámico de metadatos vía SchemaField (E03/T-12)"
     });
     // fecha_limite se deja vacío deliberadamente (debe omitirse del metadata).
 
-    // Pasos 2 (Anexos), 3 (TRD) y 4 (Flujo/Destino): sin campos obligatorios.
-    await fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
-
+    await elegirDestino();
     await fireEvent.click(screen.getByRole("button", { name: "Radicar" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Confirmar radicación" }));
 
     expect(capturedBody).not.toBeNull();
     expect(capturedBody.metadata).toEqual({
@@ -319,6 +330,9 @@ describe("/radicar — un remitente del directorio sin envío decidido se puede 
         capturedBody = JSON.parse(opts.body);
         return { ok: true, json: async () => ({ tracking_number: "2026-ICETEX-E-000002" }) };
       }
+      if (href.startsWith("/api/v1/metadata/templates")) {
+        return { ok: true, json: async () => [plantillaMetadatos({ activo: true })] };
+      }
       return { ok: true, json: async () => [] };
     });
 
@@ -327,14 +341,12 @@ describe("/radicar — un remitente del directorio sin envío decidido se puede 
     await fireEvent.input(screen.getByLabelText("Buscar remitente", { exact: false }), {
       target: { value: "maria fernanda" },
     });
-    await fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    // Sin pulsar «Buscar»: se busca al escribir.
     await fireEvent.click(await screen.findByRole("button", { name: "Añadir" }));
-
-    for (let i = 0; i < 3; i++) {
-      await fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
-    }
+    await selectDocClass();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Radicar" })).toBeEnabled());
+    await elegirDestino();
     await fireEvent.click(screen.getByRole("button", { name: "Radicar" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Confirmar radicación" }));
 
     expect(capturedBody).not.toBeNull();
     expect(capturedBody.actores).toHaveLength(1);
@@ -390,20 +402,17 @@ describe("/radicar — dos versiones de la misma serie TRD son distinguibles", (
     { id: "v1", code: "DEM-100", name: "Derechos de Petición", version: 1, estado: "convalidada" },
   ];
 
-  async function irAClasificacion() {
-    await goToMetadataStep();
-    for (const _ of [1, 2]) {
-      await fireEvent.click(screen.getByRole("button", { name: /siguiente/i }));
-    }
-  }
+  // El paso de clasificación solo existe en salidas e internas, que montan el
+  // editor rico: se prueba el bloque, que es lo que decide las etiquetas.
+  const pintar = (trdSeries) =>
+    render(ClasificacionTrd, { props: { form: crearFormularioRadicar(), trdSeries } });
 
   it("la etiqueta lleva versión y estado, y no hay dos opciones iguales", async () => {
     // El circuito de convalidación abre una v2 en borrador mientras la v1
     // convalidada sigue rigiendo. El desplegable pintaba ambas como
     // «DEM-100 — Derechos de Petición»: quien clasifica elegía a ciegas entre
     // la vigente y una que todavía no rige.
-    render(RadicarPage, { props: { data: baseData({ trdSeries: DOS_VERSIONES }) } });
-    await irAClasificacion();
+    pintar(DOS_VERSIONES);
 
     const select = screen.getByLabelText("Serie TRD", { exact: false });
     const etiquetas = Array.from(select.options)
@@ -419,8 +428,7 @@ describe("/radicar — dos versiones de la misma serie TRD son distinguibles", (
   it("la vigente aparece antes que el borrador", async () => {
     // El fixture las entrega al revés a propósito: sin ordenación, este test
     // pasaría por casualidad.
-    render(RadicarPage, { props: { data: baseData({ trdSeries: DOS_VERSIONES }) } });
-    await irAClasificacion();
+    pintar(DOS_VERSIONES);
 
     const select = screen.getByLabelText("Serie TRD", { exact: false });
     const conSerie = Array.from(select.options)
@@ -433,10 +441,7 @@ describe("/radicar — dos versiones de la misma serie TRD son distinguibles", (
     // Fail-safe: si el backend dejara de mandar `estado`, la serie debe seguir
     // siendo clasificable — sin sufijo, pero presente. Esconderla dejaría la
     // radicación sin nada que clasificar.
-    render(RadicarPage, {
-      props: { data: baseData({ trdSeries: [{ id: "x", code: "DEM-200", name: "Contratos" }] }) },
-    });
-    await irAClasificacion();
+    pintar([{ id: "x", code: "DEM-200", name: "Contratos" }]);
 
     const select = screen.getByLabelText("Serie TRD", { exact: false });
     expect(Array.from(select.options).some((o) => /DEM-200 — Contratos/.test(o.textContent))).toBe(
@@ -569,7 +574,6 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
     expect(screen.getByTestId("ai-chip-sender_name")).toBeInTheDocument();
     expect(screen.getByTestId("ai-chip-observations")).toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
     expect(screen.getByText("peticion.pdf")).toBeInTheDocument();
     expect(screen.getByLabelText("Subido correctamente")).toBeInTheDocument();
   });
@@ -698,4 +702,182 @@ describe("/radicar — ingesta indexada prefilla Tipo y Metadatos", () => {
     // Un plazo agotado NO se reintenta solo: se espera una decisión humana.
     expect(extractCalls).toBe(1);
   }, 10_000);
+});
+
+describe("/radicar — una entrada en una sola pantalla (CR-001 UI-21 a UI-28)", () => {
+  const originalFetch = globalThis.fetch;
+  /** @type {any[]} */
+  let radicados;
+  /** @type {any[]} */
+  let plantillas;
+  /** @type {any} respuesta del POST; `null` = éxito */
+  let rechazo;
+
+  const datos = () => baseData({ user: sessionWith({ permissions: ["PERM_RADI_ENTRADA"] }) });
+  const radicar = () => screen.getByRole("button", { name: "Radicar" });
+  const campo = (/** @type {string} */ nombre) => screen.getByLabelText(nombre, { exact: false });
+
+  async function llenar() {
+    await fireEvent.input(campo("Asunto"), { target: { value: "Petición de prueba" } });
+    await fireEvent.input(campo("Nombre del remitente"), { target: { value: "Juan Pérez" } });
+    await selectDocClass();
+    await elegirDestino();
+    await waitFor(() => expect(screen.queryByRole("status", { name: /carg/i })).toBeNull());
+  }
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    clearSession();
+    initSession(sessionWith({ permissions: ["PERM_RADI_ENTRADA"] }));
+    radicados = [];
+    rechazo = null;
+    plantillas = [plantillaMetadatos({ activo: true })];
+    globalThis.fetch = vi.fn(async (url, opts) => {
+      const href = String(url);
+      if (href.startsWith("/api/v1/metadata/templates")) {
+        return { ok: true, json: async () => plantillas };
+      }
+      if (href === "/api/v1/documents") {
+        if (rechazo) return { ok: false, status: 422, json: async () => rechazo };
+        radicados.push(JSON.parse(opts.body));
+        return { ok: true, json: async () => ({ tracking_number: "2026-SIL-E-000001" }) };
+      }
+      return { ok: true, json: async () => [] };
+    });
+  });
+  afterEach(() => {
+    clearSession();
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("sin inteligencia abre en la pantalla única, con el foco en el remitente", async () => {
+    render(RadicarPage, { props: { data: datos() } });
+    expect(screen.queryByText(/empieza con un documento/i)).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Pasos del proceso" })).toBeNull();
+    for (const bloque of ["Remitente", "Documento", "Destino"]) {
+      expect(screen.getByRole("heading", { name: bloque })).toBeInTheDocument();
+    }
+    expect(campo("Buscar remitente")).toHaveFocus();
+  });
+
+  it("al radicar con huecos los dice todos y va al primero", async () => {
+    render(RadicarPage, { props: { data: datos() } });
+    await fireEvent.click(radicar());
+    for (const nombre of [
+      "Asunto",
+      "Nombre del remitente",
+      "Tipo documental",
+      "Dependencia destino",
+    ]) {
+      expect(campo(nombre)).toHaveAttribute("aria-invalid", "true");
+    }
+    await waitFor(() => expect(campo("Nombre del remitente")).toHaveFocus());
+    expect(radicados).toHaveLength(0);
+
+    // Al llenar uno, su aviso se retira; los demás siguen y el foco no se mueve.
+    await fireEvent.input(campo("Asunto"), { target: { value: "Ya está" } });
+    await waitFor(() => expect(campo("Asunto")).toHaveAttribute("aria-invalid", "false"));
+    expect(campo("Dependencia destino")).toHaveAttribute("aria-invalid", "true");
+    expect(campo("Nombre del remitente")).toHaveFocus();
+  });
+
+  it("Ctrl+Enter radica una sola vez, sin ventana de confirmación", async () => {
+    render(RadicarPage, { props: { data: datos() } });
+    await llenar();
+    await waitFor(() => expect(radicar()).toBeEnabled());
+    await fireEvent.keyDown(campo("Asunto"), { key: "Enter", ctrlKey: true });
+    await fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
+    expect(await screen.findByText("2026-SIL-E-000001")).toBeInTheDocument();
+    expect(radicados).toHaveLength(1);
+    expect(radicados[0]).toMatchObject({ doc_type: "E", dest_dept_code: 100, doc_class: "RES" });
+  });
+
+  it("Enter pasa al campo siguiente y no radica", async () => {
+    render(RadicarPage, { props: { data: datos() } });
+    campo("Asunto").focus();
+    await fireEvent.keyDown(campo("Asunto"), { key: "Enter" });
+    expect(campo("Tipo documental")).toHaveFocus();
+    expect(radicados).toHaveLength(0);
+  });
+
+  it("un tipo sin plantilla lo dice y no deja radicar; al cambiarlo se levanta", async () => {
+    plantillas = [];
+    render(RadicarPage, { props: { data: datos() } });
+    await llenar();
+    expect(await screen.findByText(/Este tipo aún no está listo para radicar/)).toBeInTheDocument();
+    expect(radicar()).toBeDisabled();
+    plantillas = [plantillaMetadatos({ activo: true })];
+    await selectDocClass();
+    await waitFor(() => expect(radicar()).toBeEnabled());
+  });
+
+  it("si el servidor responde `metadatos_no_declarados`, el bloque muestra el mismo aviso", async () => {
+    rechazo = { detail: { error: "metadatos_no_declarados", detail: "x", status: 422 } };
+    render(RadicarPage, { props: { data: datos() } });
+    await llenar();
+    await waitFor(() => expect(radicar()).toBeEnabled());
+    await fireEvent.click(radicar());
+    expect(await screen.findByText(/Este tipo aún no está listo para radicar/)).toBeInTheDocument();
+    expect(radicar()).toBeDisabled();
+  });
+
+  it("«Radicar otro» conserva tipo y destino, vacía lo demás y enfoca el remitente", async () => {
+    render(RadicarPage, { props: { data: datos() } });
+    await llenar();
+    await waitFor(() => expect(radicar()).toBeEnabled());
+    await fireEvent.click(radicar());
+    await fireEvent.click(await screen.findByRole("button", { name: /Radicar otro/ }));
+    expect(campo("Dependencia destino")).toHaveValue("100");
+    expect(campo("Asunto")).toHaveValue("");
+    expect(campo("Tipo documental")).toHaveValue("");
+    expect(campo("Buscar remitente")).toHaveFocus();
+  });
+
+  it("recupera lo escrito, con sus metadatos, y nombra los archivos que faltan", async () => {
+    plantillas = [
+      plantillaMetadatos({
+        activo: true,
+        json_schema: { properties: { medio: { type: "string", title: "Medio" } } },
+      }),
+    ];
+    const primera = render(RadicarPage, { props: { data: datos() } });
+    await llenar();
+    await fireEvent.input(await screen.findByLabelText("Medio", { exact: false }), {
+      target: { value: "Papel" },
+    });
+    await fireEvent.change(screen.getByLabelText("Seleccionar archivos para adjuntar"), {
+      target: { files: [new File(["x"], "oficio.pdf", { type: "application/pdf" })] },
+    });
+    primera.unmount();
+
+    render(RadicarPage, { props: { data: datos() } });
+    expect(campo("Asunto")).toHaveValue("");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Recuperar lo que estaba escribiendo" }),
+    );
+    expect(campo("Asunto")).toHaveValue("Petición de prueba");
+    await waitFor(() => expect(campo("Medio")).toHaveValue("Papel"));
+    expect(screen.getByText(/Vuelva a adjuntar: oficio\.pdf/)).toBeInTheDocument();
+  });
+
+  it("al radicar no queda nada que recuperar", async () => {
+    const primera = render(RadicarPage, { props: { data: datos() } });
+    await llenar();
+    await waitFor(() => expect(radicar()).toBeEnabled());
+    await fireEvent.click(radicar());
+    await screen.findByText("2026-SIL-E-000001");
+    primera.unmount();
+    render(RadicarPage, { props: { data: datos() } });
+    expect(screen.queryByText(/a medio escribir/)).toBeNull();
+  });
+
+  it("quien no radica entradas empieza por el tipo, sin el paso «Documento»", () => {
+    const user = sessionWith({ permissions: ["PERM_RADI_SALIDA"] });
+    clearSession();
+    initSession(user);
+    render(RadicarPage, { props: { data: baseData({ user }) } });
+    expect(screen.getByRole("radiogroup", { name: "Tipo de radicado" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tipo, paso 1 de 5" })).toBeInTheDocument();
+  });
 });

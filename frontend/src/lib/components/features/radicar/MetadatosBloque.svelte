@@ -15,12 +15,15 @@
 -->
 <script>
   import SchemaField from "$lib/components/ui/SchemaField.svelte";
+  import { MENSAJES_METADATOS } from "$lib/utils/apiError.js";
   import { resolveSchemaControl } from "$lib/utils/schemaField.js";
 
   /** @type {ReturnType<typeof import('$lib/stores/radicarForm.js').crearFormularioRadicar>} */
   export let form;
   /** Plantilla activa del tipo documental, o null. @type {any} */
   export let plantilla = null;
+  /** El tipo elegido no tiene plantilla: el servidor no deja radicarlo (ADR-055 §4). */
+  export let sinPlantilla = false;
   /** @type {Record<string, any>} */
   export let errores = {};
   /** @type {Set<string>} */
@@ -41,6 +44,12 @@
   $: soportadas = propiedades.filter(([, propSchema]) => resolveSchemaControl(propSchema) !== null);
   $: noSoportadas = propiedades.length - soportadas.length;
 </script>
+
+{#if sinPlantilla}
+  <div class="radicar-step__field radicar-step__field--full">
+    <p class="radicar-step__error" role="alert">{MENSAJES_METADATOS.metadatos_no_declarados}</p>
+  </div>
+{/if}
 
 {#if propiedades.length > 0}
   <div class="radicar-step__field radicar-step__field--full">

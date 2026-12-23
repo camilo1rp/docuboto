@@ -186,3 +186,27 @@ describe("FormField — label asociado y accesibilidad básica", () => {
     expect(onEdit).toHaveBeenCalled();
   });
 });
+
+describe("FormField — cuándo avisa un select", () => {
+  it("espera al `change`: en `input` el valor aún es el anterior", async () => {
+    const onEdit = vi.fn();
+    render(FormField, {
+      props: {
+        id: "tipo",
+        label: "Tipo",
+        type: "select",
+        options: [
+          { value: "", label: "—" },
+          { value: "PET", label: "Petición" },
+        ],
+        onEdit,
+      },
+    });
+    const select = screen.getByLabelText("Tipo");
+    // El orden del navegador real; `fireEvent.change` solo no lo reproduce.
+    await fireEvent.input(select, { target: { value: "PET" } });
+    expect(onEdit).not.toHaveBeenCalled();
+    await fireEvent.change(select, { target: { value: "PET" } });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+});

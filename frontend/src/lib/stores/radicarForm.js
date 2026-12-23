@@ -96,7 +96,8 @@ export function crearFormularioRadicar(inicial = {}) {
   const store = writable({ ...valoresIniciales(), ...inicial });
   return {
     ...store,
-    reiniciar: () => store.set(valoresIniciales()),
+    /** @param {Partial<RadicarForm>} [conservar] lo que «Radicar otro» mantiene */
+    reiniciar: (conservar = {}) => store.set({ ...valoresIniciales(), ...conservar }),
   };
 }
 
@@ -149,7 +150,9 @@ export function construirPayload(f, { anexos, plantilla }) {
     if (valor !== undefined) metadata[key] = valor;
   }
 
-  const destino = f.destDeptCodeFlujo || f.destDeptCode;
+  // El destino del paso Flujo solo existe en salidas e internas: una entrada no
+  // lo ve, y uno que quedara de antes no puede ganarle al que sí está en pantalla.
+  const destino = (f.docType !== "E" && f.destDeptCodeFlujo) || f.destDeptCode;
   return {
     doc_type: /** @type {'E'|'S'|'I'} */ (f.docType),
     subject: f.subject.trim(),
@@ -168,6 +171,22 @@ export function construirPayload(f, { anexos, plantilla }) {
     anexos: anexosPayload,
     actores: actoresPayload(f),
   };
+}
+
+/**
+ * El cuerpo de una salida (HTML del editor) como texto, para cuando el radicado
+ * pasa a ser una entrada, cuyas observaciones son texto plano. Sin esto el campo
+ * aparecía con `<p></p>` escrito, y así se guardaba.
+ *
+ * @param {string} html
+ */
+export function textoPlano(html) {
+  if (!/<[a-z][^>]*>/i.test(html)) return html;
+  const doc = new DOMParser().parseFromString(
+    html.replace(/<br\s*\/?>|<\/(p|li|h[1-6]|div)>/gi, "\n"),
+    "text/html",
+  );
+  return (doc.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 // ---------------------------------------------------------------------------

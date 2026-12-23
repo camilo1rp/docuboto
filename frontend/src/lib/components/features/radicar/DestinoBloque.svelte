@@ -34,6 +34,7 @@
     label="Dependencia origen"
     type="select"
     bind:value={$form.originDeptCode}
+    required={$form.docType === "S"}
     options={dependenciaOptions}
     error={errores.originDeptCode ?? ""}
     chip={chip("origin_dept_code")}
@@ -48,6 +49,7 @@
     label="Dependencia destino"
     type="select"
     bind:value={$form.destDeptCode}
+    required={$form.docType !== "S"}
     options={dependenciaOptions}
     error={errores.destDeptCode ?? ""}
     chip={chip("dest_dept_code")}

@@ -36,7 +36,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MAXIMO = 1500;
 
 /** Página partida → su tope de líneas. Solo baja. */
-const TOPES = new Map([["routes/(app)/radicar/+page.svelte", 1420]]);
+const TOPES = new Map([["routes/(app)/radicar/+page.svelte", 1307]]);
 
 /** Carpetas de cada pantalla partida: la ruta y sus bloques. */
 const CARPETAS = ["routes/(app)/radicar", "lib/components/features/radicar"];
