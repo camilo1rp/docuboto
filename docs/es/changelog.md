@@ -227,6 +227,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `test(frontend)`: **CR-001 PR-04 — axe en las páginas públicas y medida a 320 px (UI-08).**
+  *Por qué*: la suite de accesibilidad solo recorría pantallas con sesión; las que usa la ciudadanía, sin mesa de ayuda, no las medía nadie.
+  *Qué cambia*:
+  - **`e2e/authenticated/axe-publicas.spec.js`**: portada, ventanilla (vacía, con errores y con acuse), consulta (vacía y con resultado), inicio de sesión, índice de clasificados, instrumentos, eliminación y comprobar firma. Falla con `serious` o `critical`. No radica: el acuse se sirve interceptado.
+  - **`e2e/_adaptabilidad.js`**: `ANCHOS_PUBLICOS` añade 320 px a las páginas públicas.
+  - **Lo que encontró, corregido**: el campo de adjuntos de la ventanilla no tenía etiqueta; los enlaces dentro de frases de la ventanilla y de eliminación solo se distinguían por el color; el plazo de oposición no llegaba a 4,5:1 de contraste.
+  *Impacto*: sin cambio de contrato.
+
 - `feat(frontend)`: **CR-001 PR-03 — la ventanilla pública se corrige con teclado y los campos se ven (UI-06, UI-07).**
   *Por qué*: el formulario público no marcaba los obligatorios, mostraba un solo error al final, sin decir en qué campo, y el borde de los campos daba 1,2:1 sobre blanco (WCAG 2.1 AA 1.4.11 pide 3:1).
   *Qué cambia*:

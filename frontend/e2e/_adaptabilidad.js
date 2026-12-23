@@ -31,6 +31,13 @@ export const ANCHOS = [
   { nombre: "escritorio", width: 1920, height: 1080 },
 ];
 
+/**
+ * Las páginas públicas se miden además a 320 px (CR-001 UI-08): es el ancho de
+ * un móvil pequeño y también el de un portátil con el zoom al 400 %, que es como
+ * WCAG 2.1 (1.4.10) define que el contenido se reacomode sin desplazarse.
+ */
+export const ANCHOS_PUBLICOS = [{ nombre: "móvil pequeño", width: 320, height: 568 }, ...ANCHOS];
+
 /** Mide en el navegador lo que jsdom no puede calcular. */
 export async function medir(page) {
   return page.evaluate(() => {

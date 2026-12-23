@@ -24,6 +24,10 @@ determinista y sin infraestructura. Corren con su propio config.
 documento_modificado` (control positivo).
 - **`axe-vistas-clave.spec.js`** — `@axe-core/playwright` en 7 vistas clave, WCAG 2.1
   AA: falla con violaciones `serious`/`critical`.
+- **`axe-publicas.spec.js`** — el mismo umbral, sin sesión, en las páginas públicas:
+  portada, ventanilla (vacía, con errores y con acuse), consulta (vacía y con
+  resultado), inicio de sesión, índice de clasificados, eliminación y comprobar
+  firma. No radica: el acuse y el resultado se sirven interceptados.
 - **`adaptabilidad-app.spec.js`** — 17 pantallas × 3 anchos (móvil 390, portátil
   1366, escritorio 1920), midiendo desplazamiento horizontal y tablas estrujadas
   con un navegador de verdad. Existe porque ese defecto lo reportó una persona
@@ -54,6 +58,12 @@ documento_modificado` (control positivo).
    E2E_USERNAME=operador E2E_PASSWORD='...' \
      npm run test:e2e:auth   # = npx playwright test --config=playwright.authenticated.config.js
    ```
+
+**Ventanilla pública.** `seed_demo.py` no la habilita, y los dos casos de
+`axe-publicas.spec.js` que llenan el formulario la necesitan. Como administrador:
+en `/admin/trd`, marque un tipo documental con «Se recibe por la ventanilla única
+pública»; y deje una dependencia activa con `depe_rad_tp2`, que es la que recibe.
+`GET /api/v1/public/demo/ventanilla/estado` debe decir `"habilitada": true`.
 
 Las credenciales **no tienen valor por defecto a propósito**: un default
 funcional aquí acabaría commiteado y sería una cuenta conocida más.

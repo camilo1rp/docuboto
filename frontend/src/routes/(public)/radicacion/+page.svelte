@@ -633,6 +633,7 @@
 
           <fieldset class="vent__grupo">
             <legend>Soportes <span class="vent__opt">(opcional)</span></legend>
+            <label class="vent__label" for="anexos">Archivos adjuntos</label>
             <input
               id="anexos"
               class="vent__input"
@@ -796,6 +797,12 @@
     overflow: hidden;
     opacity: 0;
     pointer-events: none;
+  }
+
+  // Un enlace dentro de una frase no puede distinguirse solo por el color (WCAG 1.4.1).
+  .vent__check a,
+  .vent__hint a {
+    text-decoration: underline;
   }
 
   .vent__check {
