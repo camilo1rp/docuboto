@@ -24,6 +24,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **CR-001 PR-01 — guardianes de texto y limpieza de jerga y tuteo en las seis páginas de trabajo (UI-01, UI-03).**
+  *Por qué*: Radicar mostraba códigos de requisito («RF-SEG-08», «RF-RAD-04»), «checksum SHA-256» y «tenant», y la aplicación mezclaba tú y usted (ADR-057 §7).
+  *Qué cambia*:
+  - **Glosario versionado** en `frontend/src/lib/textos/glosario.js`: términos con su uso y variantes que se evitan, patrones prohibidos y marcadores de tuteo.
+  - **Extractor de texto visible** (`lib/textos/marcado.js`): deja fuera `<script>`, `<style>`, comentarios y atributos que no se ven. De cada expresión `{…}` conserva los literales de texto, que sí se pintan; ignora las condiciones de bloque (`{#if can("PERM_…")}`).
+  - **Dos guardianes nuevos**: `sin-codigos-en-pantalla.test.js` y `usted-siempre.test.js`. Cada uno nace con su lista de excepciones (21 y 33 archivos) y falla si un archivo fuera de ella incumple o si uno de la lista ya cumple: la lista solo encoge. Al traer `main`, sale `login/callback/+page.svelte`: el ADR-048 borró esa página. El inicio de sesión reescrito sigue en usted porque todavía tutea.
+  - **Limpieza**: Radicar, Bandeja, Borradores, Firmas, Envíos y Panel quedan fuera de las dos listas; también `403` y `+error`. Radicar deja de decir «Indexado». Envíos deja de nombrar `PERM_RADI_SALIDA`. El tablero de Bandeja habla de usted. Los mensajes de error de esas pantallas dejan «servidor de…».
+  *Pruebas*: los dos guardianes, con casos del extractor; se actualizan `dashboard-page.test.js` («Está al día», «Métricas de la entidad»), `firmas/rol-gate-ui.test.js`, `firmas/circuito.test.js` y `WorkflowBoard.test.js`.
+  *Impacto*: solo textos. Las excepciones de `admin/*` salen en PR-41.
+
 - `refactor(docuboto,document,auth,archive,storage,notification,signature,workflow,knowledge,shared,infra,ci,scripts)`: **ADR-052 — lo estándar con una librería: guardián de dependencias, fijaciones exactas, `filetype`, `pyotp`, una sola suma de años de retención y un solo módulo de dead-letter. Implementado.**
   *Por qué*: `requirements.txt` declaraba 23 dependencias con `>=`, `pypdf` figuraba como dependencia de producción sin ninguna importación de producción, y el lock no se podía regenerar desde el árbol. ADR-052 §4 pide un guardián antes de empezar a sustituir piezas propias por librerías.
   *Qué cambia*:
@@ -120,6 +130,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
   *Impacto*: no hay instalaciones con datos (ADR-046, «Residuos declarados»). Un volumen de desarrollo existente conserva la extensión `vector` en su catálogo: recrearlo con `scripts/reset-entorno.sh`.
 
 ### Fixed
+
+- `fix(frontend)`: **el índice público de clasificados vuelve a pasar Prettier.**
+  *Por qué*: ADR-055 PR 7 dejó una línea de 118 caracteres en `(public)/indice-clasificados/+page.svelte`. `test-frontend` corre `prettier --check` y fallaba en cualquier PR que trajera `main`.
+  *Qué cambia*: la línea se parte en el límite de 100. El texto de la pantalla no cambia.
 
 - `fix(frontend)`: **cuatro pruebas de la suite autenticada que fallaban en `main`.**
   *Por qué*: corrida contra la pila real, la suite daba cuatro fallos ajenos a cualquier cambio en curso, y una suite que falla siempre deja de avisar.

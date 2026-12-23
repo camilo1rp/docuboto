@@ -1257,7 +1257,7 @@
         );
       }
     } catch {
-      notifyError("No se pudo conectar al servidor de documentos.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
     } finally {
       reclasificarLoading = false;
     }
@@ -2506,7 +2506,7 @@
 <!-- Modal: Decisión de Visto Bueno -->
 <Modal open={modalVoBo} title="Visto bueno" size="sm" on:close={() => (modalVoBo = false)}>
   <p class="modal-desc">
-    Registra tu decisión sobre el radicado
+    Registre su decisión sobre el radicado
     <strong>{selectedDoc?.tracking_number ?? ""}</strong>.
   </p>
   <div class="modal-form">

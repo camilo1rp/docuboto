@@ -136,8 +136,8 @@
       );
       if (res.status === 403) {
         throw new Error(
-          "No tienes permiso para ver este documento. Pide acceso de radicación " +
-            "a quien administre los permisos: tu turno no basta hoy para leerlo.",
+          "Usted no tiene permiso para ver este documento. Pida acceso de radicación " +
+            "a quien administre los permisos: su turno no basta hoy para leerlo.",
         );
       }
       if (!res.ok) {
@@ -232,7 +232,7 @@
       selectedIds = new Set();
       await loadPendientes();
     } catch {
-      notifyError("No se pudo conectar al servidor de firmas.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
     } finally {
       batchLoading = false;
     }
@@ -262,7 +262,7 @@
         drawerOpen = false;
       }
     } catch {
-      notifyError("No se pudo conectar al servidor de firmas.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
       drawerOpen = false;
     } finally {
       detailLoading = false;
@@ -402,7 +402,7 @@
         cerrarModalRechazar();
       }
     } catch {
-      notifyError("No se pudo conectar al servidor de firmas.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
     } finally {
       rejectLoading = false;
     }
@@ -445,7 +445,7 @@
         handleSignError(res.status, result);
       }
     } catch {
-      notifyError("No se pudo conectar al servidor de firmas.");
+      notifyError("No se pudo conectar. Intente de nuevo.");
     } finally {
       voboLoading = false;
     }
@@ -469,7 +469,7 @@
     if (isTurnError || isPendingError) {
       notifyWarning(
         isTurnError
-          ? "Este documento ya no está en tu turno; se actualizó la bandeja."
+          ? "Este documento ya no está en su turno; se actualizó la bandeja."
           : "Esta solicitud ya no está pendiente; se actualizó la bandeja.",
       );
       // Refrescar bandeja para reflejar el estado real
@@ -763,7 +763,7 @@
     <EmptyState
       icon="fas fa-signature"
       title="Sin solicitudes pendientes"
-      description="No tienes documentos pendientes de firma en este momento."
+      description="No tiene documentos pendientes de firma en este momento."
     />
   {/if}
 </div>
@@ -845,7 +845,7 @@
                   {#if activo}
                     <span class="firma-chain__activo-label">
                       <i class="fas fa-hand-point-right" aria-hidden="true"></i>
-                      Tu turno
+                      Su turno
                     </span>
                   {/if}
                   {#if turno.decidido_at}
@@ -909,10 +909,10 @@
     {#if hasFirma && selectedDetail.estado === "pendiente"}
       <div class="firma-detail__actions">
         <hr class="firma-detail__divider" aria-hidden="true" />
-        <p class="firma-detail__actions-title">Acciones sobre tu turno</p>
+        <p class="firma-detail__actions-title">Acciones sobre su turno</p>
         {#if esTurnoDeVistoBueno}
           <p class="firma-detail__rol-nota">
-            Tu turno es de <strong>visto bueno</strong>: apruebas el documento, no lo firmas. La
+            Su turno es de <strong>visto bueno</strong>: usted aprueba el documento, no lo firma. La
             firma que compromete a la entidad la pone el último turno de la cadena.
           </p>
           <FormField
@@ -1025,13 +1025,13 @@
   <div class="firma-modal-form">
     <p class="firma-modal-form__info">
       <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
-      Vas a firmar electrónicamente {selectedCount}
+      Va a firmar electrónicamente {selectedCount}
       {selectedCount === 1 ? "solicitud" : "solicitudes"} de una sola vez. La firma tiene efectos jurídicos
       y no se puede deshacer.
     </p>
     <p class="firma-modal-form__hint">
       Los documentos que requieran un código de verificación (reservados/clasificados) se omitirán
-      del lote — fírmalos individualmente desde "Ver / Firmar" para completar la verificación.
+      del lote — fírmelos individualmente desde "Ver / Firmar" para completar la verificación.
     </p>
   </div>
   <svelte:fragment slot="footer">

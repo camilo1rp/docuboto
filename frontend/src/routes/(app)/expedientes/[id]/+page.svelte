@@ -1581,7 +1581,7 @@
           <EmptyState
             icon="fas fa-hashtag"
             title="Sin foliar"
-            description="Este expediente aún no está foliado. El acto escribe el rango de folios de cada documento."
+            description="Este expediente aún no está foliado. El acto asigna el rango de folios de cada documento."
           />
           {#if canFoliate}
             <Button
