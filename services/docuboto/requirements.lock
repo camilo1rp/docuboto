@@ -135,7 +135,7 @@ pyjwt==2.15.0
     # via -r services/docuboto/requirements.txt
 pyotp==2.12.5
     # via -r services/docuboto/requirements.txt
-pypdf==6.21.4
+pypdf==7.2.0
     # via -r services/docuboto/requirements.txt
 pyphen==0.18.1
     # via weasyprint

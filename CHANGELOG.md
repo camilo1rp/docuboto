@@ -131,6 +131,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Fixed
 
+- `fix(docuboto)`: **`pypdf` sube a 7.2.0 por CVE-2026-150312.**
+  *Por qué*: un PDF manipulado podía consumir mucha memoria al leer sus CMap, y `dependency-audit` falla mientras haya una corrección disponible sin aplicar.
+  *Qué cambia*: la fijación en `services/docuboto/requirements.txt` y su línea del `requirements.lock`; ninguna otra versión se mueve.
+  *Impacto*: `pypdf` solo lo importa una prueba (`tests/storage/test_render_documento.py`); sin cambio de comportamiento.
+
 - `fix(frontend)`: **el índice público de clasificados vuelve a pasar Prettier.**
   *Por qué*: ADR-055 PR 7 dejó una línea de 118 caracteres en `(public)/indice-clasificados/+page.svelte`. `test-frontend` corre `prettier --check` y fallaba en cualquier PR que trajera `main`.
   *Qué cambia*: la línea se parte en el límite de 100. El texto de la pantalla no cambia.
