@@ -31,7 +31,7 @@ signxml==5.1.0
 uvicorn[standard]==0.52.4
 weasyprint==70.0
 # Pruebas: se instalan con la imagen igual que antes en cada servicio.
-pypdf==6.21.4
+pypdf==7.2.0
 pytest==9.1.1
 pytest-asyncio==1.4.0
 pytest-timeout==2.4.0
