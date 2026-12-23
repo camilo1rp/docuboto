@@ -79,7 +79,8 @@ describe("etiquetaEstadoRadicado", () => {
 describe("las pantallas importan los mapas en vez de redeclararlos", () => {
   for (const pantalla of [
     "routes/(app)/bandeja/+page.svelte",
-    "routes/(app)/radicar/+page.svelte",
+    // La pantalla de éxito de Radicar vive en su bloque desde CR-001 PR-20.
+    "lib/components/features/radicar/ExitoRadicado.svelte",
   ]) {
     it(`${pantalla} los toma de $lib/utils/radicado.js`, () => {
       const fuente = leer(pantalla);
@@ -91,7 +92,7 @@ describe("las pantallas importan los mapas en vez de redeclararlos", () => {
 });
 
 describe("la pantalla de éxito de /radicar no pinta el estado crudo", () => {
-  it("usa el ayudante y no interpola `createdDocument.status` directamente", () => {
+  it("usa el ayudante y no interpola `documento.status` directamente", () => {
     // Este control existe porque el anterior NO discriminaba: revertir el
     // `<dd>` a `{createdDocument.status}` dejaba los diecisiete tests en verde
     // mientras la pantalla volvía a decir «registered». Comprobar que el módulo
@@ -102,8 +103,11 @@ describe("la pantalla de éxito de /radicar no pinta el estado crudo", () => {
     // componente y llegar a él exige recorrer los cinco pasos del asistente y
     // simular la respuesta del POST — un montaje tan grande que se rompería por
     // motivos ajenos a lo que aquí se quiere fijar.
-    const fuente = readFileSync(path.join(RAIZ, "routes/(app)/radicar/+page.svelte"), "utf-8");
-    expect(fuente).toMatch(/etiquetaEstadoRadicado\(createdDocument\.status\)/);
-    expect(fuente).not.toMatch(/<dd>\{createdDocument\.status\}<\/dd>/);
+    const fuente = readFileSync(
+      path.join(RAIZ, "lib/components/features/radicar/ExitoRadicado.svelte"),
+      "utf-8",
+    );
+    expect(fuente).toMatch(/etiquetaEstadoRadicado\(documento\.status\)/);
+    expect(fuente).not.toMatch(/<dd>\{documento\.status\}<\/dd>/);
   });
 });
