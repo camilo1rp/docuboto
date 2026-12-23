@@ -94,7 +94,10 @@
         return {
           filas: [],
           total: null,
-          error: { status: res.status, detail: mensajeError(cuerpo, `Error ${res.status}`) },
+          error: {
+            status: res.status,
+            detail: mensajeError(cuerpo, "No se pudo cargar la lista. Intente de nuevo."),
+          },
         };
       }
       const t = Number(res.headers.get("X-Total-Count"));
@@ -119,7 +122,10 @@
         resumen = await res.json().catch(() => resumen);
         resumenError = null;
       } else {
-        resumenError = { status: res.status, detail: `Error ${res.status}` };
+        resumenError = {
+          status: res.status,
+          detail: "No se pudo cargar el resumen. Intente de nuevo.",
+        };
       }
     } catch {
       resumenError = { status: 503, detail: "No se pudo conectar al servidor." };
@@ -227,7 +233,7 @@
   {:else}
     {#if resumenError}
       <p class="sellado__error" role="alert">
-        No se pudo cargar el resumen: {mensajeError(resumenError, "intente de nuevo.")}
+        {mensajeError(resumenError, "No se pudo cargar el resumen. Intente de nuevo.")}
       </p>
     {:else if resumen}
       <ul class="sellado__resumen" aria-label="Resumen del archivo sellado">

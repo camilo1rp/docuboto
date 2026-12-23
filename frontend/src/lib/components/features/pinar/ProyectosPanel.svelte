@@ -111,7 +111,7 @@
       enviando = false;
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        errorModal = mensajeError(body, `Error ${res.status}`);
+        errorModal = mensajeError(body, "No se pudo guardar el proyecto.");
         return;
       }
       cerrar();

@@ -86,10 +86,7 @@
       const res = await fetch(`/api/v1/documents/${encodeURIComponent(radicado.id)}`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        loadError = mensajeError(
-          body,
-          `Error ${res.status} al consultar el estado de publicación.`,
-        );
+        loadError = mensajeError(body, "No se pudo consultar el estado de publicación.");
         return;
       }
       const doc = await res.json();
