@@ -27,7 +27,7 @@
     cumplir.
 -->
 <script>
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import "altcha/altcha.css";
   import CanalesAlternos from "$lib/components/features/ventanilla/CanalesAlternos.svelte";
   import { normalizarContacto } from "$lib/utils/contactoEntidad.js";
@@ -194,6 +194,14 @@
 
   let enviando = false;
   let error = "";
+  /**
+   * Error de cada campo, por el `id` de su control. Se muestra junto al campo y se
+   * enlaza con `aria-describedby`; `error` es el resumen, junto al botón.
+   * @type {Record<string, string>}
+   */
+  let errores = {};
+  /** @type {HTMLFormElement|null} */
+  let formulario = null;
   /** @type {any|null} */
   let acuse = null;
 
@@ -217,31 +225,67 @@
     if (vigente.verificable) politica = vigente;
   }
 
-  async function radicar() {
-    error = "";
-    if (!tipoDocumental) {
-      error = "Seleccione el tipo de trámite.";
-      return;
-    }
-    if (!nombre.trim() || !asunto.trim() || !descripcion.trim()) {
-      error = "Nombre, asunto y descripción son obligatorios.";
-      return;
-    }
-    if (faltaCanal) {
-      error =
+  /**
+   * Todos los errores a la vez y en el orden de la pantalla: corregir de a uno
+   * obliga a enviar tantas veces como campos falten.
+   */
+  function validar() {
+    /** @type {Record<string, string>} */
+    const e = {};
+    if (!tipoDocumental) e.tipo = "Seleccione el tipo de trámite.";
+    if (!asunto.trim()) e.asunto = "Escriba el asunto.";
+    if (!descripcion.trim()) e.descripcion = "Escriba la descripción de su solicitud.";
+    if (!nombre.trim()) e.nombre = "Escriba su nombre completo.";
+    // El formulario lleva `novalidate` para que los errores salgan en la página y no en
+    // un globo del navegador; la forma del correo la sigue comprobando el propio control.
+    const correo = /** @type {HTMLInputElement|null|undefined} */ (
+      formulario?.querySelector("#email")
+    );
+    if (correo?.validity?.typeMismatch) {
+      e.email = "Revise el correo: debe tener la forma nombre@dominio.com.";
+    } else if (faltaCanal) {
+      e.email =
         "Indique al menos un medio para recibir la respuesta (correo, teléfono o dirección), " +
         "o deje el documento de identidad en blanco si prefiere no identificarse.";
+    }
+    if (!sinPolitica && !aceptaTratamiento) {
+      e["acepta-tratamiento"] =
+        "Debe autorizar el tratamiento de sus datos personales para poder radicar " +
+        "(Ley 1581 de 2012).";
+    }
+    return e;
+  }
+
+  /** Al corregir un campo se quita su error, sin esperar al siguiente envío. */
+  /** @param {Event} e */
+  function alEditar(e) {
+    const id = /** @type {HTMLElement} */ (e.target)?.id ?? "";
+    // El medio de respuesta es uno de tres: escribir cualquiera resuelve el aviso.
+    const campo = ["telefono", "direccion", "identificacion"].includes(id) ? "email" : id;
+    if (!errores[campo]) return;
+    const { [campo]: _quitado, ...resto } = errores;
+    errores = resto;
+    if (Object.keys(resto).length === 0) error = "";
+  }
+
+  async function radicar() {
+    error = "";
+    errores = validar();
+    const invalidos = Object.keys(errores);
+    if (invalidos.length > 0) {
+      error =
+        invalidos.length === 1
+          ? errores[invalidos[0]]
+          : `Hay ${invalidos.length} campos por corregir. Revise los que están marcados.`;
+      await tick();
+      /** @type {HTMLElement|null|undefined} */ (
+        formulario?.querySelector(`#${invalidos[0]}`)
+      )?.focus();
       return;
     }
 
     if (sinPolitica) {
       error = politica.verificable === false ? MENSAJE_NO_VERIFICABLE : MENSAJE_NO_PUBLICADA;
-      return;
-    }
-    if (!aceptaTratamiento) {
-      error =
-        "Debe autorizar el tratamiento de sus datos personales para poder radicar " +
-        "(Ley 1581 de 2012).";
       return;
     }
 
@@ -340,291 +384,375 @@
   />
 </svelte:head>
 
+<a class="skip-link" href="#contenido">Saltar al contenido principal</a>
+
 <div class="vent">
   <div class="vent__card">
     <a class="vent__volver" href="/">← Inicio</a>
 
-    {#if acuse}
-      <!-- Acuse: lo único que se lleva quien radica. El código va destacado
+    <main id="contenido" tabindex="-1">
+      {#if acuse}
+        <!-- Acuse: lo único que se lleva quien radica. El código va destacado
            porque es la ÚNICA forma de consultar después sin identificarse, y
            perderlo no tiene arreglo. -->
-      <h1 class="vent__title">Su documento quedó radicado</h1>
-      <p class="vent__lead">Guarde estos datos. Los necesitará para hacer seguimiento.</p>
+        <h1 class="vent__title">Su documento quedó radicado</h1>
+        <p class="vent__lead">Guarde estos datos. Los necesitará para hacer seguimiento.</p>
 
-      <dl class="vent__acuse">
-        <div>
-          <dt>Número de radicado</dt>
-          <dd><code class="op-dato">{acuse.tracking_number}</code></dd>
-        </div>
-        <div>
-          <dt>Código de verificación</dt>
-          <dd><code class="op-dato vent__dato--clave">{acuse.verification_code}</code></dd>
-        </div>
-        {#if acuse.dependencia_destino}
+        <dl class="vent__acuse">
           <div>
-            <dt>Recibido por</dt>
-            <dd>{acuse.dependencia_destino}</dd>
+            <dt>Número de radicado</dt>
+            <dd><code class="op-dato">{acuse.tracking_number}</code></dd>
           </div>
-        {/if}
-      </dl>
+          <div>
+            <dt>Código de verificación</dt>
+            <dd><code class="op-dato vent__dato--clave">{acuse.verification_code}</code></dd>
+          </div>
+          {#if acuse.dependencia_destino}
+            <div>
+              <dt>Recibido por</dt>
+              <dd>{acuse.dependencia_destino}</dd>
+            </div>
+          {/if}
+        </dl>
 
-      <p class="vent__aviso">
-        <strong>Conserve el código de verificación.</strong> Es lo único que permite consultar el estado
-        de su trámite sin identificarse, y no podemos volver a mostrárselo.
-      </p>
-
-      <a class="vent__btn" href="/consulta">Consultar mi trámite</a>
-    {:else if !data.habilitada}
-      <h1 class="vent__title">Radicación en línea no disponible</h1>
-      {#if data.sinVentanilla}
-        <p class="vent__lead" role="status">
-          Esta entidad no tiene ventanilla disponible. Preséntese en la ventanilla de radicación de
-          la entidad.
+        <p class="vent__aviso">
+          <strong>Conserve el código de verificación.</strong> Es lo único que permite consultar el estado
+          de su trámite sin identificarse, y no podemos volver a mostrárselo.
         </p>
+
+        <a class="vent__btn" href="/consulta">Consultar mi trámite</a>
+      {:else if !data.habilitada}
+        <h1 class="vent__title">Radicación en línea no disponible</h1>
+        {#if data.sinVentanilla}
+          <p class="vent__lead" role="status">
+            Esta entidad no tiene ventanilla disponible. Preséntese en la ventanilla de radicación
+            de la entidad.
+          </p>
+        {:else}
+          <p class="vent__lead">
+            Esta entidad todavía no ha habilitado la radicación en línea. Preséntese en la
+            ventanilla de radicación de la entidad.
+          </p>
+        {/if}
       {:else}
+        <h1 class="vent__title">Radicar un documento</h1>
         <p class="vent__lead">
-          Esta entidad todavía no ha habilitado la radicación en línea. Preséntese en la ventanilla
-          de radicación de la entidad.
+          Presente su documento ante la entidad. <strong>No necesita crear una cuenta.</strong> Al terminar
+          recibirá un número de radicado y un código para consultar su estado.
         </p>
-      {/if}
-    {:else}
-      <h1 class="vent__title">Radicar un documento</h1>
-      <p class="vent__lead">
-        Presente su documento ante la entidad. <strong>No necesita crear una cuenta.</strong> Al terminar
-        recibirá un número de radicado y un código para consultar su estado.
-      </p>
 
-      <form class="vent__form" on:submit|preventDefault={radicar}>
-        {#if sinAntirrobots}
-          <p class="vent__aviso vent__aviso--atencion" role="status" id="antirrobots-no-disponible">
-            <strong>La radicación en línea no está disponible en este momento</strong>, porque la
-            verificación automática de la entidad no está operativa. No necesita llenar el
-            formulario. <CanalesAlternos contacto={contactoActual} />
-          </p>
-        {/if}
-        <fieldset class="vent__grupo">
-          <legend>Trámite</legend>
-
-          <label class="vent__label" for="tipo">Tipo de trámite</label>
-          <select id="tipo" class="vent__input" bind:value={tipoDocumental}>
-            {#each data.tipos as t (t.code)}
-              <option value={t.code}>{t.nombre}</option>
-            {/each}
-          </select>
-
-          <label class="vent__label" for="asunto">Asunto</label>
-          <input
-            id="asunto"
-            class="vent__input"
-            type="text"
-            bind:value={asunto}
-            maxlength="2000"
-            placeholder="Resuma en una línea de qué se trata"
-          />
-
-          <label class="vent__label" for="descripcion">Descripción</label>
-          <textarea
-            id="descripcion"
-            class="vent__input vent__input--area"
-            bind:value={descripcion}
-            rows="6"
-            placeholder="Explique su solicitud con el detalle que considere necesario"
-          ></textarea>
-        </fieldset>
-
-        <fieldset class="vent__grupo">
-          <legend>Quién radica</legend>
-
-          <label class="vent__label" for="nombre">Nombre completo</label>
-          <input id="nombre" class="vent__input" type="text" bind:value={nombre} maxlength="255" />
-
-          <label class="vent__label" for="entidad">
-            Entidad o empresa <span class="vent__opt">(si escribe en nombre de una)</span>
-          </label>
-          <input
-            id="entidad"
-            class="vent__input"
-            type="text"
-            bind:value={entidad}
-            maxlength="255"
-          />
-
-          <div class="vent__fila">
-            <div>
-              <label class="vent__label" for="tipoid">Tipo de documento</label>
-              <input
-                id="tipoid"
-                class="vent__input"
-                type="text"
-                bind:value={tipoIdentificacion}
-                placeholder="CC, NIT, CE…"
-                maxlength="20"
-              />
-            </div>
-            <div>
-              <label class="vent__label" for="identificacion">
-                Número <span class="vent__opt">(opcional)</span>
-              </label>
-              <input
-                id="identificacion"
-                class="vent__input"
-                type="text"
-                bind:value={identificacion}
-                maxlength="40"
-              />
-            </div>
-          </div>
-          <p class="vent__hint">
-            Puede radicar sin identificarse. Si lo hace, indique abajo dónde recibir la respuesta.
-          </p>
-        </fieldset>
-
-        <fieldset class="vent__grupo">
-          <legend>Dónde recibir la respuesta</legend>
-
-          <label class="vent__label" for="email">Correo electrónico</label>
-          <input id="email" class="vent__input" type="email" bind:value={email} maxlength="255" />
-
-          <label class="vent__label" for="telefono">Teléfono</label>
-          <input
-            id="telefono"
-            class="vent__input"
-            type="tel"
-            bind:value={telefono}
-            maxlength="40"
-          />
-
-          <label class="vent__label" for="direccion">Dirección</label>
-          <input
-            id="direccion"
-            class="vent__input"
-            type="text"
-            bind:value={direccion}
-            maxlength="500"
-          />
-
-          {#if faltaCanal}
-            <p class="vent__aviso vent__aviso--atencion" role="status">
-              Escribió un documento de identidad: indique al menos un medio para recibir la
-              respuesta, o deje el documento en blanco si prefiere no identificarse.
-            </p>
-          {/if}
-        </fieldset>
-
-        <fieldset class="vent__grupo">
-          <legend>Soportes <span class="vent__opt">(opcional)</span></legend>
-          <input
-            id="anexos"
-            class="vent__input"
-            type="file"
-            multiple
-            accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff"
-            bind:files={archivos}
-            aria-describedby="anexos-ayuda"
-          />
-          <p class="vent__hint" id="anexos-ayuda">
-            Hasta {MAX_ARCHIVOS} archivos PDF, JPG, PNG o TIFF, de 10 MB cada uno y 25 MB en total. Se
-            comprueba el contenido del archivo, no su extensión.
-          </p>
-        </fieldset>
-
-        <!-- Honeypot: fuera de pantalla y del orden de tabulación; no es un campo para personas. -->
-        <div class="vent__trampa" aria-hidden="true">
-          <label for="sitio_web">No rellenar</label>
-          <input
-            id="sitio_web"
-            name="sitio_web"
-            type="text"
-            tabindex="-1"
-            autocomplete="off"
-            bind:value={sitioWeb}
-          />
-        </div>
-
-        <fieldset
-          class="vent__grupo"
-          bind:this={grupoAltcha}
-          tabindex="-1"
-          id="grupo-altcha"
-          aria-describedby="altcha-ayuda"
+        <form
+          class="vent__form"
+          novalidate
+          bind:this={formulario}
+          on:submit|preventDefault={radicar}
+          on:input={alEditar}
+          on:change={alEditar}
         >
-          <legend>Verificación automática</legend>
-          <p class="vent__hint" id="altcha-ayuda">
-            No tiene que resolver nada: su navegador hace una comprobación de unos segundos al
-            enviar el formulario.
-          </p>
-          <altcha-widget
-            bind:this={widget}
-            challengeurl={`/api/v1/public/${encodeURIComponent(data.tenantPortal)}/ventanilla/reto`}
-            auto="onfocus"
-            name="altcha"
-            hidelogo
-            hidefooter
-            language="es-419"
-          ></altcha-widget>
-          <p class="vent__hint" role="status" id="altcha-estado">{textoAltcha}</p>
-          {#if mostrarAlternos}
-            <p class="vent__aviso vent__aviso--atencion" id="altcha-alternos">
-              {#if altchaFallo}Si la verificación no funciona en su navegador:{:else}La verificación
-                automática no está disponible:{/if}
-              <CanalesAlternos contacto={contactoActual} />
+          {#if sinAntirrobots}
+            <p
+              class="vent__aviso vent__aviso--atencion"
+              role="status"
+              id="antirrobots-no-disponible"
+            >
+              <strong>La radicación en línea no está disponible en este momento</strong>, porque la
+              verificación automática de la entidad no está operativa. No necesita llenar el
+              formulario. <CanalesAlternos contacto={contactoActual} />
             </p>
           {/if}
-          <noscript>
-            <p class="vent__aviso vent__aviso--atencion">
-              Esta verificación necesita JavaScript. {CANALES_ALTERNOS}
-            </p>
-          </noscript>
-        </fieldset>
+          <fieldset class="vent__grupo">
+            <legend>Trámite</legend>
 
-        <fieldset class="vent__grupo">
-          <legend>Tratamiento de datos personales</legend>
-          <label class="vent__check" for="acepta-tratamiento">
+            <div class="vent__rotulo">
+              <label class="vent__label" for="tipo">Tipo de trámite</label>
+              <span class="vent__opt">(obligatorio)</span>
+            </div>
+            <select
+              id="tipo"
+              class="vent__input"
+              bind:value={tipoDocumental}
+              required
+              aria-invalid={Boolean(errores["tipo"])}
+              aria-describedby={errores["tipo"] ? "tipo-error" : undefined}
+            >
+              {#each data.tipos as t (t.code)}
+                <option value={t.code}>{t.nombre}</option>
+              {/each}
+            </select>
+            {#if errores["tipo"]}
+              <p class="vent__error" id="tipo-error">{errores["tipo"]}</p>
+            {/if}
+
+            <div class="vent__rotulo">
+              <label class="vent__label" for="asunto">Asunto</label>
+              <span class="vent__opt">(obligatorio)</span>
+            </div>
             <input
-              id="acepta-tratamiento"
-              type="checkbox"
-              bind:checked={aceptaTratamiento}
-              aria-describedby="politica-ayuda"
+              id="asunto"
+              class="vent__input"
+              type="text"
+              bind:value={asunto}
+              maxlength="2000"
+              required
+              aria-invalid={Boolean(errores["asunto"])}
+              aria-describedby={errores["asunto"] ? "asunto-error" : undefined}
+              placeholder="Resuma en una línea de qué se trata"
             />
-            <span>
-              Autorizo a la entidad el tratamiento de mis datos personales para gestionar esta
-              solicitud, conforme a la Ley 1581 de 2012{#if urlPolitica}
-                y a su
-                <a href={urlPolitica} target="_blank" rel="noopener noreferrer"
-                  >política de tratamiento de datos</a
-                >{/if}{#if politica.version}
-                (versión {politica.version}){/if}.
-            </span>
-          </label>
-          <p class="vent__hint" id="politica-ayuda">
-            Se conserva constancia de su autorización (versión de la política, fecha y hora).
-          </p>
-          {#if sinPolitica}
-            <p class="vent__aviso vent__aviso--error" role="alert" id="politica-no-publicada">
-              {politica.verificable === false ? MENSAJE_NO_VERIFICABLE : MENSAJE_NO_PUBLICADA}
+            {#if errores["asunto"]}
+              <p class="vent__error" id="asunto-error">{errores["asunto"]}</p>
+            {/if}
+
+            <div class="vent__rotulo">
+              <label class="vent__label" for="descripcion">Descripción</label>
+              <span class="vent__opt">(obligatorio)</span>
+            </div>
+            <textarea
+              id="descripcion"
+              class="vent__input vent__input--area"
+              bind:value={descripcion}
+              rows="6"
+              required
+              aria-invalid={Boolean(errores["descripcion"])}
+              aria-describedby={errores["descripcion"] ? "descripcion-error" : undefined}
+              placeholder="Explique su solicitud con el detalle que considere necesario"
+            ></textarea>
+            {#if errores["descripcion"]}
+              <p class="vent__error" id="descripcion-error">{errores["descripcion"]}</p>
+            {/if}
+          </fieldset>
+
+          <fieldset class="vent__grupo">
+            <legend>Quién radica</legend>
+
+            <div class="vent__rotulo">
+              <label class="vent__label" for="nombre">Nombre completo</label>
+              <span class="vent__opt">(obligatorio)</span>
+            </div>
+            <input
+              id="nombre"
+              class="vent__input"
+              type="text"
+              bind:value={nombre}
+              maxlength="255"
+              required
+              autocomplete="name"
+              aria-invalid={Boolean(errores["nombre"])}
+              aria-describedby={errores["nombre"] ? "nombre-error" : undefined}
+            />
+            {#if errores["nombre"]}
+              <p class="vent__error" id="nombre-error">{errores["nombre"]}</p>
+            {/if}
+
+            <label class="vent__label" for="entidad">
+              Entidad o empresa <span class="vent__opt">(si escribe en nombre de una)</span>
+            </label>
+            <input
+              id="entidad"
+              class="vent__input"
+              type="text"
+              bind:value={entidad}
+              maxlength="255"
+              autocomplete="organization"
+            />
+
+            <div class="vent__fila">
+              <div>
+                <label class="vent__label" for="tipoid">Tipo de documento</label>
+                <input
+                  id="tipoid"
+                  class="vent__input"
+                  type="text"
+                  bind:value={tipoIdentificacion}
+                  placeholder="CC, NIT, CE…"
+                  maxlength="20"
+                />
+              </div>
+              <div>
+                <label class="vent__label" for="identificacion">
+                  Número <span class="vent__opt">(opcional)</span>
+                </label>
+                <input
+                  id="identificacion"
+                  class="vent__input"
+                  type="text"
+                  bind:value={identificacion}
+                  maxlength="40"
+                />
+              </div>
+            </div>
+            <p class="vent__hint">
+              Puede radicar sin identificarse. Si lo hace, indique abajo dónde recibir la respuesta.
             </p>
+          </fieldset>
+
+          <fieldset class="vent__grupo">
+            <legend>Dónde recibir la respuesta</legend>
+
+            <label class="vent__label" for="email">Correo electrónico</label>
+            <input
+              id="email"
+              class="vent__input"
+              type="email"
+              bind:value={email}
+              maxlength="255"
+              autocomplete="email"
+              aria-invalid={Boolean(errores["email"])}
+              aria-describedby={errores["email"] ? "email-error" : undefined}
+            />
+            {#if errores["email"]}
+              <p class="vent__error" id="email-error">{errores["email"]}</p>
+            {/if}
+
+            <label class="vent__label" for="telefono">Teléfono</label>
+            <input
+              id="telefono"
+              class="vent__input"
+              type="tel"
+              bind:value={telefono}
+              maxlength="40"
+              autocomplete="tel"
+            />
+
+            <label class="vent__label" for="direccion">Dirección</label>
+            <input
+              id="direccion"
+              class="vent__input"
+              type="text"
+              bind:value={direccion}
+              maxlength="500"
+              autocomplete="street-address"
+            />
+
+            {#if faltaCanal && !errores.email}
+              <p class="vent__aviso vent__aviso--atencion" role="status">
+                Escribió un documento de identidad: indique al menos un medio para recibir la
+                respuesta, o deje el documento en blanco si prefiere no identificarse.
+              </p>
+            {/if}
+          </fieldset>
+
+          <fieldset class="vent__grupo">
+            <legend>Soportes <span class="vent__opt">(opcional)</span></legend>
+            <input
+              id="anexos"
+              class="vent__input"
+              type="file"
+              multiple
+              accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff"
+              bind:files={archivos}
+              aria-describedby="anexos-ayuda"
+            />
+            <p class="vent__hint" id="anexos-ayuda">
+              Hasta {MAX_ARCHIVOS} archivos PDF, JPG, PNG o TIFF, de 10 MB cada uno y 25 MB en total.
+              Se comprueba el contenido del archivo, no su extensión.
+            </p>
+          </fieldset>
+
+          <!-- Honeypot: fuera de pantalla y del orden de tabulación; no es un campo para personas. -->
+          <div class="vent__trampa" aria-hidden="true">
+            <label for="sitio_web">No rellenar</label>
+            <input
+              id="sitio_web"
+              name="sitio_web"
+              type="text"
+              tabindex="-1"
+              autocomplete="off"
+              bind:value={sitioWeb}
+            />
+          </div>
+
+          <fieldset
+            class="vent__grupo"
+            bind:this={grupoAltcha}
+            tabindex="-1"
+            id="grupo-altcha"
+            aria-describedby="altcha-ayuda"
+          >
+            <legend>Verificación automática</legend>
+            <p class="vent__hint" id="altcha-ayuda">
+              No tiene que resolver nada: su navegador hace una comprobación de unos segundos al
+              enviar el formulario.
+            </p>
+            <altcha-widget
+              bind:this={widget}
+              challengeurl={`/api/v1/public/${encodeURIComponent(data.tenantPortal)}/ventanilla/reto`}
+              auto="onfocus"
+              name="altcha"
+              hidelogo
+              hidefooter
+              language="es-419"
+            ></altcha-widget>
+            <p class="vent__hint" role="status" id="altcha-estado">{textoAltcha}</p>
+            {#if mostrarAlternos}
+              <p class="vent__aviso vent__aviso--atencion" id="altcha-alternos">
+                {#if altchaFallo}Si la verificación no funciona en su navegador:{:else}La
+                  verificación automática no está disponible:{/if}
+                <CanalesAlternos contacto={contactoActual} />
+              </p>
+            {/if}
+            <noscript>
+              <p class="vent__aviso vent__aviso--atencion">
+                Esta verificación necesita JavaScript. {CANALES_ALTERNOS}
+              </p>
+            </noscript>
+          </fieldset>
+
+          <fieldset class="vent__grupo">
+            <legend>Tratamiento de datos personales</legend>
+            <label class="vent__check" for="acepta-tratamiento">
+              <input
+                id="acepta-tratamiento"
+                type="checkbox"
+                bind:checked={aceptaTratamiento}
+                required
+                aria-invalid={Boolean(errores["acepta-tratamiento"])}
+                aria-describedby={errores["acepta-tratamiento"]
+                  ? "acepta-tratamiento-error politica-ayuda"
+                  : "politica-ayuda"}
+              />
+              <span>
+                Autorizo a la entidad el tratamiento de mis datos personales para gestionar esta
+                solicitud, conforme a la Ley 1581 de 2012{#if urlPolitica}{" "}y a su
+                  <a href={urlPolitica} target="_blank" rel="noopener noreferrer"
+                    >política de tratamiento de datos</a
+                  >{/if}{#if politica.version}{" "}(versión {politica.version}){/if}.
+              </span>
+            </label>
+            {#if errores["acepta-tratamiento"]}
+              <p class="vent__error" id="acepta-tratamiento-error">
+                {errores["acepta-tratamiento"]}
+              </p>
+            {/if}
+            <p class="vent__hint" id="politica-ayuda">
+              Se conserva constancia de su autorización (versión de la política, fecha y hora).
+            </p>
+            {#if sinPolitica}
+              <p class="vent__aviso vent__aviso--error" role="alert" id="politica-no-publicada">
+                {politica.verificable === false ? MENSAJE_NO_VERIFICABLE : MENSAJE_NO_PUBLICADA}
+              </p>
+            {/if}
+            <p class="vent__hint" id="politica-supresion">
+              Mientras corra el plazo legal de conservación no procede la supresión; vea la
+              {#if urlSupresion}
+                <a href={urlSupresion} target="_blank" rel="noopener noreferrer">política</a
+                >{:else}política{/if}.
+            </p>
+          </fieldset>
+
+          {#if error}
+            <p class="vent__aviso vent__aviso--error" role="alert">{error}</p>
           {/if}
-          <p class="vent__hint" id="politica-supresion">
-            Mientras corra el plazo legal de conservación no procede la supresión; vea la
-            {#if urlSupresion}
-              <a href={urlSupresion} target="_blank" rel="noopener noreferrer">política</a
-              >{:else}política{/if}.
-          </p>
-        </fieldset>
 
-        {#if error}
-          <p class="vent__aviso vent__aviso--error" role="alert">{error}</p>
-        {/if}
-
-        <button
-          class="vent__btn"
-          type="submit"
-          disabled={enviando || sinPolitica || sinAntirrobots}
-        >
-          {enviando ? "Radicando…" : "Radicar documento"}
-        </button>
-      </form>
-    {/if}
+          <button
+            class="vent__btn"
+            type="submit"
+            disabled={enviando || sinPolitica || sinAntirrobots}
+          >
+            {enviando ? "Radicando…" : "Radicar documento"}
+          </button>
+        </form>
+      {/if}
+    </main>
   </div>
 </div>
 
@@ -747,6 +875,24 @@
       }
     }
 
+    &__rotulo {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--op-space-2);
+
+      .vent__opt {
+        font-size: var(--op-font-sm);
+      }
+    }
+
+    &__error {
+      margin: 0;
+      font-size: var(--op-font-sm);
+      font-weight: 600;
+      color: var(--op-error-fg);
+    }
+
     &__label {
       font-size: var(--op-font-sm);
       font-weight: 600;
@@ -761,9 +907,13 @@
     &__input {
       width: 100%;
       padding: var(--op-space-3);
-      border: 1px solid var(--op-border);
+      border: 1px solid var(--op-control-border);
       border-radius: var(--op-radius);
       font: inherit;
+
+      &[aria-invalid="true"] {
+        border: 2px solid var(--op-error);
+      }
 
       &:focus-visible {
         outline: 2px solid var(--op-primary);

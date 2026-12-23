@@ -313,7 +313,7 @@
       font-size: var(--op-font-sm);
       color: var(--op-text);
       background: var(--op-surface);
-      border: 1px solid var(--op-border);
+      border: 1px solid var(--op-control-border);
       border-radius: var(--op-radius);
       transition:
         border-color var(--op-transition),
@@ -324,6 +324,12 @@
       &:focus {
         border-color: var(--op-primary);
         box-shadow: 0 0 0 3px var(--op-focus-ring);
+      }
+
+      // El anillo translúcido no llega a 3:1; el contorno sólido sí.
+      &:focus-visible {
+        outline: 2px solid var(--op-primary);
+        outline-offset: 1px;
       }
 
       &:disabled {

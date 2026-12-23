@@ -47,6 +47,9 @@ $op-text: #232624; // ink
 $op-text-secondary: #6e7370; // muted
 
 $op-border: #e7eae2; // hairline
+// Borde de los CONTROLES. El de 1 px que separa superficies (1,2:1) no alcanza para
+// decir dónde se escribe: WCAG 1.4.11 pide 3:1 (`el-control-se-ve.test.js` lo mide).
+$op-control-border: #8a8f8c;
 
 // Velo de los diálogos. El COLOR se declara una vez; la opacidad la elige cada
 // uso y por eso hay dos niveles con significado, no cuatro por accidente:
@@ -269,6 +272,7 @@ $op-reading-max: 880px;
 
   // Superficies
   --op-border: #{$op-border};
+  --op-control-border: #{$op-control-border};
   // Velo BLOQUEANTE: lo que hay detrás no se puede usar (Modal, cajones).
   --op-scrim: rgba(#{$op-scrim-rgb}, 0.45);
   // Blanco translúcido sobre superficie de MARCA (landing, login): chips,
