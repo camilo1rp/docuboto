@@ -212,6 +212,45 @@ describe("/dashboard — módulo 02 Actividad reciente", () => {
   });
 });
 
+describe("/dashboard — cada fila abre su radicado (CR-001 UI-09)", () => {
+  beforeEach(() => {
+    clearSession();
+    window.localStorage.clear();
+    resetFavorites();
+  });
+
+  it("un pendiente enlaza al RADICADO y no al paso del flujo", () => {
+    initSession(sessionWith());
+    render(DashboardPage, {
+      data: baseData({
+        pendientes: {
+          items: [makeDoc({ id: "paso-1", radicado_id: "rad-1", detalle: "Planeación" })],
+          total: 1,
+          error: null,
+        },
+      }),
+    });
+
+    expect(screen.getByRole("link", { name: /2026-ICETEX-E-000001/ })).toHaveAttribute(
+      "href",
+      "/bandeja?radicado=rad-1",
+    );
+  });
+
+  it.each([
+    ["recientes", { items: [makeDoc({ id: "rad-2" })], error: null }],
+    ["alertas", { items: [makeDoc({ id: "rad-2", diasRestantes: 1 })], error: null }],
+  ])("una fila de %s enlaza a su radicado", (modulo, valor) => {
+    initSession(sessionWith());
+    render(DashboardPage, { data: baseData({ [modulo]: valor }) });
+
+    expect(screen.getByRole("link", { name: /2026-ICETEX-E-000001/ })).toHaveAttribute(
+      "href",
+      "/bandeja?radicado=rad-2",
+    );
+  });
+});
+
 describe("/dashboard — módulo 04 Favoritos (reutiliza favorites.js + navItems.js)", () => {
   beforeEach(() => {
     clearSession();

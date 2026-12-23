@@ -24,6 +24,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **CR-001 PR-05 — las filas del panel principal abren su radicado (UI-09).**
+  *Por qué*: el panel decía qué estaba pendiente, pero para abrirlo había que ir a la bandeja y buscarlo.
+  *Qué cambia*: cada fila de Radicados pendientes, Actividad reciente y Alertas es un enlace a `/bandeja?radicado={id}`, la dirección que ya usa la búsqueda. La fila entera es el enlace.
+  *Pruebas*: tres casos nuevos en `dashboard-page.test.js`; un pendiente enlaza al radicado, no al paso del flujo.
+  *Impacto*: solo el panel. El cálculo de días del servidor queda igual hasta PR-30.
+
 - `test(frontend)`: **CR-001 PR-04 — axe en las páginas públicas y medida a 320 px (UI-08).**
   *Por qué*: la suite de accesibilidad solo recorría pantallas con sesión; las que usa la ciudadanía, sin mesa de ayuda, no las medía nadie.
   *Qué cambia*:
