@@ -24,6 +24,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `style(frontend)`: **one source for colours and sizes, with the 3.0 palette (CR-001 UI-60, UI-65).**
+  *Why*: colours were copied in two files, and the amber and green statuses were used as text without enough contrast (3:1 and 4.3:1 on white).
+  *What changes*: in `_tokens.scss`, `--db-*` holds the values and the `--op-*` names used by the screens point to them; Bulma reads the same tokens. Canvas, ink, lines, statuses and shadows come from the 3.0 redesign; sizes, spacing, radii and bars stay, and there is no dark theme. `los-tokens-se-derivan.test.js` checks aliases, 4.5:1 on 33 text pairs and the 12 px floor.
+  *Impact*: visual only. `--db-brand-dark`, `--db-brand-light`, `--db-ai-fg` and `--db-ai-bg` are renamed.
+
 - `feat(frontend)`: **"Responder" opens a draft linked to the incoming record, and shows how the reply is going (CR-001 UI-44, UI-45).**
   *Why*: it used to register an empty outgoing record at once, spending an irreversible number before any text, approval or signature existed.
   *What changes*: it goes to `/borradores?nuevo=1&padre={id}` with subject, recipient and link filled in; whoever does not hold the record is told before writing; a status line (draft, approval, signature, dispatch) links to the next step in Borradores and Bandeja. `ResponderModal.svelte` is gone; `POST /documents/{id}/respuesta` stays in the API.

@@ -1311,8 +1311,9 @@
     }
 
     &__badge {
+      // Icono de punto, no texto. El cian no se distingue sobre blanco (1,8:1).
       font-size: 8px;
-      color: var(--op-accent);
+      color: var(--op-primary);
     }
   }
 

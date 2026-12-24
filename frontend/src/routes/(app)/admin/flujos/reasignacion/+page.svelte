@@ -419,9 +419,6 @@
       font-size: var(--op-font-sm);
 
       i {
-        // A7 — --op-warning (#c8881c) sobre --op-warning-bg da ~2.72:1, por
-        // debajo del 3:1 mínimo para elementos gráficos significativos.
-        // --op-warning-fg (#7a5700) sobre el mismo fondo da ~5.96:1.
         color: var(--op-warning-fg);
         margin-top: 2px;
       }

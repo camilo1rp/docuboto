@@ -717,7 +717,7 @@
       }
 
       &:focus-visible {
-        outline: 2px solid var(--op-focus-ring);
+        outline: 2px solid var(--op-primary);
         outline-offset: 2px;
       }
     }

@@ -8,7 +8,17 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 // =============================================================================
-// _tokens.scss — Fuente única de tokens Orpyca (paleta, tipografía, espaciados)
+// _tokens.scss — Fuente única de tokens (paleta, tipografía, espaciados)
+//
+// Dos capas (CR-001 UI-60, ADR-057 §2):
+//   `--db-*`  la fuente: aquí se cambia un valor.
+//   `--op-*`  el nombre que ya usan las pantallas. Cada uno apunta a su `--db-*`
+//             y no lleva valor propio (`los-tokens-se-derivan.test.js`).
+//
+// La paleta es la del rediseño 3.0. NO se adoptan su tema oscuro ni su geometría:
+// tamaños de letra, espacios, radios, barra lateral y barra superior se quedan
+// como estaban. Donde `main` ya tenía el color (los cuatro nombres de marca e
+// inteligencia), queda el valor de `main` con el nombre del 3.0.
 //
 // REGLA 60/30/10:
 //   60% neutros  (--op-bg, --op-surface, --op-border, --op-text)
@@ -23,33 +33,115 @@
 // 1. Variables Sass (alimentan Bulma en tiempo de build)
 // -----------------------------------------------------------------------------
 
-// Paleta cromática — tokens de rediseno (`--db-*`) aliasados a `--op-*`.
-// El resto de la app se desplaza al azul/cian; las pantallas que no son la
-// entrada de radicar no se reconstruyen.
+// Superficies y tinta
+$db-canvas: #f0f5fc;
+$db-surface: #ffffff;
+$db-surface-2: #f7fafe;
+$db-surface-3: #e9f0fa;
+$db-sunken: #e2eaf6;
+$db-ink: #0a1122;
+$db-ink-2: #4a5163;
+$db-ink-3: #5f6778;
+$db-ink-inverse: #ffffff;
+$db-line: #dde1e9;
+$db-line-strong: #c3ccdb;
+$db-line-soft: #eef2f8;
+// Borde de los CONTROLES. El de 1 px que separa superficies no alcanza para decir
+// dónde se escribe: WCAG 1.4.11 pide 3:1 (`el-control-se-ve.test.js` lo mide).
+$db-line-control: #7d879c;
+
+// Marca
 $db-brand: #095ece; // acción principal
-$db-brand-dark: #0747a6; // hover/activo y texto AA (~8.5:1 sobre blanco)
-$db-brand-light: #d6e8fb; // fondos sutiles / selección
-$db-ai: #00d4e0; // acento de sugerencia (chip). No usar como texto sobre claro.
-$db-ai-fg: #0a5c63; // texto del chip (~7:1 sobre $db-ai-bg)
-$db-ai-bg: #e6fafc;
+$db-brand-ink: #0747a6; // la marca como texto, y el fondo de los botones
+$db-brand-ink-hover: #05356f;
+$db-brand-soft: #d6e8fb; // fondos sutiles / selección
+$db-brand-soft-2: #f0f6fe;
+$db-brand-line: #c2d7f3;
+$db-brand-contrast: #ffffff;
+$db-brand-bright: #3d8ee0;
+$db-brand-deep: #041e40; // fondo de las pantallas públicas
 
+// Inteligencia: el cian es relleno o borde; como texto sobre claro no se lee.
+$db-ai: #00d4e0;
+$db-ai-ink: #0a5c63;
+$db-ai-soft: #e6fafc;
+$db-ai-line: #8feef5;
+$db-ai-contrast: #062a2d;
+
+// Estados. El mismo color sirve de icono, de borde y de TEXTO sobre su fondo.
+$db-ok: #0b7a4b;
+$db-ok-soft: #e3f5eb;
+$db-ok-line: #bce3cd;
+$db-warn: #9a5b00;
+$db-warn-soft: #fff3de;
+$db-warn-line: #f0d6a6;
+$db-danger: #b3261e;
+$db-danger-soft: #fde9e7;
+$db-danger-line: #f5c6c1;
+$db-danger-deep: #3b0000; // vencido: el estado crítico del semáforo
+$db-danger-deep-ink: #ffdddd;
+$db-info: #1f5f8b;
+$db-info-soft: #e7f1f9;
+$db-info-line: #c4dcee;
+
+// Lo que se puede deshacer se pinta como una acción normal (ADR-057 §6).
+$db-undo: $db-brand;
+$db-undo-soft: #e3edfb;
+$db-undo-line: $db-brand-line;
+
+// Pares de TEXTO sobre fondo que la interfaz usa. El guardián mide cada uno: al
+// menos 4,5:1. Un par nuevo se declara aquí.
+$pares-de-texto: (
+  ($db-ink, $db-canvas),
+  ($db-ink, $db-surface),
+  ($db-ink, $db-brand-soft),
+  ($db-ink-2, $db-canvas),
+  ($db-ink-2, $db-surface),
+  ($db-ink-2, $db-surface-3),
+  ($db-ink-2, $db-brand-soft),
+  ($db-ink-3, $db-canvas),
+  ($db-ink-3, $db-surface),
+  ($db-brand, $db-canvas),
+  ($db-brand, $db-surface),
+  ($db-brand-ink, $db-canvas),
+  ($db-brand-ink, $db-surface),
+  ($db-brand-ink, $db-brand-soft),
+  ($db-brand-contrast, $db-brand),
+  ($db-brand-contrast, $db-brand-ink),
+  ($db-brand-contrast, $db-brand-ink-hover),
+  ($db-ai-ink, $db-ai-soft),
+  ($db-ai-contrast, $db-ai),
+  ($db-ok, $db-ok-soft),
+  ($db-ok, $db-surface),
+  ($db-ok, $db-canvas),
+  ($db-warn, $db-warn-soft),
+  ($db-warn, $db-surface),
+  ($db-warn, $db-canvas),
+  ($db-danger, $db-danger-soft),
+  ($db-danger, $db-surface),
+  ($db-danger, $db-canvas),
+  ($db-brand-contrast, $db-danger),
+  ($db-danger-deep-ink, $db-danger-deep),
+  ($db-info, $db-info-soft),
+  ($db-info, $db-surface),
+  ($db-info, $db-canvas)
+);
+
+// Nombres `$op-*` para Bulma (`custom-bulma.scss`) y las pruebas de contraste.
 $op-primary: $db-brand;
-$op-primary-dark: $db-brand-dark;
-$op-primary-light: $db-brand-light;
-$op-on-primary: #ffffff;
-$op-accent: $db-ai;
-
-$op-brand-700: #05356f;
-$op-brand-400: #3d8ee0;
-$op-brand-900: #041e40;
-
-$op-text: #232624; // ink
-$op-text-secondary: #6e7370; // muted
-
-$op-border: #e7eae2; // hairline
-// Borde de los CONTROLES. El de 1 px que separa superficies (1,2:1) no alcanza para
-// decir dónde se escribe: WCAG 1.4.11 pide 3:1 (`el-control-se-ve.test.js` lo mide).
-$op-control-border: #8a8f8c;
+$op-primary-dark: $db-brand-ink;
+$op-primary-light: $db-brand-soft;
+$op-brand-700: $db-brand-ink-hover;
+$op-text: $db-ink;
+$op-text-secondary: $db-ink-2;
+$op-border: $db-line;
+$op-control-border: $db-line-control;
+$op-bg: $db-canvas;
+$op-surface: $db-surface;
+$op-success: $db-ok;
+$op-warning: $db-warn;
+$op-error: $db-danger;
+$op-info: $db-info;
 
 // Velo de los diálogos. El COLOR se declara una vez; la opacidad la elige cada
 // uso y por eso hay dos niveles con significado, no cuatro por accidente:
@@ -58,39 +150,10 @@ $op-control-border: #8a8f8c;
 // diseño sino deriva. Cambiar el velo del sistema obligaba a encontrar cuatro
 // literales repartidos por tres componentes y una ruta.
 $op-scrim-rgb: 33, 36, 33;
-$op-bg: #fbfcf8; // canvas
-$op-surface: #ffffff; // surface
-
-// Estados semánticos — color del borde/icono (border-left, dot). Estos valores
-// cumplen el mínimo de contraste no-textual (≥3:1) pero NO se usan como color de
-// texto directo (ver $op-*-fg más abajo, que sí están verificados a ≥4.5:1 AA).
-$op-success: #2a8c3a; // semántico: se queda verde, independiente del primario
-$op-warning: #c8881c;
-$op-error: #c4452c;
-$op-info: #2b6cb0;
-
-// Fondos y textos de estado para chips, toasts y semáforos.
-// Verificados con contraste AA (≥4.5:1 texto normal) sobre sus fondos respectivos
-// (cálculo de luminancia relativa WCAG 2.x, no estimado — ver reporte de la tarea):
-//   success-bg/success-fg  → 5.39:1
-//   warning-bg/warning-fg  → 5.96:1 (además 6.58:1 sobre blanco)
-//   error-bg/error-fg      → 7.90:1
-//   info-bg/info-fg        → 7.53:1
-$op-success-bg: #dceed7; // tinte del verde de éxito (independiente del primario)
-$op-success-fg: #1c6b33; // ratio 5.39:1 sobre success-bg, 6.56:1 sobre blanco
-$op-warning-bg: #fdf3dc; // amarillo pálido        (ratio ~5.96:1 con fg)
-$op-warning-fg: #7a5700; // marrón oscuro           (ratio ~5.96:1)
-$op-error-bg: #fce8e8; // rojo pálido             (ratio ~7.9:1 con fg)
-$op-error-fg: #8b1a1a; // rojo oscuro             (ratio ~7.9:1)
-$op-info-bg: #e0eef7; // azul pálido             (ratio ~7.53:1 con fg)
-$op-info-fg: #1e4e6b; // azul marino             (ratio ~7.53:1)
-// Fondo de semáforo vencido (estado crítico — contraste ~14:1)
-$op-error-strong-bg: #3b0000;
-$op-error-strong-fg: #ffdddd;
 
 // Focus rings tokenizados (halo no-textual, no exige 4.5:1; alfa sobre el color base)
-$op-focus-ring: rgba(9, 94, 206, 0.15); // primario (#095ece) al 15%
-$op-error-ring: rgba(196, 69, 44, 0.15); // error (#c4452c) al 15%
+$op-focus-ring: rgba(9, 94, 206, 0.15); // $db-brand al 15%
+$op-error-ring: rgba(179, 38, 30, 0.15); // $db-danger al 15%
 
 // -----------------------------------------------------------------------------
 // Tipografía — Space Grotesk (display/cifras) + Public Sans (UI/cuerpo)
@@ -179,17 +242,20 @@ $op-radius: 10px; // = "md" v1.0
 $op-radius-lg: 16px;
 $op-radius-full: 999px; // badge redondeado (pill)
 
-// Sombras v1.0 — siempre muy suaves
-$op-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
-$op-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.05);
-$op-shadow: 0 8px 24px rgba(0, 0, 0, 0.06); // = "md" v1.0
-$op-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.06); // alias de -lg mantenido (mismo valor que "md",
-// v1.0 no define un escalón mayor); ver $op-shadow para el uso recomendado
+// Sombras: tinte de la tinta y no negro, que sobre el lienzo azulado ensucia.
+$op-shadow-xs: 0 1px 2px rgba(10, 17, 34, 0.05);
+$op-shadow-sm: 0 2px 6px rgba(10, 17, 34, 0.06);
+$op-shadow:
+  0 8px 20px -6px rgba(10, 17, 34, 0.14),
+  0 2px 6px rgba(10, 17, 34, 0.05);
+$op-shadow-lg:
+  0 24px 56px -16px rgba(10, 17, 34, 0.24),
+  0 4px 12px rgba(10, 17, 34, 0.07);
 
 // Sombra de las tarjetas que flotan sobre el fondo OSCURO de las pantallas
 // públicas (consulta ciudadana, ventanilla). No es un escalón más de la escala
 // de arriba: aquella está calculada sobre fondo claro con negro al 5 %, y aquí
-// hace falta más contraste y el verde profundo de la marca. Estaba escrita a
+// hace falta más contraste y el azul profundo de la marca. Estaba escrita a
 // mano y por duplicado en dos rutas, que es como una sombra se convierte en dos
 // sombras parecidas.
 $op-shadow-sobre-oscuro: 0 12px 32px rgba(4, 30, 64, 0.28);
@@ -200,10 +266,6 @@ $op-motion-fast: 120ms;
 $op-motion-base: 200ms;
 $op-motion-slow: 300ms;
 $op-motion-easing: cubic-bezier(0.2, 0.8, 0.2, 1);
-
-// Transición genérica (nombre histórico, mantenido — 19 pantallas lo consumen).
-// Se realinea a la duración/easing "estándar" de v1.0 en vez del valor anterior.
-$op-transition: #{$op-motion-base} #{$op-motion-easing};
 
 // Layout — sidebar/topbar. v1.0 especifica sidebar 264px expandido / 64px colapsado.
 $op-sidebar-width: 264px;
@@ -239,134 +301,219 @@ $op-content-max: 100%;
 $op-reading-max: 880px;
 
 // -----------------------------------------------------------------------------
-// 2. CSS Custom Properties en :root (rebranding por tenant en runtime)
-//    Al cargar la sesión, el store de tenant inyecta un <style> que sobreescribe
-//    los valores --op-* sin recompilar. Los archivos .scss consumen var(--op-*).
+// 2. CSS Custom Properties en :root
+//    Para vestir la aplicación con los colores de una entidad basta sobreescribir
+//    los `--db-*`: los `--op-*` los siguen.
 // -----------------------------------------------------------------------------
 
 :root {
-  // Rediseno: fuente de la paleta. `--op-*` los aliasa para el resto de la app.
+  // --- Fuente: `--db-*` -------------------------------------------------------
+  --db-canvas: #{$db-canvas};
+  --db-surface: #{$db-surface};
+  --db-surface-2: #{$db-surface-2};
+  --db-surface-3: #{$db-surface-3};
+  --db-sunken: #{$db-sunken};
+  --db-ink: #{$db-ink};
+  --db-ink-2: #{$db-ink-2};
+  --db-ink-3: #{$db-ink-3};
+  --db-ink-inverse: #{$db-ink-inverse};
+  --db-line: #{$db-line};
+  --db-line-strong: #{$db-line-strong};
+  --db-line-soft: #{$db-line-soft};
+  --db-line-control: #{$db-line-control};
   --db-brand: #{$db-brand};
-  --db-brand-dark: #{$db-brand-dark};
-  --db-brand-light: #{$db-brand-light};
+  --db-brand-ink: #{$db-brand-ink};
+  --db-brand-ink-hover: #{$db-brand-ink-hover};
+  --db-brand-soft: #{$db-brand-soft};
+  --db-brand-soft-2: #{$db-brand-soft-2};
+  --db-brand-line: #{$db-brand-line};
+  --db-brand-contrast: #{$db-brand-contrast};
+  --db-brand-bright: #{$db-brand-bright};
+  --db-brand-deep: #{$db-brand-deep};
   --db-ai: #{$db-ai};
-  --db-ai-fg: #{$db-ai-fg};
-  --db-ai-bg: #{$db-ai-bg};
+  --db-ai-ink: #{$db-ai-ink};
+  --db-ai-soft: #{$db-ai-soft};
+  --db-ai-line: #{$db-ai-line};
+  --db-ai-contrast: #{$db-ai-contrast};
+  --db-ok: #{$db-ok};
+  --db-ok-soft: #{$db-ok-soft};
+  --db-ok-line: #{$db-ok-line};
+  --db-warn: #{$db-warn};
+  --db-warn-soft: #{$db-warn-soft};
+  --db-warn-line: #{$db-warn-line};
+  --db-danger: #{$db-danger};
+  --db-danger-soft: #{$db-danger-soft};
+  --db-danger-line: #{$db-danger-line};
+  --db-danger-deep: #{$db-danger-deep};
+  --db-danger-deep-ink: #{$db-danger-deep-ink};
+  --db-info: #{$db-info};
+  --db-info-soft: #{$db-info-soft};
+  --db-info-line: #{$db-info-line};
+  --db-undo: #{$db-undo};
+  --db-undo-soft: #{$db-undo-soft};
+  --db-undo-line: #{$db-undo-line};
+
+  // Velo, y blanco translúcido sobre superficie de MARCA (portada, login)
+  --db-on-brand-overlay: rgba(255, 255, 255, 0.14);
+  --db-on-brand-overlay-border: rgba(255, 255, 255, 0.28);
+  --db-on-brand-text-muted: rgba(255, 255, 255, 0.85);
+  --db-ring: #{$op-focus-ring};
+  --db-ring-danger: #{$op-error-ring};
+
+  // Letra
+  --db-font-ui: #{$op-font-family};
+  --db-font-display: #{$op-font-display};
+  --db-font-mono: #{$op-font-family-mono};
+  --db-leading-normal: #{$op-line-height};
+  --db-text-xs: #{$op-font-xs};
+  --db-text-sm: #{$op-font-sm};
+  --db-text-base: #{$op-font-base};
+  --db-text-md: #{$op-font-md};
+  --db-text-lg: #{$op-font-lg};
+  --db-text-xl: #{$op-font-xl};
+  --db-text-2xl: #{$op-font-2xl};
+  --db-text-title-page: #{$op-font-title-page};
+  --db-text-display: #{$op-font-size-display};
+  --db-text-mono: #{$op-font-mono};
+  --db-weight-regular: #{$op-weight-regular};
+  --db-weight-medium: #{$op-weight-medium};
+  --db-weight-bold: #{$op-weight-bold};
+  --db-weight-display: #{$op-weight-display};
+
+  // Espacio, bordes y sombras
+  --db-space-1: #{$op-space-1};
+  --db-space-2: #{$op-space-2};
+  --db-space-3: #{$op-space-3};
+  --db-space-4: #{$op-space-4};
+  --db-space-5: #{$op-space-5};
+  --db-space-6: #{$op-space-6};
+  --db-space-7: #{$op-space-7};
+  --db-space-8: #{$op-space-8};
+  --db-radius-sm: #{$op-radius-sm};
+  --db-radius-md: #{$op-radius};
+  --db-radius-lg: #{$op-radius-lg};
+  --db-radius-full: #{$op-radius-full};
+  --db-shadow-xs: #{$op-shadow-xs};
+  --db-shadow-sm: #{$op-shadow-sm};
+  --db-shadow-md: #{$op-shadow};
+  --db-shadow-lg: #{$op-shadow-lg};
+  --db-shadow-on-dark: #{$op-shadow-sobre-oscuro};
+
+  // Movimiento
+  --db-dur-fast: #{$op-motion-fast};
+  --db-dur-base: #{$op-motion-base};
+  --db-dur-slow: #{$op-motion-slow};
+  --db-ease: #{$op-motion-easing};
+
+  // Disposición
+  --db-content-max: #{$op-content-max};
+  --db-reading-max: #{$op-reading-max};
+  --db-rail-w: #{$op-sidebar-width};
+  --db-rail-w-collapsed: #{$op-sidebar-collapsed-width};
+  --db-topbar-h: #{$op-topbar-height};
+  --db-breadcrumb-h: #{$op-breadcrumb-height};
+
+  // --- Nombres que usan las pantallas: `--op-*` -------------------------------
 
   // Paleta
-  --op-primary: #{$op-primary};
-  --op-primary-dark: #{$op-primary-dark};
-  --op-primary-light: #{$op-primary-light};
-  --op-on-primary: #{$op-on-primary};
-  --op-accent: #{$op-accent};
-  --op-ai: #{$db-ai};
-  --op-ai-fg: #{$db-ai-fg};
-  --op-ai-bg: #{$db-ai-bg};
-  --op-brand-700: #{$op-brand-700};
-  --op-brand-400: #{$op-brand-400};
-  --op-brand-900: #{$op-brand-900};
+  --op-primary: var(--db-brand);
+  --op-primary-dark: var(--db-brand-ink);
+  --op-primary-light: var(--db-brand-soft);
+  --op-on-primary: var(--db-brand-contrast);
+  --op-accent: var(--db-ai);
+  --op-ai: var(--db-ai);
+  --op-ai-fg: var(--db-ai-ink);
+  --op-ai-bg: var(--db-ai-soft);
+  --op-brand-700: var(--db-brand-ink-hover);
+  --op-brand-400: var(--db-brand-bright);
+  --op-brand-900: var(--db-brand-deep);
 
-  // Texto
-  --op-text: #{$op-text};
-  --op-text-secondary: #{$op-text-secondary};
-
-  // Superficies
-  --op-border: #{$op-border};
-  --op-control-border: #{$op-control-border};
+  // Texto y superficies
+  --op-text: var(--db-ink);
+  --op-text-secondary: var(--db-ink-2);
+  --op-border: var(--db-line);
+  --op-control-border: var(--db-line-control);
+  --op-bg: var(--db-canvas);
+  --op-surface: var(--db-surface);
+  --op-on-brand-overlay: var(--db-on-brand-overlay);
+  --op-on-brand-overlay-border: var(--db-on-brand-overlay-border);
+  --op-on-brand-text-muted: var(--db-on-brand-text-muted);
   // Velo BLOQUEANTE: lo que hay detrás no se puede usar (Modal, cajones).
   --op-scrim: rgba(#{$op-scrim-rgb}, 0.45);
-  // Blanco translúcido sobre superficie de MARCA (landing, login): chips,
-  // su borde y texto atenuado. Neutros: no dependen del rebranding, pero viven
-  // aquí y no repartidos como literales por las pantallas públicas.
-  --op-on-brand-overlay: rgba(255, 255, 255, 0.14);
-  --op-on-brand-overlay-border: rgba(255, 255, 255, 0.28);
-  --op-on-brand-text-muted: rgba(255, 255, 255, 0.85);
-  --op-bg: #{$op-bg};
-  --op-surface: #{$op-surface};
 
-  // Estados — color borde/icono
-  --op-success: #{$op-success};
-  --op-warning: #{$op-warning};
-  --op-error: #{$op-error};
-  --op-danger: #{$op-error};
-  --op-info: #{$op-info};
+  // Estados
+  --op-success: var(--db-ok);
+  --op-warning: var(--db-warn);
+  --op-error: var(--db-danger);
+  --op-danger: var(--db-danger);
+  --op-info: var(--db-info);
+  --op-success-bg: var(--db-ok-soft);
+  --op-success-fg: var(--db-ok);
+  --op-warning-bg: var(--db-warn-soft);
+  --op-warning-fg: var(--db-warn);
+  --op-error-bg: var(--db-danger-soft);
+  --op-error-fg: var(--db-danger);
+  --op-info-bg: var(--db-info-soft);
+  --op-info-fg: var(--db-info);
+  --op-error-strong-bg: var(--db-danger-deep);
+  --op-error-strong-fg: var(--db-danger-deep-ink);
+  --op-focus-ring: var(--db-ring);
+  --op-error-ring: var(--db-ring-danger);
 
-  // Estados — fondos y textos para chips, toasts y semáforos
-  --op-success-bg: #{$op-success-bg};
-  --op-success-fg: #{$op-success-fg};
-  --op-warning-bg: #{$op-warning-bg};
-  --op-warning-fg: #{$op-warning-fg};
-  --op-error-bg: #{$op-error-bg};
-  --op-error-fg: #{$op-error-fg};
-  --op-info-bg: #{$op-info-bg};
-  --op-info-fg: #{$op-info-fg};
-  --op-error-strong-bg: #{$op-error-strong-bg};
-  --op-error-strong-fg: #{$op-error-strong-fg};
+  // Letra
+  --op-font-family: var(--db-font-ui);
+  --op-font-family-mono: var(--db-font-mono);
+  --op-font-display: var(--db-font-display);
+  --op-font-size-base: var(--db-text-base);
+  --op-line-height: var(--db-leading-normal);
+  --op-font-xs: var(--db-text-xs);
+  --op-font-sm: var(--db-text-sm);
+  --op-font-base: var(--db-text-base);
+  --op-font-md: var(--db-text-md);
+  --op-font-lg: var(--db-text-lg);
+  --op-font-xl: var(--db-text-xl);
+  --op-font-2xl: var(--db-text-2xl);
+  --op-font-title-page: var(--db-text-title-page);
+  --op-font-size-display: var(--db-text-display);
+  --op-font-mono: var(--db-text-mono);
+  --op-weight-regular: var(--db-weight-regular);
+  --op-weight-medium: var(--db-weight-medium);
+  --op-weight-bold: var(--db-weight-bold);
+  --op-weight-display: var(--db-weight-display);
 
-  // Focus rings
-  --op-focus-ring: #{$op-focus-ring};
-  --op-error-ring: #{$op-error-ring};
+  // Espacio, bordes y sombras
+  --op-space-1: var(--db-space-1);
+  --op-space-2: var(--db-space-2);
+  --op-space-3: var(--db-space-3);
+  --op-space-4: var(--db-space-4);
+  --op-space-5: var(--db-space-5);
+  --op-space-6: var(--db-space-6);
+  --op-space-7: var(--db-space-7);
+  --op-space-8: var(--db-space-8);
+  --op-radius-sm: var(--db-radius-sm);
+  --op-radius: var(--db-radius-md);
+  --op-radius-lg: var(--db-radius-lg);
+  --op-radius-full: var(--db-radius-full);
+  --op-shadow-xs: var(--db-shadow-xs);
+  --op-shadow-sm: var(--db-shadow-sm);
+  --op-shadow: var(--db-shadow-md);
+  --op-shadow-lg: var(--db-shadow-lg);
+  --op-shadow-sobre-oscuro: var(--db-shadow-on-dark);
 
-  // Tipografía
-  --op-font-family: #{$op-font-family};
-  --op-font-family-mono: #{$op-font-family-mono};
-  --op-font-display: #{$op-font-display};
-  --op-font-size-base: #{$op-font-size-base};
-  --op-line-height: #{$op-line-height};
+  // Movimiento
+  --op-motion-fast: var(--db-dur-fast);
+  --op-motion-base: var(--db-dur-base);
+  --op-motion-slow: var(--db-dur-slow);
+  --op-motion-easing: var(--db-ease);
+  --op-transition: var(--db-dur-base) var(--db-ease);
 
-  --op-font-xs: #{$op-font-xs};
-  --op-font-sm: #{$op-font-sm};
-  --op-font-base: #{$op-font-base};
-  --op-font-md: #{$op-font-md};
-  --op-font-lg: #{$op-font-lg};
-  --op-font-xl: #{$op-font-xl};
-  --op-font-2xl: #{$op-font-2xl};
-  --op-font-title-page: #{$op-font-title-page};
-  --op-font-size-display: #{$op-font-size-display};
-  --op-font-mono: #{$op-font-mono};
-
-  --op-weight-regular: #{$op-weight-regular};
-  --op-weight-medium: #{$op-weight-medium};
-  --op-weight-bold: #{$op-weight-bold};
-  --op-weight-display: #{$op-weight-display};
-
-  // Espaciado
-  --op-space-1: #{$op-space-1};
-  --op-space-2: #{$op-space-2};
-  --op-space-3: #{$op-space-3};
-  --op-space-4: #{$op-space-4};
-  --op-space-5: #{$op-space-5};
-  --op-space-6: #{$op-space-6};
-  --op-space-7: #{$op-space-7};
-  --op-space-8: #{$op-space-8};
-
-  // Bordes y sombras
-  --op-radius-sm: #{$op-radius-sm};
-  --op-radius: #{$op-radius};
-  --op-radius-lg: #{$op-radius-lg};
-  --op-radius-full: #{$op-radius-full};
-
-  --op-shadow-xs: #{$op-shadow-xs};
-  --op-shadow-sobre-oscuro: #{$op-shadow-sobre-oscuro};
-  --op-shadow-sm: #{$op-shadow-sm};
-  --op-shadow: #{$op-shadow};
-  --op-shadow-lg: #{$op-shadow-lg};
-
-  --op-transition: #{$op-transition};
-
-  // Movimiento (duraciones + easing tokenizados, v1.0)
-  --op-motion-fast: #{$op-motion-fast};
-  --op-motion-base: #{$op-motion-base};
-  --op-motion-slow: #{$op-motion-slow};
-  --op-motion-easing: #{$op-motion-easing};
-
-  // Layout
-  --op-content-max: #{$op-content-max};
-  --op-reading-max: #{$op-reading-max};
-  --op-sidebar-width: #{$op-sidebar-width};
-  --op-sidebar-collapsed-width: #{$op-sidebar-collapsed-width};
-  --op-topbar-height: #{$op-topbar-height};
-  --op-breadcrumb-height: #{$op-breadcrumb-height};
+  // Disposición
+  --op-content-max: var(--db-content-max);
+  --op-reading-max: var(--db-reading-max);
+  --op-sidebar-width: var(--db-rail-w);
+  --op-sidebar-collapsed-width: var(--db-rail-w-collapsed);
+  --op-topbar-height: var(--db-topbar-h);
+  --op-breadcrumb-height: var(--db-breadcrumb-h);
 }
 
 // -----------------------------------------------------------------------------
@@ -376,10 +523,9 @@ $op-reading-max: 880px;
 // -----------------------------------------------------------------------------
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --op-motion-fast: 0ms;
-    --op-motion-base: 0ms;
-    --op-motion-slow: 0ms;
-    --op-transition: 0ms;
+    --db-dur-fast: 0ms;
+    --db-dur-base: 0ms;
+    --db-dur-slow: 0ms;
   }
 
   *,

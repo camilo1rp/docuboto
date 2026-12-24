@@ -650,12 +650,8 @@
         border-color: var(--op-primary);
         background: var(--op-primary-light);
 
-        // Menor (revisión UX): `--op-text-secondary` (#6e7370) sobre
-        // `--op-primary-light` (#dceed7) da 3.97:1 — bajo AA (4.5:1 para
-        // texto normal). Verificado con la fórmula de contraste relativo
-        // WCAG; `--op-text` (#212421) sobre el mismo fondo da 12.89:1.
-        // Solo se sube en ESTE estado (el fondo normal `--op-bg` sí cumple
-        // con `--op-text-secondary`).
+        // Sobre el fondo de «suelte aquí» el texto sube a la tinta principal: es
+        // la instrucción del momento.
         .wf-board__column-empty {
           color: var(--op-text);
         }
