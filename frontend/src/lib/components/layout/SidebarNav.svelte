@@ -137,9 +137,9 @@
       sigue siendo legible cuando el usuario amplía el navegador — cosas que un
       logotipo rasterizado con el nombre incrustado no puede dar.
     -->
-    <img src="/brand/orpyca-mark.svg" alt="" class="sidebar-nav__logo-icon" />
+    <img src="/brand/proboto-mark.svg" alt="" class="sidebar-nav__logo-icon" />
     {#if !$sidebarCollapsed}
-      <span class="sidebar-nav__logo-text">OrpycaMCP</span>
+      <span class="sidebar-nav__logo-text">Docuboto</span>
     {/if}
   </div>
 

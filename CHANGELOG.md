@@ -24,6 +24,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **the brand on screen is Docuboto, and the whole application uses formal address (CR-001 UI-01, UI-03; ADR-057 §8).**
+  *What changes*: name and logo in the menu, sign-in, landing, sign-out, error pages, favicon and link preview. Authorship and licence notices stay. The remaining screens with informal address or internal codes are fixed, and the guardian now reads messages raised from code too.
+  *Impact*: screens only. File names set by the server do not change here.
+
 - `refactor(frontend)`: **one tabs component and one notice component (CR-001 UI-64).**
   *Why*: 11 screens copied their own tab list, with uneven keyboard support, and there were about 65 notice boxes with their own colour, border and spacing.
   *What changes*: `Tabs.svelte` (arrows, Home, End) and `Aviso.svelte` (info, success, warning, error) replace them all; texts stay the same. A guardian test keeps copies out.

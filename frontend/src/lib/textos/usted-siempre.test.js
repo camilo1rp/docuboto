@@ -30,22 +30,27 @@ function componentes() {
 
 /** Lo que incumplía al nacer el guardián. Se vacía por fases; nunca crece. */
 const EXCEPCIONES = [
-  "src/lib/components/features/firmas/SignAssistant.svelte",
   "src/lib/components/features/terceros/CascadaDivipola.svelte",
   "src/lib/components/layout/AppLayout.svelte",
-  "src/routes/(app)/anulaciones/+page.svelte",
-  "src/routes/(app)/archivo-fisico/+page.svelte",
-  "src/routes/(app)/busqueda/+page.svelte",
-  "src/routes/(app)/correo/[cuentaId]/+page.svelte",
-  "src/routes/(app)/transferencias/+page.svelte",
-  "src/routes/(app)/transferencias/[id]/+page.svelte",
-  "src/routes/(public)/+page.svelte",
-  "src/routes/(public)/login/+page.svelte",
-  "src/routes/(public)/logout/+page.svelte",
-  "src/routes/(public)/radicacion/+page.svelte",
 ];
 
 const PATRONES = [palabrasEnteras(MARCADORES_TUTEO)];
+
+/**
+ * Los mensajes que salen del código: `notifyError("…")`, textos de `*.js`. Una frase
+ * es un literal con mayúscula inicial y al menos un espacio; lo demás es código.
+ * @param {string} f
+ */
+function mensajes(f) {
+  const fuente = readFileSync(f, "utf8");
+  const codigo = f.endsWith(".svelte")
+    ? (fuente.match(/<script[^>]*>[\s\S]*?<\/script>/g) ?? []).join("\n")
+    : fuente;
+  const limpio = codigo.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  return [...limpio.matchAll(/(["'`])((?:\\.|(?!\1)[^\\\n])*)\1/g)]
+    .map((m) => m[2].replace(/\$\{[^}]*\}/g, "…"))
+    .filter((t) => /^[¿¡«]?[A-ZÁÉÍÓÚÑ][^\s]*\s/.test(t));
+}
 
 describe("usted siempre", () => {
   const archivos = componentes();
@@ -80,5 +85,23 @@ describe("usted siempre", () => {
   it("la lista de excepciones solo tiene archivos que todavía incumplen", () => {
     const sobran = EXCEPCIONES.filter((f) => !(porArchivo.get(f)?.length > 0));
     expect(sobran, "Estos archivos ya cumplen: quítelos de EXCEPCIONES.").toEqual([]);
+  });
+
+  // «Escribe al menos 2 caracteres»: lo exige `anulaciones-page.test.js`.
+  const MENSAJE_PENDIENTE = "src/routes/(app)/anulaciones/+page.svelte";
+
+  it("los mensajes que salen del código tampoco tutean", () => {
+    const js = execSync(
+      "find src -name '*.js' -not -name '*.test.js' -not -path '*/textos/*' -not -name '*.generated.js'",
+      { encoding: "utf-8" },
+    )
+      .trim()
+      .split("\n");
+    const todos = [...archivos, ...js].flatMap((f) => mensajes(f).map((t) => ({ f, t })));
+    expect(todos.length).toBeGreaterThan(800);
+    const nuevos = todos
+      .filter(({ f, t }) => f !== MENSAJE_PENDIENTE && PATRONES[0].test(t))
+      .map(({ f, t }) => `${f}: ${t.slice(0, 100)}`);
+    expect(nuevos).toEqual([]);
   });
 });

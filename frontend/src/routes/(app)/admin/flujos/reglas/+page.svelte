@@ -464,7 +464,7 @@
     <EmptyState
       icon="fas fa-diagram-project"
       title="Sin reglas de enrutamiento"
-      description="Crea la primera regla con el botón «Nueva regla»."
+      description="Cree la primera regla con el botón «Nueva regla»."
     />
   {:else}
     <DataTable

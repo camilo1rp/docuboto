@@ -152,7 +152,7 @@
     emptyIcon="fas fa-map"
     emptyTitle="Sin planes PINAR"
     emptyDescription={canManage
-      ? 'Crea el primero con "Nuevo plan".'
+      ? 'Cree el primero con "Nuevo plan".'
       : "Aún no se ha creado ningún plan institucional de archivos."}
     bind:createOpen
     on:create={resetForm}

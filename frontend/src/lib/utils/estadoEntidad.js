@@ -28,18 +28,18 @@ export const TEXTOS_ENTIDAD = {
   suspendida: {
     titulo: "La entidad está suspendida",
     cuerpo:
-      "El acceso de tu entidad a OrpycaMCP está suspendido. Contacta al administrador de tu entidad; la reactivación la hace el operador de la plataforma.",
+      "El acceso de su entidad a Docuboto está suspendido. Avise al administrador de su entidad; la reactivación la hace el operador de la plataforma.",
     reintentable: false,
   },
   no_lista: {
     titulo: "La entidad aún no está lista",
     cuerpo:
-      "La configuración de tu entidad no ha terminado. Vuelve a intentarlo más tarde o contacta al administrador.",
+      "La configuración de su entidad no ha terminado. Vuelva a intentarlo más tarde o avise al administrador.",
     reintentable: true,
   },
   sin_comprobar: {
     titulo: "No se pudo comprobar el estado de la entidad",
-    cuerpo: "Intenta de nuevo en unos segundos. Tu sesión sigue abierta.",
+    cuerpo: "Intente de nuevo en unos segundos. Su sesión sigue abierta.",
     reintentable: true,
   },
 };

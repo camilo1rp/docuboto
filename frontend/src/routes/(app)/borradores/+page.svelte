@@ -1071,7 +1071,7 @@
       title="No hay borradores"
       description={estadoFilter
         ? `No hay borradores en estado "${ESTADO_LABEL[estadoFilter] ?? estadoFilter}".`
-        : "Crea el primer borrador con el botón «Nuevo borrador»."}
+        : "Cree el primer borrador con el botón «Nuevo borrador»."}
     />
   {:else}
     <!-- Tabla de borradores -->

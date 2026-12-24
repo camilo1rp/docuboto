@@ -389,7 +389,7 @@
     createLabel="Nuevo grupo"
     emptyIcon="fas fa-people-group"
     emptyTitle="Sin grupos"
-    emptyDescription="Crea el primero con «Nuevo grupo»."
+    emptyDescription="Cree el primero con «Nuevo grupo»."
     bind:createOpen
     on:create={openCreate}
   >

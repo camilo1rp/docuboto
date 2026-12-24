@@ -32,13 +32,8 @@ function componentes() {
 }
 
 /** Lo que incumplía al nacer el guardián. Se vacía por fases; nunca crece. */
-const EXCEPCIONES = [
-  "src/lib/components/features/firmas/SignAssistant.svelte",
-  "src/lib/components/workflow/TransaccionModal.svelte",
-  "src/routes/(app)/correo/+page.svelte",
-  "src/routes/(app)/perfil/+page.svelte",
-  "src/routes/(app)/reportes/+page.svelte",
-];
+/** @type {string[]} */
+const EXCEPCIONES = [];
 
 const PATRONES = PATRONES_PROHIBIDOS.map((p) => p.patron);
 

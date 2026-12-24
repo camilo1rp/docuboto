@@ -11,7 +11,7 @@
 
 <!--
   Layout raíz de la aplicación.
-  Importa los estilos globales (tokens Orpyca, Bulma, layout, utilities).
+  Importa los estilos globales (tokens, Bulma, layout, utilities).
   El <slot> renderiza el subtree de la ruta actual.
 -->
 <script>

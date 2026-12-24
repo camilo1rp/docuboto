@@ -50,4 +50,4 @@ export async function resolveExpedienteId(fetchFn, referencia) {
 
 /** Lo que se dice cuando el código no lleva a un expediente. */
 export const EXPEDIENTE_NO_ENCONTRADO =
-  "No se encontró un expediente con ese número. Revisa el código (ej. EXP-2026-0020).";
+  "No se encontró un expediente con ese número. Revise el código (ej. EXP-2026-0020).";

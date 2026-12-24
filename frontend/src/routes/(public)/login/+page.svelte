@@ -38,27 +38,22 @@
   <div class="login-brand-panel" aria-hidden="true">
     <div class="login-brand-panel__content">
       <!--
-        Sobre el fondo profundo el nombre va como TEXTO, no como imagen: el
-        logotipo institucional lleva la palabra "Orpyca" en un degradado negro
-        que sobre oscuro desaparece. El isotipo (anillo verde) sí funciona en
-        ambos fondos, así que la marca se recompone aquí con el isotipo y
-        tipografía viva.
+        El nombre va como TEXTO y no como imagen: hereda la tipografía y se lee a cualquier tamaño. Sobre el fondo oscuro entra el isotipo en blanco.
       -->
-      <img src="/brand/orpyca-mark.svg" alt="" class="login-brand-panel__logo" />
-      <p class="login-brand-panel__wordmark">Orpyca</p>
+      <img src="/brand/proboto-mark-blanco.svg" alt="" class="login-brand-panel__logo" />
+      <p class="login-brand-panel__wordmark">Docuboto</p>
       <p class="login-brand-panel__claim">Gestión Documental Inteligente</p>
       <p class="login-brand-panel__tagline">
-        La interfaz desaparece para que trabajes con tus documentos.
+        La interfaz desaparece para que trabaje con sus documentos.
       </p>
     </div>
   </div>
 
   <div class="login-form-panel">
     <div class="login-card" aria-labelledby="login-heading">
-      <!-- Sobre fondo claro sí entra el logotipo completo, con su marca denominativa. -->
-      <img src="/brand/orpyca-lockup.svg" alt="Orpyca" class="login-logo" />
+      <img src="/brand/proboto-mark.svg" alt="" class="login-logo" />
 
-      <h1 id="login-heading" class="login-title">OrpycaMCP</h1>
+      <h1 id="login-heading" class="login-title">Docuboto</h1>
       <p class="login-subtitle">Sistema de Gestión Documental</p>
 
       {#if form?.error}
@@ -105,14 +100,14 @@
 
       <p class="login-security-note">
         <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
-        Si olvidaste tu contraseña, pide al administrador de tu entidad que la restablezca.
+        Si olvidó su contraseña, pida al administrador de su entidad que la restablezca.
       </p>
     </div>
   </div>
 </div>
 
 <style lang="scss">
-  // Tokens Orpyca disponibles via CSS custom properties --op-* (definidas en :root por _tokens.scss).
+  // Tokens disponibles via CSS custom properties --op-* (definidas en :root por _tokens.scss).
   // No se importa _tokens.scss aquí; los componentes consumen var(--op-*) directamente.
 
   // Mobile first: en pantallas pequeñas solo se ve la tarjeta de ingreso.
@@ -152,11 +147,10 @@
   // reducir. Se dimensiona por ANCHO: a 240px el nombre queda holgado en la
   // tarjeta (380px).
   .login-logo {
-    width: 240px;
-    max-width: 100%;
+    display: block;
+    width: 72px;
     height: auto;
     margin: 0 auto var(--op-space-4);
-    display: block;
   }
 
   .login-title {

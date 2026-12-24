@@ -25,7 +25,7 @@
 
 <main class="forbidden">
   <div class="forbidden__card">
-    <img src="/brand/orpyca-mark.svg" alt="" class="forbidden__icon" aria-hidden="true" />
+    <img src="/brand/proboto-mark.svg" alt="" class="forbidden__icon" aria-hidden="true" />
 
     <p class="forbidden__code" aria-hidden="true">403</p>
 
@@ -44,7 +44,7 @@
 </main>
 
 <style lang="scss">
-  // Tokens Orpyca disponibles via CSS custom properties --op-* (definidas en :root por _tokens.scss).
+  // Tokens disponibles via CSS custom properties --op-* (definidas en :root por _tokens.scss).
 
   .forbidden {
     min-height: 100vh;

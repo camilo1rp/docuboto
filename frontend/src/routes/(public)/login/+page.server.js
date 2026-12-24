@@ -39,14 +39,14 @@ import { PUBLIC_TENANT } from "$lib/utils/config.server.js";
 const LOGIN_ERROR_MESSAGES = {
   invalid_credentials: "Usuario o contraseña incorrectos.",
   account_locked:
-    "La cuenta está bloqueada temporalmente por intentos fallidos. Intenta más tarde o contacta al administrador de tu entidad.",
+    "La cuenta está bloqueada temporalmente por intentos fallidos. Intente más tarde o avise al administrador de su entidad.",
   tenant_inactivo: "La entidad no está habilitada.",
   tenant_no_provisionado: "La entidad todavía no está lista.",
-  tenant_estado_no_disponible: "No se pudo comprobar la entidad. Intenta de nuevo en un momento.",
+  tenant_estado_no_disponible: "No se pudo comprobar la entidad. Intente de nuevo en un momento.",
 };
 
 const LOGIN_ERROR_FALLBACK =
-  "No fue posible iniciar sesión. Intenta de nuevo o contacta al administrador de tu entidad.";
+  "No fue posible iniciar sesión. Intente de nuevo o avise al administrador de su entidad.";
 
 /** @param {import('@sveltejs/kit').RequestEvent} event */
 export async function load({ cookies, url, fetch }) {
@@ -67,7 +67,7 @@ export const actions = {
     const tenant = PUBLIC_TENANT || String(form.get("tenant") ?? "").trim();
 
     if (!username || !password || !tenant) {
-      return fail(400, { username, error: "Escribe tu usuario y tu contraseña." });
+      return fail(400, { username, error: "Escriba su usuario y su contraseña." });
     }
 
     let tokenSet;

@@ -104,7 +104,7 @@ export async function load({ cookies, parent, url, fetch }) {
     return {
       expedientes: [],
       total: 0,
-      loadError: "Sesión no válida. Vuelve a iniciar sesión.",
+      loadError: "Sesión no válida. Vuelva a iniciar sesión.",
       initialFilters,
       trdSeries: [],
       tvdAgrupaciones: [],

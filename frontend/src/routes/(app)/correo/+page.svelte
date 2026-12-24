@@ -57,7 +57,7 @@
     <EmptyState
       icon="fas fa-envelope-open-text"
       title="No tiene buzones asignados"
-      description="La ingesta de correo se configura en Administración → Correo, y allí se asigna
+      description="Los buzones se configuran en Administración → Correo institucional, y allí se asigna
         cada buzón institucional a los funcionarios que lo atienden."
     />
   {:else}

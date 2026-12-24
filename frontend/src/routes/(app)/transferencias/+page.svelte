@@ -448,7 +448,7 @@
         <EmptyState
           icon="fas fa-exclamation-triangle"
           title="Error al cargar"
-          description={mensajeError(cargaError, "Intenta recargar la página.")}
+          description={mensajeError(cargaError, "Intente recargar la página.")}
         />
       {:else if transferencias.length === 0}
         <EmptyState
@@ -590,7 +590,7 @@
       label="Tipo"
       type="select"
       required
-      placeholder="— Selecciona tipo —"
+      placeholder="— Seleccione tipo —"
       bind:value={nuevaForm.tipo}
       options={TIPOS_TRANSFERENCIA_OPTIONS}
     />

@@ -224,7 +224,7 @@
       // que saberlo. No es un canal de confianza y no hace falta que lo sea: el
       // backend comprueba que el `state` pertenezca a esa cuenta y a ese
       // usuario, así que manipularlo solo consigue que el canje falle.
-      sessionStorage.setItem("orpyca:oauth-correo-cuenta", cuenta.id);
+      sessionStorage.setItem("docuboto:oauth-correo-cuenta", cuenta.id);
       window.location.href = datos.authorization_url;
     } catch {
       notifyError("No se pudo conectar al servidor.");
@@ -418,7 +418,7 @@
     <p class="correo__nota">
       Para leer un buzón de Google Workspace o de Microsoft 365 hace falta que
       <strong>su entidad</strong> registre una aplicación en su propio Google Cloud o Azure AD. No la
-      registra OrpycaMCP: una aplicación interna de su organización está exenta de la verificación y la
+      registra Docuboto: una aplicación interna de su organización está exenta de la verificación y la
       auditoría anual que Google exige a las demás, y así es su entidad quien controla qué accede a su
       correo y puede revocarlo.
     </p>

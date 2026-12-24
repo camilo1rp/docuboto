@@ -8,7 +8,7 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /**
- * hooks.server.js — Hooks de servidor de SvelteKit para OrpycaMCP.
+ * hooks.server.js — Hooks de servidor de SvelteKit para Docuboto.
  *
  * handle():
  *  - Intercepta todos los requests antes de que lleguen a las rutas.

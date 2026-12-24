@@ -934,7 +934,7 @@
         <EmptyState
           icon="fas fa-shield-halved"
           title="Sin radicados clasificados o reservados"
-          description="Actualmente no hay radicados con nivel de seguridad reservado o clasificado en este tenant."
+          description="Actualmente no hay radicados con nivel de seguridad reservado o clasificado en la entidad."
         />
       {:else if indiceLoaded}
         <DataTable

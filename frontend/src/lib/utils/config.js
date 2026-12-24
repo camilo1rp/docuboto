@@ -8,7 +8,7 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /**
- * config.js — Constantes y rutas de la aplicación OrpycaMCP.
+ * config.js — Constantes y rutas de la aplicación Docuboto.
  *
  * Toda URL hacia el backend pasa por PUBLIC_API_URL (api-gateway).
  * Nunca apuntar a un microservicio directamente (ADR-011).

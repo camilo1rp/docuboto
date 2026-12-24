@@ -203,7 +203,7 @@
       acciones de la derecha, para no ahogar el topbar.
     -->
     <img
-      src="/brand/orpyca-mark.svg"
+      src="/brand/proboto-mark.svg"
       alt=""
       class="app-layout__topbar-mark is-hidden-tablet"
       class:is-hidden-mobile={searchExpandedMobile}

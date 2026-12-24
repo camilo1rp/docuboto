@@ -746,7 +746,7 @@
       createLabel="Nueva serie"
       emptyIcon="fas fa-folder-tree"
       emptyTitle="Sin series TRD"
-      emptyDescription="Crea la primera serie con «Nueva serie»."
+      emptyDescription="Cree la primera serie con «Nueva serie»."
       bind:createOpen={serieCreateOpen}
       on:create={openSerieCreate}
       bind:editOpen={serieEditOpen}
@@ -989,7 +989,7 @@
       createLabel="Nuevo tipo"
       emptyIcon="fas fa-file-lines"
       emptyTitle="Sin tipos documentales"
-      emptyDescription="Crea el primero con «Nuevo tipo»."
+      emptyDescription="Cree el primero con «Nuevo tipo»."
       bind:createOpen={tipoCreateOpen}
       on:create={openTipoCreate}
       bind:editOpen={tipoEditOpen}

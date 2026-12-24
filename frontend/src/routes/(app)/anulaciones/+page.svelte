@@ -443,7 +443,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="Sin permiso de aprobación de anulaciones"
-      description="Esta pantalla resuelve solicitudes de anulación de radicados. Tu usuario no tiene asignado el permiso de aprobación de anulaciones. Solicítalo a un administrador de la entidad."
+      description="Esta pantalla resuelve solicitudes de anulación de radicados. Su usuario no tiene asignado el permiso de aprobación de anulaciones. Solicítelo a un administrador de la entidad."
     />
   {:else}
     <!-- Cola de trabajo: lo pendiente de decidir, lo más antiguo primero.
@@ -474,7 +474,7 @@
             ? "Sin permiso para ver la cola"
             : "No se pudo consultar la cola"}
           description={colaError.status === 403
-            ? "Tu usuario no tiene el permiso de aprobación de anulaciones."
+            ? "Su usuario no tiene el permiso de aprobación de anulaciones."
             : `${colaError.detail} Esto no significa que no haya solicitudes pendientes.`}
         />
       {:else if cola.length === 0}
@@ -592,8 +592,8 @@
           vs "primeros 20 de {searchTotal}" de este párrafo), una
           contradicción. Este aviso ya no repite la cifra: solo orienta. -->
         <p class="anulaciones-table__truncated">
-          Hay más resultados de los que se muestran aquí; refina la búsqueda para encontrar el
-          radicado que buscas.
+          Hay más resultados de los que se muestran aquí; refine la búsqueda para encontrar el
+          radicado.
         </p>
       {/if}
     {:else if searchFailed && !searchLoading}
@@ -604,7 +604,7 @@
         icon="fas fa-triangle-exclamation"
         title="No se pudo consultar el servidor de búsqueda"
         description={searchError ||
-          "Hubo un problema al buscar radicados. Esto no significa que no existan — vuelve a intentarlo."}
+          "Hubo un problema al buscar radicados. Esto no significa que no existan — vuelva a intentarlo."}
       >
         <Button variant="primary" on:click={buscar}>Reintentar</Button>
       </EmptyState>
@@ -612,13 +612,13 @@
       <EmptyState
         icon="fas fa-search"
         title="Ningún radicado coincide con la búsqueda"
-        description="Esto no significa que no haya anulaciones pendientes: esta pantalla solo puede consultar radicado por radicado. Prueba con el número completo de radicado."
+        description="Esto no significa que no haya anulaciones pendientes: esta pantalla solo puede consultar radicado por radicado. Pruebe con el número completo de radicado."
       />
     {:else}
       <EmptyState
         icon="fas fa-search"
-        title="Busca un radicado para empezar"
-        description="Escribe un número de radicado o parte del asunto y presiona «Buscar»."
+        title="Busque un radicado para empezar"
+        description="Escriba un número de radicado o parte del asunto y presione «Buscar»."
       />
     {/if}
   {/if}
