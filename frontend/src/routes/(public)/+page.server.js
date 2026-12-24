@@ -13,15 +13,16 @@
  * `hooks.server.js` puebla `event.locals.user` cuando la cookie de sesión trae
  * un access_token válido (o refrescable). Si ya hay sesión activa, un usuario
  * autenticado no debe aterrizar en una página de mercadeo: se redirige de una
- * vez a /dashboard. Sin sesión, se sirve la landing normalmente.
+ * vez a su pantalla de inicio (`inicioPorPerfil`). Sin sesión, se sirve la landing normalmente.
  *
  * @param {import('@sveltejs/kit').RequestEvent} event
  */
 import { redirect } from "@sveltejs/kit";
+import { pantallaDeInicio } from "$lib/services/inicio.server.js";
 
-export async function load({ locals }) {
+export async function load({ locals, fetch }) {
   if (locals.user) {
-    redirect(302, "/dashboard");
+    redirect(302, await pantallaDeInicio(fetch, locals.accessToken));
   }
 
   return {};

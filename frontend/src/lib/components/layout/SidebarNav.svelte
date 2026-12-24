@@ -22,6 +22,7 @@
     que el usuario perdió el permiso entre sesiones (ver favorites.js).
 -->
 <script>
+  import { toStore } from "svelte/store";
   import { page } from "$app/state";
   import { browser } from "$app/env";
   import {
@@ -32,8 +33,8 @@
     tenantSlug,
   } from "$lib/stores/auth.js";
   import { sidebarCollapsed, closeMobileSidebar } from "$lib/stores/ui.js";
-  import { ROUTES } from "$lib/utils/config.js";
-  import { NAV_ITEMS, filterVisibleNavItems } from "$lib/utils/navItems.js";
+  import { pendientes, refrescarFirmas } from "$lib/stores/pendientes.js";
+  import { NAV_ITEMS, agruparNavItems, filterVisibleNavItems } from "$lib/utils/navItems.js";
   import {
     favoriteHrefs,
     initFavorites,
@@ -72,11 +73,28 @@
   // fijado con un permiso que el usuario ya perdió deja de listarse solo.
   $: favoriteItems = pickFavoriteNavItems(visibleItems, $favoriteHrefs);
 
-  /** Determina si una ruta está activa */
-  function isActive(href) {
-    if (href === ROUTES.dashboard) return page.url.pathname === href;
-    return page.url.pathname.startsWith(href);
-  }
+  $: grupos = agruparNavItems(visibleItems);
+
+  // `$:` no sigue el estado de `$app/state`: se envuelve en un store. Leído
+  // directamente, el menú se quedaba marcando la pantalla anterior al navegar.
+  const ruta = toStore(() => page.url.pathname);
+  /**
+   * El destino de la pantalla abierta: el más concreto de los que la contienen. En
+   * `/admin/plantillas` es «Plantillas», y no también «Administración».
+   */
+  $: activo = visibleItems
+    .map((i) => i.href)
+    .filter((href) => $ruta === href || $ruta.startsWith(`${href}/`))
+    .reduce((a, b) => (b.length > a.length ? b : a), "");
+
+  $: if ($ruta) void refrescarFirmas($permissions);
+
+  /** Contador del ítem, o 0. @param {any} item @param {Record<string, number|null>} cuantos */
+  const contador = (item, cuantos) => (item.badge ? (cuantos[item.badge] ?? 0) : 0);
+
+  /** «Bandeja, 3 pendientes». @param {string} label @param {number} n */
+  const nombreDe = (label, n) =>
+    n > 0 ? `${label}, ${n} ${n === 1 ? "pendiente" : "pendientes"}` : label;
 
   /** Al hacer clic en un enlace en móvil, cerrar el drawer */
   function handleLinkClick() {
@@ -128,20 +146,25 @@
         aria-label={$sidebarCollapsed ? "Favoritos" : undefined}
       >
         {#each favoriteItems as item (item.href)}
-          {@const active = isActive(item.href)}
+          {@const active = item.href === activo}
+          {@const n = contador(item, $pendientes)}
           <li class="sidebar-nav__item">
             <a
               href={item.href}
               class="sidebar-nav__link"
               class:sidebar-nav__link--active={active}
               aria-current={active ? "page" : undefined}
-              aria-label={$sidebarCollapsed ? item.label : undefined}
+              aria-label={$sidebarCollapsed ? nombreDe(item.label, n) : undefined}
               title={$sidebarCollapsed ? item.label : undefined}
               on:click={handleLinkClick}
             >
               <i class="{item.icon} sidebar-nav__icon" aria-hidden="true"></i>
               {#if !$sidebarCollapsed}
                 <span class="sidebar-nav__label">{item.label}</span>
+                {#if n > 0}
+                  <span class="sidebar-nav__badge" aria-hidden="true">{n > 99 ? "99+" : n}</span
+                  ><span class="sr-only">{nombreDe("", n)}</span>
+                {/if}
               {/if}
             </a>
             {#if !$sidebarCollapsed}
@@ -162,44 +185,63 @@
     </div>
   {/if}
 
-  <!-- Lista de ítems -->
-  <ul class="sidebar-nav__list" role="list">
-    {#each visibleItems as item (item.href)}
-      {@const active = isActive(item.href)}
-      {@const isFav = $favoriteHrefs.includes(item.href)}
-      <li class="sidebar-nav__item">
-        <a
-          href={item.href}
-          class="sidebar-nav__link"
-          class:sidebar-nav__link--active={active}
-          aria-current={active ? "page" : undefined}
-          aria-label={$sidebarCollapsed ? item.label : undefined}
-          title={$sidebarCollapsed ? item.label : undefined}
-          on:click={handleLinkClick}
-        >
-          <i class="{item.icon} sidebar-nav__icon" aria-hidden="true"></i>
-          {#if !$sidebarCollapsed}
-            <span class="sidebar-nav__label">{item.label}</span>
-          {/if}
-        </a>
-        {#if !$sidebarCollapsed}
-          <button
-            type="button"
-            class="sidebar-nav__pin-btn"
-            class:sidebar-nav__pin-btn--active={isFav}
-            aria-pressed={isFav}
-            aria-label={isFav
-              ? `Quitar ${item.label} de favoritos`
-              : `Fijar ${item.label} a favoritos`}
-            title={isFav ? `Quitar ${item.label} de favoritos` : `Fijar ${item.label} a favoritos`}
-            on:click={(e) => handleToggleFavorite(e, item.href)}
-          >
-            <i class="fa-star" class:fas={isFav} class:far={!isFav} aria-hidden="true"></i>
-          </button>
-        {/if}
-      </li>
+  <!-- Destinos, por grupo -->
+  <div class="sidebar-nav__grupos">
+    {#each grupos as grupo (grupo.id)}
+      {#if !$sidebarCollapsed}
+        <p class="sidebar-nav__section-title" id="sidebar-nav-{grupo.id}">{grupo.label}</p>
+      {/if}
+      <ul
+        class="sidebar-nav__list"
+        role="list"
+        aria-labelledby={$sidebarCollapsed ? undefined : `sidebar-nav-${grupo.id}`}
+        aria-label={$sidebarCollapsed ? grupo.label : undefined}
+      >
+        {#each grupo.items as item (item.href)}
+          {@const active = item.href === activo}
+          {@const n = contador(item, $pendientes)}
+          {@const isFav = $favoriteHrefs.includes(item.href)}
+          <li class="sidebar-nav__item">
+            <a
+              href={item.href}
+              class="sidebar-nav__link"
+              class:sidebar-nav__link--active={active}
+              aria-current={active ? "page" : undefined}
+              aria-label={$sidebarCollapsed ? nombreDe(item.label, n) : undefined}
+              title={$sidebarCollapsed ? item.label : undefined}
+              on:click={handleLinkClick}
+            >
+              <i class="{item.icon} sidebar-nav__icon" aria-hidden="true"></i>
+              {#if !$sidebarCollapsed}
+                <span class="sidebar-nav__label">{item.label}</span>
+                {#if n > 0}
+                  <span class="sidebar-nav__badge" aria-hidden="true">{n > 99 ? "99+" : n}</span
+                  ><span class="sr-only">{nombreDe("", n)}</span>
+                {/if}
+              {/if}
+            </a>
+            {#if !$sidebarCollapsed}
+              <button
+                type="button"
+                class="sidebar-nav__pin-btn"
+                class:sidebar-nav__pin-btn--active={isFav}
+                aria-pressed={isFav}
+                aria-label={isFav
+                  ? `Quitar ${item.label} de favoritos`
+                  : `Fijar ${item.label} a favoritos`}
+                title={isFav
+                  ? `Quitar ${item.label} de favoritos`
+                  : `Fijar ${item.label} a favoritos`}
+                on:click={(e) => handleToggleFavorite(e, item.href)}
+              >
+                <i class="fa-star" class:fas={isFav} class:far={!isFav} aria-hidden="true"></i>
+              </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
     {/each}
-  </ul>
+  </div>
 </nav>
 
 <style lang="scss">
@@ -252,11 +294,6 @@
       flex-shrink: 0;
       border-bottom: 1px solid var(--op-border);
       padding-bottom: var(--op-space-1);
-
-      .sidebar-nav__list {
-        flex: none;
-        overflow-y: visible;
-      }
     }
 
     &__section-title {
@@ -270,13 +307,28 @@
       white-space: nowrap;
     }
 
-    // Lista de navegación
+    // Destinos: se desplazan juntos, no cada grupo por su lado.
+    &__grupos {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: var(--op-space-2) 0;
+    }
+
     &__list {
       list-style: none;
       margin: 0;
-      padding: var(--op-space-2) 0;
-      flex: 1;
-      overflow-y: auto;
+      padding: 0 0 var(--op-space-2);
+    }
+
+    &__badge {
+      margin-left: auto;
+      padding: 0 var(--op-space-2);
+      border-radius: var(--op-radius-full);
+      background: var(--op-primary-dark);
+      color: var(--op-on-primary);
+      font-size: var(--op-font-xs);
+      font-weight: var(--op-weight-bold);
     }
 
     &__item {

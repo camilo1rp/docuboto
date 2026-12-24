@@ -77,6 +77,7 @@
   import RevertirModal from "./RevertirModal.svelte";
   import WorkflowCard from "./WorkflowCard.svelte";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
+  import { anotarPendientes } from "$lib/stores/pendientes.js";
   import { mensajeError } from "$lib/utils/apiError.js";
   import { userId, sessionUser } from "$lib/stores/auth.js";
   import {
@@ -162,6 +163,8 @@
       if (!res.ok) throw result;
       items = Array.isArray(result) ? result : [];
       total = Number(res.headers.get("X-Total-Count") ?? items.length);
+      // Solo la bandeja entera: con un tipo filtrado, el total es otro.
+      if (source === "inbox" && !currentBox) anotarPendientes("bandeja", total);
     } catch (err) {
       items = [];
       loadError = mensajeError(err, "No se pudo cargar el tablero de distribución.");

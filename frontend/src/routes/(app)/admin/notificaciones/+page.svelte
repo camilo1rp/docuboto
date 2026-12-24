@@ -207,7 +207,7 @@
   <header class="notificaciones-page__header">
     <h1 class="notificaciones-page__title">Notificaciones</h1>
     <p class="notificaciones-page__subtitle">
-      Historial de envíos del tenant y suscripciones de webhooks salientes.
+      Historial de envíos de la entidad y suscripciones de webhooks salientes.
     </p>
   </header>
 
@@ -215,7 +215,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="Sin permiso de administración"
-      description="Tu usuario no tiene el permiso de administración necesario para esta pantalla."
+      description="Su usuario no tiene el permiso de administración necesario para esta pantalla."
     />
   {:else}
     <section class="notificaciones-section">
@@ -232,9 +232,8 @@
         </Button>
       </div>
       <p class="notificaciones-section__note">
-        Se muestran los últimos {data.historyLimit ?? 50} envíos del tenant. El backend no expone un total
-        ni paginación real para este listado — esta lista NO es "todas las notificaciones", es una ventana
-        reciente.
+        Se muestran los últimos {data.historyLimit ?? 50} envíos de la entidad. No son todas las notificaciones,
+        solo las más recientes.
       </p>
 
       {#if historyError}
@@ -279,8 +278,8 @@
         <Button icon="fas fa-plus" on:click={openCreate}>Nuevo webhook</Button>
       </div>
       <p class="notificaciones-section__note">
-        Cada webhook activo reenvía los eventos del tenant (o solo los tipos indicados) a la URL
-        configurada. Revísalos periódicamente: son un canal de salida de datos hacia un tercero.
+        Cada webhook activo reenvía los eventos de la entidad (o solo los tipos indicados) a la URL
+        configurada. Revíselos periódicamente: son un canal de salida de datos hacia un tercero.
       </p>
 
       {#if webhooksError}
@@ -347,7 +346,7 @@
       label="Tipos de evento (opcional)"
       bind:value={fEventTypes}
       placeholder="radicado.creado, expediente.cerrado"
-      hint="Separados por comas. Vacío = todos los eventos del tenant."
+      hint="Separados por comas. Vacío = todos los eventos de la entidad."
     />
     <FormField
       id="webhook-secret"
@@ -366,9 +365,10 @@
 <Modal open={modalDelete} title="Eliminar webhook" size="sm" on:close={() => (modalDelete = false)}>
   {#if deletingWebhook}
     <p>
-      Vas a eliminar la suscripción a <strong>{deletingWebhook.url}</strong>. A partir de ahora ese
-      destino dejará de recibir los eventos del tenant. Esta acción no se puede deshacer; si vuelves
-      a necesitar el envío a esa URL, deberás crear una suscripción nueva (con un secreto nuevo).
+      Va a eliminar la suscripción a <strong>{deletingWebhook.url}</strong>. A partir de ahora ese
+      destino dejará de recibir los eventos de la entidad. Esta acción no se puede deshacer; si
+      vuelve a necesitar el envío a esa URL, deberá crear una suscripción nueva (con un secreto
+      nuevo).
     </p>
   {/if}
   <svelte:fragment slot="footer">

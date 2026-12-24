@@ -261,7 +261,7 @@
       <EmptyState
         icon="fas fa-lock"
         title="Sin permiso"
-        description="No tiene el permiso necesario (USUA_PERM_EXPEDIENTE) para consultar la administración de preservación."
+        description="No tiene el permiso de expedientes, necesario para consultar la administración de preservación."
       />
     </Card>
   {:else}
@@ -304,13 +304,13 @@
             <EmptyState
               icon="fas fa-exclamation-triangle"
               title="No se pudo cargar el plan"
-              description={mensajeError(planError, "Intenta recargar la página.")}
+              description={mensajeError(planError, "Intente recargar la página.")}
             />
           {:else if planNoDisponible && !planEfectivo}
             <EmptyState
               icon="fas fa-clipboard-list"
               title="Sin plan de preservación"
-              description="Este tenant aún no tiene un plan de preservación digital registrado. Cree la primera versión con el formulario."
+              description="La entidad aún no tiene un plan de preservación digital registrado. Cree la primera versión con el formulario."
             />
           {:else if planEfectivo}
             <dl class="prsv-meta-list">
@@ -368,7 +368,7 @@
             <EmptyState
               icon="fas fa-exclamation-circle"
               title="No se pudo cargar el historial"
-              description={mensajeError(versionsError, "Intenta recargar la página.")}
+              description={mensajeError(versionsError, "Intente recargar la página.")}
             />
           {:else if versionsEfectivas.length === 0}
             <EmptyState
@@ -497,7 +497,7 @@
           <EmptyState
             icon="fas fa-exclamation-triangle"
             title="No se pudo cargar el listado"
-            description={mensajeError(pendientesFirmaError, "Intenta recargar la página.")}
+            description={mensajeError(pendientesFirmaError, "Intente recargar la página.")}
           />
         {:else if pendientesFirmaEfectivas.length === 0}
           <EmptyState

@@ -45,6 +45,7 @@
   import { formatearFecha } from "$lib/utils/fecha.js";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { favoriteHrefs, initFavorites, pickFavoriteNavItems } from "$lib/stores/favorites.js";
+  import { anotarPendientes } from "$lib/stores/pendientes.js";
   import { NAV_ITEMS, filterVisibleNavItems } from "$lib/utils/navItems.js";
   import Card from "$lib/components/ui/Card.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -63,6 +64,7 @@
   // Datos de los cuatro módulos (server load, T-07)
   // ---------------------------------------------------------------------------
   $: pendientes = data.pendientes;
+  $: if (!pendientes.error) anotarPendientes("bandeja", pendientes.total);
   $: alertas = data.alertas;
   $: recientes = data.recientes;
   $: summary = data.summary;

@@ -336,8 +336,7 @@
     <h1 class="tvd-page__title">TVD — Tablas de Valoración Documental</h1>
     <p class="tvd-page__subtitle">
       Valoración de fondo acumulado: documentación ya producida (dependencias suprimidas o entidades
-      liquidadas), sin fase de archivo de gestión. No sustituye la TRD de producción corriente
-      (ADR-026).
+      liquidadas), sin fase de archivo de gestión. No sustituye la TRD de producción corriente.
     </p>
   </header>
 

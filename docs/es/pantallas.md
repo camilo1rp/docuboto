@@ -134,6 +134,11 @@ Presentes en **todas** las pantallas `(app)/`, provistas por `AppLayout` y `Side
   Atajo de teclado <kbd>/</kbd>, inhibido cuando el foco ya está en un campo editable.
   En pantallas estrechas se despliega desde un icono. Como el término viaja en la URL,
   toda búsqueda es enlazable y compartible.
+- **Menú por grupos** (CR-001 UI-61): Trabajo, Archivo y Administración, según los permisos.
+  Quien solo radica entradas ve cinco destinos. «Mi perfil» se abre desde el nombre de la
+  persona, en la barra superior.
+- **Pantalla de inicio** (CR-001 UI-62, `inicioPorPerfil.js`): ventanilla a `/radicar`, quien
+  firma a `/dashboard` y los demás a `/bandeja`; un `next` en la dirección manda.
 - **Favoritos**: cada entrada del menú lateral tiene un control fijar/desfijar
   (`aria-pressed`, nunca señalizado solo por color). Los ítems fijados encabezan el menú
   y alimentan el módulo 04 del `/dashboard`. Se persisten en `localStorage`

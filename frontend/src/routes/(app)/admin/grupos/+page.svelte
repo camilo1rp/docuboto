@@ -369,8 +369,8 @@
     <p class="grupos-page__aviso" role="alert">
       <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
       <span>
-        Ningún grupo tiene <code>PERM_DUE_DATE</code> con nivel 3: nadie puede corregir el vencimiento
-        de un radicado. Asigne ese nivel a quien deba fijarlo.
+        Ningún grupo tiene el permiso de corregir vencimientos con nivel 3: nadie puede corregir el
+        vencimiento de un radicado. Asigne ese nivel a quien deba fijarlo.
       </span>
     </p>
   {/if}
@@ -378,9 +378,9 @@
     <p class="grupos-page__aviso" role="alert">
       <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
       <span>
-        Ningún grupo tiene <code>PERM_RECLASIFICAR</code> con nivel 4: nadie puede aprobar una desclasificación
-        de radicados clasificados y las solicitudes quedarán sin resolver. Asigne ese nivel a un grupo
-        de aprobadores.
+        Ningún grupo tiene el permiso de reclasificar con nivel 4: nadie puede aprobar una
+        desclasificación de radicados clasificados y las solicitudes quedarán sin resolver. Asigne
+        ese nivel a un grupo de aprobadores.
       </span>
     </p>
   {/if}
@@ -470,7 +470,7 @@
           type="select"
           bind:value={fMemberToAdd}
           options={memberOptions}
-          placeholder="Selecciona un usuario…"
+          placeholder="Seleccione un usuario…"
           hint={availableToAdd.length === 0 ? "No hay más usuarios para agregar." : ""}
         />
         <Button
@@ -570,7 +570,7 @@
         type="select"
         bind:value={fClearanceLevel}
         options={levelOptions}
-        placeholder="Selecciona un nivel…"
+        placeholder="Seleccione un nivel…"
       />
       {#if clearanceChipPreview}
         <StatusChip status={clearanceChipPreview.status} label={clearanceChipPreview.label} dot />

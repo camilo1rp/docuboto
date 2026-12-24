@@ -46,6 +46,8 @@
   /** Título de la página actual (usado en el topbar y <title>) */
   export let pageTitle = "";
 
+  $: nombre = $sessionUser?.name ?? $sessionUser?.preferred_username ?? "Usuario";
+
   // ── Búsqueda global (§9: "barra prominente y siempre accesible") ─────────
   // No llama al gateway desde aquí: navega a /busqueda?q=..., que ya
   // implementa la carga SSR real (busqueda/+page.server.js lee `q` de la URL).
@@ -277,14 +279,15 @@
 
       <!-- Avatar / nombre del usuario -->
       {#if $sessionUser}
-        <div class="app-layout__user" aria-label="Usuario activo">
+        <a class="app-layout__user" href={ROUTES.perfil} title="Mi perfil">
+          <span class="sr-only">Mi perfil:</span>
           <span class="app-layout__user-avatar" aria-hidden="true">
-            {($sessionUser.name ?? $sessionUser.preferred_username ?? "?").charAt(0).toUpperCase()}
+            {nombre.charAt(0).toUpperCase()}
           </span>
           <span class="app-layout__user-name is-hidden-mobile">
-            {$sessionUser.name ?? $sessionUser.preferred_username ?? "Usuario"}
+            {nombre}
           </span>
-        </div>
+        </a>
       {/if}
 
       <!--
@@ -525,6 +528,21 @@
       align-items: center;
       gap: var(--op-space-2);
       padding: 0 var(--op-space-2);
+      border-radius: var(--op-radius);
+      text-decoration: none;
+
+      @media (pointer: coarse) {
+        min-height: 44px;
+      }
+
+      &:hover {
+        background: var(--op-primary-light);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--op-primary);
+        outline-offset: 2px;
+      }
     }
 
     &__user-avatar {

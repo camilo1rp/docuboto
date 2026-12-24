@@ -186,11 +186,11 @@
     if (!selectedUser) return;
     const depeCodigoNum = Number(fDepeCodigo);
     if (!fDepeCodigo || !Number.isInteger(depeCodigoNum)) {
-      urdFormError = "Selecciona una dependencia.";
+      urdFormError = "Seleccione una dependencia.";
       return;
     }
     if (!fRolId) {
-      urdFormError = "Selecciona un rol (grupo).";
+      urdFormError = "Seleccione un rol (grupo).";
       return;
     }
     urdActionLoading = true;

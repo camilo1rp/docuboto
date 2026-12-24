@@ -722,7 +722,7 @@
 <div class="trd-page">
   <header class="trd-page__header">
     <h1 class="trd-page__title">TRD / CCD</h1>
-    <p class="trd-page__subtitle">Tabla de Retención Documental y Cuadro de Clasificación (E04).</p>
+    <p class="trd-page__subtitle">Tabla de Retención Documental y Cuadro de Clasificación.</p>
   </header>
 
   <div class="trd-tabs" role="tablist" aria-label="Secciones de TRD">
@@ -1462,7 +1462,7 @@
 <Modal open={loteAbierto} title="Proponer un lote de eliminación" size="md" on:close={cerrarLote}>
   {#if resultadoLote === null}
     <p>
-      Vas a proponer un lote con <strong>{seleccionados.length}</strong> expedientes. El sistema congela
+      Va a proponer un lote con <strong>{seleccionados.length}</strong> expedientes. El sistema congela
       su inventario —código, serie, fechas extremas y volumen— porque es lo que después se publica para
       que un tercero pueda oponerse.
     </p>
@@ -1542,14 +1542,14 @@
   {#if decidiendo}
     {#if decisionTipo === "confirmada"}
       <p>
-        Vas a dejar constancia de que procede la disposición de la TRD sobre
+        Va a dejar constancia de que procede la disposición de la TRD sobre
         <strong>{decidiendo.code}</strong>: <em>{decidiendo.accion}</em>
       </p>
       <p class="trd-vencidos__aviso">
         <strong>Esto no ejecuta nada.</strong> El sistema no elimina ni transfiere el expediente: la
         ejecución de la disposición final exige acta, aval del Comité y publicidad previa del
         inventario, y todavía no está construida. Lo que queda registrado —de forma
-        <strong>irreversible</strong>, en la auditoría inmutable— es que tú lo autorizaste.
+        <strong>irreversible</strong>, en la auditoría inmutable— es que usted lo autorizó.
       </p>
       <FormField
         id="decision-motivo"
@@ -1560,8 +1560,8 @@
       />
     {:else}
       <p>
-        Vas a aplazar la disposición de <strong>{decidiendo.code}</strong>. Sale de la lista activa
-        hasta la fecha que indiques, y vuelve sola.
+        Va a aplazar la disposición de <strong>{decidiendo.code}</strong>. Sale de la lista activa
+        hasta la fecha que indique, y vuelve sola.
       </p>
       <FormField
         id="decision-motivo"

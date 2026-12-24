@@ -152,7 +152,7 @@
       } else {
         detailError =
           res.status === 404
-            ? "No se encontró el evento, o tu clearance no permite verlo."
+            ? "No se encontró el evento, o su nivel de acceso no permite verlo."
             : mensajeError(body, "No se pudo cargar el evento.");
       }
     } catch {
@@ -213,7 +213,7 @@
   async function doDiscard() {
     discardReasonError = "";
     if (discardReason.trim().length < 10) {
-      discardReasonError = "Escribe un motivo de al menos 10 caracteres.";
+      discardReasonError = "Escriba un motivo de al menos 10 caracteres.";
       return;
     }
     if (!discardTarget) return;
@@ -256,9 +256,8 @@
   <header class="colas-page__header">
     <h1 class="colas-page__title">Colas de errores</h1>
     <p class="colas-page__subtitle">
-      Eventos que fallaron su procesamiento automático (dead-letter, ADR-021) en workflow,
-      notificaciones, firma o inteligencia. Reintentar reprocesa el evento; descartar lo cierra
-      permanentemente.
+      Procesos automáticos que fallaron en trámites, notificaciones, firma o inteligencia.
+      Reintentar reprocesa el evento; descartar lo cierra permanentemente.
     </p>
   </header>
 
@@ -266,7 +265,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="Sin permiso de administración de colas"
-      description="Tu usuario no tiene el permiso PERM_DLQ_ADMIN necesario para esta pantalla."
+      description="Su usuario no tiene el permiso para administrar las colas de errores."
     />
   {:else}
     <div class="colas-tabs" role="tablist" aria-label="Servicio">
@@ -422,8 +421,8 @@
 >
   {#if replayTarget}
     <p>
-      Vas a reprocesar el evento <strong>{replayTarget.event_id}</strong>. El sistema re-ejecutará
-      el efecto original (puede incluir un envío de correo o una distribución real). Si el reproceso
+      Va a reprocesar el evento <strong>{replayTarget.event_id}</strong>. El sistema re-ejecutará el
+      efecto original (puede incluir un envío de correo o una distribución real). Si el reproceso
       vuelve a fallar, el evento seguirá pendiente sin cambios adicionales.
     </p>
   {/if}
@@ -441,7 +440,7 @@
 >
   {#if discardTarget}
     <p class="colas-page__discard-warning">
-      Vas a descartar permanentemente el evento <strong>{discardTarget.event_id}</strong>. Esta
+      Va a descartar permanentemente el evento <strong>{discardTarget.event_id}</strong>. Esta
       acción NO se puede deshacer: el evento pasará a "descartado" y el mensaje original
       <strong>nunca se reprocesará</strong>. Si el evento representaba, por ejemplo, una
       distribución de radicado o el envío de una notificación, ese efecto no ocurrirá jamás.

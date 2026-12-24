@@ -193,7 +193,8 @@
   <header class="auditoria-page__header">
     <h1 class="auditoria-page__title">Auditoría</h1>
     <p class="auditoria-page__subtitle">
-      Registro inmutable de acciones del tenant (<code>audit_log</code>), encadenado por hash.
+      Registro de las acciones hechas en la entidad. No se puede modificar: cada asiento depende del
+      anterior.
     </p>
   </header>
 
@@ -201,7 +202,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="Sin permiso de administración"
-      description="Tu usuario no tiene el permiso de administración necesario para consultar la auditoría."
+      description="Su usuario no tiene el permiso de administración necesario para consultar la auditoría."
     />
   {:else}
     <!-- Panel de integridad: el hallazgo más grave que puede reportar esta
@@ -226,7 +227,9 @@
       <div class="integrity-panel__body">
         {#if verifyState === "checking"}
           <p class="integrity-panel__title">Verificando la cadena de hash…</p>
-          <p class="integrity-panel__desc">Recalculando sobre el registro completo del tenant.</p>
+          <p class="integrity-panel__desc">
+            Recalculando sobre el registro completo de la entidad.
+          </p>
         {:else if verifyState === "ok"}
           <p class="integrity-panel__title">Cadena de auditoría íntegra</p>
           <p class="integrity-panel__desc">

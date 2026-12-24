@@ -376,7 +376,7 @@
         error={fCodigoError}
         hint={editingNode
           ? "El código identifica la dependencia en todo el sistema y no se puede cambiar."
-          : "Único en el tenant. Una vez creada, no se podrá cambiar."}
+          : "Único en la entidad. Una vez creada, no se podrá cambiar."}
       />
       <FormField id="dep-sigla" label="Sigla" bind:value={fSigla} required error={fSiglaError} />
     </div>
@@ -424,8 +424,8 @@
 
     {#if editingNode}
       <p class="dependencia-form__risk-hint">
-        Puedes renombrar la dependencia sin riesgo: los trámites, reglas y bandejas siguen por su
-        código. Si desmarcas "Activa", se te pedirá confirmar antes de guardar.
+        Puede renombrar la dependencia sin riesgo: los trámites, reglas y bandejas siguen por su
+        código. Si desmarca "Activa", se le pedirá confirmar antes de guardar.
       </p>
     {/if}
   </form>
