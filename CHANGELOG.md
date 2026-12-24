@@ -24,6 +24,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **one way to confirm sensitive acts (CR-001 UI-63).**
+  *Why*: there were six (checkboxes, fixed words, two-step dialogs, a batch code) and a checkbox gets ticked without reading.
+  *What changes*: `ConfirmDialog.svelte` has the ADR-057 levels: reason, consequence in view, and typing the identifier, kept for running a disposal, mass reassignment and approving a declassification. Reasons need 10 characters everywhere (20 where the server asks for it). A guardian test keeps other mechanisms out.
+  *Impact*: screens only. Permissions, verification codes and second approvals required by the server stay the same.
+
 - `feat(frontend)`: **the menu is grouped and everyone lands on the screen of their task (CR-001 UI-61, UI-62, UI-66).**
   *Why*: the menu was a flat list of 20 entries and everybody landed on the dashboard.
   *What changes*: groups for work, archive and administration, with no address changed; front-desk staff see five entries and land on Radicar, signers on the dashboard, everyone else on Bandeja. Bandeja and Firmas carry counters; the Bandeja one is taken from data already loaded, because asking for it writes an audit entry. The menu no longer keeps the previous screen highlighted. Administration texts lose their internal codes and informal address.

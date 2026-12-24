@@ -61,7 +61,7 @@
     SOPORTE_NO_VISIBLE,
   } from "$lib/utils/firmaInobtenible.js";
 
-  import Modal from "$lib/components/ui/Modal.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
@@ -109,7 +109,6 @@
   let dRadicado = "";
   let dAnexo = "";
   let dTotp = "";
-  let dConfirma = false;
   let dTotpForzado = false;
   let dEnviando = false;
   let dError = "";
@@ -125,7 +124,6 @@
     dRadicado = "";
     dAnexo = "";
     dTotp = "";
-    dConfirma = false;
     dTotpForzado = false;
     dError = "";
     anexosOpciones = [];
@@ -173,8 +171,7 @@
     !!dRadicado &&
     !!dAnexo &&
     longitudFundamentoValida(dFundamento) &&
-    (!totpObligatorio || dTotp.trim() !== "") &&
-    dConfirma;
+    (!totpObligatorio || dTotp.trim() !== "");
 
   async function confirmarDeclarar() {
     if (!declararListo || dEnviando) return;
@@ -331,7 +328,6 @@
   let rRol = "";
   let rFundamento = "";
   let rCausa = "";
-  let rConfirma = false;
   let rTotp = "";
   let rTotpForzado = false;
   let rEnviando = false;
@@ -342,7 +338,6 @@
     rRol = rol;
     rFundamento = "";
     rCausa = "";
-    rConfirma = false;
     rTotp = "";
     rTotpForzado = false;
     rError = "";
@@ -353,7 +348,6 @@
     !!rRol &&
     !!rCausa &&
     longitudFundamentoValida(rFundamento) &&
-    rConfirma &&
     (!rTotpForzado || rTotp.trim() !== "");
 
   async function confirmarRevocar() {
@@ -660,18 +654,33 @@
   {/if}
 </section>
 
-<Modal
+<ConfirmDialog
   open={declararAbierto}
-  title="Declarar firma inobtenible"
+  titulo="Declarar firma inobtenible"
+  accion="Declarar firma inobtenible"
   size="md"
+  conMotivo
+  bind:motivo={dFundamento}
+  motivoId="exc-fundamento"
+  motivoEtiqueta="Fundamento"
+  motivoMin={FUNDAMENTO_MIN}
+  motivoMax={FUNDAMENTO_MAX}
+  motivoAyuda={`${AVISO_FUNDAMENTO} Mínimo ${FUNDAMENTO_MIN}. Solo lo verán administradores de nivel 3.`}
+  bloqueado={!declararListo}
+  cargando={dEnviando}
+  error={dError}
+  on:confirmar={confirmarDeclarar}
   on:close={() => (declararAbierto = false)}
 >
   <p>
     Declara que una parte del acta <strong>no puede firmar</strong>. Se genera una constancia
-    sellada a su nombre que queda conservada de forma permanente. Si usted tiene certificado de
-    firma activo, debe firmarla también con su código de verificación.
+    sellada a su nombre que se conserva de forma permanente. Solo deja de valer si otra persona
+    autorizada la revoca; después puede declararse de nuevo.
   </p>
-  <div class="exc__form">
+  <p>
+    Si usted tiene certificado de firma activo, debe firmarla también con su código de verificación.
+  </p>
+  <div slot="campos" class="exc__form">
     <FormField
       id="exc-rol"
       label="Parte que no puede firmar"
@@ -690,15 +699,6 @@
       required
       options={[{ value: "", label: "Elija el motivo" }, ...MOTIVOS]}
       bind:value={dMotivo}
-    />
-    <FormField
-      id="exc-fundamento"
-      label="Fundamento"
-      type="textarea"
-      rows={4}
-      required
-      bind:value={dFundamento}
-      hint={`${AVISO_FUNDAMENTO} Entre ${FUNDAMENTO_MIN} y ${FUNDAMENTO_MAX} caracteres (${dFundamento.trim().length}). Solo lo verán administradores de nivel 3.`}
     />
     <FormField
       id="exc-radicado"
@@ -747,37 +747,25 @@
         ? "El servidor exige que usted firme también la constancia."
         : "Obligatorio si tiene un certificado de firma activo; si no lo tiene, déjelo vacío."}
     />
-    <label class="exc__confirm">
-      <input type="checkbox" bind:checked={dConfirma} />
-      <span>
-        Entiendo que esta declaración queda sellada y es <strong>irreversible</strong>, salvo que
-        otra persona autorizada la revoque; tras revocarla, la declaración puede repetirse.
-      </span>
-    </label>
-    {#if dError}
-      <p class="exc__error" role="alert">
-        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-        {dError}
-      </p>
-    {/if}
   </div>
-  <div slot="footer" class="exc__footer">
-    <Button variant="secondary" on:click={() => (declararAbierto = false)}>Cancelar</Button>
-    <Button
-      variant="danger"
-      on:click={confirmarDeclarar}
-      disabled={!declararListo}
-      loading={dEnviando}
-    >
-      Declarar firma inobtenible
-    </Button>
-  </div>
-</Modal>
+</ConfirmDialog>
 
-<Modal
+<ConfirmDialog
   open={revocarAbierto}
-  title={`Revocar excepción — ${ROL_LABELS[rRol] ?? ""}`}
+  titulo={`Revocar excepción — ${ROL_LABELS[rRol] ?? ""}`}
+  accion="Revocar excepción"
   size="md"
+  conMotivo
+  bind:motivo={rFundamento}
+  motivoId="exc-rev-fundamento"
+  motivoEtiqueta="Fundamento de la revocación"
+  motivoMin={FUNDAMENTO_MIN}
+  motivoMax={FUNDAMENTO_MAX}
+  motivoAyuda={`${AVISO_FUNDAMENTO} Mínimo ${FUNDAMENTO_MIN}.`}
+  bloqueado={!revocarListo}
+  cargando={rEnviando}
+  error={rError}
+  on:confirmar={confirmarRevocar}
   on:close={() => (revocarAbierto = false)}
 >
   <p>
@@ -785,7 +773,7 @@
     conserva. La revocación queda sellada (y firmada por usted si tiene certificado activo); solo se
     puede declarar de nuevo cuando esté protegida en el almacén y la parte no haya firmado.
   </p>
-  <div class="exc__form">
+  <div slot="campos" class="exc__form">
     <FormField
       id="exc-rev-causa"
       label="Causa de la revocación"
@@ -793,15 +781,6 @@
       required
       options={[{ value: "", label: "Elija la causa" }, ...CAUSAS_REVOCACION]}
       bind:value={rCausa}
-    />
-    <FormField
-      id="exc-rev-fundamento"
-      label="Fundamento de la revocación"
-      type="textarea"
-      rows={4}
-      required
-      bind:value={rFundamento}
-      hint={`${AVISO_FUNDAMENTO} Entre ${FUNDAMENTO_MIN} y ${FUNDAMENTO_MAX} caracteres (${rFundamento.trim().length}).`}
     />
     <FormField
       id="exc-rev-totp"
@@ -817,29 +796,8 @@
         ? "El servidor exige que usted firme también la revocación."
         : "Obligatorio si tiene un certificado de firma activo; si no lo tiene, déjelo vacío."}
     />
-    <label class="exc__confirm">
-      <input type="checkbox" bind:checked={rConfirma} />
-      <span>Confirmo que quiero revocar esta excepción de firma.</span>
-    </label>
-    {#if rError}
-      <p class="exc__error" role="alert">
-        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-        {rError}
-      </p>
-    {/if}
   </div>
-  <div slot="footer" class="exc__footer">
-    <Button variant="secondary" on:click={() => (revocarAbierto = false)}>Cancelar</Button>
-    <Button
-      variant="danger"
-      on:click={confirmarRevocar}
-      disabled={!revocarListo}
-      loading={rEnviando}
-    >
-      Revocar excepción
-    </Button>
-  </div>
-</Modal>
+</ConfirmDialog>
 
 <style lang="scss">
   .exc {
@@ -957,14 +915,6 @@
       padding: var(--op-space-2) 0;
     }
 
-    &__confirm {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--op-space-2);
-      font-size: var(--op-font-sm);
-      color: var(--op-text);
-    }
-
     &__error {
       font-size: var(--op-font-sm);
       color: var(--op-error-fg);
@@ -972,12 +922,6 @@
       i {
         margin-right: var(--op-space-1);
       }
-    }
-
-    &__footer {
-      display: flex;
-      justify-content: flex-end;
-      gap: var(--op-space-2);
     }
   }
 </style>

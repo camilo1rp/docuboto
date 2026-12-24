@@ -188,5 +188,4 @@ export function esMotivoCierre(v) {
   return MOTIVOS_CIERRE.some((m) => m.value === v);
 }
 
-export const FINALIZAR_COMENTARIO_MIN = 5;
 export const FINALIZAR_COMENTARIO_MAX = 500;

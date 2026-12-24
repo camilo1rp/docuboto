@@ -19,7 +19,7 @@
   el backend lo re-valida con 409 `separacion_de_funciones`).
 
   Aprobar es irreversible en la práctica: la información se difunde. Por eso
-  lleva confirmación escalonada (revisar el radicado → teclear su número) y el
+  pide declarar que se revisó el radicado y teclear su número y el
   aprobador tiene el enlace al radicado ANTES de decidir: aprobar leyendo solo la
   versión del solicitante es la peor forma de decidir barato.
 
@@ -33,6 +33,7 @@
   import { permissionLevels } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -95,22 +96,15 @@
   let modalAprobar = false;
   /** @type {any|null} */
   let fila = null;
-  /** 1 = revisar, 2 = teclear el número del radicado. */
-  let paso = 1;
   let revisado = false;
-  let textoConfirmacion = "";
   let aprobando = false;
   /** @type {HTMLElement | undefined} */
   let tituloEl;
 
-  $: confirmada = aprobacionConfirmada({ revisado, texto: textoConfirmacion, fila });
-
   /** @param {any} p */
   function abrirAprobar(p) {
     fila = p;
-    paso = 1;
     revisado = false;
-    textoConfirmacion = "";
     modalAprobar = true;
   }
 
@@ -119,12 +113,14 @@
     tick().then(() => tituloEl?.focus());
   }
 
-  async function aprobar() {
-    if (!fila || aprobando || !confirmada) return;
+  /** @param {CustomEvent<{ identificador: string }>} e */
+  async function aprobar(e) {
+    if (!fila || aprobando) return;
+    if (!aprobacionConfirmada({ revisado, texto: e.detail.identificador, fila })) return;
     aprobando = true;
     try {
-      // La confirmación escalonada de arriba (`confirmada`) es la que impide aprobar
-      // de un clic; `confirmado: true` es lo que el backend exige para ejecutarlo.
+      // Lo que impide aprobar de un clic es haber revisado el radicado y teclear su
+      // número (`aprobacionConfirmada`); `confirmado: true` es lo que el backend exige para ejecutarlo.
       const res = await fetch(`/api/v1/desclasificaciones/${encodeURIComponent(fila.id)}/aprobar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -379,38 +375,50 @@
 <!-- =========================================================================
      Modal: aprobar — confirmación escalonada (irreversible en la práctica)
      ========================================================================= -->
-<Modal open={modalAprobar} title="Aprobar desclasificación" size="md" on:close={cerrarAprobar}>
+<ConfirmDialog
+  open={modalAprobar}
+  nivel={4}
+  titulo="Aprobar desclasificación"
+  accion="Aprobar desclasificación"
+  icono="fas fa-unlock-alt"
+  size="md"
+  definitivo
+  identificador={fraseAprobacion(fila)}
+  identificadorId="aprobar-confirmacion"
+  identificadorEtiqueta={`Para confirmar, escriba el número del radicado: ${fraseAprobacion(fila)}`}
+  bloqueado={!revisado}
+  cargando={aprobando}
+  on:confirmar={aprobar}
+  on:close={cerrarAprobar}
+>
   {#if fila}
-    <p class="decision__alerta" role="alert">
-      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
-      <span>
-        Al aprobar, el radicado <strong>{fila.tracking_number}</strong> pasa a
-        <strong>{getNivelChip(fila.nivel_nuevo).label}</strong> en este mismo instante y su
-        contenido puede conocerse y difundirse.
-        <strong>No se puede deshacer en la práctica.</strong>
-      </span>
+    <p>
+      Al aprobar, el radicado <strong>{fila.tracking_number}</strong> pasa a
+      <strong>{getNivelChip(fila.nivel_nuevo).label}</strong> en este mismo instante y su contenido puede
+      conocerse y difundirse.
     </p>
+  {/if}
+  <svelte:fragment slot="campos">
+    {#if fila}
+      <dl class="decision__dl">
+        <dt>Nivel</dt>
+        <dd>{getNivelChip(fila.nivel_anterior).label} → {getNivelChip(fila.nivel_nuevo).label}</dd>
+        <dt>Motivo de quien solicita</dt>
+        <dd>{fila.motivo}</dd>
+        {#if fila.causal_reserva}
+          <dt>Causal de la reserva resultante</dt>
+          <dd>{fila.causal_reserva}</dd>
+        {/if}
+        {#if fila.fundamento_juridico}
+          <dt>Fundamento jurídico</dt>
+          <dd>{fila.fundamento_juridico}</dd>
+        {/if}
+        {#if fila.plazo_reserva_meses}
+          <dt>Plazo de la reserva</dt>
+          <dd>{fila.plazo_reserva_meses} meses</dd>
+        {/if}
+      </dl>
 
-    <dl class="decision__dl">
-      <dt>Nivel</dt>
-      <dd>{getNivelChip(fila.nivel_anterior).label} → {getNivelChip(fila.nivel_nuevo).label}</dd>
-      <dt>Motivo de quien solicita</dt>
-      <dd>{fila.motivo}</dd>
-      {#if fila.causal_reserva}
-        <dt>Causal de la reserva resultante</dt>
-        <dd>{fila.causal_reserva}</dd>
-      {/if}
-      {#if fila.fundamento_juridico}
-        <dt>Fundamento jurídico</dt>
-        <dd>{fila.fundamento_juridico}</dd>
-      {/if}
-      {#if fila.plazo_reserva_meses}
-        <dt>Plazo de la reserva</dt>
-        <dd>{fila.plazo_reserva_meses} meses</dd>
-      {/if}
-    </dl>
-
-    {#if paso === 1}
       <p>
         <a
           class="desclas-cola__ver"
@@ -430,40 +438,9 @@
           actual.
         </span>
       </label>
-    {:else}
-      <FormField
-        id="aprobar-confirmacion"
-        label={`Para confirmar, escriba el número del radicado: ${fraseAprobacion(fila)}`}
-        type="text"
-        bind:value={textoConfirmacion}
-        autocomplete="off"
-        hint="Debe coincidir exactamente."
-      />
     {/if}
-  {/if}
-
-  <svelte:fragment slot="footer">
-    {#if paso === 1}
-      <Button variant="secondary" size="sm" disabled={!revisado} on:click={() => (paso = 2)}>
-        Continuar
-      </Button>
-    {:else}
-      <Button
-        variant="danger"
-        size="sm"
-        loading={aprobando}
-        disabled={!confirmada || aprobando}
-        on:click={aprobar}
-      >
-        <i class="fas fa-unlock-alt" aria-hidden="true"></i>
-        Aprobar desclasificación
-      </Button>
-    {/if}
-    <Button variant="ghost" size="sm" disabled={aprobando} on:click={cerrarAprobar}>
-      Cancelar
-    </Button>
   </svelte:fragment>
-</Modal>
+</ConfirmDialog>
 
 <!-- =========================================================================
      Modal: rechazar — motivo obligatorio
@@ -622,17 +599,6 @@
     margin-top: var(--op-space-3);
     color: var(--op-text-secondary);
     font-size: var(--op-font-sm);
-  }
-
-  .decision__alerta {
-    display: flex;
-    gap: var(--op-space-2);
-    padding: var(--op-space-3);
-    margin-bottom: var(--op-space-3);
-    background: var(--op-surface);
-    border: 1px solid var(--op-error);
-    border-radius: var(--op-radius);
-    color: var(--op-text);
   }
 
   .decision__info {

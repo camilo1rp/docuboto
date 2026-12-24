@@ -252,8 +252,8 @@
     totpResetError = "";
     if (!selectedUser) return;
     const motivo = totpMotivo.trim();
-    if (motivo.length < 8) {
-      totpResetError = "Explique el motivo del restablecimiento (mínimo 8 caracteres).";
+    if (motivo.length < 10) {
+      totpResetError = "Explique el motivo del restablecimiento (mínimo 10 caracteres).";
       return;
     }
     totpResetLoading = true;

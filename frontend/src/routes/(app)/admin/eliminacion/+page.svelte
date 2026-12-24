@@ -24,6 +24,7 @@
 -->
 <script>
   import { invalidateAll } from "$app/navigation";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -104,7 +105,6 @@
   let fMotivo = "";
   let fMetodo = "";
   let fObsActa = "";
-  let fConfirmacion = "";
   let resultadoEjecucion = null;
 
   function abrir(cual) {
@@ -117,7 +117,6 @@
     fMotivo = "";
     fMetodo = "";
     fObsActa = "";
-    fConfirmacion = "";
     resultadoEjecucion = null;
   }
 
@@ -682,31 +681,43 @@
   </svelte:fragment>
 </Modal>
 
-<Modal open={accion === "ejecutar"} title="Ejecutar la eliminación" size="md" on:close={cerrar}>
-  {#if resultadoEjecucion === null}
-    <p class="elim__peligro" role="alert">
-      <strong>Esto destruye documentos de archivo y no se puede deshacer.</strong>
-      Se borrarán los archivos y los radicados de
-      <strong>{detalle?.total_items ?? 0}</strong> expedientes.
-    </p>
-    <p>
-      Lo que quedará de cada expediente: su <strong>lápida</strong> —código, serie, fechas extremas,
-      volumen y el acto que lo autorizó—, el <strong>acta de eliminación</strong> firmada y los
-      asientos de <strong>auditoría</strong>. No quedará el contenido ni la denominación.
-    </p>
-    <p class="elim__sub">
-      Autorizado por {detalle?.acta_comite} · {detalle?.acto_administrativo}
-    </p>
-    <FormField
-      id="ejecutar-confirmacion"
-      name="confirmacion"
-      label="Escriba el código del lote para confirmar"
-      required
-      bind:value={fConfirmacion}
-      hint="Un acto irreversible no debe estar a un clic de distancia."
-    />
-    {#if errorAccion}<p class="elim__error" role="alert">{errorAccion}</p>{/if}
-  {:else}
+<ConfirmDialog
+  open={accion === "ejecutar" && resultadoEjecucion === null}
+  nivel={4}
+  titulo="Ejecutar la eliminación"
+  accion="Eliminar definitivamente"
+  size="md"
+  definitivo
+  identificador={detalle?.codigo ?? ""}
+  identificadorId="ejecutar-confirmacion"
+  identificadorEtiqueta="Escriba el código del lote para confirmar"
+  cargando={enviando}
+  error={errorAccion}
+  on:confirmar={ejecutar}
+  on:close={cerrar}
+>
+  <p>
+    <strong>Esto destruye documentos de archivo y no se puede deshacer.</strong>
+    Se borrarán los archivos y los radicados de
+    <strong>{detalle?.total_items ?? 0}</strong> expedientes del lote
+    <strong>{detalle?.codigo ?? ""}</strong>.
+  </p>
+  <p>
+    Lo que quedará de cada expediente: su <strong>lápida</strong> —código, serie, fechas extremas,
+    volumen y el acto que lo autorizó—, el <strong>acta de eliminación</strong> firmada y los
+    asientos de
+    <strong>auditoría</strong>. No quedará el contenido ni la denominación.
+  </p>
+  <p>Autorizado por {detalle?.acta_comite} · {detalle?.acto_administrativo}</p>
+</ConfirmDialog>
+
+<Modal
+  open={accion === "ejecutar" && resultadoEjecucion !== null}
+  title="Resultado de la eliminación"
+  size="md"
+  on:close={cerrar}
+>
+  {#if resultadoEjecucion !== null}
     <p>
       Eliminados <strong>{resultadoEjecucion.expedientes_eliminados}</strong> expedientes,
       <strong>{resultadoEjecucion.radicados_eliminados}</strong> radicados y
@@ -734,19 +745,7 @@
     {/if}
   {/if}
   <svelte:fragment slot="footer">
-    <Button variant="secondary" on:click={cerrar}>
-      {resultadoEjecucion === null ? "Cancelar" : "Cerrar"}
-    </Button>
-    {#if resultadoEjecucion === null}
-      <Button
-        variant="danger"
-        loading={enviando}
-        disabled={fConfirmacion.trim() !== detalle?.codigo}
-        on:click={ejecutar}
-      >
-        Eliminar definitivamente
-      </Button>
-    {/if}
+    <Button variant="secondary" on:click={cerrar}>Cerrar</Button>
   </svelte:fragment>
 </Modal>
 

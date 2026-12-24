@@ -39,6 +39,7 @@
 <script>
   import { createEventDispatcher } from "svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
@@ -71,11 +72,9 @@
   let accion = "";
   let confirmado = false;
   let marcadoEliminacion = false;
-  let destructiveAck = false;
-  let fundamento = "";
+  let confirmando = false;
 
   $: isDestructive = accion === "eliminar" || marcadoEliminacion;
-  $: canSave = !isDestructive || (destructiveAck && fundamento.trim().length > 0);
 
   $: if (open && radicado) loadDisposition();
 
@@ -85,8 +84,7 @@
     accion = "";
     confirmado = false;
     marcadoEliminacion = false;
-    destructiveAck = false;
-    fundamento = "";
+    confirmando = false;
     loadError = "";
   }
 
@@ -119,8 +117,15 @@
     dispatch("close");
   }
 
-  async function submit() {
-    if (!radicado || saving || !canSave) return;
+  /** Lo destructivo se confirma aparte, con su consecuencia y su fundamento. */
+  function guardar() {
+    if (isDestructive) confirmando = true;
+    else submit("");
+  }
+
+  /** @param {string} fundamento */
+  async function submit(fundamento) {
+    if (!radicado || saving) return;
     saving = true;
     try {
       const res = await fetch(`/api/v1/documents/${encodeURIComponent(radicado.id)}/disposition`, {
@@ -132,7 +137,7 @@
           accion: accion || null,
           confirmado,
           marcado_eliminacion: marcadoEliminacion,
-          ...(isDestructive ? { fundamento: fundamento.trim() } : {}),
+          ...(isDestructive ? { fundamento } : {}),
         }),
       });
       const result = await res.json().catch(() => ({}));
@@ -152,6 +157,7 @@
         return;
       }
       notifySuccess(`Disposición actualizada para ${radicado.tracking_number}.`);
+      confirmando = false;
       dispatch("saved", result.disposition ?? {});
       dispatch("close");
     } catch (err) {
@@ -188,7 +194,7 @@
       </p>
     </div>
 
-    <form class="disp-form" on:submit|preventDefault={submit}>
+    <form class="disp-form" on:submit|preventDefault={guardar}>
       <FormField
         id="disp-accion"
         label="Acción de disposición"
@@ -218,32 +224,6 @@
         <input type="checkbox" bind:checked={marcadoEliminacion} />
         <span>Marcar para eliminación (paso previo a la purga física en storage).</span>
       </label>
-
-      {#if isDestructive}
-        <div class="disp-danger">
-          <p class="disp-danger__text">
-            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-            <span>
-              La acción <strong>eliminar</strong> / el marcado para eliminación decide sobre
-              patrimonio documental de forma <strong>irreversible</strong>. La purga física no
-              ocurre aquí, pero esta marca es el primer paso del proceso.
-            </span>
-          </p>
-          <FormField
-            id="disp-fundamento"
-            label="Fundamento de la eliminación"
-            type="textarea"
-            bind:value={fundamento}
-            required
-            maxlength={500}
-            hint="Queda en la traza de auditoría (Ley 594/2000 art. 24)."
-          />
-          <label class="disp-check disp-check--danger">
-            <input type="checkbox" bind:checked={destructiveAck} />
-            <span>Entiendo que esta decisión puede ser irreversible y la confirmo.</span>
-          </label>
-        </div>
-      {/if}
     </form>
   {/if}
 
@@ -253,8 +233,7 @@
         variant={isDestructive ? "danger" : "primary"}
         size="sm"
         loading={saving}
-        disabled={!canSave}
-        on:click={submit}
+        on:click={guardar}
       >
         <i class="fas fa-save" aria-hidden="true"></i>
         Guardar disposición
@@ -263,6 +242,25 @@
     <Button variant="ghost" size="sm" disabled={saving} on:click={close}>Cerrar</Button>
   </svelte:fragment>
 </Drawer>
+
+<ConfirmDialog
+  open={open && confirmando}
+  titulo="Marcar para eliminación"
+  accion="Marcar para eliminación"
+  icono="fas fa-box-archive"
+  conMotivo
+  cargando={saving}
+  motivoId="disp-fundamento"
+  motivoEtiqueta="Fundamento de la eliminación"
+  motivoAyuda="Queda en la traza de auditoría (Ley 594/2000 art. 24)."
+  on:confirmar={(e) => submit(e.detail.motivo)}
+  on:close={() => (confirmando = false)}
+>
+  <p>
+    El radicado <strong>{radicado?.tracking_number ?? ""}</strong> queda marcado como patrimonio documental
+    que se va a eliminar. La destrucción no ocurre aquí, pero esta marca es el primer paso.
+  </p>
+</ConfirmDialog>
 
 <style lang="scss">
   .disp-error {
@@ -327,35 +325,6 @@
         width: 24px;
         height: 24px;
       }
-    }
-
-    &--danger input[type="checkbox"] {
-      accent-color: var(--op-error);
-    }
-  }
-
-  .disp-danger {
-    border: 1px solid var(--op-error);
-    background: var(--op-error-bg, var(--op-bg));
-    border-radius: var(--op-radius);
-    padding: var(--op-space-3);
-    display: flex;
-    flex-direction: column;
-    gap: var(--op-space-2);
-  }
-
-  .disp-danger__text {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    margin: 0;
-    font-size: var(--op-font-sm);
-    color: var(--op-text);
-
-    i {
-      color: var(--op-error);
-      margin-top: 2px;
-      flex-shrink: 0;
     }
   }
 </style>

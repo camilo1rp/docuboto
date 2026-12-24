@@ -19,7 +19,7 @@
   deshacer) → doble resguardo:
     1. Vista previa ESTIMADA de cuántos pasos se verían afectados (ver nota
        de límite abajo — el backend no ofrece un endpoint de simulación).
-    2. Confirmación ESCRITA (teclear "REASIGNAR", no un clic en "Aceptar").
+    2. Confirmación ESCRITA en `ConfirmDialog`, nivel 4 (teclear "REASIGNAR").
 
   LÍMITE DECLARADO DE LA VISTA PREVIA: `workflow-service` no expone un modo
   de simulación para `POST /workflows/reassign/cascade` (se verificó
@@ -52,8 +52,9 @@
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { permissions } from "$lib/stores/auth.js";
   import { notifyError } from "$lib/stores/notifications.js";
-  import { isReassignConfirmed, REASSIGN_CONFIRM_PHRASE } from "$lib/utils/reassignConfirm.js";
+  import { REASSIGN_CONFIRM_PHRASE } from "$lib/utils/reassignConfirm.js";
 
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import UserPicker from "$lib/components/ui/UserPicker.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -81,7 +82,7 @@
   let fromDept = "";
   /** @type {string[]} — UserPicker en modo selección única (max=1) */
   let toUserIds = [];
-  let confirmText = "";
+  let confirmando = false;
 
   let previewLoading = false;
   let previewError = "";
@@ -96,20 +97,25 @@
 
   $: originValue = originType === "usuario" ? fromUserIds[0] : fromDept;
   $: originReady = originType === "usuario" ? fromUserIds.length === 1 : fromDept !== "";
+  const nombreUsuario = (/** @type {string|undefined} */ id) =>
+    users.find((/** @type {any} */ u) => u.id === id)?.username ?? "";
+  $: nombreOrigen =
+    originType === "usuario"
+      ? nombreUsuario(fromUserIds[0])
+      : (dependenciaOptions.find((/** @type {any} */ d) => d.value === fromDept)?.label ?? "");
+  $: nombreDestino = nombreUsuario(toUserIds[0]);
   $: destinationReady = toUserIds.length === 1;
   $: sameOriginAndDestination =
     originType === "usuario" && originReady && destinationReady && fromUserIds[0] === toUserIds[0];
-  $: confirmReady = isReassignConfirmed(confirmText);
-  $: canExecute = originReady && destinationReady && !sameOriginAndDestination && confirmReady;
+  $: canExecute = originReady && destinationReady && !sameOriginAndDestination;
 
-  // Qué falta para poder ejecutar — el botón tiene 4 requisitos y, cuando
+  // Qué falta para poder ejecutar — el botón tiene varios requisitos y, cuando
   // está deshabilitado, el administrador no puede adivinar cuál incumple.
   // El caso "origen == destino" ya tiene su propio mensaje dedicado (sección
   // 2, `sameOriginAndDestination`), así que no se repite aquí.
   $: missingRequirements = [
     !originReady ? "seleccione el origen" : null,
     !destinationReady ? "seleccione el destino" : null,
-    !confirmReady ? `escriba "${REASSIGN_CONFIRM_PHRASE}" para confirmar` : null,
   ].filter(Boolean);
 
   // La estimación queda obsoleta si cambia el origen tras haberla pedido.
@@ -146,7 +152,8 @@
     }
   }
 
-  async function executeReassign() {
+  /** @param {CustomEvent<{ identificador: string }>} e */
+  async function executeReassign(e) {
     resultMessage = "";
     if (!canExecute) return;
 
@@ -154,7 +161,7 @@
     try {
       const payload = {
         to_assigned_to: toUserIds[0],
-        confirm: confirmText.trim(),
+        confirm: e.detail.identificador,
       };
       if (originType === "usuario") payload.from_assigned_to = fromUserIds[0];
       else payload.from_dept_code = Number(fromDept);
@@ -175,7 +182,6 @@
       fromUserIds = [];
       fromDept = "";
       toUserIds = [];
-      confirmText = "";
       previewCount = null;
       previewedFor = "";
       // A12 — el botón enfocado se deshabilita al limpiar el formulario;
@@ -188,6 +194,7 @@
     } catch {
       notifyError("No se pudo conectar al servidor.");
     } finally {
+      confirmando = false;
       executing = false;
     }
   }
@@ -339,20 +346,11 @@
 
     <section class="reasig-section" aria-labelledby="reasig-confirm-title">
       <h2 id="reasig-confirm-title" class="reasig-section__title">4. Confirmación</h2>
-      <FormField
-        id="reasig-confirm"
-        label={`Escriba "${REASSIGN_CONFIRM_PHRASE}" para habilitar la ejecución`}
-        type="text"
-        bind:value={confirmText}
-        hint="Un clic en «Ejecutar» no basta para esta acción — debe teclear la palabra de confirmación."
-      />
-
       <Button
         variant="danger"
         icon="fas fa-people-arrows"
         disabled={!canExecute}
-        loading={executing}
-        on:click={executeReassign}
+        on:click={() => (confirmando = true)}
       >
         Ejecutar reasignación
       </Button>
@@ -382,6 +380,27 @@
     </section>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={confirmando}
+  nivel={4}
+  titulo="Reasignar en cascada"
+  accion="Reasignar todo"
+  icono="fas fa-people-arrows"
+  definitivo
+  identificador={REASSIGN_CONFIRM_PHRASE}
+  identificadorId="reasig-confirm"
+  identificadorEtiqueta={`Escriba "${REASSIGN_CONFIRM_PHRASE}" para confirmar`}
+  cargando={executing}
+  on:confirmar={executeReassign}
+  on:close={() => (confirmando = false)}
+>
+  <p>
+    Todos los pasos pendientes de <strong>{nombreOrigen}</strong>
+    {#if previewCount !== null}(unos {previewCount}){/if}
+    pasan a <strong>{nombreDestino}</strong> de una sola vez.
+  </p>
+</ConfirmDialog>
 
 <style lang="scss">
   .reasig-page {
