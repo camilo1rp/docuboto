@@ -154,6 +154,27 @@ export function poseiaUltimoPaso(historial, radicadoStatus, userId, dependencias
   return esMia(ultimo.to_dept_code, dependencias);
 }
 
+/**
+ * Responder exige tener el radicado a cargo: el servidor deja CREAR el borrador a
+ * quien lo ve, pero editarlo y radicarlo solo a quien lo tiene
+ * (`_tenencia_del_padre`). Sin esto se redacta una respuesta que luego no se puede
+ * terminar. El estado del radicado no cuenta, igual que en el servidor.
+ *
+ * `null` = no se sabe (aún carga o falló la consulta): no se afirma que no.
+ * @param {{hayPaso: boolean|null, step?: any, historial?: any[]|null,
+ *          registeredBy?: string|null, userId?: string|null,
+ *          dependencias?: number[]}} a
+ * @returns {boolean|null}
+ */
+export function tieneACargo({ hayPaso, step, historial, registeredBy, userId, dependencias }) {
+  if (hayPaso === null) return null;
+  if (hayPaso) return step ? esPoseedor(step, userId, dependencias ?? []) : null;
+  if (!Array.isArray(historial)) return null;
+  if (historial.length > 0)
+    return poseiaUltimoPaso(historial, "in_progress", userId, dependencias ?? []);
+  return !!registeredBy && registeredBy === userId;
+}
+
 /** Motivos de cierre (`motivo_cierre`, ADR-028 R11), en el orden del selector. */
 export const MOTIVOS_CIERRE = [
   { value: "respondido", label: "Respondido" },

@@ -171,6 +171,7 @@
  * @property {number|null} [dest_dept_code]     código de la dependencia destino (ADR-032)
  * @property {string|null}                      cuerpo
  * @property {string|null}                      plantilla_id
+ * @property {string|null} [radicado_padre_id]  radicado que responde
  * @property {'borrador'|'aprobado'|'radicado'} estado
  * @property {string|null}                      radicado_id
  * @property {string|null} [_tracking_number]   N.° radicado (frontend-only; set after radicar)

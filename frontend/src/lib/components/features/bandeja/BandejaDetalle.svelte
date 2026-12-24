@@ -29,6 +29,7 @@
     RADICADO_ESTADO_CHIP,
   } from "$lib/utils/radicado.js";
   import { ubicacionEtiqueta, responsableTexto } from "$lib/utils/ubicacionRadicado.js";
+  import LineaDeRadicado from "$lib/components/features/radicados/LineaDeRadicado.svelte";
   import HistorialAcceso from "$lib/components/features/radicados/HistorialAcceso.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
@@ -144,6 +145,8 @@
         dot={true}
       />
     </header>
+
+    <LineaDeRadicado {doc} />
 
     <!-- Asunto -->
     <section class="doc-detail__section" aria-labelledby="detail-subject-heading">

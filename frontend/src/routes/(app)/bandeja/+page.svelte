@@ -23,7 +23,7 @@
     - date_from, date_to, dest_dept_code, q (texto libre)
     → Implementar en T-11; aquí solo los que el backend soporta directamente.
 
-  Acciones inline implementadas (T-08; anular, devolver, responder y VoBo
+  Acciones inline implementadas (T-08; anular, devolver y VoBo
   también, contra /api/v1/… por el proxy BFF único, ADR-056):
     - Ver detalle en drawer (sin navegar)
     - El estado del radicado NO se edita aquí (ADR-028): lo mueve el flujo en
@@ -49,7 +49,6 @@
   import CrearCadenaModal from "$lib/components/features/bandeja/CrearCadenaModal.svelte";
   import DevolverModal from "$lib/components/features/bandeja/DevolverModal.svelte";
   import ReclasificarModal from "$lib/components/features/bandeja/ReclasificarModal.svelte";
-  import ResponderModal from "$lib/components/features/bandeja/ResponderModal.svelte";
   import VistoBuenoModal from "$lib/components/features/bandeja/VistoBuenoModal.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import CadenaFirmaModal from "$lib/components/features/firmas/CadenaFirmaModal.svelte";
@@ -276,7 +275,6 @@
   // ---------------------------------------------------------------------------
   let modalAnulacion = false;
   let modalDevolver = false;
-  let modalResponder = false;
   let modalVoBo = false;
   let modalCrearCadena = false;
   let modalAsignar = false;
@@ -788,8 +786,6 @@
   //   PERM_RADI            — permiso base de radicación (acceso general a radicados)
   //   PERM_RADI_ENTRADA    — radicar documentos de entrada
   //   PERM_SOL_ANULAR      — solicitar anulación de radicado (migración 007)
-  //   PERM_RESPUESTA_VINCULADA — crear respuesta vinculada Salida RE: (migración 007)
-  //   PERM_RADI_SALIDA     — radicar documentos de salida (cubre crear respuesta)
   // El backend re-valida RBAC en cada endpoint; la UI no es fuente de verdad.
   // ---------------------------------------------------------------------------
 
@@ -1015,7 +1011,7 @@
       {canAnular}
       {canReclasificar}
       ocupado={actionLoading}
-      on:responder={() => (modalResponder = true)}
+      on:responder={() => goto(`/borradores?nuevo=1&padre=${selectedDoc?.id}`)}
       on:devolver={() => (modalDevolver = true)}
       on:vistoBueno={() => (modalVoBo = true)}
       on:crearCadena={() => (modalCrearCadena = true)}
@@ -1081,15 +1077,6 @@
   bind:ocupado={actionLoading}
   alTerminar={trasActo}
   on:close={() => (modalDevolver = false)}
-/>
-
-<ResponderModal
-  open={modalResponder}
-  radicado={selectedDoc}
-  dependencias={dependenciaOptions}
-  bind:ocupado={actionLoading}
-  alTerminar={trasActo}
-  on:close={() => (modalResponder = false)}
 />
 
 <VistoBuenoModal

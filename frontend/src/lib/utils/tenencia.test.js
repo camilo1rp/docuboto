@@ -18,6 +18,7 @@ import {
   poseiaUltimoPaso,
   puedeAsignarAFlujo,
   puedeRevertir,
+  tieneACargo,
   esMotivoCierre,
   MOTIVOS_CIERRE,
 } from "./tenencia.js";
@@ -244,5 +245,29 @@ describe("Devolver / Revertir con la tenencia de _holder_condition (R19)", () =>
     expect(MENSAJES_ACTO_TRAMITE.no_flow).toMatch(/flujo/);
     expect(MENSAJES_ACTO_TRAMITE.no_flow).toMatch(/está por encima/);
     expect(MENSAJES_ACTO_TRAMITE).not.toHaveProperty("not_current_holder");
+  });
+});
+
+describe("tieneACargo: quién puede terminar una respuesta (CR-001 UI-44)", () => {
+  const con = (/** @type {object} */ o) =>
+    tieneACargo({ hayPaso: false, historial: [], userId: YO, dependencias: [1], ...o });
+
+  it("con paso activo manda la tenencia del paso", () => {
+    expect(con({ hayPaso: true, step: step() })).toBe(true);
+    expect(con({ hayPaso: true, step: step({ assigned_to: OTRO }) })).toBe(false);
+  });
+  it("sin pasos, quien radicó; sin radicador, nadie", () => {
+    expect(con({ registeredBy: YO })).toBe(true);
+    expect(con({ registeredBy: OTRO })).toBe(false);
+    expect(con({ registeredBy: null })).toBe(false);
+  });
+  it("sin paso activo, quien tuvo el último", () => {
+    const historial = [{ ...step({ status: "completed", assigned_to: YO }), step_number: 1 }];
+    expect(con({ historial, registeredBy: OTRO })).toBe(true);
+  });
+  it("si no se sabe, no afirma que no", () => {
+    expect(con({ hayPaso: null })).toBeNull();
+    expect(con({ historial: null })).toBeNull();
+    expect(con({ hayPaso: true, step: null })).toBeNull();
   });
 });

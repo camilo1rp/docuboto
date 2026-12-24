@@ -281,7 +281,6 @@ def test_no_quedan_todo_de_funciones_que_ya_existen_en_bandeja_y_radicar() -> No
     for modal, ruta in (
         ("AnulacionModal", "/api/v1/documents/${encodeURIComponent(radicado.id)}/anulacion"),
         ("DevolverModal", "/api/v1/workflows/${encodeURIComponent(radicado.id)}/devolver"),
-        ("ResponderModal", "/api/v1/documents/${encodeURIComponent(radicado.id)}/respuesta"),
         ("VistoBuenoModal", "/api/v1/workflows/${encodeURIComponent(radicado.id)}/vistos-buenos/decidir"),
     ):
         fuente = _leer(f"frontend/src/lib/components/features/bandeja/{modal}.svelte")
@@ -289,6 +288,14 @@ def test_no_quedan_todo_de_funciones_que_ya_existen_en_bandeja_y_radicar() -> No
         assert ruta in fuente, ruta
         # Y la página lo monta: un modal que nadie usa no desmentiría nada.
         assert f"<{modal}" in bandeja, modal
+    # «Responder» no es un modal desde CR-001 PR-33: abre un borrador ligado a la entrada.
+    # Se exige el recorrido entero: el botón, el enlace y el vínculo al crear.
+    barra = _leer("frontend/src/lib/components/features/bandeja/BarraAcciones.svelte")
+    borradores = _leer("frontend/src/routes/(app)/borradores/+page.svelte")
+    assert 'dispatch("responder")' in barra
+    assert "on:responder={() => goto(`/borradores?nuevo=1&padre=${selectedDoc?.id}`)}" in bandeja
+    assert 'params?.get("padre")' in borradores
+    assert "radicado_padre_id: fRadicadoPadreId || null" in borradores
 
 
 # --------------------------------------------------------------------------- AREA-14-19

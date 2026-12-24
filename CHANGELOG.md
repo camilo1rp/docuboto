@@ -24,6 +24,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **"Responder" opens a draft linked to the incoming record, and shows how the reply is going (CR-001 UI-44, UI-45).**
+  *Why*: it used to register an empty outgoing record at once, spending an irreversible number before any text, approval or signature existed.
+  *What changes*: it goes to `/borradores?nuevo=1&padre={id}` with subject, recipient and link filled in; whoever does not hold the record is told before writing; a status line (draft, approval, signature, dispatch) links to the next step in Borradores and Bandeja. `ResponderModal.svelte` is gone; `POST /documents/{id}/respuesta` stays in the API.
+  *Impact*: frontend only. "Responder" now requires `PERM_RADI`, which the server asks for to create drafts.
+
 - `refactor(frontend)`: **Bandeja is split into blocks; nothing changes on screen (CR-001 UI-41).**
   *Why*: one 3,487-line `+page.svelte` held the list, the detail, the actions and six modals, so no part could be read or tested alone.
   *What changes*: list, detail, action bar and one file per modal live in `lib/components/features/bandeja/`; the page keeps data, URL and orchestration. `la-pagina-no-crece` now caps Bandeja too.
