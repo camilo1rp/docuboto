@@ -71,6 +71,8 @@
   import { permissions } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
+  import Tabs from "$lib/components/ui/Tabs.svelte";
   import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -671,23 +673,7 @@
       description="Se necesita el permiso de expedientes (exportar, importar y lotes de expedientes) o el de radicación (carga masiva de documentos)."
     />
   {:else}
-    <div class="interop-tabs" role="tablist" aria-label="Secciones de interoperabilidad">
-      {#each TABS as tab (tab.id)}
-        <button
-          type="button"
-          role="tab"
-          id="tab-{tab.id}"
-          aria-selected={activeTab === tab.id}
-          aria-controls="panel-{tab.id}"
-          class="interop-tabs__btn"
-          class:interop-tabs__btn--active={activeTab === tab.id}
-          on:click={() => (activeTab = tab.id)}
-        >
-          <i class={tab.icon} aria-hidden="true"></i>
-          {tab.label}
-        </button>
-      {/each}
-    </div>
+    <Tabs label="Secciones de interoperabilidad" tabs={TABS} bind:activa={activeTab} />
 
     <!-- =====================================================================
          Pestaña: Exportar
@@ -735,18 +721,16 @@
         </div>
 
         {#if expError}
-          <p class="interop-alert interop-alert--error" role="alert">
-            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+          <Aviso tipo="error" separado>
             {expError}
-          </p>
+          </Aviso>
         {/if}
 
         {#if expSummary}
-          <p class="interop-alert interop-alert--success" role="status">
-            <i class="fas fa-circle-check" aria-hidden="true"></i>
+          <Aviso tipo="exito" role="status">
             {expSummary.count ?? "—"} radicado(s) exportado(s){#if expSummary.excluded}, {expSummary.excluded}
               excluido(s) por nivel de seguridad{/if}.
-          </p>
+          </Aviso>
         {/if}
 
         <Button icon="fas fa-file-export" loading={expLoading} on:click={exportarPaquete}>
@@ -789,9 +773,9 @@
               </p>
             {/if}
             {#if importFileError}
-              <p id="import-file-error" class="interop-alert interop-alert--error" role="alert">
+              <Aviso tipo="error" separado id="import-file-error">
                 {importFileError}
-              </p>
+              </Aviso>
             {/if}
             <div class="interop-step__actions">
               <Button icon="fas fa-arrow-right" on:click={importGoNext}>Siguiente</Button>
@@ -870,18 +854,14 @@
             {#if importFailureDetail}
               <!-- Punto crítico #1: se muestra el detalle EXACTO del backend
                    (qué archivo/checksum falló), nunca un mensaje genérico. -->
-              <div class="interop-alert interop-alert--error" role="alert">
-                <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-                <div>
-                  <strong>El paquete no pasó la validación.</strong>
-                  <p class="interop-alert__detail">{importFailureDetail}</p>
-                </div>
-              </div>
+              <Aviso tipo="error" separado>
+                <strong>El paquete no pasó la validación.</strong>
+                <p>{importFailureDetail}</p>
+              </Aviso>
             {:else if importConnectionError}
-              <p class="interop-alert interop-alert--error" role="alert">
-                <i class="fas fa-plug-circle-xmark" aria-hidden="true"></i>
+              <Aviso tipo="error" separado>
                 {importConnectionError}
-              </p>
+              </Aviso>
             {:else if importResult}
               <dl class="interop-result">
                 <div class="interop-result__row">
@@ -902,21 +882,18 @@
                 </div>
               </dl>
               {#if importResult.antecedentes_no_resueltos?.length > 0}
-                <div class="interop-alert interop-alert--warning" role="status">
-                  <i class="fas fa-link-slash" aria-hidden="true"></i>
-                  <div>
-                    <strong>Antecedentes no resueltos</strong>
-                    <p class="interop-alert__detail">
-                      Los siguientes radicados ingresaron sin poder reconstruir su antecedente
-                      declarado (el número referenciado no existe en esta entidad):
-                    </p>
-                    <ul class="interop-list" role="list">
-                      {#each importResult.antecedentes_no_resueltos as tn (tn)}
-                        <li role="listitem"><code>{tn}</code></li>
-                      {/each}
-                    </ul>
-                  </div>
-                </div>
+                <Aviso tipo="advertencia" separado role="status">
+                  <strong>Antecedentes no resueltos</strong>
+                  <p>
+                    Los siguientes radicados ingresaron sin poder reconstruir su antecedente
+                    declarado (el número referenciado no existe en esta entidad):
+                  </p>
+                  <ul class="interop-list" role="list">
+                    {#each importResult.antecedentes_no_resueltos as tn (tn)}
+                      <li role="listitem"><code>{tn}</code></li>
+                    {/each}
+                  </ul>
+                </Aviso>
               {/if}
             {/if}
 
@@ -947,14 +924,16 @@
         </p>
 
         {#if loteDocsValidationError}
-          <p class="interop-alert interop-alert--error" role="alert">{loteDocsValidationError}</p>
+          <Aviso tipo="error" separado>
+            {loteDocsValidationError}
+          </Aviso>
         {/if}
 
         {#if data.dependenciasError}
-          <p class="interop-alert interop-alert--error" role="alert">
+          <Aviso tipo="error" separado>
             No se pudo cargar el catálogo de dependencias; sin él no se puede elegir la dependencia
             de cada documento. Recargue la página.
-          </p>
+          </Aviso>
         {/if}
 
         <div class="interop-rows" role="list" aria-label="Documentos a crear en el lote">
@@ -1051,27 +1030,19 @@
             <!-- Un seguimiento que se congela en silencio se lee como un
                  trabajo atascado, que es otra cosa. Se dice, y se dice por qué. -->
             {#if sondeoPausadoPorInactividad}
-              <p class="interop-alert" role="status">
-                <i class="fas fa-pause" aria-hidden="true"></i>
-                <!-- La frase entera en UN solo hijo: `interop-alert` es un
-                     contenedor flex y mezclar texto suelto con <strong> reparte
-                     la frase en columnas. Ya troceó cinco avisos de actos
-                     irreversibles antes de que existiera el guardián. -->
-                <span>
-                  El seguimiento automático está <strong>en pausa</strong> por inactividad. El
-                  trabajo <strong>sigue corriendo en el servidor</strong>: mueva el ratón o pulse
-                  una tecla para reanudarlo.
-                </span>
-              </p>
+              <Aviso tipo="info" role="status">
+                El seguimiento automático está <strong>en pausa</strong> por inactividad. El trabajo
+                <strong>sigue corriendo en el servidor</strong>: mueva el ratón o pulse una tecla
+                para reanudarlo.
+              </Aviso>
             {/if}
             {#if docsJobPollError}
-              <p class="interop-alert interop-alert--error" role="alert">
-                <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+              <Aviso tipo="error" separado>
                 No se pudo consultar el estado: {docsJobPollError}
                 {#if docsJobStatus}
                   (último estado conocido abajo, puede no estar vigente)
                 {/if}
-              </p>
+              </Aviso>
             {/if}
             {#if docsJobStatus}
               {@const s = docsJobStatus}
@@ -1086,14 +1057,11 @@
                 >
               </div>
               {#if s.status === "completado_con_errores" || s.status === "failed"}
-                <p class="interop-alert interop-alert--error" role="alert">
-                  <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-                  <span>
-                    El lote terminó con errores: <strong
-                      >{s.failed_items} documento{s.failed_items === 1 ? "" : "s"} sin radicar</strong
-                    >. Los demás ya quedaron radicados.
-                  </span>
-                </p>
+                <Aviso tipo="error" separado>
+                  El lote terminó con errores: <strong
+                    >{s.failed_items} documento{s.failed_items === 1 ? "" : "s"} sin radicar</strong
+                  >. Los demás ya quedaron radicados.
+                </Aviso>
                 {#if itemsFallidos(s).length > 0}
                   <!-- Técnica WCAG SCR29: región desplazable alcanzable con teclado. -->
                   <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
@@ -1225,7 +1193,9 @@
         </p>
 
         {#if loteExpsValidationError}
-          <p class="interop-alert interop-alert--error" role="alert">{loteExpsValidationError}</p>
+          <Aviso tipo="error" separado>
+            {loteExpsValidationError}
+          </Aviso>
         {/if}
 
         <div class="interop-rows" role="list" aria-label="Expedientes a crear en el lote">
@@ -1277,13 +1247,12 @@
           <div class="interop-job" aria-live="polite">
             <h3 class="interop-step__title">Progreso del lote</h3>
             {#if expJobPollError}
-              <p class="interop-alert interop-alert--error" role="alert">
-                <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+              <Aviso tipo="error" separado>
                 No se pudo consultar el estado: {expJobPollError}
                 {#if expJobStatus}
                   (último estado conocido abajo, puede no estar vigente)
                 {/if}
-              </p>
+              </Aviso>
             {/if}
             {#if expJobStatus}
               {@const s = expJobStatus}
@@ -1368,44 +1337,6 @@
     }
   }
 
-  .interop-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--op-space-1);
-    border-bottom: 1px solid var(--op-border);
-    margin-bottom: var(--op-space-4);
-
-    &__btn {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-2) var(--op-space-3);
-      min-height: 44px;
-      font-size: var(--op-font-sm);
-      font-family: var(--op-font-family);
-      background: none;
-      border: none;
-      border-bottom: 2px solid transparent;
-      color: var(--op-text-secondary);
-      cursor: pointer;
-
-      &:hover {
-        color: var(--op-primary-dark);
-      }
-
-      &:focus-visible {
-        outline: 2px solid var(--op-primary);
-        outline-offset: 2px;
-      }
-
-      &--active {
-        color: var(--op-primary-dark);
-        border-bottom-color: var(--op-primary);
-        font-weight: var(--op-weight-bold);
-      }
-    }
-  }
-
   .interop-panel {
     &__hint {
       font-size: var(--op-font-sm);
@@ -1429,42 +1360,6 @@
       @media (max-width: 480px) {
         grid-template-columns: 1fr;
       }
-    }
-  }
-
-  .interop-alert {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    padding: var(--op-space-3);
-    border-radius: var(--op-radius);
-    font-size: var(--op-font-sm);
-    margin: 0 0 var(--op-space-4);
-    border: 1px solid transparent;
-
-    &__detail {
-      margin: var(--op-space-1) 0 0;
-    }
-
-    // Pares bg/fg verificados AA en _tokens.scss (op-error-bg↔op-error-fg
-    // ~7.9:1, op-warning-bg↔op-warning-fg ~5.96:1) — NUNCA --op-text-secondary
-    // sobre estos fondos (por debajo de AA, ver instrucciones de Fase 8).
-    &--error {
-      background: var(--op-error-bg);
-      border-color: var(--op-error);
-      color: var(--op-error-fg);
-    }
-
-    &--success {
-      background: var(--op-primary-light);
-      border-color: var(--op-primary);
-      color: var(--op-primary-dark);
-    }
-
-    &--warning {
-      background: var(--op-warning-bg);
-      border-color: var(--op-warning);
-      color: var(--op-warning-fg);
     }
   }
 

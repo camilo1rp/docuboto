@@ -44,6 +44,7 @@
   import { permissions } from "$lib/stores/auth.js";
   import { notifyError } from "$lib/stores/notifications.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -327,10 +328,9 @@
     </form>
 
     {#if listError}
-      <div class="auditoria-page__error" role="alert">
-        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+      <Aviso tipo="error">
         {listError}
-      </div>
+      </Aviso>
     {/if}
 
     {#if entries.length === 0 && !listLoading && !listError}
@@ -426,16 +426,6 @@
         padding: 0 4px;
         border-radius: var(--op-radius-sm);
       }
-    }
-
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3);
-      border-radius: var(--op-radius);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
     }
   }
 

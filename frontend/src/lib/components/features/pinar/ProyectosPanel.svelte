@@ -30,6 +30,7 @@
 <script>
   import { createEventDispatcher } from "svelte";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { mensajeError } from "$lib/utils/apiError.js";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -246,15 +247,15 @@
   </div>
 
   {#if !editable && !rastreable}
-    <p class="pinar-proy__aviso">
+    <Aviso tipo="advertencia" separado>
       El plan está <strong>cerrado</strong>: ni admite cambios estructurales ni nuevos registros de
       avance.
-    </p>
+    </Aviso>
   {:else if !editable}
-    <p class="pinar-proy__aviso">
+    <Aviso tipo="advertencia" separado>
       El contenido quedó <strong>congelado</strong> al aprobarse. Lo que sí se puede es
       <strong>registrar el avance</strong> de cada proyecto.
-    </p>
+    </Aviso>
   {/if}
 
   {#if objetivos.length === 0 && proyectos.length === 0}
@@ -357,10 +358,10 @@
         <header class="pinar-proy__grupo-cab">
           <h4 class="pinar-proy__grupo-titulo">Proyectos sin objetivo asociado</h4>
         </header>
-        <p class="pinar-proy__aviso">
+        <Aviso tipo="advertencia" separado>
           Un proyecto sin objetivo <strong>no aparece en el tablero por objetivo</strong>: el avance
           se registra pero no se atribuye a nada del plan.
-        </p>
+        </Aviso>
         <ul class="pinar-proy__sueltos">
           {#each sinObjetivo as proyecto (proyecto.id)}
             <li>
@@ -590,14 +591,6 @@
   .pinar-proy__meta,
   .pinar-proy__vacio {
     color: var(--op-text-secondary);
-    font-size: var(--op-font-sm);
-  }
-  .pinar-proy__aviso {
-    margin: var(--op-space-2) 0;
-    padding: var(--op-space-2);
-    border-left: 3px solid var(--op-warning);
-    background: var(--op-bg);
-    color: var(--op-text);
     font-size: var(--op-font-sm);
   }
   .pinar-proy__acciones {

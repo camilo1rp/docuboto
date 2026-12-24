@@ -36,6 +36,8 @@
   import { invalidateAll } from "$app/navigation";
   import { tick, onMount } from "svelte";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
+  import Tabs from "$lib/components/ui/Tabs.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import SchemaValue from "$lib/components/ui/SchemaValue.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
@@ -237,30 +239,6 @@
       : []),
   ];
   let activeTab = "resumen";
-
-  function handleTabKeydown(e, tabId) {
-    const idx = TABS.findIndex((t) => t.id === tabId);
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      const next = TABS[(idx + 1) % TABS.length];
-      activeTab = next.id;
-      document.getElementById(`tab-${next.id}`)?.focus();
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      const prev = TABS[(idx - 1 + TABS.length) % TABS.length];
-      activeTab = prev.id;
-      document.getElementById(`tab-${prev.id}`)?.focus();
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      activeTab = TABS[0].id;
-      document.getElementById(`tab-${TABS[0].id}`)?.focus();
-    } else if (e.key === "End") {
-      e.preventDefault();
-      const last = TABS[TABS.length - 1];
-      activeTab = last.id;
-      document.getElementById(`tab-${last.id}`)?.focus();
-    }
-  }
 
   // ---------------------------------------------------------------------------
   // Modales de acción guiada
@@ -1039,24 +1017,7 @@
   </div>
 
   <!-- Tablist -->
-  <div class="exp-tabs" role="tablist" aria-label="Facetas del expediente">
-    {#each TABS as tab (tab.id)}
-      <button
-        id="tab-{tab.id}"
-        class="exp-tabs__tab"
-        class:exp-tabs__tab--active={activeTab === tab.id}
-        role="tab"
-        aria-selected={activeTab === tab.id}
-        aria-controls="panel-{tab.id}"
-        tabindex={activeTab === tab.id ? 0 : -1}
-        on:click={() => (activeTab = tab.id)}
-        on:keydown={(e) => handleTabKeydown(e, tab.id)}
-      >
-        <i class="fas {tab.icon}" aria-hidden="true"></i>
-        <span>{tab.label}</span>
-      </button>
-    {/each}
-  </div>
+  <Tabs label="Facetas del expediente" tabs={TABS} bind:activa={activeTab} />
 
   <!-- Panels -->
   <div class="exp-workspace__panels">
@@ -1213,10 +1174,9 @@
             {/if}
           </h2>
           {#if !canLinkUnlink && expediente?.status !== "open" && can("USUA_PERM_EXPEDIENTE")}
-            <p class="exp-panel__info">
-              <i class="fas fa-info-circle" aria-hidden="true"></i>
+            <Aviso tipo="info" separado>
               Un expediente {statusLabel?.toLowerCase()} no admite vincular ni excluir radicados.
-            </p>
+            </Aviso>
           {/if}
           {#if !expediente?.radicados?.length}
             <EmptyState
@@ -1431,11 +1391,10 @@
             </p>
           {:else if indiceVersionsState.status === "loaded"}
             {#if indiceVersionsState.total > indiceVersionsState.items.length}
-              <p class="exp-panel__info">
-                <i class="fas fa-info-circle" aria-hidden="true"></i>
+              <Aviso tipo="info" separado>
                 Mostrando las {indiceVersionsState.items.length} versiones más recientes de {indiceVersionsState.total}
                 en total.
-              </p>
+              </Aviso>
             {/if}
             <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
             <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
@@ -1698,11 +1657,10 @@
             description="Este expediente no tiene radicados vinculados de los que listar anexos."
           />
         {:else}
-          <p class="exp-panel__info">
-            <i class="fas fa-info-circle" aria-hidden="true"></i>
-            Expanda un radicado para consultar sus anexos. Se cargan al momento de expandirlo y quedan
-            sujetos al control de acceso del radicado dueño del anexo.
-          </p>
+          <Aviso tipo="info" separado>
+            Expanda un radicado para consultar sus anexos. Se cargan al momento de expandirlo y
+            quedan sujetos al control de acceso del radicado dueño del anexo.
+          </Aviso>
 
           <ul class="exp-anexos-accordion" aria-label="Radicados del expediente">
             {#each expediente.radicados as rad (rad.radicado_id)}
@@ -1860,11 +1818,10 @@
             <span class="exp-count-badge">{facetas.eventos.data.length}</span>
           </h2>
 
-          <p class="exp-panel__info">
-            <i class="fas fa-info-circle" aria-hidden="true"></i>
-            Hoja de ruta del ciclo de vida del expediente. El historial de flujo por radicado se accede
-            desde la bandeja de cada radicado.
-          </p>
+          <Aviso tipo="info" separado>
+            Hoja de ruta del ciclo de vida del expediente. El historial de flujo por radicado se
+            accede desde la bandeja de cada radicado.
+          </Aviso>
 
           <ol class="exp-timeline" aria-label="Eventos del expediente">
             {#each facetas.eventos.data as evento (evento.id ?? evento.ts)}
@@ -2044,11 +2001,11 @@
                 {accesoState.roles.status === "error" ? "—" : accesoState.roles.items.length}
               </span>
             </h2>
-            <p class="exp-panel__info">
-              <i class="fas fa-info-circle" aria-hidden="true"></i>
-              Vista actual de los grupos con acceso — no forma parte del índice firmado, porque la política
-              de acceso puede cambiar con el tiempo y el índice firmado no se actualiza retroactivamente.
-            </p>
+            <Aviso tipo="info" separado>
+              Vista actual de los grupos con acceso — no forma parte del índice firmado, porque la
+              política de acceso puede cambiar con el tiempo y el índice firmado no se actualiza
+              retroactivamente.
+            </Aviso>
             {#if accesoState.roles.status === "error"}
               <EmptyState
                 icon="fas fa-exclamation-circle"
@@ -2117,12 +2074,11 @@
               />
             {:else}
               {#if accesoState.historial.total > accesoState.historial.items.length}
-                <p class="exp-panel__info">
-                  <i class="fas fa-info-circle" aria-hidden="true"></i>
+                <Aviso tipo="info" separado>
                   Mostrando las {accesoState.historial.items.length} lecturas más recientes de {accesoState
                     .historial.total}
                   en total.
-                </p>
+                </Aviso>
               {/if}
               <ul class="exp-radicado-list" aria-label="Historial de acceso">
                 {#each accesoState.historial.items as entry (entry.ts + entry.action + (entry.actor ?? "") + (entry.object_ref ?? ""))}
@@ -2282,18 +2238,12 @@
     ¿Confirma la transferencia del expediente <strong>{expediente?.code}</strong>? Su estado pasará
     a <strong>Transferido</strong> y dejará de admitir documentos.
   </p>
-  <p class="exp-modal__warning" role="status">
-    <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-    <!-- Toda la prosa dentro de UN `<span>`: en un contenedor flex cada tramo
-         de texto suelto se vuelve un elemento propio y la frase se parte en
-         columnas. Ya pasó cinco veces con avisos de actos irreversibles. -->
-    <span>
-      Esta vía <strong>no produce acta de entrega ni FUID</strong> y no coteja la integridad del
-      acervo. Además es de un solo sentido: después ya no se podrá abrir para este expediente una
-      transferencia con acta, porque esa exige que el expediente esté cerrado.
-      <a href="/transferencias">Preparar una transferencia con acta</a> en su lugar.
-    </span>
-  </p>
+  <Aviso tipo="advertencia" separado role="status">
+    Esta vía <strong>no produce acta de entrega ni FUID</strong> y no coteja la integridad del
+    acervo. Además es de un solo sentido: después ya no se podrá abrir para este expediente una
+    transferencia con acta, porque esa exige que el expediente esté cerrado.
+    <a href="/transferencias">Preparar una transferencia con acta</a> en su lugar.
+  </Aviso>
   <svelte:fragment slot="footer">
     <Button variant="ghost" on:click={() => (showTransferModal = false)} disabled={actionLoading}
       >Cancelar</Button
@@ -2496,67 +2446,6 @@
   }
 
   // =========================================================================
-  // Tablist
-  // =========================================================================
-
-  .exp-tabs {
-    display: flex;
-    background: var(--op-surface);
-    border-bottom: 2px solid var(--op-border);
-    overflow-x: auto;
-    // `position: relative` NO es cosmético: sin bloque contenedor propio, un
-    // `position: absolute` de dentro (el `sr-only` de las cabeceras) se resuelve
-    // contra el DOCUMENTO y este `overflow` no lo alcanza — desplazaba la página
-    // entera hacia una franja vacía. Ver el hallazgo de los 390 px.
-    position: relative;
-    scrollbar-width: none;
-    flex-shrink: 0;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
-
-  .exp-tabs__tab {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--op-space-2);
-    padding: var(--op-space-3) var(--op-space-4);
-    background: none;
-    border: none;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -2px;
-    font-size: var(--op-font-sm);
-    font-weight: var(--op-weight-medium);
-    color: var(--op-text-secondary);
-    cursor: pointer;
-    white-space: nowrap;
-    transition:
-      color 0.15s,
-      border-color 0.15s;
-
-    i {
-      font-size: var(--op-font-xs);
-    }
-
-    &:hover {
-      color: var(--op-text);
-      background: var(--op-bg);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--op-primary);
-      outline-offset: -2px;
-    }
-
-    &--active {
-      color: var(--op-primary-dark);
-      border-bottom-color: var(--op-primary);
-      font-weight: var(--op-weight-bold);
-    }
-  }
-
-  // =========================================================================
   // Panels
   // =========================================================================
 
@@ -2582,20 +2471,6 @@
 
       @media (max-width: 900px) {
         grid-template-columns: 1fr;
-      }
-    }
-
-    &__info {
-      font-size: var(--op-font-sm);
-      color: var(--op-info-fg);
-      background: var(--op-info-bg);
-      border-left: 3px solid var(--op-info);
-      padding: var(--op-space-2) var(--op-space-3);
-      border-radius: 0 var(--op-radius-sm) var(--op-radius-sm) 0;
-      margin-bottom: var(--op-space-3);
-
-      i {
-        margin-right: var(--op-space-1);
       }
     }
   }
@@ -2845,7 +2720,6 @@
     white-space: nowrap;
   }
 
-  .exp-link,
   .exp-action-link {
     background: none;
     border: none;
@@ -3192,33 +3066,5 @@
     outline: 2px solid var(--op-primary);
     outline-offset: 4px;
     border-radius: var(--op-radius-sm);
-  }
-  .exp-modal__warning {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    margin: var(--op-space-3) 0 0;
-    padding: var(--op-space-3) var(--op-space-4);
-    border-radius: var(--op-radius);
-    background: var(--op-warning-bg);
-    color: var(--op-warning-fg);
-    font-size: var(--op-font-sm);
-    line-height: var(--op-line-height);
-
-    i {
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
-
-    a {
-      color: inherit;
-      text-decoration: underline;
-
-      &:focus-visible {
-        outline: 2px solid currentColor;
-        outline-offset: 2px;
-        border-radius: var(--op-radius-sm);
-      }
-    }
   }
 </style>

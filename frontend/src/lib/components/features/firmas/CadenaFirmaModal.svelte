@@ -43,6 +43,7 @@
 -->
 <script>
   import { createEventDispatcher } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { mensajeError } from "$lib/utils/apiError.js";
@@ -183,10 +184,10 @@
     {#if cargando}
       <p class="cadena__status" aria-live="polite">Cargando…</p>
     {:else if cadenaAbierta}
-      <p class="cadena__aviso" role="status">
+      <Aviso tipo="advertencia" role="status">
         Este objeto ya tiene una cadena abierta con {cadenaAbierta.items?.length ?? 0} turno(s). Hay que
         resolverla o rechazarla antes de abrir otra.
-      </p>
+      </Aviso>
       <ol class="cadena__turnos">
         {#each cadenaAbierta.items ?? [] as turno (turno.orden)}
           <li>
@@ -267,16 +268,6 @@
     &__status {
       font-size: var(--op-font-sm);
       color: var(--op-text-secondary);
-      margin: 0;
-    }
-
-    &__aviso {
-      font-size: var(--op-font-sm);
-      color: var(--op-warning-fg);
-      background: var(--op-warning-bg);
-      border: 1px solid var(--op-warning);
-      border-radius: var(--op-radius-sm);
-      padding: var(--op-space-3);
       margin: 0;
     }
 

@@ -28,6 +28,7 @@
 <script>
   import { invalidateAll } from "$app/navigation";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { codigoError, mensajeError } from "$lib/utils/apiError.js";
 
@@ -197,7 +198,9 @@
       </p>
     {/if}
     {#if aviso}
-      <p class="asistente-card__aviso" role="status" data-testid="asistente-aviso">{aviso}</p>
+      <Aviso tipo="advertencia" role="status" data-testid="asistente-aviso">
+        {aviso}
+      </Aviso>
     {/if}
   {/if}
 </section>
@@ -279,14 +282,6 @@
 
     &__error {
       color: var(--op-error);
-    }
-
-    &__aviso {
-      margin: 0;
-      padding: var(--op-space-2) var(--op-space-3);
-      border-left: 3px solid var(--op-warning);
-      background: var(--op-bg);
-      color: var(--op-text);
     }
   }
 </style>

@@ -227,6 +227,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `refactor(frontend)`: **un solo componente de pestañas y uno de avisos (CR-001 UI-64).**
+  *Por qué*: 11 pantallas copiaban su lista de pestañas, casi todas sin las teclas Inicio y Fin y dos sin flechas; y había unas 65 cajas de aviso, cada una con su color, su borde y su aire.
+  *Qué cambia*:
+  - **`Tabs.svelte`**: las 11 listas, con flechas, Inicio y Fin. Donde la pestaña es un enlace (Búsqueda), las flechas mueven el foco e Intro navega.
+  - **`Aviso.svelte`**: información, éxito, advertencia y error, en 51 archivos. El texto va en tinta; el tipo lo dicen el icono, el borde y el fondo. Los enlaces de dentro van subrayados.
+  - Los textos no cambian. Salen unas 1.700 líneas de estilos repetidos.
+  *Pruebas*: `Tabs.test.js` y el guardián `pestanas-y-avisos-unicos.test.js`. No cambia ninguna prueba existente.
+  *Impacto*: solo pantallas.
+
 - `feat(frontend)`: **una sola forma de confirmar los actos delicados (CR-001 UI-63).**
   *Por qué*: había seis —casillas «Entiendo…», palabras fijas, dos pasos, el código del lote—. Quien las usa todas no aprende ninguna, y una casilla se marca sin leer.
   *Qué cambia*:

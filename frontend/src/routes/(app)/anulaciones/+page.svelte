@@ -44,6 +44,7 @@
   import { permissions, userId } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -756,8 +757,7 @@
   on:close={cerrarDecision}
 >
   <div class="decision-form">
-    <p class="decision-form__info">
-      <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+    <Aviso tipo="advertencia">
       {#if decisionAccion === "aprobar"}
         Al aprobar, el radicado <strong>{selectedRow?.tracking_number}</strong> pasará a
         <strong>anulado</strong>. Esta acción no se puede deshacer.
@@ -765,7 +765,7 @@
         Al rechazar, la solicitud de anulación de
         <strong>{selectedRow?.tracking_number}</strong> queda cerrada; el radicado no cambia de estado.
       {/if}
-    </p>
+    </Aviso>
     <FormField
       id="decision-motivo"
       label="Motivo de la decisión"
@@ -1021,19 +1021,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--op-space-4);
-
-    &__info {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--op-space-2);
-      font-size: var(--op-font-sm);
-      color: var(--op-warning-fg);
-      background: var(--op-warning-bg);
-      border: 1px solid var(--op-warning);
-      border-radius: var(--op-radius-sm);
-      padding: var(--op-space-3);
-      margin: 0;
-    }
   }
 
   .anulacion-dual {

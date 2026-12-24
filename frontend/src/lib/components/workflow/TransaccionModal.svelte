@@ -44,6 +44,7 @@
 -->
 <script>
   import { createEventDispatcher, tick } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -203,13 +204,10 @@
           <p class="modal-hint">{selectedType.descripcion}</p>
         {/if}
         {#if cancelsStep}
-          <p class="modal-warning" role="alert">
-            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-            <span>
-              Este trámite <strong>cancelará el paso activo</strong> de {step.tracking_number}.
-              Describa el motivo antes de continuar.
-            </span>
-          </p>
+          <Aviso tipo="error">
+            Este trámite <strong>cancelará el paso activo</strong> de {step.tracking_number}.
+            Describa el motivo antes de continuar.
+          </Aviso>
         {/if}
         <FormField
           id="tramite-comentario"
@@ -274,22 +272,6 @@
   .modal-loader-inline {
     font-size: var(--op-font-xs);
     color: var(--op-text-secondary);
-  }
-  .modal-warning {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    margin: 0;
-    padding: var(--op-space-2) var(--op-space-3);
-    background: var(--op-error-bg);
-    color: var(--op-error-fg);
-    border-radius: var(--op-radius);
-    font-size: var(--op-font-sm);
-
-    i {
-      margin-top: 2px;
-      flex-shrink: 0;
-    }
   }
   .modal-advanced {
     summary {

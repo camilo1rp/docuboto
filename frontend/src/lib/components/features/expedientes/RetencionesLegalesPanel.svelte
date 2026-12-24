@@ -25,6 +25,7 @@
 -->
 <script>
   import { onMount } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
@@ -153,11 +154,11 @@
   </header>
 
   {#if valoracion}
-    <div class="notification is-warning is-light" role="status">
+    <Aviso tipo="advertencia" separado role="status">
       Retención legal hasta la valoración del Comité ({valoracion.acta_ref}). Este expediente
       pertenece a un fondo acumulado con calendario vencido: sus archivos de conservación no se
       destruyen mientras no se valore la TVD.
-    </div>
+    </Aviso>
   {/if}
 
   {#if loading}

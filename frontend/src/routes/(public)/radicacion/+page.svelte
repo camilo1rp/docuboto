@@ -27,6 +27,7 @@
     cumplir.
 -->
 <script>
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import { onDestroy, onMount, tick } from "svelte";
   import "altcha/altcha.css";
   import CanalesAlternos from "$lib/components/features/ventanilla/CanalesAlternos.svelte";
@@ -450,15 +451,13 @@
           on:change={alEditar}
         >
           {#if sinAntirrobots}
-            <p
-              class="vent__aviso vent__aviso--atencion"
-              role="status"
-              id="antirrobots-no-disponible"
-            >
-              <strong>La radicación en línea no está disponible en este momento</strong>, porque la
-              verificación automática de la entidad no está operativa. No necesita llenar el
-              formulario. <CanalesAlternos contacto={contactoActual} />
-            </p>
+            <Aviso tipo="advertencia" role="status" id="antirrobots-no-disponible">
+              <p>
+                <strong>La radicación en línea no está disponible en este momento</strong>, porque
+                la verificación automática de la entidad no está operativa. No necesita llenar el
+                formulario. <CanalesAlternos contacto={contactoActual} />
+              </p>
+            </Aviso>
           {/if}
           <fieldset class="vent__grupo">
             <legend>Trámite</legend>
@@ -624,10 +623,10 @@
             />
 
             {#if faltaCanal && !errores.email}
-              <p class="vent__aviso vent__aviso--atencion" role="status">
+              <Aviso tipo="advertencia" role="status">
                 Escribió un documento de identidad: indique al menos un medio para recibir la
                 respuesta, o deje el documento en blanco si prefiere no identificarse.
-              </p>
+              </Aviso>
             {/if}
           </fieldset>
 
@@ -685,16 +684,16 @@
             ></altcha-widget>
             <p class="vent__hint" role="status" id="altcha-estado">{textoAltcha}</p>
             {#if mostrarAlternos}
-              <p class="vent__aviso vent__aviso--atencion" id="altcha-alternos">
+              <Aviso tipo="advertencia" id="altcha-alternos">
                 {#if altchaFallo}Si la verificación no funciona en su navegador:{:else}La
                   verificación automática no está disponible:{/if}
                 <CanalesAlternos contacto={contactoActual} />
-              </p>
+              </Aviso>
             {/if}
             <noscript>
-              <p class="vent__aviso vent__aviso--atencion">
+              <Aviso tipo="advertencia">
                 Esta verificación necesita JavaScript. {CANALES_ALTERNOS}
-              </p>
+              </Aviso>
             </noscript>
           </fieldset>
 
@@ -728,9 +727,9 @@
               Se conserva constancia de su autorización (versión de la política, fecha y hora).
             </p>
             {#if sinPolitica}
-              <p class="vent__aviso vent__aviso--error" role="alert" id="politica-no-publicada">
+              <Aviso tipo="error" id="politica-no-publicada">
                 {politica.verificable === false ? MENSAJE_NO_VERIFICABLE : MENSAJE_NO_PUBLICADA}
-              </p>
+              </Aviso>
             {/if}
             <p class="vent__hint" id="politica-supresion">
               Mientras corra el plazo legal de conservación no procede la supresión; vea la
@@ -741,7 +740,9 @@
           </fieldset>
 
           {#if error}
-            <p class="vent__aviso vent__aviso--error" role="alert">{error}</p>
+            <Aviso tipo="error">
+              {error}
+            </Aviso>
           {/if}
 
           <button
@@ -998,16 +999,6 @@
       background: var(--op-primary-light);
       color: var(--op-primary-dark);
       font-size: var(--op-font-sm);
-
-      &--atencion {
-        background: var(--op-warning-bg, #fff4e5);
-        color: var(--op-warning-fg, #7a4a00);
-      }
-
-      &--error {
-        background: var(--op-error-bg, #fdecea);
-        color: var(--op-error-fg, #8a1c1c);
-      }
     }
   }
 </style>

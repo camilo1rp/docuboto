@@ -35,6 +35,7 @@
   import { permissions } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -237,10 +238,9 @@
       </p>
 
       {#if historyError}
-        <div class="notificaciones-page__error" role="alert">
-          <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+        <Aviso tipo="error">
           {historyError}
-        </div>
+        </Aviso>
       {:else if history.length === 0 && !historyLoading}
         <EmptyState
           icon="fas fa-envelope"
@@ -283,10 +283,9 @@
       </p>
 
       {#if webhooksError}
-        <div class="notificaciones-page__error" role="alert">
-          <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+        <Aviso tipo="error">
           {webhooksError}
-        </div>
+        </Aviso>
       {:else if webhooks.length === 0 && !webhooksLoading}
         <EmptyState
           icon="fas fa-satellite-dish"
@@ -398,16 +397,6 @@
     &__subtitle {
       color: var(--op-text-secondary);
       margin: 0;
-    }
-
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3);
-      border-radius: var(--op-radius);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
     }
 
     &__url {

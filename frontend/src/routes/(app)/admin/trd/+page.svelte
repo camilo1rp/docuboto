@@ -44,6 +44,8 @@
   import CatalogCrudPanel from "$lib/components/features/admin/CatalogCrudPanel.svelte";
   import InstrumentLifecycleActions from "$lib/components/features/admin/InstrumentLifecycleActions.svelte";
   import TcaEditor from "$lib/components/features/trd/TcaEditor.svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
+  import Tabs from "$lib/components/ui/Tabs.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
@@ -320,19 +322,6 @@
   }
 
   let activeTab = "series";
-
-  function handleTabKeydown(e, tabId) {
-    const idx = TABS.findIndex((t) => t.id === tabId);
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      activeTab = TABS[(idx + 1) % TABS.length].id;
-      document.getElementById(`tab-${activeTab}`)?.focus();
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      activeTab = TABS[(idx - 1 + TABS.length) % TABS.length].id;
-      document.getElementById(`tab-${activeTab}`)?.focus();
-    }
-  }
 
   // ---------------------------------------------------------------------------
   // Series: crear / editar
@@ -725,24 +714,7 @@
     <p class="trd-page__subtitle">Tabla de Retención Documental y Cuadro de Clasificación.</p>
   </header>
 
-  <div class="trd-tabs" role="tablist" aria-label="Secciones de TRD">
-    {#each TABS as tab (tab.id)}
-      <button
-        id="tab-{tab.id}"
-        class="trd-tabs__tab"
-        class:trd-tabs__tab--active={activeTab === tab.id}
-        role="tab"
-        aria-selected={activeTab === tab.id}
-        aria-controls="panel-{tab.id}"
-        tabindex={activeTab === tab.id ? 0 : -1}
-        on:click={() => (activeTab = tab.id)}
-        on:keydown={(e) => handleTabKeydown(e, tab.id)}
-      >
-        <i class="fas {tab.icon}" aria-hidden="true"></i>
-        {tab.label}
-      </button>
-    {/each}
-  </div>
+  <Tabs label="Secciones de TRD" tabs={TABS} bind:activa={activeTab} />
 
   <!-- ===================================================================
        Panel: Series TRD/CCD (árbol)
@@ -759,11 +731,10 @@
            cuyo padre no llegó no aparece en NINGUNA rama. No se ve incompleto,
            se ve distinto — por eso hay que decirlo y no dejar que se lea como el
            catálogo entero. -->
-      <p class="trd-incompleto" role="status">
-        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+      <Aviso tipo="advertencia" separado role="status">
         Se están mostrando {data.series.length} de {data.seriesTotal} series. El árbol está incompleto
         y puede faltar la rama de alguna subserie: use la búsqueda para llegar a una serie concreta.
-      </p>
+      </Aviso>
     {/if}
 
     <CatalogCrudPanel
@@ -1466,11 +1437,11 @@
       su inventario —código, serie, fechas extremas y volumen— porque es lo que después se publica para
       que un tercero pueda oponerse.
     </p>
-    <p class="trd-vencidos__aviso">
+    <Aviso tipo="advertencia" separado>
       <strong>Esto no elimina nada</strong>, y no es el último paso sino el primero de cinco:
       proponer → publicar el inventario → aval del Comité → acta firmada → borrado seguro. El
       borrado seguro lo ejecuta una persona distinta de quien avaló.
-    </p>
+    </Aviso>
     <FormField
       id="lote-codigo"
       name="codigo"
@@ -1501,7 +1472,9 @@
       Lote <strong>{resultadoLote.codigo}</strong> propuesto con
       <strong>{resultadoLote.total_items}</strong> expedientes.
     </p>
-    <p class="trd-vencidos__aviso">{resultadoLote.nota}</p>
+    <Aviso tipo="advertencia" separado>
+      {resultadoLote.nota}
+    </Aviso>
     <p>
       El lote y sus cuatro pasos siguientes se siguen desde
       <a href="/admin/eliminacion?lote={resultadoLote.id}">Eliminación documental</a>.
@@ -1545,12 +1518,12 @@
         Va a dejar constancia de que procede la disposición de la TRD sobre
         <strong>{decidiendo.code}</strong>: <em>{decidiendo.accion}</em>
       </p>
-      <p class="trd-vencidos__aviso">
+      <Aviso tipo="advertencia" separado>
         <strong>Esto no ejecuta nada.</strong> El sistema no elimina ni transfiere el expediente: la
         ejecución de la disposición final exige acta, aval del Comité y publicidad previa del
         inventario, y todavía no está construida. Lo que queda registrado —de forma
         <strong>irreversible</strong>, en la auditoría inmutable— es que usted lo autorizó.
-      </p>
+      </Aviso>
       <FormField
         id="decision-motivo"
         name="motivo"
@@ -1614,21 +1587,6 @@
   .trd-vencidos__rechazos {
     margin: var(--op-space-2) 0 0 var(--op-space-4);
     list-style: disc;
-  }
-
-  .trd-incompleto {
-    background: var(--op-bg);
-    border-left: 3px solid var(--op-warning);
-    padding: var(--op-space-2) var(--op-space-3);
-    margin: 0 0 var(--op-space-3);
-    font-size: var(--op-font-sm);
-  }
-
-  .trd-vencidos__aviso {
-    background: var(--op-bg);
-    border-left: 3px solid var(--op-warning);
-    padding: var(--op-space-2) var(--op-space-3);
-    margin: var(--op-space-3) 0;
   }
 
   .trd-revision__intro {
@@ -1747,50 +1705,6 @@
     &__version {
       color: var(--op-text-secondary);
       font-size: var(--op-font-xs);
-    }
-  }
-
-  .trd-tabs {
-    display: flex;
-    background: var(--op-surface);
-    border-bottom: 2px solid var(--op-border);
-    overflow-x: auto;
-    // `position: relative` NO es cosmético: sin bloque contenedor propio, un
-    // `position: absolute` de dentro (el `sr-only` de las cabeceras) se resuelve
-    // contra el DOCUMENTO y este `overflow` no lo alcanza — desplazaba la página
-    // entera hacia una franja vacía. Ver el hallazgo de los 390 px.
-    position: relative;
-
-    &__tab {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: none;
-      border: none;
-      border-bottom: 2px solid transparent;
-      margin-bottom: -2px;
-      font-size: var(--op-font-sm);
-      font-weight: var(--op-weight-medium);
-      color: var(--op-text-secondary);
-      cursor: pointer;
-      white-space: nowrap;
-
-      &:hover {
-        color: var(--op-text);
-        background: var(--op-bg);
-      }
-
-      &:focus-visible {
-        outline: 2px solid var(--op-primary);
-        outline-offset: -2px;
-      }
-
-      &--active {
-        color: var(--op-primary-dark);
-        border-bottom-color: var(--op-primary);
-        font-weight: var(--op-weight-bold);
-      }
     }
   }
 

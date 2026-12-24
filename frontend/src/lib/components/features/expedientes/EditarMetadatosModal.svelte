@@ -39,6 +39,7 @@
 <script>
   import { createEventDispatcher } from "svelte";
   import { opcionesSerieTrd } from "$lib/utils/trd.js";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -140,7 +141,9 @@
 
 <Modal {open} title="Editar metadatos del expediente" size="md" on:close={handleClose}>
   {#if formError}
-    <p class="metadatos-error" role="alert">{formError}</p>
+    <Aviso tipo="error" separado>
+      {formError}
+    </Aviso>
   {/if}
 
   <!-- M12 (revisión UX): explica por qué los metadatos de la plantilla TRD
@@ -202,16 +205,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--op-space-3);
-  }
-
-  .metadatos-error {
-    background: var(--op-error-bg);
-    color: var(--op-error-fg);
-    border: 1px solid var(--op-error);
-    border-radius: var(--op-radius);
-    padding: var(--op-space-3) var(--op-space-4);
-    font-size: var(--op-font-sm);
-    margin: 0 0 var(--op-space-4);
   }
 
   .metadatos-hint {

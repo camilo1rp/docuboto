@@ -15,6 +15,8 @@
   import { invalidateAll } from "$app/navigation";
   import { tick } from "svelte";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
+  import Tabs from "$lib/components/ui/Tabs.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import Stepper from "$lib/components/ui/Stepper.svelte";
@@ -186,21 +188,6 @@
     { id: "tablero", label: "Tablero", icon: "fa-gauge-high" },
   ];
   let activeTab = "resumen";
-
-  function handleTabKeydown(e, tabId) {
-    const idx = TABS.findIndex((t) => t.id === tabId);
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      const next = TABS[(idx + 1) % TABS.length];
-      activeTab = next.id;
-      document.getElementById(`tab-${next.id}`)?.focus();
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      const prev = TABS[(idx - 1 + TABS.length) % TABS.length];
-      activeTab = prev.id;
-      document.getElementById(`tab-${prev.id}`)?.focus();
-    }
-  }
 
   // ---------------------------------------------------------------------------
   // Tablero: refresco bajo demanda sin recargar toda la vista
@@ -375,24 +362,7 @@
   </div>
 
   <!-- Tablist -->
-  <div class="pinar-tabs" role="tablist" aria-label="Facetas del plan PINAR">
-    {#each TABS as tab (tab.id)}
-      <button
-        id="tab-{tab.id}"
-        class="pinar-tabs__tab"
-        class:pinar-tabs__tab--active={activeTab === tab.id}
-        role="tab"
-        aria-selected={activeTab === tab.id}
-        aria-controls="panel-{tab.id}"
-        tabindex={activeTab === tab.id ? 0 : -1}
-        on:click={() => (activeTab = tab.id)}
-        on:keydown={(e) => handleTabKeydown(e, tab.id)}
-      >
-        <i class="fas {tab.icon}" aria-hidden="true"></i>
-        <span>{tab.label}</span>
-      </button>
-    {/each}
-  </div>
+  <Tabs label="Facetas del plan PINAR" tabs={TABS} bind:activa={activeTab} />
 
   <div class="pinar-workspace__panels">
     <!-- Panel: Resumen -->
@@ -566,10 +536,9 @@
       </div>
 
       {#if tablero.error}
-        <div class="pinar-workspace__error" role="alert">
-          <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+        <Aviso tipo="error">
           No se pudo cargar el tablero: {tablero.error.detail}
-        </div>
+        </Aviso>
       {:else if !tablero.data}
         <Loader type="skeleton" lines={4} label="Cargando tablero…" />
       {:else}
@@ -851,17 +820,6 @@
       }
     }
 
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
-    }
-
     &__tablero-toolbar {
       display: flex;
       justify-content: flex-end;
@@ -889,56 +847,6 @@
       margin: 0;
       color: var(--op-text);
       font-size: var(--op-font-sm);
-    }
-  }
-
-  .pinar-tabs {
-    display: flex;
-    background: var(--op-surface);
-    border-bottom: 2px solid var(--op-border);
-    overflow-x: auto;
-    // `position: relative` NO es cosmético: sin bloque contenedor propio, un
-    // `position: absolute` de dentro (el `sr-only` de las cabeceras) se resuelve
-    // contra el DOCUMENTO y este `overflow` no lo alcanza — desplazaba la página
-    // entera hacia una franja vacía. Ver el hallazgo de los 390 px.
-    position: relative;
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-
-    &__tab {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: none;
-      border: none;
-      border-bottom: 2px solid transparent;
-      margin-bottom: -2px;
-      font-size: var(--op-font-sm);
-      font-weight: var(--op-weight-medium);
-      color: var(--op-text-secondary);
-      cursor: pointer;
-      white-space: nowrap;
-      transition:
-        color 0.15s,
-        border-color 0.15s;
-
-      &:hover {
-        color: var(--op-primary-dark);
-      }
-
-      &:focus-visible {
-        outline: 2px solid var(--op-primary);
-        outline-offset: -2px;
-      }
-
-      &--active {
-        color: var(--op-primary-dark);
-        border-bottom-color: var(--op-primary);
-      }
     }
   }
 

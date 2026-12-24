@@ -24,6 +24,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `refactor(frontend)`: **one tabs component and one notice component (CR-001 UI-64).**
+  *Why*: 11 screens copied their own tab list, with uneven keyboard support, and there were about 65 notice boxes with their own colour, border and spacing.
+  *What changes*: `Tabs.svelte` (arrows, Home, End) and `Aviso.svelte` (info, success, warning, error) replace them all; texts stay the same. A guardian test keeps copies out.
+  *Impact*: screens only.
+
 - `feat(frontend)`: **one way to confirm sensitive acts (CR-001 UI-63).**
   *Why*: there were six (checkboxes, fixed words, two-step dialogs, a batch code) and a checkbox gets ticked without reading.
   *What changes*: `ConfirmDialog.svelte` has the ADR-057 levels: reason, consequence in view, and typing the identifier, kept for running a disposal, mass reassignment and approving a declassification. Reasons need 10 characters everywhere (20 where the server asks for it). A guardian test keeps other mechanisms out.

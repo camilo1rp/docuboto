@@ -36,6 +36,8 @@
   import { permissions } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
+  import Tabs from "$lib/components/ui/Tabs.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -268,20 +270,13 @@
       description="Su usuario no tiene el permiso para administrar las colas de errores."
     />
   {:else}
-    <div class="colas-tabs" role="tablist" aria-label="Servicio">
-      {#each SERVICES as svc (svc.value)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={selectedService === svc.value}
-          class="colas-tabs__tab"
-          class:colas-tabs__tab--active={selectedService === svc.value}
-          on:click={() => changeService(svc.value)}
-        >
-          {svc.label}
-        </button>
-      {/each}
-    </div>
+    <Tabs
+      label="Servicio"
+      conPaneles={false}
+      activa={selectedService}
+      tabs={SERVICES.map((s) => ({ id: s.value, label: s.label }))}
+      on:cambio={(e) => changeService(e.detail)}
+    />
 
     <form class="colas-filters" on:submit|preventDefault={applyFilters}>
       <FormField
@@ -303,10 +298,9 @@
     </form>
 
     {#if listError}
-      <div class="colas-page__error" role="alert">
-        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+      <Aviso tipo="error">
         {listError}
-      </div>
+      </Aviso>
     {:else if items.length === 0 && !listLoading}
       <EmptyState
         icon="fas fa-inbox"
@@ -369,10 +363,9 @@
   {#if detailLoading}
     <p>Cargando detalle…</p>
   {:else if detailError}
-    <div class="colas-page__error" role="alert">
-      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+    <Aviso tipo="error">
       {detailError}
-    </div>
+    </Aviso>
   {:else if detail}
     <dl class="detail-list">
       <dt>Estado</dt>
@@ -486,16 +479,6 @@
       margin: 0;
     }
 
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3);
-      border-radius: var(--op-radius);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-    }
-
     &__mono {
       font-family: var(--op-font-family-mono);
       font-size: var(--op-font-xs);
@@ -511,42 +494,6 @@
     &__discard-warning {
       margin: 0 0 var(--op-space-3);
       color: var(--op-error-fg);
-    }
-  }
-
-  .colas-tabs {
-    display: flex;
-    gap: var(--op-space-2);
-    border-bottom: 1px solid var(--op-border);
-
-    &__tab {
-      background: none;
-      border: none;
-      border-bottom: 2px solid transparent;
-      padding: var(--op-space-2) var(--op-space-3);
-      font: inherit;
-      color: var(--op-text-secondary);
-      cursor: pointer;
-      min-height: 36px;
-
-      @media (pointer: coarse) {
-        min-height: 44px;
-      }
-
-      &:hover {
-        color: var(--op-primary-dark);
-      }
-
-      &:focus-visible {
-        outline: 2px solid var(--op-primary);
-        outline-offset: 2px;
-      }
-
-      &--active {
-        color: var(--op-primary-dark);
-        border-bottom-color: var(--op-primary);
-        font-weight: var(--op-weight-medium);
-      }
     }
   }
 

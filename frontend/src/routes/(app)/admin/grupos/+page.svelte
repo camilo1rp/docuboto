@@ -36,6 +36,7 @@
   import { NIVEL_OPTIONS, getNivelChip } from "$lib/utils/nivelSeguridad.js";
 
   import CatalogCrudPanel from "$lib/components/features/admin/CatalogCrudPanel.svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -366,23 +367,17 @@
 
 <div class="grupos-page">
   {#if data.sinQuienCorrijaPlazo === true}
-    <p class="grupos-page__aviso" role="alert">
-      <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-      <span>
-        Ningún grupo tiene el permiso de corregir vencimientos con nivel 3: nadie puede corregir el
-        vencimiento de un radicado. Asigne ese nivel a quien deba fijarlo.
-      </span>
-    </p>
+    <Aviso tipo="advertencia" separado role="alert">
+      Ningún grupo tiene el permiso de corregir vencimientos con nivel 3: nadie puede corregir el
+      vencimiento de un radicado. Asigne ese nivel a quien deba fijarlo.
+    </Aviso>
   {/if}
   {#if data.sinAprobadorDesclasificacion === true}
-    <p class="grupos-page__aviso" role="alert">
-      <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-      <span>
-        Ningún grupo tiene el permiso de reclasificar con nivel 4: nadie puede aprobar una
-        desclasificación de radicados clasificados y las solicitudes quedarán sin resolver. Asigne
-        ese nivel a un grupo de aprobadores.
-      </span>
-    </p>
+    <Aviso tipo="advertencia" separado role="alert">
+      Ningún grupo tiene el permiso de reclasificar con nivel 4: nadie puede aprobar una
+      desclasificación de radicados clasificados y las solicitudes quedarán sin resolver. Asigne ese
+      nivel a un grupo de aprobadores.
+    </Aviso>
   {/if}
   <CatalogCrudPanel
     title="Grupos"
@@ -457,7 +452,9 @@
     {#if pickableLoading}
       <Loader type="skeleton" lines={2} label="Cargando usuarios…" />
     {:else if pickableError}
-      <p class="grupos-drawer__error-inline" role="alert">{pickableError}</p>
+      <Aviso tipo="error">
+        {pickableError}
+      </Aviso>
     {:else}
       <form
         class="grupos-form grupos-form--inline"
@@ -487,7 +484,9 @@
       {#if membersLoading}
         <Loader type="skeleton" lines={2} label="Cargando miembros…" />
       {:else if membersError}
-        <p class="grupos-drawer__error-inline" role="alert">{membersError}</p>
+        <Aviso tipo="error">
+          {membersError}
+        </Aviso>
       {:else if members.length === 0}
         <p class="grupos-drawer__hint">Este grupo no tiene miembros.</p>
       {:else}
@@ -589,17 +588,6 @@
 </Drawer>
 
 <style lang="scss">
-  .grupos-page__aviso {
-    display: flex;
-    gap: var(--op-space-2);
-    margin: 0 0 var(--op-space-3);
-    padding: var(--op-space-3);
-    border: 1px solid var(--op-warning);
-    border-radius: var(--op-radius);
-    background: var(--op-surface);
-    color: var(--op-text);
-  }
-
   .grupos-page {
     padding: var(--op-space-5);
     max-width: var(--op-content-max);
@@ -646,14 +634,6 @@
       font-size: var(--op-font-sm);
       color: var(--op-text-secondary);
       margin: 0;
-    }
-
-    &__error-inline {
-      padding: var(--op-space-2) var(--op-space-3);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
     }
 
     &__list,

@@ -35,6 +35,7 @@
   import { vigilarInactividad } from "$lib/utils/inactividad.js";
   import { notifyError, notifySuccess, notifyWarning } from "$lib/stores/notifications.js";
   import { codigoError, mensajeError } from "$lib/utils/apiError.js";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -431,30 +432,26 @@
   </header>
 
   {#if hayNovedades}
-    <div class="bandeja__novedades" role="status">
+    <Aviso tipo="info" role="status">
       <span>
         La bandeja cambió mientras trabajaba: otro funcionario radicó o tomó algún correo.
       </span>
       <Button size="sm" variant="ghost" on:click={recargarAhora}>Actualizar la lista</Button>
-    </div>
+    </Aviso>
   {/if}
 
   {#if sondeoPausadoPorInactividad && !bandejaInaccesible}
-    <div class="bandeja__aviso" role="status">
-      <span>
-        La comprobación automática de novedades está <strong>en pausa</strong> por inactividad. Se reanuda
-        sola al usar la pantalla. Sin esta pausa, una pestaña olvidada mantendría la sesión abierta indefinidamente.
-      </span>
-    </div>
+    <Aviso tipo="advertencia" role="status">
+      La comprobación automática de novedades está <strong>en pausa</strong> por inactividad. Se reanuda
+      sola al usar la pantalla. Sin esta pausa, una pestaña olvidada mantendría la sesión abierta indefinidamente.
+    </Aviso>
   {/if}
 
   {#if sondeoCaido && !bandejaInaccesible}
-    <div class="bandeja__aviso" role="status">
-      <span>
-        No se está pudiendo comprobar si hay novedades, así que esta lista puede estar
-        desactualizada. Actualícela a mano antes de radicar.
-      </span>
-    </div>
+    <Aviso tipo="advertencia" role="status">
+      No se está pudiendo comprobar si hay novedades, así que esta lista puede estar desactualizada.
+      Actualícela a mano antes de radicar.
+    </Aviso>
   {/if}
 
   {#if correosError}
@@ -659,26 +656,6 @@
 
   .bandeja__subtitle {
     color: var(--op-text-secondary);
-  }
-
-  .bandeja__novedades,
-  .bandeja__aviso {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--op-space-3);
-    padding: var(--op-space-3) var(--op-space-4);
-    border-radius: var(--op-radius);
-  }
-
-  .bandeja__novedades {
-    background: var(--op-info-bg);
-    color: var(--op-info-fg);
-  }
-
-  .bandeja__aviso {
-    background: var(--op-warning-bg);
-    color: var(--op-warning-fg);
   }
 
   .correos {

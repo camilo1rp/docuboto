@@ -58,6 +58,7 @@
 -->
 <script>
   import { createEventDispatcher, onDestroy } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Stepper from "$lib/components/ui/Stepper.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -460,10 +461,10 @@
     {/if}
 
     {#if step === 0}
-      <p class="sign-assistant__info">
-        <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
-        Vas a firmar electrónicamente este documento. La firma tiene efectos jurídicos y no se puede deshacer.
-      </p>
+      <Aviso tipo="advertencia">
+        Vas a firmar electrónicamente este documento. La firma tiene efectos jurídicos y no se puede
+        deshacer.
+      </Aviso>
       <p class="sign-assistant__legal">
         Firma bajo Ley 527/1999 art. 7 (reconocimiento general), sin acreditación ONAC. La clave de
         firma se custodia en el servidor institucional.
@@ -472,10 +473,9 @@
         <p class="sign-assistant__error" role="alert">{confirmError}</p>
       {/if}
     {:else if step === 1}
-      <p class="sign-assistant__info">
-        <i class="fas fa-shield-alt" aria-hidden="true"></i>
+      <Aviso tipo="advertencia">
         Este documento requiere un segundo factor de verificación antes de firmarse.
-      </p>
+      </Aviso>
 
       {#if modoTotp}
         {#if totpObligatorio}
@@ -663,19 +663,6 @@
       gap: var(--op-space-2);
       font-weight: var(--op-weight-medium);
       color: var(--op-text);
-      margin: 0;
-    }
-
-    &__info {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--op-space-2);
-      font-size: var(--op-font-sm);
-      color: var(--op-warning-fg);
-      background: var(--op-warning-bg);
-      border: 1px solid var(--op-warning);
-      border-radius: var(--op-radius-sm);
-      padding: var(--op-space-3);
       margin: 0;
     }
 

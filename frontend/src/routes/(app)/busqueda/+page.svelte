@@ -61,6 +61,8 @@
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { formatearFecha } from "$lib/utils/fecha.js";
   import { notifyError } from "$lib/stores/notifications.js";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
+  import Tabs from "$lib/components/ui/Tabs.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
@@ -96,21 +98,6 @@
     const params = new URLSearchParams(page.url.search);
     params.set("tab", targetTab);
     return `?${params.toString()}`;
-  }
-
-  /** Navegación por teclado del tablist (patrón APG, activación manual: las
-   * flechas mueven el foco, Enter/clic activa la pestaña vía el <a> nativo). */
-  function onTabsKeydown(event) {
-    const idx = TABS.findIndex((t) => t.id === activeTab);
-    let nextIdx = null;
-    if (event.key === "ArrowRight") nextIdx = (idx + 1) % TABS.length;
-    else if (event.key === "ArrowLeft") nextIdx = (idx - 1 + TABS.length) % TABS.length;
-    else if (event.key === "Home") nextIdx = 0;
-    else if (event.key === "End") nextIdx = TABS.length - 1;
-    if (nextIdx === null) return;
-    event.preventDefault();
-    const nextId = TABS[nextIdx].id;
-    document.getElementById(`busqueda-tab-${nextId}`)?.focus();
   }
 
   // ---------------------------------------------------------------------------
@@ -554,29 +541,12 @@
   <!-- -------------------------------------------------------------------------
     Pestañas — Exacta / Semántica / Antecedentes (T-Fase6, deep-link por ?tab=)
   ------------------------------------------------------------------------- -->
-  <div
-    class="busqueda__tabs"
-    role="tablist"
-    aria-label="Tipo de búsqueda"
-    tabindex="-1"
-    on:keydown={onTabsKeydown}
-  >
-    {#each TABS as t (t.id)}
-      <a
-        id="busqueda-tab-{t.id}"
-        href={tabHref(t.id)}
-        role="tab"
-        aria-selected={activeTab === t.id}
-        aria-controls="busqueda-panel-{t.id}"
-        tabindex={activeTab === t.id ? 0 : -1}
-        class="busqueda__tab"
-        class:busqueda__tab--active={activeTab === t.id}
-      >
-        <i class={t.icon} aria-hidden="true"></i>
-        {t.label}
-      </a>
-    {/each}
-  </div>
+  <Tabs
+    label="Tipo de búsqueda"
+    prefijo="busqueda-"
+    activa={activeTab}
+    tabs={TABS.map((t) => ({ ...t, href: tabHref(t.id) }))}
+  />
 
   <!-- -------------------------------------------------------------------------
     Pestaña Exacta — sin cambios funcionales, solo envuelta como tabpanel
@@ -941,13 +911,10 @@
             description="No se encontraron documentos parecidos a tu búsqueda."
           />
         {:else}
-          <p class="busqueda__advisory">
-            <i class="fas fa-circle-info" aria-hidden="true"></i>
-            <span>
-              Estos son documentos <strong>parecidos</strong> por significado, no coincidencias exactas
-              de texto. Verifica cada uno contra el radicado original antes de darlo por válido.
-            </span>
-          </p>
+          <Aviso tipo="info" separado>
+            Estos son documentos <strong>parecidos</strong> por significado, no coincidencias exactas
+            de texto. Verifica cada uno contra el radicado original antes de darlo por válido.
+          </Aviso>
           <ul class="result-cards">
             {#each semanticaResults as hit (hit.id)}
               {@const sim = similitudLabel(hit.score)}
@@ -1136,10 +1103,9 @@
             description="No se encontraron antecedentes relacionados."
           />
         {:else}
-          <p class="busqueda__advisory">
-            <i class="fas fa-circle-info" aria-hidden="true"></i>
+          <Aviso tipo="info" separado>
             {antecedentesData.advisory}
-          </p>
+          </Aviso>
           <ul class="result-cards">
             {#each antecedentesData.antecedentes as ant, i (ant.source_ref + i)}
               {@const sim = similitudLabel(ant.score)}
@@ -1462,46 +1428,6 @@
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Pestañas (Exacta / Semántica / Antecedentes)
-  // ---------------------------------------------------------------------------
-
-  .busqueda__tabs {
-    display: flex;
-    gap: var(--op-space-2);
-    border-bottom: 1px solid var(--op-border);
-    flex-wrap: wrap;
-  }
-
-  .busqueda__tab {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--op-space-2);
-    padding: var(--op-space-3) var(--op-space-4);
-    font-size: var(--op-font-sm);
-    font-weight: var(--op-weight-medium);
-    color: var(--op-text-secondary);
-    text-decoration: none;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
-    min-height: 44px;
-
-    &:hover {
-      color: var(--op-primary-dark);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--op-primary);
-      outline-offset: -2px;
-      border-radius: var(--op-radius-sm);
-    }
-
-    &--active {
-      color: var(--op-primary-dark);
-      border-bottom-color: var(--op-primary-dark);
-    }
-  }
-
   .busqueda__panel {
     display: flex;
     flex-direction: column;
@@ -1613,26 +1539,6 @@
     padding: var(--op-space-5);
   }
 
-  // Aviso de honestidad — nunca insinuar exactitud sobre resultados derivados
-  // (Fase 6, criterio duro #1/#2). Fondo/texto tomados directo de los tokens
-  // info (op-info-fg SÍ pasa AA sobre op-info-bg; op-text-secondary no).
-  .busqueda__advisory {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    padding: var(--op-space-3) var(--op-space-4);
-    background: var(--op-info-bg);
-    color: var(--op-info-fg);
-    border-radius: var(--op-radius);
-    font-size: var(--op-font-sm);
-    margin: 0 0 var(--op-space-4);
-
-    i {
-      margin-top: 2px;
-      flex-shrink: 0;
-    }
-  }
-
   // ---------------------------------------------------------------------------
   // Tarjetas de resultado (semántica/antecedentes) — sin tabla: cada resultado
   // es un documento "parecido", no una fila de coincidencia exacta.
@@ -1725,20 +1631,6 @@
 
     .search-form__input-row {
       flex-direction: column;
-    }
-
-    .busqueda__tabs {
-      overflow-x: auto;
-      // `position: relative` NO es cosmético: sin bloque contenedor propio, un
-      // `position: absolute` de dentro (el `sr-only` de las cabeceras) se resuelve
-      // contra el DOCUMENTO y este `overflow` no lo alcanza — desplazaba la página
-      // entera hacia una franja vacía. Ver el hallazgo de los 390 px.
-      position: relative;
-      flex-wrap: nowrap;
-    }
-
-    .busqueda__tab {
-      white-space: nowrap;
     }
   }
 </style>

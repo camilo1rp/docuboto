@@ -69,6 +69,7 @@
 -->
 <script>
   import { onMount, tick, createEventDispatcher } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -368,14 +369,13 @@
     <!-- A4 (revisión UX): /inbox|/pending se piden con size=100 — si el backend
       tiene más pasos que los que trajo esta página, se avisa en vez de fingir
       que el tablero está completo (no se agrega paginación real). -->
-    <p class="wf-board__truncation-notice" role="status">
-      <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+    <Aviso tipo="advertencia" role="status">
       Mostrando los primeros {items.length.toLocaleString("es-CO")} de {total.toLocaleString(
         "es-CO",
       )} pasos{source === "inbox"
         ? "; filtre por tipo para ver el resto."
         : " — no hay más filtros disponibles en esta vista."}
-    </p>
+    </Aviso>
   {/if}
 
   {#if loading}
@@ -566,18 +566,6 @@
 
     &:focus-visible {
       outline: none;
-    }
-
-    &__truncation-notice {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      margin: 0;
-      padding: var(--op-space-2) var(--op-space-3);
-      background: var(--op-warning-bg);
-      color: var(--op-warning-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
     }
 
     &__toolbar {

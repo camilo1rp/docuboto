@@ -43,6 +43,7 @@
 -->
 <script>
   import { createEventDispatcher } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import { formatearFecha } from "$lib/utils/fecha.js";
   import Button from "$lib/components/ui/Button.svelte";
@@ -167,14 +168,13 @@
       </section>
     {:else if hasTrdSerieId && !trdSerieDetail}
       <!-- Escenario 3: hay serie pero la faceta de detalle falló al cargar — NO es "sin serie" -->
-      <div class="disp-warning" role="alert">
-        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+      <Aviso tipo="advertencia" role="alert">
         <p>
           El expediente tiene una serie TRD asignada (<code>{expediente.trd_serie_id}</code>), pero
           no se pudo cargar su detalle en este momento. No se puede mostrar la regla de retención —
           reintente más tarde; esto NO significa que el expediente carezca de serie.
         </p>
-      </div>
+      </Aviso>
     {:else}
       <!-- Escenario 4: sin serie TRD asignada, de verdad -->
       <div class="disp-empty" role="note">
@@ -263,7 +263,6 @@
     }
   }
 
-  .disp-warning,
   .disp-empty {
     display: flex;
     align-items: flex-start;
@@ -275,22 +274,6 @@
     p {
       margin: 0;
       line-height: 1.5;
-    }
-  }
-
-  .disp-warning {
-    background: var(--op-warning-bg, var(--op-bg));
-    border: 1px solid var(--op-warning);
-    color: var(--op-text);
-
-    i {
-      color: var(--op-warning);
-      margin-top: 2px;
-      flex-shrink: 0;
-    }
-
-    code {
-      font-size: var(--op-font-xs);
     }
   }
 
