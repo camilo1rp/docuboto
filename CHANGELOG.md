@@ -24,6 +24,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `refactor(frontend)`: **Bandeja is split into blocks; nothing changes on screen (CR-001 UI-41).**
+  *Why*: one 3,487-line `+page.svelte` held the list, the detail, the actions and six modals, so no part could be read or tested alone.
+  *What changes*: list, detail, action bar and one file per modal live in `lib/components/features/bandeja/`; the page keeps data, URL and orchestration. `la-pagina-no-crece` now caps Bandeja too.
+  *Impact*: frontend only; no visible change.
+
 - `feat(frontend)`: **CR-001 PR-21 — una entrada se radica en una sola pantalla y sin ratón (UI-21, UI-22, UI-23, UI-27, UI-28).**
   *Por qué*: radicar un papel en ventanilla pedía pasar por seis pasos y una confirmación. El primero ofrecía leer el documento aunque la entidad no tuviera con qué leerlo.
   *Qué cambia*:

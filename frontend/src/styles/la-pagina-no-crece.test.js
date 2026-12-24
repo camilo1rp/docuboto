@@ -25,7 +25,8 @@
  *   lista que solo baja: si una página necesita crecer, lo que crece va a un
  *   bloque, no al tope.
  *
- * Bandeja entra aquí cuando la parta PR-31.
+ * PR-31 hizo lo mismo con Bandeja, que iba por 3.487 líneas: lista, detalle, barra
+ * de acciones y un archivo por modal (`$lib/components/features/bandeja/`).
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
@@ -36,10 +37,18 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MAXIMO = 1500;
 
 /** Página partida → su tope de líneas. Solo baja. */
-const TOPES = new Map([["routes/(app)/radicar/+page.svelte", 1307]]);
+const TOPES = new Map([
+  ["routes/(app)/radicar/+page.svelte", 1307],
+  ["routes/(app)/bandeja/+page.svelte", 1229],
+]);
 
 /** Carpetas de cada pantalla partida: la ruta y sus bloques. */
-const CARPETAS = ["routes/(app)/radicar", "lib/components/features/radicar"];
+const CARPETAS = [
+  "routes/(app)/radicar",
+  "lib/components/features/radicar",
+  "routes/(app)/bandeja",
+  "lib/components/features/bandeja",
+];
 
 /** @param {string} ruta */
 const lineas = (ruta) => readFileSync(join(SRC, ruta), "utf8").split("\n").length - 1;

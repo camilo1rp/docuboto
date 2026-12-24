@@ -1,0 +1,20 @@
+// Texto y formulario comunes a los modales de la Bandeja (`@use` en cada uno).
+
+.modal-desc {
+  font-size: var(--op-font-sm);
+  color: var(--op-text);
+  margin: 0 0 var(--op-space-4);
+  line-height: var(--op-line-height);
+
+  strong {
+    font-family: var(--op-font-family-mono);
+    font-weight: var(--op-weight-bold);
+    color: var(--op-primary-dark);
+  }
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--op-space-4);
+}
