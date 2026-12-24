@@ -152,7 +152,7 @@ describe("/admin/eliminacion", () => {
 
   it("un 403 del backend NO se presenta como «no hay lotes»", () => {
     render(Pagina, { props: { data: datos({ sinPermiso: true }) } });
-    expect(texto()).toMatch(/USUA_PERM_TRD/);
+    expect(texto()).toMatch(/Se necesita el permiso de tablas de retención documental/);
     expect(texto()).not.toMatch(/No hay lotes de eliminación/i);
   });
 

@@ -218,7 +218,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="Sin permiso de administración"
-      description="Tu usuario no tiene el permiso de administración necesario para reasignar en cascada."
+      description="Su usuario no tiene el permiso de administración necesario para reasignar en cascada."
     />
   {:else}
     <!-- Aviso persistente desde el montaje, no algo que ocurra después —
@@ -311,7 +311,7 @@
       <h2 id="reasig-preview-title" class="reasig-section__title">3. Vista previa (estimada)</h2>
       <p class="reasig-section__hint">
         Estimación basada en los pasos pendientes visibles hoy para el origen elegido. Puede
-        quedarse corta: los radicados clasificados por encima de tu nivel de acceso no se cuentan
+        quedarse corta: los radicados clasificados por encima de su nivel de acceso no se cuentan
         aquí, pero sí se reasignarán.
       </p>
       <Button

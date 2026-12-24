@@ -12,7 +12,7 @@
  *
  * La identidad la emite la app: la acción envía usuario y contraseña a
  * `POST /api/v1/auth/login` desde el SSR, guarda los tokens en cookies httpOnly
- * y redirige a `next`. La contraseña nunca la ve el JavaScript del navegador
+ * y redirige a `next` o, sin él, a la pantalla de inicio de la persona. La contraseña nunca la ve el JavaScript del navegador
  * más allá del propio formulario, y el token nunca.
  *
  * La entidad sale de la configuración de despliegue (`PORTAL_TENANT_SLUG`,
@@ -29,6 +29,7 @@ import {
   setSessionCookies,
   tokenVigente,
 } from "$lib/services/auth.server.js";
+import { pantallaDeInicio } from "$lib/services/inicio.server.js";
 import { PUBLIC_TENANT } from "$lib/utils/config.server.js";
 
 /**
@@ -48,16 +49,18 @@ const LOGIN_ERROR_FALLBACK =
   "No fue posible iniciar sesión. Intenta de nuevo o contacta al administrador de tu entidad.";
 
 /** @param {import('@sveltejs/kit').RequestEvent} event */
-export async function load({ cookies, url }) {
-  if (tokenVigente(cookies.get(COOKIE_ACCESS_TOKEN))) {
-    redirect(302, destinoSeguro(url.searchParams.get("next")));
+export async function load({ cookies, url, fetch }) {
+  const token = cookies.get(COOKIE_ACCESS_TOKEN);
+  if (tokenVigente(token)) {
+    const next = url.searchParams.get("next");
+    redirect(302, next ? destinoSeguro(next) : await pantallaDeInicio(fetch, token));
   }
   return { pedirEntidad: !PUBLIC_TENANT };
 }
 
 export const actions = {
   /** @param {import('@sveltejs/kit').RequestEvent} event */
-  default: async ({ request, cookies, url }) => {
+  default: async ({ request, cookies, url, fetch }) => {
     const form = await request.formData();
     const username = String(form.get("username") ?? "").trim();
     const password = String(form.get("password") ?? "");
@@ -80,6 +83,10 @@ export const actions = {
     }
 
     setSessionCookies(cookies, tokenSet);
-    redirect(303, destinoSeguro(url.searchParams.get("next")));
+    const next = url.searchParams.get("next");
+    redirect(
+      303,
+      next ? destinoSeguro(next) : await pantallaDeInicio(fetch, tokenSet.access_token),
+    );
   },
 };

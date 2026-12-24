@@ -141,7 +141,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="Sin permiso de administración"
-      description="Tu usuario no tiene el permiso de administración necesario para revocar credenciales de firma de otros usuarios."
+      description="Su usuario no tiene el permiso de administración necesario para revocar credenciales de firma de otros usuarios."
     />
   {:else}
     <div class="claves-page__warning">

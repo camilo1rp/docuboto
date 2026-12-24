@@ -666,7 +666,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="Sin permiso"
-      description="Se requiere el permiso USUA_PERM_EXPEDIENTE (exportar/importar/lotes de expedientes) o PERM_RADI (carga masiva de documentos) para usar esta pantalla."
+      description="Se necesita el permiso de expedientes (exportar, importar y lotes de expedientes) o el de radicación (carga masiva de documentos)."
     />
   {:else}
     <div class="interop-tabs" role="tablist" aria-label="Secciones de interoperabilidad">
@@ -699,9 +699,9 @@
         class="interop-panel"
       >
         <p class="interop-panel__hint">
-          Genera un paquete ZIP interoperable (índice JSON Schema + manifiesto + anexos). Solo
-          incluye radicados que su clearance autoriza a leer; los excluidos por nivel de seguridad
-          se reportan como conteo, no se listan (Ley 1712, no-read-up).
+          Genera un paquete ZIP interoperable (índice, manifiesto y anexos). Solo incluye los
+          radicados que su nivel de acceso le permite leer; de los demás se dice cuántos son, sin
+          listarlos (Ley 1712).
         </p>
 
         <div class="interop-form">
@@ -831,10 +831,10 @@
                 medio. Envuelto, el icono y el párrafo son los dos únicos ítems.
               -->
               <span>
-                Esta acción es una escritura oficial: reingresará en este tenant los radicados
-                contenidos en <strong>{importFile?.name}</strong>, preservando su número original.
-                Un radicado que ya exista (mismo número) se omite sin sobreescribir; uno por encima
-                de su nivel de autorización se omite sin ingerir.
+                Esta acción es una escritura oficial: volverá a ingresar en esta entidad los
+                radicados contenidos en <strong>{importFile?.name}</strong>, preservando su número
+                original. Un radicado que ya exista (mismo número) se omite sin sobreescribir; uno
+                por encima de su nivel de autorización se omite.
               </span>
             </p>
             <label class="interop-checkbox">
@@ -904,8 +904,8 @@
                   <div>
                     <strong>Antecedentes no resueltos</strong>
                     <p class="interop-alert__detail">
-                      Los siguientes radicados se ingirieron sin poder reconstruir su antecedente
-                      declarado (el número referenciado no existe en este tenant):
+                      Los siguientes radicados ingresaron sin poder reconstruir su antecedente
+                      declarado (el número referenciado no existe en esta entidad):
                     </p>
                     <ul class="interop-list" role="list">
                       {#each importResult.antecedentes_no_resueltos as tn (tn)}
@@ -1194,7 +1194,7 @@
           1
             ? ""
             : "s"}
-          en este tenant. Esta acción no puede deshacerse desde la interfaz.
+          en esta entidad. Esta acción no puede deshacerse desde la interfaz.
         </p>
         <svelte:fragment slot="footer">
           <Button variant="ghost" on:click={() => (loteDocsConfirmOpen = false)}>Cancelar</Button>
@@ -1330,7 +1330,7 @@
           1
             ? ""
             : "s"}
-          en este tenant. Esta acción no puede deshacerse desde la interfaz.
+          en esta entidad. Esta acción no puede deshacerse desde la interfaz.
         </p>
         <svelte:fragment slot="footer">
           <Button variant="ghost" on:click={() => (loteExpsConfirmOpen = false)}>Cancelar</Button>

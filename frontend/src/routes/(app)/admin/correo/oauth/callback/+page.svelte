@@ -134,7 +134,7 @@
   {:else}
     <div class="callback__fallo">
       <p>{detalle}</p>
-      <Button href="/admin/correo">Volver a la ingesta de correo</Button>
+      <Button href="/admin/correo">Volver al correo institucional</Button>
     </div>
   {/if}
 </Card>

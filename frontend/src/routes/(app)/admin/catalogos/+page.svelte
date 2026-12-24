@@ -264,7 +264,7 @@
 <div class="cat-page">
   <header class="cat-page__header">
     <h1 class="cat-page__title">Catálogos</h1>
-    <p class="cat-page__subtitle">Catálogos institucionales de referencia (E14).</p>
+    <p class="cat-page__subtitle">Catálogos institucionales de referencia.</p>
   </header>
 
   {#if data.loadError}
@@ -298,7 +298,7 @@
       <section class="cat-detail" aria-label="Items del catálogo seleccionado">
         {#if selected === null}
           <p class="cat-detail__placeholder">
-            Selecciona un catálogo para ver y administrar sus items.
+            Seleccione un catálogo para ver y administrar sus elementos.
           </p>
         {:else}
           <button type="button" class="cat-detail__back" on:click={backToMaster}>

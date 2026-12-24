@@ -233,8 +233,8 @@
   {#if data.sinPermiso}
     <EmptyState
       icon="fas fa-lock"
-      title="No tienes acceso a los lotes de eliminación"
-      description="Se requiere el permiso USUA_PERM_TRD. Pídeselo a un administrador."
+      title="No tiene acceso a los lotes de eliminación"
+      description="Se necesita el permiso de tablas de retención documental. Pídaselo a un administrador."
     />
   {:else if data.lotesError}
     <p class="elim__error" role="alert">{data.lotesError}</p>
@@ -374,7 +374,7 @@
         {#if data.actaSobreClearance}
           <p class="elim__aviso">
             Este lote tiene acta, pero incluye expedientes con un nivel de clasificación superior a
-            tu nivel de acceso. <strong>No se puede mostrar recortada</strong>: es un documento
+            su nivel de acceso. <strong>No se puede mostrar recortada</strong>: es un documento
             firmado, y quitarle filas rompería su firma.
           </p>
         {:else if data.actaError}
@@ -498,7 +498,7 @@
       <h3 class="elim__inv-titulo">Inventario congelado</h3>
       {#if detalle.items.length === 0}
         <p class="elim__sub">
-          No hay ningún expediente visible en este inventario con tu nivel de acceso. El lote
+          No hay ningún expediente visible en este inventario con su nivel de acceso. El lote
           declara {detalle.total_items}.
         </p>
       {:else}
@@ -537,7 +537,7 @@
         {#if detalle.items.length < detalle.total_items}
           <p class="elim__sub">
             Se muestran {detalle.items.length} de {detalle.total_items}: el resto tiene un nivel de
-            clasificación superior a tu nivel de acceso.
+            clasificación superior a su nivel de acceso.
           </p>
         {/if}
       {/if}
@@ -700,7 +700,7 @@
     <FormField
       id="ejecutar-confirmacion"
       name="confirmacion"
-      label="Escribe el código del lote para confirmar"
+      label="Escriba el código del lote para confirmar"
       required
       bind:value={fConfirmacion}
       hint="Un acto irreversible no debe estar a un clic de distancia."

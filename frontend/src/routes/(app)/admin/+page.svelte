@@ -78,7 +78,7 @@
     },
     {
       label: "Reglas de enrutamiento",
-      description: "Reglas automáticas que asignan radicados a una dependencia (E05).",
+      description: "Reglas automáticas que asignan radicados a una dependencia.",
       icon: "fas fa-diagram-project",
       href: "/admin/flujos/reglas",
       permission: "USUA_PERM_ADMIN",
@@ -94,7 +94,7 @@
     },
     {
       label: "Usuarios",
-      description: "Altas, bajas, roles y permisos de los usuarios del tenant.",
+      description: "Altas, bajas, roles y permisos de los usuarios de la entidad.",
       icon: "fas fa-users",
       href: "/admin/usuarios",
       permission: "USUA_PERM_ADMIN",
@@ -118,7 +118,7 @@
     },
     {
       label: "TRD / CCD",
-      description: "Tablas de Retención Documental y Cuadro de Clasificación (E04).",
+      description: "Tablas de Retención Documental y Cuadro de Clasificación.",
       icon: "fas fa-folder-tree",
       href: "/admin/trd",
       // Gate real: USUA_PERM_TRD, NO USUA_PERM_ADMIN
@@ -130,7 +130,7 @@
     {
       label: "TVD",
       description:
-        "Tablas de Valoración Documental: fondo acumulado, con fechas extremas y justificación (ADR-026).",
+        "Tablas de Valoración Documental: fondo acumulado, con fechas extremas y justificación.",
       icon: "fas fa-box-archive",
       href: "/admin/tvd",
       // ADR-026 reutiliza a propósito el permiso de TRD (misma potestad
@@ -141,7 +141,7 @@
     {
       label: "Eliminación documental",
       description:
-        "Lotes de eliminación por disposición final: publicidad previa, aval del Comité y acta (RF-TRD-07).",
+        "Lotes de eliminación por disposición final: publicidad previa, aval del Comité y acta.",
       icon: "fas fa-fire",
       href: "/admin/eliminacion",
       // Mismo permiso que TRD/TVD, y por el mismo motivo: eliminar no es una
@@ -153,7 +153,7 @@
     },
     {
       label: "Metadatos",
-      description: "Esquemas de metadatos variables por tipo documental (E03).",
+      description: "Esquemas de metadatos variables por tipo documental.",
       icon: "fas fa-tags",
       href: "/admin/metadatos",
       // Gate real: USUA_PERM_TRD, NO USUA_PERM_ADMIN — los tres routers que
@@ -189,7 +189,7 @@
     },
     {
       label: "Parámetros",
-      description: "Parámetros generales de configuración del tenant.",
+      description: "Parámetros generales de configuración de la entidad.",
       icon: "fas fa-sliders",
       href: "/admin/parametros",
       permission: "USUA_PERM_ADMIN",
@@ -206,7 +206,7 @@
     },
     {
       label: "Auditoría",
-      description: "Consulta del registro de auditoría inmutable (audit_log).",
+      description: "Consulta del registro de auditoría, que no se puede modificar.",
       icon: "fas fa-clipboard-list",
       href: "/admin/auditoria",
       permission: "USUA_PERM_ADMIN",
@@ -231,7 +231,7 @@
     },
     {
       label: "Colas de errores",
-      description: "Eventos en dead-letter pendientes de reintento (ADR-021).",
+      description: "Procesos automáticos que fallaron y esperan un reintento.",
       icon: "fas fa-triangle-exclamation",
       href: "/admin/colas",
       // El gate real de los tres routers de dead-letter es PERM_DLQ_ADMIN, NO
@@ -245,7 +245,7 @@
     {
       label: "Interoperabilidad",
       description:
-        "Exportar/importar paquetes de radicados (E11) y carga masiva de documentos y expedientes.",
+        "Exportar/importar paquetes de radicados y carga masiva de documentos y expedientes.",
       icon: "fas fa-file-zipper",
       href: "/admin/interoperabilidad",
       // Gate real HETEROGÉNEO por pestaña (revisión UX 2026-08-02, punto 2):
@@ -260,7 +260,7 @@
     {
       label: "Preservación",
       description:
-        "Plan de preservación digital, índices pendientes de sellado XAdES y sellos de archivo (E10, AGN 001/2024).",
+        "Plan de preservación digital, índices pendientes de sellado XAdES y sellos de archivo (Acuerdo AGN 001/2024).",
       icon: "fas fa-shield-halved",
       href: "/admin/preservacion",
       // Lectura con USUA_PERM_EXPEDIENTE (mismo gate que el backend) o, para la faceta de
@@ -272,9 +272,9 @@
       implemented: true,
     },
     {
-      label: "Ingesta de correo",
+      label: "Correo institucional",
       description:
-        "Radica como Entrada los correos sin leer del buzón institucional (E19), y su historial.",
+        "Radica como Entrada los correos sin leer del buzón institucional, y su historial.",
       icon: "fas fa-envelope-open-text",
       href: "/admin/correo",
       // USUA_PERM_ADMIN: gate real de LOS DOS endpoints de
@@ -288,7 +288,7 @@
     {
       label: "Claves de firma",
       description:
-        "Revocación administrativa de la credencial de firma personal PKI de un usuario (E17/F4).",
+        "Revocación administrativa de la credencial de firma personal PKI de un usuario.",
       icon: "fas fa-key",
       href: "/admin/seguridad/claves",
       // USUA_PERM_ADMIN: gate real en
@@ -315,7 +315,7 @@
   <header class="admin-page__header">
     <h1 class="admin-page__title">Administración</h1>
     <p class="admin-page__subtitle">
-      Cada área se administra por separado. Elige una tarjeta para configurarla.
+      Cada área se administra por separado. Elija una tarjeta para configurarla.
     </p>
   </header>
 
@@ -323,7 +323,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="Sin permisos de administración"
-      description="Tu usuario no tiene ningún permiso de administración asignado. Contacta a un administrador del tenant si crees que esto es un error."
+      description="Su usuario no tiene ningún permiso de administración asignado. Si cree que es un error, avise a un administrador de la entidad."
     />
   {:else}
     <ul class="admin-grid" role="list" aria-label="Áreas de administración">

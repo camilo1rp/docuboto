@@ -227,6 +227,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `feat(frontend)`: **el menú va por grupos y cada quien entra a la pantalla de su tarea (CR-001 UI-61, UI-62, UI-66).**
+  *Por qué*: el menú era una lista de 20 destinos y todos entraban al panel; quien radica papel en ventanilla tenía que buscar «Radicar» cada mañana.
+  *Qué cambia*:
+  - **Grupos** Trabajo, Archivo y Administración, sin cambiar ninguna dirección. Administración solo sale a quien administra. «Preservación» va en Archivo, porque la usa quien gestiona expedientes.
+  - **Ventanilla** (radica entradas; no tramita, no firma ni administra) ve cinco destinos: Bandeja, Radicar, Búsqueda, Correo y Envíos. «Mi perfil» pasa al nombre de la persona, en la barra superior.
+  - **Inicio** (`inicioPorPerfil.js`), desde los permisos: ventanilla a Radicar, quien firma al panel y los demás a la Bandeja. Un enlace con `next` se respeta.
+  - **Contadores** en Bandeja y Firmas. El de la Bandeja no se pregunta: esa consulta deja asiento de auditoría y diría que la persona consultó cuando no lo hizo. Lo anotan el panel y el tablero con lo que ya trajeron.
+  - **Corrige**: el menú seguía marcando la pantalla anterior al navegar, y en `/admin/plantillas` marcaba dos destinos.
+  - **Textos de administración** en usted y sin códigos internos, en 22 archivos. «Ingesta de correo» pasa a «Correo institucional».
+  *Pruebas*: `inicioPorPerfil.test.js` y `pendientes.test.js`. Ningún archivo de administración queda en las excepciones de los guardianes de texto. Seis pruebas pasan al texto o al destino nuevo, con la misma aserción.
+  *Impacto*: sin cambio de contrato. Entrar hace una llamada más, a `/auth/me`; si falla, se entra al panel.
+
 - `style(frontend)`: **una sola fuente de colores y medidas, con la paleta del rediseño 3.0 (CR-001 UI-60, UI-65).**
   *Por qué*: los colores estaban copiados en dos archivos, y el ámbar y el verde de estado se usaban como texto sin contraste suficiente (3:1 y 4,3:1 sobre blanco).
   *Qué cambia*:

@@ -155,7 +155,7 @@
     expSerieError = "";
     expSchemaError = "";
     if (!expSerieId) {
-      expSerieError = "Selecciona una serie TRD.";
+      expSerieError = "Seleccione una serie TRD.";
       return;
     }
     const schema = parseSchema(expSchemaRaw, (msg) => (expSchemaError = msg));
@@ -411,8 +411,8 @@
   <header class="meta-page__header">
     <h1 class="meta-page__title">Metadatos</h1>
     <p class="meta-page__subtitle">
-      Campos de metadato de expedientes y documentos (E03/ADR-007). La clasificación (series/tipos)
-      se administra en <a href="/admin/trd">TRD / CCD</a>.
+      Campos de metadato de expedientes y documentos. La clasificación (series/tipos) se administra
+      en <a href="/admin/trd">TRD / CCD</a>.
     </p>
   </header>
 
@@ -462,8 +462,8 @@
         icon="fas fa-folder-open"
         title="Sin plantillas de expediente"
         description={canWriteExpTemplates
-          ? 'Crea la primera con "Nueva plantilla de expediente".'
-          : "No hay plantillas de expediente registradas. Se requiere USUA_PERM_TRD para crear una."}
+          ? 'Cree la primera con "Nueva plantilla de expediente".'
+          : "No hay plantillas de expediente registradas. Para crear una se necesita el permiso de tablas de retención documental."}
       />
     {:else}
       <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
@@ -532,7 +532,7 @@
       <EmptyState
         icon="fas fa-file-lines"
         title="Sin plantillas de documento"
-        description="Crea la primera con «Nueva plantilla de documento»."
+        description="Cree la primera con «Nueva plantilla de documento»."
       />
     {:else}
       <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
@@ -764,13 +764,13 @@
     </label>
     <FormField
       id="exp-schema"
-      label="JSON Schema de los metadatos"
+      label="Esquema de los metadatos"
       type="textarea"
       rows={10}
       required
       bind:value={expSchemaRaw}
       error={expSchemaError}
-      hint={'Objeto JSON Schema (Draft 2020-12). Ejemplo de propiedad en "properties": { "asunto": { "type": "string", "title": "Asunto" } }'}
+      hint={'Esquema en formato estándar (Draft 2020-12). Ejemplo de propiedad en "properties": { "asunto": { "type": "string", "title": "Asunto" } }'}
     />
   </form>
   <svelte:fragment slot="footer">
@@ -799,7 +799,7 @@
       error={docTipoError}
       hint={tipoCodigos.length
         ? `Identificador libre. Códigos ya usados en TRD: ${tipoCodigos.join(", ")}.`
-        : "Identificador libre (no hay FK con tipos_documentales.code de archive-service: servicios independientes, ADR-011)."}
+        : "Identificador libre. Use el mismo código que en la TRD."}
     />
     <FormField id="doc-version" label="Versión" type="number" bind:value={docVersion} />
     <label class="meta-form__check">
@@ -808,13 +808,13 @@
     </label>
     <FormField
       id="doc-schema"
-      label="JSON Schema de los metadatos"
+      label="Esquema de los metadatos"
       type="textarea"
       rows={10}
       required
       bind:value={docSchemaRaw}
       error={docSchemaError}
-      hint="Objeto JSON Schema (Draft 2020-12)."
+      hint="Esquema en formato estándar (Draft 2020-12)."
     />
   </form>
   <svelte:fragment slot="footer">

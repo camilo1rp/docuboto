@@ -54,7 +54,8 @@ for (const usuario of IDENTIDADES) {
 // La identidad de perfil restringido (AREA-12-07): su estado lo usan las specs de
 // RBAC en la interfaz.
 setup(`iniciar sesión como ${RESTRINGIDA} (perfil restringido)`, async ({ page }) => {
-  await iniciarSesion(page, { usuario: RESTRINGIDA });
-  await expect(page).toHaveURL(/\/dashboard/);
+  // Solo consulta: su pantalla de inicio es la Bandeja (`inicioPorPerfil.js`).
+  await iniciarSesion(page, { usuario: RESTRINGIDA, destino: /\/bandeja/ });
+  await expect(page).toHaveURL(/\/bandeja/);
   await page.context().storageState({ path: estadoDe(RESTRINGIDA) });
 });

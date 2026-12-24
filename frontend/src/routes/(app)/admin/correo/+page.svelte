@@ -273,12 +273,12 @@
 </script>
 
 <svelte:head>
-  <title>Ingesta de correo — Docuboto</title>
+  <title>Correo institucional — Docuboto</title>
 </svelte:head>
 
 <div class="correo">
   <header class="correo__header">
-    <h1 class="correo__title">Ingesta de correo</h1>
+    <h1 class="correo__title">Correo institucional</h1>
     <p class="correo__subtitle">
       Configure los buzones desde los que la entidad recibe comunicaciones. Cada uno se trabaja en
       su propia bandeja.
@@ -552,7 +552,7 @@
           <span>Carpeta de la que se lee</span>
           <input class="input" bind:value={formCuenta.carpeta_origen} />
           <small>
-            A esta carpeta se arrastra lo que sí se va a radicar. Lo que quede fuera —publicidad,
+            Mueva a esta carpeta lo que sí se va a radicar. Lo que quede fuera —publicidad,
             boletines— no lo verá el sistema.
           </small>
         </label>
@@ -595,7 +595,7 @@
         <label class="form__campo">
           <span>Código de la dependencia</span>
           <input class="input" type="number" min="1" bind:value={formCuenta.dest_dept_code} />
-          <small>La dependencia que recibe la Entrada. Se elige del organigrama.</small>
+          <small>La dependencia del organigrama que recibe la Entrada.</small>
         </label>
         <label class="form__campo">
           <span>Código del tipo documental</span>
@@ -660,7 +660,9 @@
         <label class="form__campo">
           <span>Identificador del directorio de Azure AD</span>
           <input class="input" bind:value={formApp.azure_directory_id} />
-          <small>El «Directory (tenant) ID» de la aplicación registrada. Google no lo usa.</small>
+          <small
+            >El «Directory ID» de la aplicación registrada en Microsoft. Google no lo usa.</small
+          >
         </label>
       {/if}
 

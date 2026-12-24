@@ -147,8 +147,8 @@
         return { ok: false };
       }
       return { ok: true, value };
-    } catch (err) {
-      setError(`JSON inválido: ${err instanceof Error ? err.message : "error de sintaxis"}`);
+    } catch {
+      setError("El valor no se entiende. Escriba los textos entre comillas.");
       return { ok: false };
     }
   }
@@ -241,7 +241,7 @@
       return;
     }
     if (!newValueRaw.trim()) {
-      newValueError = "El valor es obligatorio (JSON).";
+      newValueError = "El valor es obligatorio.";
       return;
     }
     guardarParam(newKey.trim(), newValueRaw, () => {
@@ -444,7 +444,7 @@
   <header class="param-page__header">
     <h1 class="param-page__title">Parámetros</h1>
     <p class="param-page__subtitle">
-      Configuración general del tenant, calendario de festivos y plazos (E14).
+      Configuración general de la entidad, calendario de festivos y plazos.
     </p>
   </header>
 
@@ -493,8 +493,13 @@
     {:else}
       <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
       <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
-      <div class="param-table-wrap" role="region" aria-label="Parámetros del tenant" tabindex="0">
-        <table class="param-table" aria-label="Parámetros del tenant">
+      <div
+        class="param-table-wrap"
+        role="region"
+        aria-label="Parámetros de la entidad"
+        tabindex="0"
+      >
+        <table class="param-table" aria-label="Parámetros de la entidad">
           <thead>
             <tr>
               <th scope="col">Clave</th>
@@ -612,10 +617,11 @@
         {#if clavesDisponibles.length > 0}
           <FormField
             id="new-param-value"
-            label="Valor (JSON)"
+            label="Valor"
             type="textarea"
             rows={3}
             bind:value={newValueRaw}
+            hint="Los textos van entre comillas."
             error={newValueError}
             placeholder={'"texto", 123, true, {"a": 1} …'}
           />
@@ -740,8 +746,8 @@
     tabindex="0"
   >
     <p class="param-page__hint">
-      Calcula la fecha de vencimiento de un plazo en días hábiles (RF-RAD-04) — descuenta fines de
-      semana y los festivos registrados en la pestaña anterior.
+      Calcula la fecha de vencimiento de un plazo en días hábiles: descuenta fines de semana y los
+      festivos registrados en la pestaña anterior.
     </p>
     <form
       class="param-form param-form--calc"

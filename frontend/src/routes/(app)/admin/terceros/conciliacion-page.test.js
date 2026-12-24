@@ -224,7 +224,7 @@ describe("Fichas por conciliar — acciones", () => {
     expect(within(dialogo).queryByLabelText(/Motivo/)).toBeNull();
 
     const enviar = botonFinal(dialogo, /Vincular a la ficha existente/);
-    await fireEvent.input(within(dialogo).getByLabelText(/Escribe «vincular»/), {
+    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «vincular»/), {
       target: { value: "vincular" },
     });
     // Control: con ficha y frase pero SIN medio, sigue deshabilitado.
@@ -248,7 +248,7 @@ describe("Fichas por conciliar — acciones", () => {
     const { llamadas } = backend();
     const dialogo = await abrir(/Vincular a la ficha existente/);
     await elegirCandidata(dialogo);
-    await fireEvent.input(within(dialogo).getByLabelText(/Escribe «vincular»/), {
+    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «vincular»/), {
       target: { value: "vincular" },
     });
     const enviar = botonFinal(dialogo, /Vincular a la ficha existente/);
@@ -283,7 +283,7 @@ describe("Fichas por conciliar — acciones", () => {
     await fireEvent.click(within(otra.closest("li")).getByRole("button", { name: "Elegir" }));
     expect(within(dialogo).getByText("Documento distinto")).toBeTruthy();
 
-    await fireEvent.input(within(dialogo).getByLabelText(/Escribe «vincular»/), {
+    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «vincular»/), {
       target: { value: "vincular" },
     });
     await elegirMedio(dialogo);
@@ -389,7 +389,7 @@ describe("Fichas por conciliar — acciones", () => {
     });
     const dialogo = await abrir(/Vincular a la ficha existente/);
     await elegirCandidata(dialogo);
-    await fireEvent.input(within(dialogo).getByLabelText(/Escribe «vincular»/), {
+    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «vincular»/), {
       target: { value: "vincular" },
     });
     await elegirMedio(dialogo);
@@ -416,7 +416,7 @@ describe("Fusión de duplicados", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: /Consolidar en la primera/ }));
     const dialogo = await screen.findByRole("dialog");
-    await fireEvent.input(within(dialogo).getByLabelText(/Escribe «fusionar»/), {
+    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «fusionar»/), {
       target: { value: "fusionar" },
     });
     await fireEvent.click(within(dialogo).getByRole("button", { name: "Consolidar" }));

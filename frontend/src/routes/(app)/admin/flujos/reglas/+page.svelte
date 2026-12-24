@@ -458,7 +458,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="Sin permiso de administración"
-      description="Tu usuario no tiene el permiso de administración necesario para gestionar reglas de enrutamiento."
+      description="Su usuario no tiene el permiso de administración necesario para gestionar reglas de enrutamiento."
     />
   {:else if reglas.length === 0 && !data.loadError}
     <EmptyState
