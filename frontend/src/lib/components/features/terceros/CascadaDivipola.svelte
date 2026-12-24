@@ -116,7 +116,7 @@
   type="select"
   label="Municipio"
   disabled={disabled || !departamentoCodigo || cargandoMunicipios}
-  hint={departamentoCodigo ? "" : "Elige primero el departamento."}
+  hint={departamentoCodigo ? "" : "Elija primero el departamento."}
   options={opcionesMunicipio}
   bind:value={municipioCodigo}
   on:change={emitir}
@@ -124,7 +124,7 @@
 
 {#if error}
   <p class="divipola__error" role="alert">
-    {error} Puedes seguir sin municipio: el envío físico solo exige la dirección.
+    {error} Puede seguir sin municipio: el envío físico solo exige la dirección.
   </p>
 {/if}
 

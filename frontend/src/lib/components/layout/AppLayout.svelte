@@ -366,8 +366,8 @@
       -->
       {#if $sessionUser?.permisosDegradados}
         <Aviso tipo="advertencia" separado role="status">
-          No pudimos cargar tus permisos: el menú y las acciones aparecen incompletos. No es un
-          cambio en tu cuenta — recarga la página en unos minutos o avisa a soporte si sigue así.
+          No pudimos cargar sus permisos: el menú y las acciones aparecen incompletos. No es un
+          cambio en su cuenta: recargue la página en unos minutos o avise a soporte si sigue así.
         </Aviso>
       {/if}
 

@@ -28,11 +28,11 @@ function componentes() {
   return execSync("find src -name '*.svelte'", { encoding: "utf-8" }).trim().split("\n").sort();
 }
 
-/** Lo que incumplía al nacer el guardián. Se vacía por fases; nunca crece. */
-const EXCEPCIONES = [
-  "src/lib/components/features/terceros/CascadaDivipola.svelte",
-  "src/lib/components/layout/AppLayout.svelte",
-];
+/**
+ * Lo que incumplía al nacer el guardián. Se vació por fases; nunca crece.
+ * @type {string[]}
+ */
+const EXCEPCIONES = [];
 
 const PATRONES = [palabrasEnteras(MARCADORES_TUTEO)];
 
@@ -87,9 +87,6 @@ describe("usted siempre", () => {
     expect(sobran, "Estos archivos ya cumplen: quítelos de EXCEPCIONES.").toEqual([]);
   });
 
-  // «Escribe al menos 2 caracteres»: lo exige `anulaciones-page.test.js`.
-  const MENSAJE_PENDIENTE = "src/routes/(app)/anulaciones/+page.svelte";
-
   it("los mensajes que salen del código tampoco tutean", () => {
     const js = execSync(
       "find src -name '*.js' -not -name '*.test.js' -not -path '*/textos/*' -not -name '*.generated.js'",
@@ -100,7 +97,7 @@ describe("usted siempre", () => {
     const todos = [...archivos, ...js].flatMap((f) => mensajes(f).map((t) => ({ f, t })));
     expect(todos.length).toBeGreaterThan(800);
     const nuevos = todos
-      .filter(({ f, t }) => f !== MENSAJE_PENDIENTE && PATRONES[0].test(t))
+      .filter(({ t }) => PATRONES[0].test(t))
       .map(({ f, t }) => `${f}: ${t.slice(0, 100)}`);
     expect(nuevos).toEqual([]);
   });

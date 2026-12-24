@@ -205,7 +205,7 @@
     const q = qInput.trim();
     searchError = "";
     if (q.length < 2) {
-      searchError = "Escribe al menos 2 caracteres.";
+      searchError = "Escriba al menos 2 caracteres.";
       return;
     }
     searchLoading = true;

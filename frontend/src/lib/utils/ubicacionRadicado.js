@@ -62,7 +62,7 @@ export function ubicadoPorFlujo(doc) {
 /**
  * Quién tiene el radicado. `flujo_usuario` es un `auth_users.id` (nunca se pinta crudo:
  * un UUID no le dice nada a quien opera). Resuelve contra un mapa id→usuario, y si es
- * quien mira, «Tú». Sin resolución devuelve null: mejor omitir la línea que mostrar el UUID.
+ * quien mira, «Usted». Sin resolución devuelve null: mejor omitir la línea que mostrar el UUID.
  * @param {{flujo_usuario?: string|null}|null|undefined} doc
  * @param {string|null|undefined} usuarioActualId  auth_users.id de quien mira
  * @param {Record<string,string>|null|undefined} usuariosPorId  id → username
@@ -71,7 +71,7 @@ export function ubicadoPorFlujo(doc) {
 export function responsableDe(doc, usuarioActualId, usuariosPorId) {
   const id = doc?.flujo_usuario;
   if (!id) return null;
-  if (usuarioActualId && id === usuarioActualId) return "Tú";
+  if (usuarioActualId && id === usuarioActualId) return "Usted";
   return usuariosPorId?.[id] ?? null;
 }
 

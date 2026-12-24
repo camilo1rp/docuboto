@@ -59,7 +59,7 @@ describe("cascada DIVIPOLA", () => {
     await waitFor(() => expect(opciones("t-departamento")).toContain("Antioquia"));
 
     expect(document.getElementById("t-municipio").disabled).toBe(true);
-    expect(document.body.textContent).toContain("Elige primero el departamento");
+    expect(document.body.textContent).toContain("Elija primero el departamento");
   });
 
   it("elegir departamento trae SUS municipios", async () => {
@@ -132,6 +132,6 @@ describe("cascada DIVIPOLA", () => {
     await waitFor(() =>
       expect(document.body.textContent).toContain("No se pudo cargar el catálogo geográfico"),
     );
-    expect(document.body.textContent).toContain("Puedes seguir sin municipio");
+    expect(document.body.textContent).toContain("Puede seguir sin municipio");
   });
 });
