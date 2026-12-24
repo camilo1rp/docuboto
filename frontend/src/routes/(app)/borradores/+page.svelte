@@ -30,6 +30,8 @@
 -->
 <script>
   import { onMount, tick } from "svelte";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { permissions, sessionUser } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
@@ -44,6 +46,8 @@
   import RichEditor from "$lib/components/editor/RichEditor.svelte";
   import SchemaField from "$lib/components/ui/SchemaField.svelte";
   import { mensajeError, codigoError, campoError } from "$lib/utils/apiError.js";
+  import LineaEstado from "$lib/components/features/radicados/LineaEstado.svelte";
+  import { lineaEstado, leerBorrador, leerEnvios } from "$lib/utils/lineaEstado.js";
   import { circuitRequestBody } from "./circuitRequest.js";
   import {
     resolveSchemaControl,
@@ -125,6 +129,21 @@
   let fSubjectError = "";
   /** Radicado de Entrada que se responde: fuente del contexto de combinación. */
   let fRadicadoPadreId = "";
+  /** El radicado que se responde, para decir cuál es. @type {any|null} */
+  let padre = null;
+  /**
+   * La respuesta va a quien escribió, que casi nunca es una dependencia: su nombre
+   * viaja como texto en `dest_dept`, que el servidor admite sin código.
+   */
+  let destinatarioExterno = false;
+  let fDestinatario = "";
+  let fDestinatarioInicial = "";
+  $: pideDestinatario = destinatarioExterno && fDocType === "S";
+  /** Otro borrador sin radicar que ya responde al mismo radicado. */
+  $: respuestaExistente =
+    drawerMode === "create" && fRadicadoPadreId
+      ? borradores.find((b) => b.radicado_padre_id === fRadicadoPadreId && b.estado !== "radicado")
+      : undefined;
   /** Campos del vocabulario que quedaron sin valor al combinar (RF-PRO-01). */
   let combinacionFaltantes = [];
   /**
@@ -192,7 +211,64 @@
   // ---------------------------------------------------------------------------
   onMount(() => {
     setBreadcrumbs([{ label: "Borradores" }]);
+    abrirDesdeEnlace();
   });
+
+  /** `?nuevo=1&padre=…` responde a un radicado; `?id=…` abre un borrador (CR-001 UI-44). */
+  async function abrirDesdeEnlace() {
+    const params = page.url?.searchParams;
+    const padreId = params?.get("padre");
+    const borradorId = params?.get("id");
+    if (params?.get("nuevo") === "1" && padreId) {
+      await openRespuesta(padreId);
+    } else if (borradorId) {
+      const borrador = await leerBorrador(borradorId);
+      if (borrador) openEdit(borrador);
+      else notifyError("No se pudo abrir el borrador. Puede que ya no exista.");
+    }
+  }
+
+  /**
+   * Borrador nuevo que responde a una entrada, con asunto y destinatario puestos.
+   * @param {string} padreId
+   */
+  async function openRespuesta(padreId) {
+    if (!$permissions.includes("PERM_RADI")) return;
+    const id = encodeURIComponent(padreId);
+    let doc;
+    let actores = [];
+    try {
+      const [resDoc, resActores] = await Promise.all([
+        fetch(`/api/v1/documents/${id}`),
+        fetch(`/api/v1/terceros/radicado/${id}/actores`),
+      ]);
+      if (!resDoc.ok) throw new Error();
+      doc = await resDoc.json();
+      const lista = resActores.ok ? await resActores.json() : [];
+      if (Array.isArray(lista)) actores = lista;
+    } catch {
+      notifyError("No se pudo abrir el radicado que va a responder. Vuelva a intentarlo.");
+      return;
+    }
+    openCreate();
+    const remitentes = actores.filter((a) => a.rol === "remitente");
+    const remitente = remitentes.find((a) => a.principal) ?? remitentes[0];
+    padre = doc;
+    fRadicadoPadreId = padreId;
+    fSubject = `Respuesta a ${doc.subject}`.slice(0, 2000);
+    if (!remitente && !doc.sender_name && doc.origin_dept_code) {
+      fDestDept = String(doc.origin_dept_code);
+    } else {
+      destinatarioExterno = true;
+      fDestinatario = (
+        remitente?.nombre ||
+        remitente?.entidad ||
+        doc.sender_name ||
+        doc.origin_dept ||
+        ""
+      ).slice(0, 100);
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Filtrar lista
@@ -231,6 +307,12 @@
     fPlantillaId = "";
     fSubjectError = "";
     faltantesGuardados = [];
+    combinacionFaltantes = [];
+    combinacionError = "";
+    fRadicadoPadreId = "";
+    padre = null;
+    destinatarioExterno = false;
+    fDestinatario = "";
     drawerOpen = true;
   }
 
@@ -244,6 +326,10 @@
     fSubject = borrador.subject ?? "";
     fDestDept = codigoDeBorrador(borrador);
     fDestDeptInicial = fDestDept;
+    padre = null;
+    destinatarioExterno = !!borrador.radicado_padre_id && !fDestDept;
+    fDestinatario = borrador.dest_dept ?? "";
+    fDestinatarioInicial = fDestinatario;
     // BAJO #6: el cuerpo llega YA saneado: la app lo sanea al guardarlo.
     fCuerpo = borrador.cuerpo ?? "";
     fPlantillaId = borrador.plantilla_id ?? "";
@@ -251,6 +337,7 @@
     faltantesGuardados = Array.isArray(borrador.faltantes) ? borrador.faltantes : [];
     drawerOpen = true;
     cargarCircuito(borrador.id);
+    cargarEnvios(borrador);
   }
 
   function closeDrawer() {
@@ -277,7 +364,8 @@
           body: JSON.stringify({
             doc_type: fDocType,
             subject: fSubject.trim(),
-            dest_dept_code: fDestDept ? Number(fDestDept) : null,
+            dest_dept_code: !pideDestinatario && fDestDept ? Number(fDestDept) : null,
+            ...(pideDestinatario ? { dest_dept: fDestinatario.trim() || null } : {}),
             cuerpo: fCuerpo || null,
             plantilla_id: fPlantillaId || null,
             radicado_padre_id: fRadicadoPadreId || null,
@@ -293,6 +381,9 @@
             ...(fDestDept !== fDestDeptInicial
               ? { dest_dept_code: fDestDept ? Number(fDestDept) : null }
               : {}),
+            ...(pideDestinatario && fDestinatario !== fDestinatarioInicial
+              ? { dest_dept: fDestinatario.trim() || null }
+              : {}),
             cuerpo: fCuerpo || null,
           }),
         });
@@ -307,6 +398,17 @@
       if (drawerMode === "create") {
         borradores = [data, ...borradores];
         notifySuccess("Borrador creado.");
+        if (data.radicado_padre_id) {
+          // Sigue en el mismo borrador: ahí están aprobar, firmas y radicar. Y la
+          // dirección deja de decir «nuevo», para que recargar no cree otro.
+          openEdit(data);
+          goto(`/borradores?id=${encodeURIComponent(data.id)}`, {
+            replaceState: true,
+            reset: false,
+          });
+          await tick();
+          document.querySelector(".borrador-form")?.scrollIntoView?.();
+        }
       } else {
         borradores = borradores.map((b) => (b.id === data.id ? data : b));
         editingBorrador = data;
@@ -397,6 +499,8 @@
   let circuitoLoading = false;
   /** @type {any|null} Circuito ya abierto sobre este borrador, si lo hay. */
   let circuitoActual = null;
+  /** La consulta falló: no se afirma que no haya circuito. */
+  let circuitoSinDato = false;
 
   async function cargarFirmantes() {
     try {
@@ -425,12 +529,14 @@
   /** Estado del circuito ya abierto, para enseñarlo en el cajón. */
   async function cargarCircuito(borradorId) {
     circuitoActual = null;
+    circuitoSinDato = true;
     // El catálogo hace falta para poner NOMBRES a los turnos, no solo para
     // componer: sin él la lista enseñaría UUID.
     if (firmantesDisponibles.length === 0) await cargarFirmantes();
     try {
       const q = new URLSearchParams({ objeto_tipo: "borrador", objeto_id: borradorId });
       const res = await fetch(`/api/v1/signature/requests?${q}`);
+      circuitoSinDato = !res.ok && res.status !== 404;
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
       // `GET /signature/requests` devuelve UN `SolicitudResponse`, no una lista
@@ -446,6 +552,25 @@
       circuitoActual = null;
     }
   }
+
+  /** Envíos de la salida ya radicada; `undefined` = no se sabe. @type {any[]|undefined} */
+  let envios;
+  /** @param {any} borrador */
+  async function cargarEnvios(borrador) {
+    envios = undefined;
+    if (!borrador.radicado_id || !$permissions.includes("PERM_RADI_SALIDA")) return;
+    const leidos = await leerEnvios(borrador.radicado_id);
+    if (editingBorrador?.id === borrador.id) envios = leidos;
+  }
+
+  $: linea = editingBorrador
+    ? lineaEstado({
+        borrador: editingBorrador,
+        tipo: editingBorrador.doc_type,
+        circuito: circuitoSinDato ? undefined : circuitoActual,
+        envios,
+      })
+    : null;
 
   /** Turnos del circuito abierto, con los nombres de campo del contrato. */
   $: turnosDelCircuito = circuitoActual?.items ?? [];
@@ -1031,6 +1156,21 @@
           dot
         />
       </div>
+      {#if linea}
+        <LineaEstado {...linea} rutaActual="/borradores" />
+      {/if}
+    {:else if padre}
+      <p class="borrador-form__aviso">
+        Responde al radicado <strong>{padre.tracking_number}</strong>: {padre.subject}
+      </p>
+      {#if respuestaExistente}
+        <p class="borrador-form__aviso" role="status">
+          Este radicado ya tiene una respuesta en borrador: «{respuestaExistente.subject}».
+          <Button size="sm" variant="secondary" on:click={() => openEdit(respuestaExistente)}>
+            Abrir ese borrador
+          </Button>
+        </p>
+      {/if}
     {/if}
 
     <!-- Tipo de documento -->
@@ -1060,18 +1200,30 @@
     />
 
     <!-- Destino -->
-    <FormField
-      id="borrador-destdept"
-      label="Dependencia destino"
-      type="select"
-      options={dependenciaOptions}
-      bind:value={fDestDept}
-      placeholder="Seleccione la dependencia receptora…"
-      hint={destinoAnterior
-        ? `Destino anterior: «${destinoAnterior}» — elija la dependencia del catálogo.`
-        : ""}
-      disabled={!hasPerm || (editingBorrador !== null && !canEdit)}
-    />
+    {#if pideDestinatario}
+      <FormField
+        id="borrador-destinatario"
+        label="Destinatario"
+        type="text"
+        bind:value={fDestinatario}
+        maxlength={100}
+        hint="Quien envió el radicado que se responde."
+        disabled={!hasPerm || (editingBorrador !== null && !canEdit)}
+      />
+    {:else}
+      <FormField
+        id="borrador-destdept"
+        label="Dependencia destino"
+        type="select"
+        options={dependenciaOptions}
+        bind:value={fDestDept}
+        placeholder="Seleccione la dependencia receptora…"
+        hint={destinoAnterior
+          ? `Destino anterior: «${destinoAnterior}» — elija la dependencia del catálogo.`
+          : ""}
+        disabled={!hasPerm || (editingBorrador !== null && !canEdit)}
+      />
+    {/if}
 
     <!-- Selector de plantilla (solo en creación) -->
     {#if drawerMode === "create" && plantillas.length > 0}
@@ -1457,6 +1609,9 @@
     {/if}
   </div>
   <svelte:fragment slot="footer">
+    {#if esSalida && $permissions.includes("PERM_RADI_SALIDA")}
+      <Button variant="secondary" href="/envios">Registrar el envío</Button>
+    {/if}
     <Button on:click={() => (modalRadicadoOpen = false)}>Cerrar</Button>
   </svelte:fragment>
 </Modal>

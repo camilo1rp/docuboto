@@ -39,7 +39,7 @@ const MAXIMO = 1500;
 /** Página partida → su tope de líneas. Solo baja. */
 const TOPES = new Map([
   ["routes/(app)/radicar/+page.svelte", 1307],
-  ["routes/(app)/bandeja/+page.svelte", 1229],
+  ["routes/(app)/bandeja/+page.svelte", 1216],
 ]);
 
 /** Carpetas de cada pantalla partida: la ruta y sus bloques. */

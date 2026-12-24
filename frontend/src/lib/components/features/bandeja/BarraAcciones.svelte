@@ -18,6 +18,7 @@
 <script>
   import { createEventDispatcher } from "svelte";
   import { permissions, permissionLevels, userId, sessionUser } from "$lib/stores/auth.js";
+  import { notifyError } from "$lib/stores/notifications.js";
   import { admiteAnulacion } from "$lib/utils/anulacion.js";
   import {
     codigosDeDependenciasDelUsuario,
@@ -25,6 +26,7 @@
     puedeFinalizarTramite,
     puedeDevolver,
     puedeAsignarAFlujo,
+    tieneACargo,
   } from "$lib/utils/tenencia.js";
   import Button from "$lib/components/ui/Button.svelte";
 
@@ -62,8 +64,24 @@
   // no con PERM_RADI: espejar otro permiso mostraba el botón a quien recibía 403
   // y lo escondía a quien sí podía usarlo.
   $: canDevolver = $permissions.includes("PERM_TRAMITAR");
-  $: canResponder =
-    $permissions.includes("PERM_RESPUESTA_VINCULADA") || $permissions.includes("PERM_RADI_SALIDA");
+  // Responder abre un borrador ligado, y el servidor pide PERM_RADI para crearlo.
+  $: canResponder = $permissions.includes("PERM_RADI");
+  /** Se avisa antes de redactar: el servidor no dejaría terminar la respuesta. */
+  function responder() {
+    const aCargo = tieneACargo({
+      hayPaso: hasActiveStep,
+      step: currentStep,
+      historial: historialPasos,
+      registeredBy: doc?.registered_by,
+      userId: $userId,
+      dependencias: misDependencias,
+    });
+    if (aCargo === false) {
+      notifyError("Solo puede responder quien tiene el radicado a cargo. Pida que se lo asignen.");
+      return;
+    }
+    dispatch("responder");
+  }
   $: canVoBo = $permissions.includes("PERM_RADI");
   // El router de cadenas de firma exige PERM_FIRMA (RF-FIR-12); ver el
   // radicado, PERM_RADI. Pedir los dos es lo que el acto necesita: ni menos
@@ -121,7 +139,7 @@
 {#if doc && canManage}
   <!-- T-08b: acciones de operador -->
   {#if canResponder && doc.doc_type === "E"}
-    <Button variant="secondary" size="sm" disabled={ocupado} on:click={() => dispatch("responder")}>
+    <Button variant="secondary" size="sm" disabled={ocupado} on:click={responder}>
       <i class="fas fa-reply" aria-hidden="true"></i>
       Responder
     </Button>

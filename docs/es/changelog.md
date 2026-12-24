@@ -227,6 +227,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `feat(frontend)`: **«Responder» abre un borrador ligado a la entrada, y se ve en qué va la respuesta (CR-001 UI-44, UI-45).**
+  *Por qué*: «Responder» radicaba en el acto una salida vacía: gastaba un número que no se devuelve antes de que existiera el texto, la aprobación o la firma.
+  *Qué cambia*:
+  - **Responder** lleva a `/borradores?nuevo=1&padre={id}`: asunto «Respuesta a …», destinatario (el remitente de la entrada) y vínculo puestos. Al crearlo se sigue en el mismo borrador. Si ya había una respuesta en borrador, se avisa y se puede abrir.
+  - **Quien no tiene el radicado a cargo** recibe el aviso antes de redactar: el servidor no le dejaría editar ni radicar la respuesta.
+  - **Línea de estado** (`LineaEstado.svelte`): Borrador, Visto bueno, Firma y Envío, con enlace a lo que sigue, en Borradores y en el detalle de la Bandeja. Solo afirma lo que el servidor confirma: un circuito ya cerrado no se puede consultar, y entonces dice «Sin firma pendiente», no «Firmado».
+  - Se borra `ResponderModal.svelte`. `POST /documents/{id}/respuesta` sigue en la API; la pantalla ya no lo usa.
+  *Pruebas*: `lineaEstado.test.js`, `borradores/responder.test.js`, casos nuevos en `tenencia.test.js` y `e2e/authenticated/responder.spec.js`, que va de la entrada al envío sin el menú.
+  *Impacto*: «Responder» pide ahora `PERM_RADI`, el permiso con el que el servidor deja crear borradores. Sin cambio de contrato.
+
 - `refactor(frontend)`: **la Bandeja se parte en bloques; en pantalla no cambia nada (CR-001 UI-41).**
   *Por qué*: un solo `+page.svelte` de 3.487 líneas reunía la lista, el detalle, las acciones y seis modales; ninguna parte se podía leer ni probar sola.
   *Qué cambia*: la lista, el detalle, la barra de acciones y un archivo por modal viven en `lib/components/features/bandeja/`; la página conserva los datos, la URL y la coordinación. `la-pagina-no-crece` también pone tope a la Bandeja.
