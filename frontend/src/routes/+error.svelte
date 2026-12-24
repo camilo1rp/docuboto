@@ -65,7 +65,7 @@
 
 <main class="error-page">
   <div class="error-page__card">
-    <img src="/brand/proboto-mark.svg" alt="" class="error-page__icon" aria-hidden="true" />
+    <img src="/brand/docuboto-mark.svg" alt="" class="error-page__icon" aria-hidden="true" />
 
     <p class="error-page__code" aria-hidden="true">{status}</p>
 

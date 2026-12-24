@@ -40,7 +40,7 @@
       <!--
         El nombre va como TEXTO y no como imagen: hereda la tipografía y se lee a cualquier tamaño. Sobre el fondo oscuro entra el isotipo en blanco.
       -->
-      <img src="/brand/proboto-mark-blanco.svg" alt="" class="login-brand-panel__logo" />
+      <img src="/brand/docuboto-mark-blanco.svg" alt="" class="login-brand-panel__logo" />
       <p class="login-brand-panel__wordmark">Docuboto</p>
       <p class="login-brand-panel__claim">Gestión Documental Inteligente</p>
       <p class="login-brand-panel__tagline">
@@ -51,7 +51,7 @@
 
   <div class="login-form-panel">
     <div class="login-card" aria-labelledby="login-heading">
-      <img src="/brand/proboto-mark.svg" alt="" class="login-logo" />
+      <img src="/brand/docuboto-mark.svg" alt="" class="login-logo" />
 
       <h1 id="login-heading" class="login-title">Docuboto</h1>
       <p class="login-subtitle">Sistema de Gestión Documental</p>

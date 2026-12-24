@@ -95,7 +95,7 @@
           nombre en texto: se lee a cualquier tamaño y no obliga a servir un mapa
           de bits enorme para una franja de 36px.
         -->
-        <img src="/brand/proboto-mark.svg" alt="" class="landing-nav__logo" />
+        <img src="/brand/docuboto-mark.svg" alt="" class="landing-nav__logo" />
         <span class="landing-nav__wordmark">Docuboto</span>
       </a>
 
@@ -267,7 +267,7 @@
   <footer class="landing-footer">
     <div class="landing-footer__inner">
       <span class="landing-footer__brand">
-        <img src="/brand/proboto-mark.svg" alt="" class="landing-footer__mark" />
+        <img src="/brand/docuboto-mark.svg" alt="" class="landing-footer__mark" />
         Docuboto
       </span>
       <p class="landing-footer__note">
