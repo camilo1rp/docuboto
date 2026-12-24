@@ -605,7 +605,7 @@
     <p class="terceros__sub"><strong>No hay «deshacer fusión».</strong></p>
     <FormField
       id="fusion-frase"
-      label={`Escribe «${FRASE}» para confirmar`}
+      label={`Escriba «${FRASE}» para confirmar`}
       bind:value={fraseTecleada}
     />
   {/if}
@@ -738,7 +738,7 @@
     {#if accionConciliar === "vincular"}
       <FormField
         id="conciliar-frase"
-        label={`Escribe «${FRASE_VINCULAR}» para confirmar`}
+        label={`Escriba «${FRASE_VINCULAR}» para confirmar`}
         bind:value={fraseVincular}
       />
     {/if}

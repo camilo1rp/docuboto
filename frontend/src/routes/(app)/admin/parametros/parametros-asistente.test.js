@@ -156,7 +156,9 @@ describe("/admin/parametros — tarjeta de la capa de conocimiento", () => {
     expect(card).toMatch(/Capa de conocimiento/);
     expect(card).toMatch(/búsqueda por conocimiento y de antecedentes/);
     expect(card).toMatch(/Docuboto no llama a modelos de lenguaje/);
-    expect(card).toMatch(/PERM_CONOCIMIENTO se concedió a los grupos que ya tenían algún permiso/);
+    expect(card).toMatch(
+      /permiso de conocimiento .*Ese permiso se concedió a los grupos que ya tenían algún permiso/,
+    );
     expect(screen.getByRole("switch", { name: /Activar la capa de conocimiento/ })).toBeTruthy();
     expect(card).not.toMatch(/asistente conversacional,|indexa|embeddings|anthropic|EE\. UU\./i);
     expect(screen.queryByTestId("asistente-proveedores")).toBeNull();

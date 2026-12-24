@@ -33,10 +33,6 @@ function componentes() {
 
 /** Lo que incumplía al nacer el guardián. Se vacía por fases; nunca crece. */
 const EXCEPCIONES = [
-  "src/lib/components/features/admin/AsistenteEntidadCard.svelte",
-  "src/routes/(app)/admin/eliminacion/+page.svelte",
-  "src/routes/(app)/admin/parametros/+page.svelte",
-  "src/routes/(app)/admin/pinar/+page.svelte",
   "src/lib/components/features/firmas/SignAssistant.svelte",
   "src/lib/components/workflow/TransaccionModal.svelte",
   "src/routes/(app)/correo/+page.svelte",

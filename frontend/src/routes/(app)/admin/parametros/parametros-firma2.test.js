@@ -63,7 +63,7 @@ describe("/admin/parametros — valor null", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: /crear parámetro/i }));
     expect(screen.getByText(/el valor es obligatorio/i)).toBeTruthy();
-    await fireEvent.input(screen.getByLabelText(/valor \(json\)/i), { target: { value: "null" } });
+    await fireEvent.input(screen.getByLabelText(/^valor/i), { target: { value: "null" } });
     await fireEvent.click(screen.getByRole("button", { name: /crear parámetro/i }));
     expect(screen.getByText(/no puede quedar vacío/i)).toBeTruthy();
     expect(f).not.toHaveBeenCalled();
@@ -94,7 +94,7 @@ describe("/admin/parametros — valor null", () => {
     await fireEvent.change(screen.getByLabelText(/^clave/i), {
       target: { value: "entidad_sigla" },
     });
-    await fireEvent.input(screen.getByLabelText(/valor \(json\)/i), { target: { value: "1" } });
+    await fireEvent.input(screen.getByLabelText(/^valor/i), { target: { value: "1" } });
     await fireEvent.click(screen.getByRole("button", { name: /crear parámetro/i }));
     await waitFor(() =>
       expect(get(toasts).some((t) => /no es configurable/i.test(t.message))).toBe(true),
@@ -115,7 +115,7 @@ describe("/admin/parametros — valor null", () => {
     await fireEvent.change(screen.getByLabelText(/^clave/i), {
       target: { value: "entidad_sigla" },
     });
-    await fireEvent.input(screen.getByLabelText(/valor \(json\)/i), { target: { value: "1" } });
+    await fireEvent.input(screen.getByLabelText(/^valor/i), { target: { value: "1" } });
     await fireEvent.click(screen.getByRole("button", { name: /crear parámetro/i }));
     await waitFor(() =>
       expect(get(toasts).some((t) => /no se puede dejar sin valor/i.test(t.message))).toBe(true),

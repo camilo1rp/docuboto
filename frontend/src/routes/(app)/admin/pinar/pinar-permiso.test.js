@@ -107,7 +107,7 @@ describe("la pantalla dice qué permiso falta, y el backend manda", () => {
       props: { data: baseData({ planes: [{ id: "p-1", version: 1, estado: "borrador" }] }) },
     });
     expect(screen.getByText(/Sin permiso de administración del PINAR/i)).toBeInTheDocument();
-    expect(screen.getByText(/USUA_PERM_ADMIN/)).toBeInTheDocument();
+    expect(screen.getByText(/no tiene el permiso de administración necesario/)).toBeInTheDocument();
     expect(screen.queryByText("v1")).not.toBeInTheDocument();
   });
 

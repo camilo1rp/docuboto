@@ -234,7 +234,7 @@
     <EmptyState
       icon="fas fa-lock"
       title="No tiene acceso a los lotes de eliminación"
-      description="Se requiere el permiso USUA_PERM_TRD. Pídaselo a un administrador."
+      description="Se necesita el permiso de tablas de retención documental. Pídaselo a un administrador."
     />
   {:else if data.lotesError}
     <p class="elim__error" role="alert">{data.lotesError}</p>

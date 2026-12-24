@@ -138,7 +138,7 @@
   <EmptyState
     icon="fas fa-lock"
     title="Sin permiso de administración del PINAR"
-    description="Su usuario no tiene el permiso USUA_PERM_ADMIN, necesario para consultar y gestionar el Plan Institucional de Archivos."
+    description="Su usuario no tiene el permiso de administración necesario para consultar y gestionar el Plan Institucional de Archivos."
   />
 {:else}
   <CatalogCrudPanel

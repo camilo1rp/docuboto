@@ -134,9 +134,9 @@
     <li>
       Activarlo habilita la búsqueda por conocimiento y de antecedentes y, si la entidad tiene
       generación disponible, la ayuda de redacción con citas. No hay asistente conversacional. Cada
-      persona, además, necesita el permiso <code>PERM_CONOCIMIENTO</code> (se asigna en
-      Administración &gt; Grupos). <code>PERM_CONOCIMIENTO</code> se concedió a los grupos que ya tenían
-      algún permiso; revise a quién se le dio.
+      persona, además, necesita el permiso de conocimiento (se asigna en Administración &gt;
+      Grupos). Ese permiso se concedió a los grupos que ya tenían algún permiso; revise a quién se
+      le dio.
     </li>
     <li data-testid="asistente-egreso">
       Docuboto no llama a modelos de lenguaje: sin un proveedor de conocimiento, la búsqueda usa el

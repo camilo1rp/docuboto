@@ -147,8 +147,8 @@
         return { ok: false };
       }
       return { ok: true, value };
-    } catch (err) {
-      setError(`JSON inválido: ${err instanceof Error ? err.message : "error de sintaxis"}`);
+    } catch {
+      setError("El valor no se entiende. Escriba los textos entre comillas.");
       return { ok: false };
     }
   }
@@ -241,7 +241,7 @@
       return;
     }
     if (!newValueRaw.trim()) {
-      newValueError = "El valor es obligatorio (JSON).";
+      newValueError = "El valor es obligatorio.";
       return;
     }
     guardarParam(newKey.trim(), newValueRaw, () => {
@@ -617,10 +617,11 @@
         {#if clavesDisponibles.length > 0}
           <FormField
             id="new-param-value"
-            label="Valor (JSON)"
+            label="Valor"
             type="textarea"
             rows={3}
             bind:value={newValueRaw}
+            hint="Los textos van entre comillas."
             error={newValueError}
             placeholder={'"texto", 123, true, {"a": 1} …'}
           />

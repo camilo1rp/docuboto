@@ -236,7 +236,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   - **Contadores** en Bandeja y Firmas. El de la Bandeja no se pregunta: esa consulta deja asiento de auditoría y diría que la persona consultó cuando no lo hizo. Lo anotan el panel y el tablero con lo que ya trajeron.
   - **Corrige**: el menú seguía marcando la pantalla anterior al navegar, y en `/admin/plantillas` marcaba dos destinos.
   - **Textos de administración** en usted y sin códigos internos, en 22 archivos. «Ingesta de correo» pasa a «Correo institucional».
-  *Pruebas*: `inicioPorPerfil.test.js` y `pendientes.test.js`. Salen 27 excepciones de los guardianes de texto.
+  *Pruebas*: `inicioPorPerfil.test.js` y `pendientes.test.js`. Ningún archivo de administración queda en las excepciones de los guardianes de texto. Seis pruebas pasan al texto o al destino nuevo, con la misma aserción.
   *Impacto*: sin cambio de contrato. Entrar hace una llamada más, a `/auth/me`; si falla, se entra al panel.
 
 - `style(frontend)`: **una sola fuente de colores y medidas, con la paleta del rediseño 3.0 (CR-001 UI-60, UI-65).**
