@@ -16,38 +16,59 @@ import { anotarPendientes, olvidarPendientes, pendientes, refrescarFirmas } from
 vi.mock("$app/state", () => ({ page: { url: new URL("http://x/admin/plantillas") } }));
 import SidebarNav from "$lib/components/layout/SidebarNav.svelte";
 
-const responder = (/** @type {string} */ total) =>
-  vi.fn(async (/** @type {string} */ _url) =>
-    Response.json([], { headers: { "X-Total-Count": total } }),
-  );
+/** @type {Response[]} */
+let respuestas = [];
+const responder = (/** @type {number} */ total) =>
+  vi.fn(async (/** @type {string} */ _url) => {
+    const r = Response.json({ items: [], total });
+    respuestas.push(r);
+    return r;
+  });
 
 describe("contadores del menú", () => {
   beforeEach(() => {
+    respuestas = [];
     olvidarPendientes();
     clearSession();
     window.localStorage.clear();
+    window.sessionStorage.clear();
   });
   afterEach(() => vi.unstubAllGlobals());
 
   it("Firmas se pregunta una vez por minuto, y solo a quien firma", async () => {
-    const f = responder("3");
+    const f = responder(3);
     vi.stubGlobal("fetch", f);
-    await refrescarFirmas(["PERM_RADI"]);
+    await refrescarFirmas(["PERM_RADI"], "demo:a");
     expect(f).not.toHaveBeenCalled();
-    await refrescarFirmas(["PERM_FIRMA"]);
-    await refrescarFirmas(["PERM_FIRMA"]);
+    await refrescarFirmas(["PERM_FIRMA"], "demo:a");
+    await refrescarFirmas(["PERM_FIRMA"], "demo:a");
     expect(f).toHaveBeenCalledTimes(1);
     expect(get(pendientes).firmas).toBe(3);
+    // Un cuerpo sin leer deja la conexión abierta en el navegador.
+    expect(respuestas.every((r) => r.bodyUsed)).toBe(true);
+  });
+
+  it("recargar la página recuerda el dato; otra persona en la misma pestaña no lo hereda", async () => {
+    const f = responder(3);
+    vi.stubGlobal("fetch", f);
+    await refrescarFirmas(["PERM_FIRMA"], "demo:a");
+    olvidarPendientes(); // lo que hace una recarga
+    await refrescarFirmas(["PERM_FIRMA"], "demo:a");
+    expect(get(pendientes).firmas).toBe(3);
+    expect(f).toHaveBeenCalledTimes(1);
+    olvidarPendientes();
+    await refrescarFirmas(["PERM_FIRMA"], "demo:b");
+    expect(f).toHaveBeenCalledTimes(2);
   });
 
   it("un fallo deja el contador sin saber, no en cero", async () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
-    await refrescarFirmas(["PERM_FIRMA"]);
+    await refrescarFirmas(["PERM_FIRMA"], "demo:a");
     expect(get(pendientes).firmas).toBeNull();
   });
 
   it("el menú lo enseña, lo dice en palabras y NO pregunta por la bandeja (deja asiento)", async () => {
-    const f = responder("0");
+    const f = responder(0);
     vi.stubGlobal("fetch", f);
     initSession(
       /** @type {any} */ ({

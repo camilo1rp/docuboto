@@ -22,6 +22,7 @@
     que el usuario perdió el permiso entre sesiones (ver favorites.js).
 -->
 <script>
+  import { onDestroy } from "svelte";
   import { toStore } from "svelte/store";
   import { page } from "$app/state";
   import { browser } from "$app/env";
@@ -87,7 +88,16 @@
     .filter((href) => $ruta === href || $ruta.startsWith(`${href}/`))
     .reduce((a, b) => (b.length > a.length ? b : a), "");
 
-  $: if ($ruta) void refrescarFirmas($permissions);
+  // Espera a que la pantalla cargue: el contador no compite con ella, y quien solo
+  // va de paso no gasta una petición de su cuota.
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
+  let espera;
+  $: if (browser && $ruta) {
+    clearTimeout(espera);
+    const quien = $sessionUser ? `${$tenantSlug}:${$sessionUser.sub}` : "";
+    espera = setTimeout(() => refrescarFirmas($permissions, quien), 1500);
+  }
+  onDestroy(() => clearTimeout(espera));
 
   /** Contador del ítem, o 0. @param {any} item @param {Record<string, number|null>} cuantos */
   const contador = (item, cuantos) => (item.badge ? (cuantos[item.badge] ?? 0) : 0);

@@ -27,7 +27,7 @@ const VACIO = { bandeja: null, firmas: null };
 export const pendientes = writable({ ...VACIO });
 
 const CADA_MS = 60_000;
-let ultimaFirmas = 0;
+const CLAVE = "op-firmas-pendientes:";
 
 /** @param {"bandeja"|"firmas"} cual @param {number} total */
 export function anotarPendientes(cual, total) {
@@ -35,14 +35,47 @@ export function anotarPendientes(cual, total) {
   pendientes.update((p) => ({ ...p, [cual]: total }));
 }
 
-/** @param {string[]} permisos */
-export async function refrescarFirmas(permisos) {
-  if (!browser || !permisos.includes("PERM_FIRMA") || Date.now() - ultimaFirmas < CADA_MS) return;
-  ultimaFirmas = Date.now();
+/**
+ * Lo último que se supo, en `sessionStorage`: sin esto, cada recarga de página
+ * volvería a preguntar y gastaría la cuota de peticiones de la persona.
+ * @param {string} quien
+ * @returns {{ hora: number, total: number|null }|null}
+ */
+function recordado(quien) {
+  try {
+    return JSON.parse(sessionStorage.getItem(CLAVE + quien) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {string[]} permisos
+ * @param {string} quien  entidad y persona: el contador de una no es el de otra.
+ */
+export async function refrescarFirmas(permisos, quien) {
+  if (!browser || !quien || !permisos.includes("PERM_FIRMA")) return;
+  const previo = recordado(quien);
+  if (previo && Date.now() - previo.hora < CADA_MS) {
+    if (previo.total !== null) anotarPendientes("firmas", previo.total);
+    return;
+  }
+  /** @param {number|null} total */
+  const recordar = (total) => {
+    try {
+      sessionStorage.setItem(CLAVE + quien, JSON.stringify({ hora: Date.now(), total }));
+    } catch {
+      // Sin almacenamiento, se pregunta más a menudo.
+    }
+  };
+  recordar(previo?.total ?? null);
   try {
     const res = await fetch("/api/v1/signature/pending?page=1&size=1");
-    const total = res.ok ? res.headers.get("X-Total-Count") : null;
-    if (total !== null) anotarPendientes("firmas", Number(total));
+    // El cuerpo se lee siempre: sin leerlo, el navegador deja la conexión abierta.
+    const cuerpo = await res.json();
+    if (!res.ok) return;
+    recordar(Number(cuerpo.total));
+    anotarPendientes("firmas", Number(cuerpo.total));
   } catch {
     // Sin contador; el menú sigue sirviendo.
   }
@@ -50,6 +83,5 @@ export async function refrescarFirmas(permisos) {
 
 /** Para las pruebas y para un cambio de sesión sin recargar. */
 export function olvidarPendientes() {
-  ultimaFirmas = 0;
   pendientes.set({ ...VACIO });
 }
