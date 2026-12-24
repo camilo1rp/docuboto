@@ -39,7 +39,7 @@ function step(overrides = {}) {
     completed_at: null,
     doc_type: "E",
     due_at: null,
-    semaforo: "verde",
+    deadline: { status: "green", business_days_left: 8 },
     ...overrides,
   };
 }
@@ -150,5 +150,27 @@ describe("WorkflowCard — tenencia (ADR-028)", () => {
   it("con poseedor=true (default) las ofrece", () => {
     render(WorkflowCard, { props: { step: step(), poseedor: true } });
     expect(screen.getByRole("button", { name: /^en trámite$/i })).toBeTruthy();
+  });
+});
+
+describe("WorkflowCard — semáforo del servidor", () => {
+  it.each([
+    ["green", "A tiempo"],
+    ["yellow", "Por vencer"],
+    ["orange", "Próximo a vencer"],
+    ["red", "Vencido"],
+    ["paused", "Plazo suspendido"],
+  ])("con deadline.status='%s' muestra «%s»", (status, texto) => {
+    render(WorkflowCard, {
+      props: { step: step({ deadline: { status, business_days_left: null } }) },
+    });
+    expect(screen.getByText(texto)).toBeTruthy();
+  });
+
+  it("sin plazo no pinta ningún semáforo", () => {
+    render(WorkflowCard, {
+      props: { step: step({ deadline: { status: "none", business_days_left: null } }) },
+    });
+    expect(screen.queryByText(/a tiempo|vencer|vencido|suspendido/i)).toBeNull();
   });
 });

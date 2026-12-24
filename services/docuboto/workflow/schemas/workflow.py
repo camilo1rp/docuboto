@@ -15,6 +15,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from tenant.api import Deadline
+
 
 class FlowStepCreate(BaseModel):
     radicado_id: uuid.UUID
@@ -66,7 +68,7 @@ class FlowStepResponse(BaseModel):
     completed_at: datetime | None
     doc_type: str | None = None
     due_at: datetime | None = None
-    semaforo: str | None = None  # verde | amarillo | rojo | vencido (RF-FLU-07)
+    deadline: Deadline  # semáforo en días hábiles (ADR-057 §4)
 
 
 class FlowHistoryResponse(BaseModel):

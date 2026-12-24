@@ -82,13 +82,15 @@
   // `pending`, el valor por defecto — y era el que se veía en la hoja de ruta.
   const STATUS_CHIP = PASO_ESTADO_CHIP;
   const STATUS_LABEL = PASO_ESTADO_LABEL;
-  const SEMAFORO_LABEL = {
-    verde: "A tiempo",
-    amarillo: "Por vencer",
-    rojo: "Urgente",
-    vencido: "Vencido",
+  // Provisional: `SemaforoChip` (CR-001 PR-30) trae los colores, iconos y días de ADR-057 §4.
+  const DEADLINE_LABEL = {
+    green: "A tiempo",
+    yellow: "Por vencer",
+    orange: "Próximo a vencer",
+    red: "Vencido",
+    paused: "Plazo suspendido",
   };
-  const SEMAFORO_CHIP = { verde: "success", amarillo: "warning", rojo: "error", vencido: "error" };
+  const DEADLINE_CHIP = { green: "success", yellow: "warning", orange: "warning", red: "error" };
 
   /** @param {string|null|undefined} iso */
   function formatDate(iso) {
@@ -122,10 +124,10 @@
       label={STATUS_LABEL[step.status] ?? step.status}
       dot
     />
-    {#if step.semaforo}
+    {#if DEADLINE_LABEL[step.deadline?.status]}
       <StatusChip
-        status={SEMAFORO_CHIP[step.semaforo] ?? "neutral"}
-        label={SEMAFORO_LABEL[step.semaforo] ?? step.semaforo}
+        status={DEADLINE_CHIP[step.deadline.status] ?? "neutral"}
+        label={DEADLINE_LABEL[step.deadline.status]}
         dot
       />
     {/if}

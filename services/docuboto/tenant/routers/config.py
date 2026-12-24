@@ -30,6 +30,7 @@ from tenant.core import audit as audit_core
 from tenant.core import declaracion
 from tenant.core.authz import require_permission
 from tenant.core.calendar import add_business_days, colombian_holidays
+from tenant.core.deadline import THRESHOLDS_PARAM, parse_thresholds
 from tenant.repositories.config_repository import ConfigRepository
 from tenant.schemas.config import (
     AsistenteResponse,
@@ -224,6 +225,8 @@ PARAMS_ADMITIDOS: frozenset[str] = frozenset({
     "politica_tratamiento_version",
     "politica_tratamiento_url",
     "politica_tratamiento_texto",
+    # Semáforo de plazos (ADR-057 §4)
+    "deadline_thresholds",
 })
 
 #: Claves que la migración 002 SIEMBRA (herencia de `sgd_param_admin` de Orfeo) pero
@@ -337,6 +340,18 @@ async def set_param(
                     "status": 422,
                 },
             )
+    if key == THRESHOLDS_PARAM and parse_thresholds(payload.value) is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "error": "valor_invalido",
+                "detail": (
+                    f"«{key}» debe ser {{\"yellow\": días, \"orange\": días}}, en días hábiles "
+                    "enteros y con el naranja menor que el amarillo"
+                ),
+                "status": 422,
+            },
+        )
     admitidos = PARAMS_VOCABULARIO_CERRADO.get(key)
     if admitidos is not None and payload.value not in admitidos:
         raise HTTPException(

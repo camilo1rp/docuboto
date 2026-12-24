@@ -16,6 +16,7 @@ CREATE TABLE sgd_param_admin (
 INSERT INTO sgd_param_admin (key, value, updated_by) VALUES
     ('archivado_requiere_exp', 'false', NULL),
     ('consec_digits', '6', NULL),
+    ('deadline_thresholds', '{"yellow": 5, "orange": 3}', NULL),
     ('depe_digits', '3', NULL),
     ('dias_bloqueo', '15', NULL),
     ('entidad_direccion', '""', NULL),

@@ -26,6 +26,7 @@ export const ETIQUETA_PARAM = {
   politica_tratamiento_version: "Política de tratamiento de datos: versión",
   politica_tratamiento_url: "Política de tratamiento de datos: enlace",
   politica_tratamiento_texto: "Política de tratamiento de datos: texto",
+  deadline_thresholds: "Semáforo de plazos: días hábiles para amarillo y naranja",
   formato_numero_radicado: "Formato del número de radicado",
   expediente_number_format: "Formato del número de expediente",
   notificaciones_mail: "Notificaciones por correo",

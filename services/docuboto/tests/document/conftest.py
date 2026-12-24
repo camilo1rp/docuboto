@@ -107,6 +107,9 @@ def _make_mock_conn() -> AsyncMock:
         # genérico responde 1 a todo, y 1 sería un plazo: aquí no hay.
         if isinstance(query, str) and "default_response_days" in query:
             return None
+        # Los umbrales del semáforo: sin fila rigen los del procedimiento.
+        if isinstance(query, str) and "sgd_param_admin" in query:
+            return None
         return conn.fetchval.return_value
 
     conn.fetchval.side_effect = _fetchval

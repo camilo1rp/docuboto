@@ -134,8 +134,8 @@ describe("AsignarModal", () => {
     expect(screen.getByRole("button", { name: "Asignar" })).not.toBeDisabled();
   });
 
-  // Menor (revisión UX): `due_at` se comparaba como instante exacto en el
-  // backend (`_semaforo`, workflow_service.py) — con `T00:00:00` el plazo
+  // Menor (revisión UX): `due_at` se compara como instante exacto en el
+  // backend (`list_overdue_unnotified`): con `T00:00:00` el plazo
   // expiraba en el primer instante del día elegido.
   it("envía due_at al final del día elegido (T23:59:59), no al inicio", async () => {
     const fetchMock = vi.fn(async (url, opts) => {

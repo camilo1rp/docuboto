@@ -110,3 +110,23 @@ def add_business_days(start: date, days: int, non_business: set[date]) -> date:
         if is_business_day(current, non_business):
             counted += 1
     return current
+
+
+def _weekdays_until(d: date) -> int:
+    """Lunes a viernes desde el 0001-01-01 (lunes) hasta ``d``, inclusive."""
+    semanas, resto = divmod(d.toordinal(), 7)
+    return semanas * 5 + min(resto, 5)
+
+
+def business_days_between(start: date, end: date, non_business: set[date]) -> int:
+    """Días hábiles de ``start`` (exclusivo) a ``end`` (inclusivo).
+
+    Es la inversa de ``add_business_days``: si ``end`` es hábil,
+    ``add_business_days(start, n, nb) == end``. Negativo si ``end`` ya pasó: cuántos
+    días hábiles han corrido desde entonces. Puede ser 0 con ``end`` pasado (vencía
+    el viernes y hoy es sábado), así que el signo no dice si algo está vencido.
+    """
+    if end < start:
+        return -business_days_between(end, start, non_business)
+    festivos = sum(1 for d in non_business if start < d <= end and d.weekday() < 5)
+    return _weekdays_until(end) - _weekdays_until(start) - festivos

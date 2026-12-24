@@ -134,8 +134,8 @@
       if (notes.trim()) payload.notes = notes.trim();
       if (step.doc_type) payload.doc_type = step.doc_type;
       // Menor (revisión UX): mismo criterio que AsignarModal — el backend
-      // trata `due_at` como instante exacto para el semáforo (`_semaforo`,
-      // workflow_service.py); `T00:00:00` marcaba el radicado "vencido"
+      // trata `due_at` como instante exacto al avisar de los vencidos
+      // (`list_overdue_unnotified`); `T00:00:00` marcaba el radicado "vencido"
       // durante toda la jornada de su propio plazo. `T23:59:59` cubre el día
       // completo elegido.
       if (dueAt) payload.due_at = new Date(`${dueAt}T23:59:59`).toISOString();

@@ -9,10 +9,13 @@
 
 """Tests del calendario de días hábiles (E14, festivos colombianos). Lógica pura."""
 
-from datetime import date
+from datetime import date, timedelta
+
+import pytest
 
 from tenant.core.calendar import (
     add_business_days,
+    business_days_between,
     colombian_holidays,
     easter_sunday,
     is_business_day,
@@ -82,3 +85,31 @@ def test_add_business_days_skips_holidays() -> None:
 
 def test_add_business_days_zero() -> None:
     assert add_business_days(date(2025, 6, 20), 0, set()) == date(2025, 6, 20)
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "esperado"),
+    [
+        (date(2026, 3, 4), date(2026, 3, 4), 0),
+        (date(2026, 3, 4), date(2026, 3, 5), 1),
+        (date(2026, 3, 6), date(2026, 3, 9), 1),  # viernes → lunes
+        (date(2026, 3, 6), date(2026, 3, 8), 0),  # viernes → domingo
+        (date(2026, 3, 20), date(2026, 3, 24), 1),  # el lunes 23 es San José
+        (date(2026, 4, 1), date(2026, 4, 6), 1),  # Semana Santa
+        (date(2026, 3, 9), date(2026, 3, 6), -1),
+        (date(2026, 3, 7), date(2026, 3, 6), 0),  # venció el viernes y es sábado
+        (date(2026, 12, 31), date(2027, 1, 4), 1),  # cruza el año
+    ],
+)
+def test_business_days_between(start: date, end: date, esperado: int) -> None:
+    festivos = set(colombian_holidays(2026)) | set(colombian_holidays(2027))
+    assert business_days_between(start, end, festivos) == esperado
+
+
+def test_business_days_between_es_la_inversa_de_add_business_days() -> None:
+    festivos = set(colombian_holidays(2026)) | set(colombian_holidays(2027))
+    for desfase in range(0, 200):
+        start = date(2026, 1, 1) + timedelta(days=desfase)
+        for dias in (0, 1, 3, 5, 15, 30):
+            end = add_business_days(start, dias, festivos)
+            assert business_days_between(start, end, festivos) == dias, (start, dias)

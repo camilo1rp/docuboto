@@ -134,8 +134,8 @@ describe("TrasladarModal", () => {
   });
 
   // Menor (revisión UX): mismo criterio que AsignarModal — `due_at` se
-  // comparaba como instante exacto en el backend (`_semaforo`,
-  // workflow_service.py); `T00:00:00` marcaba el radicado "vencido" durante
+  // compara como instante exacto en el backend
+  // (`list_overdue_unnotified`); `T00:00:00` marcaba el radicado "vencido" durante
   // toda la jornada de su propio plazo.
   it("envía due_at al final del día elegido (T23:59:59), no al inicio", async () => {
     const fetchMock = vi.fn(async (url, opts) => {

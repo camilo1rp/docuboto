@@ -46,7 +46,8 @@ async def test_copia_la_fecha_al_final_del_dia_en_los_pasos_activos():
     sql, rid, due = conn.execute.await_args.args
     assert "pending" in sql and "in_progress" in sql
     assert rid == "abc"
-    assert due == datetime(2026, 3, 1, 23, 59, tzinfo=UTC)
+    # Final del día en Colombia (UTC-5), no en UTC: allí el paso vencía a las 18:59.
+    assert due == datetime(2026, 3, 2, 4, 59, 59, tzinfo=UTC)
 
 
 @pytest.mark.asyncio

@@ -134,8 +134,8 @@
       if (assignedTo[0]) payload.assigned_to = assignedTo[0];
       if (notes.trim()) payload.notes = notes.trim();
       // Menor (revisión UX): el backend compara `due_at` como un instante
-      // exacto para el semáforo de vencimiento (`_semaforo`, workflow_service.py
-      // — "vencido" si `due_at < now`). Con `T00:00:00` el plazo expiraba en
+      // exacto para avisar de los vencidos (`list_overdue_unnotified`,
+      // workflow_repository.py: `due_at < now()`). Con `T00:00:00` el plazo expiraba en
       // el PRIMER instante del día elegido — el radicado aparecía "vencido"
       // durante toda la jornada de su propia fecha límite. `T23:59:59` cubre
       // el día completo elegido como plazo, que es lo que el operador espera

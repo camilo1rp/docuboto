@@ -89,6 +89,7 @@ def _respuesta(doc_type: str, observations: str | None) -> DocumentResponse:
         registered_by=None,
         registered_at=ahora,
         updated_at=ahora,
+        deadline={"status": "none"},
     )
 
 

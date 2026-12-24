@@ -31,6 +31,8 @@ def _fetchval(dias: int | None):
     async def _fv(query, *args, **kwargs):
         if isinstance(query, str) and "default_response_days" in query:
             return dias
+        if isinstance(query, str) and "sgd_param_admin" in query:
+            return None
         return 1
 
     return _fv
