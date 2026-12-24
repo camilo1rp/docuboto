@@ -28,6 +28,7 @@
   - ≤768px: el sidebar se oculta; el botón de menú abre un drawer overlay.
 -->
 <script>
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import { onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
   import SidebarNav from "./SidebarNav.svelte";
@@ -364,13 +365,10 @@
         en el backend. Es una explicación.
       -->
       {#if $sessionUser?.permisosDegradados}
-        <div class="app-layout__degradado" role="status">
-          <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-          <span>
-            No pudimos cargar tus permisos: el menú y las acciones aparecen incompletos. No es un
-            cambio en tu cuenta — recarga la página en unos minutos o avisa a soporte si sigue así.
-          </span>
-        </div>
+        <Aviso tipo="advertencia" separado role="status">
+          No pudimos cargar tus permisos: el menú y las acciones aparecen incompletos. No es un
+          cambio en tu cuenta — recarga la página en unos minutos o avisa a soporte si sigue así.
+        </Aviso>
       {/if}
 
       <main id="main-content" class="app-layout__content" tabindex="-1">
@@ -608,26 +606,6 @@
       display: flex;
       flex-direction: column;
       min-width: 0;
-    }
-
-    &__degradado {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--op-space-2);
-      margin: var(--op-space-3) var(--op-space-5) 0;
-      padding: var(--op-space-3);
-      border: 1px solid var(--op-warning);
-      border-radius: var(--op-radius);
-      background: var(--op-surface);
-      color: var(--op-text);
-      font-size: var(--op-font-sm);
-      line-height: var(--op-line-height);
-
-      i {
-        color: var(--op-warning);
-        margin-top: 2px;
-        flex-shrink: 0;
-      }
     }
 
     &__content {

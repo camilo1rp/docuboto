@@ -39,6 +39,7 @@
 -->
 <script>
   import { createEventDispatcher } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import { formatearFechaHora } from "$lib/utils/fecha.js";
   import Button from "$lib/components/ui/Button.svelte";
@@ -144,14 +145,11 @@
       <dd>{esReservado ? "Reservado / clasificado" : "Pública"}</dd>
     </dl>
 
-    <div class="pub-notice" role="note">
-      <i class="fas fa-scale-balanced" aria-hidden="true"></i>
-      <p>
-        Publicar es una <strong>decisión de la entidad</strong>, no la consecuencia de que un
-        expediente no esté clasificado (Ley 1712 de 2014, art. 12). Ningún expediente se publica
-        solo, y el acto exige un fundamento que queda registrado con su autor y su fecha.
-      </p>
-    </div>
+    <Aviso tipo="info" separado role="note">
+      Publicar es una <strong>decisión de la entidad</strong>, no la consecuencia de que un
+      expediente no esté clasificado (Ley 1712 de 2014, art. 12). Ningún expediente se publica solo,
+      y el acto exige un fundamento que queda registrado con su autor y su fecha.
+    </Aviso>
 
     {#if !actoDisponible}
       <p class="pub-blocked" role="note">
@@ -233,30 +231,6 @@
     dd {
       margin: 0;
       color: var(--op-text);
-    }
-  }
-
-  .pub-notice {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    background: var(--op-bg);
-    border: 1px solid var(--op-border);
-    border-radius: var(--op-radius);
-    padding: var(--op-space-3);
-    margin-bottom: var(--op-space-4);
-
-    i {
-      color: var(--op-info);
-      margin-top: 2px;
-      flex-shrink: 0;
-    }
-
-    p {
-      margin: 0;
-      font-size: var(--op-font-xs);
-      color: var(--op-text-secondary);
-      line-height: 1.5;
     }
   }
 

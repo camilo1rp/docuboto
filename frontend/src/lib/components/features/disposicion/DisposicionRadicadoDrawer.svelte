@@ -38,6 +38,7 @@
 -->
 <script>
   import { createEventDispatcher } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -178,21 +179,17 @@
   {#if loading}
     <Loader type="skeleton" lines={6} label="Cargando disposición…" />
   {:else if loadError}
-    <p class="disp-error" role="alert">
-      <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+    <Aviso tipo="error" separado>
       {loadError}
-    </p>
+    </Aviso>
     <Button variant="primary" size="sm" on:click={loadDisposition}>Reintentar</Button>
   {:else if radicado}
-    <div class="disp-notice" role="note">
-      <i class="fas fa-circle-info" aria-hidden="true"></i>
-      <p>
-        Este radicado no tiene un vínculo automático a una serie TRD: la regla de retención
-        documental se rige a nivel de <strong>expediente</strong> (Ley 594/2000 art. 24). Si este radicado
-        pertenece a un expediente, consulte allí la regla que justifica el plazo antes de fijar una fecha
-        aquí. Lo que se guarda en este formulario es la disposición particular del radicado.
-      </p>
-    </div>
+    <Aviso tipo="info" separado role="note">
+      Este radicado no tiene un vínculo automático a una serie TRD: la regla de retención documental
+      se rige a nivel de <strong>expediente</strong> (Ley 594/2000 art. 24). Si este radicado pertenece
+      a un expediente, consulte allí la regla que justifica el plazo antes de fijar una fecha aquí. Lo
+      que se guarda en este formulario es la disposición particular del radicado.
+    </Aviso>
 
     <form class="disp-form" on:submit|preventDefault={guardar}>
       <FormField
@@ -263,39 +260,6 @@
 </ConfirmDialog>
 
 <style lang="scss">
-  .disp-error {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    color: var(--op-error);
-    font-size: var(--op-font-sm);
-    margin: 0 0 var(--op-space-3);
-  }
-
-  .disp-notice {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    background: var(--op-bg);
-    border: 1px solid var(--op-border);
-    border-radius: var(--op-radius);
-    padding: var(--op-space-3);
-    margin-bottom: var(--op-space-4);
-
-    i {
-      color: var(--op-info);
-      margin-top: 2px;
-      flex-shrink: 0;
-    }
-
-    p {
-      margin: 0;
-      font-size: var(--op-font-xs);
-      color: var(--op-text-secondary);
-      line-height: 1.5;
-    }
-  }
-
   .disp-form {
     display: flex;
     flex-direction: column;

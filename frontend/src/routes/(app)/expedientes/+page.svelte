@@ -51,6 +51,7 @@
   import { formatearFecha } from "$lib/utils/fecha.js";
   import { permissions } from "$lib/stores/auth.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -524,7 +525,9 @@
     on:close={() => (showCreateModal = false)}
   >
     {#if form?.error}
-      <p class="modal-error" role="alert">{form.detail}</p>
+      <Aviso tipo="error" separado>
+        {form.detail}
+      </Aviso>
     {/if}
     <form
       id="expediente-create-form"
@@ -587,11 +590,10 @@
         />
 
         {#if sinAgrupacionesTvd}
-          <p class="modal-form__warning" role="status">
-            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+          <Aviso tipo="advertencia" role="status">
             No hay agrupaciones de TVD disponibles. Regístralas en
             <a href="/admin/tvd">Administración → TVD</a> antes de crear un expediente de fondo acumulado.
-          </p>
+          </Aviso>
         {/if}
 
         {#if esFondoAcumulado}
@@ -850,45 +852,6 @@
     margin: 0;
     font-size: var(--op-font-xs);
     color: var(--op-warning-fg);
-  }
-
-  .modal-form__warning {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    margin: 0;
-    padding: var(--op-space-3) var(--op-space-4);
-    border-radius: var(--op-radius);
-    background: var(--op-warning-bg);
-    color: var(--op-warning-fg);
-    font-size: var(--op-font-sm);
-    line-height: var(--op-line-height);
-
-    i {
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
-
-    a {
-      color: inherit;
-      text-decoration: underline;
-
-      &:focus-visible {
-        outline: 2px solid currentColor;
-        outline-offset: 2px;
-        border-radius: var(--op-radius-sm);
-      }
-    }
-  }
-
-  .modal-error {
-    background: var(--op-error-bg);
-    color: var(--op-error-fg);
-    border: 1px solid var(--op-error);
-    border-radius: var(--op-radius);
-    padding: var(--op-space-3) var(--op-space-4);
-    font-size: var(--op-font-sm);
-    margin: 0 0 var(--op-space-4);
   }
 
   // ---------------------------------------------------------------------------

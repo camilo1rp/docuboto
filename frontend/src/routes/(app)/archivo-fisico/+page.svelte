@@ -37,6 +37,7 @@
   import { permissions, permissionLevels } from "$lib/stores/auth.js";
   import { notifySuccess, notifyError } from "$lib/stores/notifications.js";
 
+  import Tabs from "$lib/components/ui/Tabs.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
@@ -116,30 +117,6 @@
     { id: "fuid", label: "FUID", icon: "fa-file-alt" },
   ];
   let activeTab = "ubicaciones";
-
-  function handleTabKeydown(e, tabId) {
-    const idx = TABS.findIndex((t) => t.id === tabId);
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      const next = TABS[(idx + 1) % TABS.length];
-      activeTab = next.id;
-      document.getElementById(`tab-${next.id}`)?.focus();
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      const prev = TABS[(idx - 1 + TABS.length) % TABS.length];
-      activeTab = prev.id;
-      document.getElementById(`tab-${prev.id}`)?.focus();
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      activeTab = TABS[0].id;
-      document.getElementById(`tab-${TABS[0].id}`)?.focus();
-    } else if (e.key === "End") {
-      e.preventDefault();
-      const last = TABS[TABS.length - 1];
-      activeTab = last.id;
-      document.getElementById(`tab-${last.id}`)?.focus();
-    }
-  }
 
   // ---------------------------------------------------------------------------
   // Tab 0: Ubicaciones
@@ -862,24 +839,7 @@
   </div>
 
   <!-- Tablist -->
-  <div class="af-tabs" role="tablist" aria-label="Módulos de archivo físico">
-    {#each TABS as tab (tab.id)}
-      <button
-        id="tab-{tab.id}"
-        class="af-tabs__tab"
-        class:af-tabs__tab--active={activeTab === tab.id}
-        role="tab"
-        aria-selected={activeTab === tab.id}
-        aria-controls="panel-{tab.id}"
-        tabindex={activeTab === tab.id ? 0 : -1}
-        on:click={() => (activeTab = tab.id)}
-        on:keydown={(e) => handleTabKeydown(e, tab.id)}
-      >
-        <i class="fas {tab.icon}" aria-hidden="true"></i>
-        <span>{tab.label}</span>
-      </button>
-    {/each}
-  </div>
+  <Tabs label="Módulos de archivo físico" tabs={TABS} bind:activa={activeTab} />
 
   <!-- Panels -->
   <div class="af-workspace__panels">
@@ -2004,53 +1964,6 @@
       border: 1px solid var(--op-border);
       border-radius: 0 0 var(--op-radius) var(--op-radius);
       border-top: none;
-    }
-  }
-
-  // Tablist
-  .af-tabs {
-    display: flex;
-    border-bottom: 2px solid var(--op-border);
-    background: var(--op-bg);
-    overflow-x: auto;
-    // `position: relative` NO es cosmético: sin bloque contenedor propio, un
-    // `position: absolute` de dentro (el `sr-only` de las cabeceras) se resuelve
-    // contra el DOCUMENTO y este `overflow` no lo alcanza — desplazaba la página
-    // entera hacia una franja vacía. Ver el hallazgo de los 390 px.
-    position: relative;
-
-    &__tab {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      border: none;
-      background: transparent;
-      color: var(--op-text-secondary);
-      font-size: var(--op-font-sm);
-      font-weight: var(--op-weight-medium);
-      cursor: pointer;
-      white-space: nowrap;
-      border-bottom: 2px solid transparent;
-      margin-bottom: -2px;
-      transition:
-        color var(--op-transition),
-        border-color var(--op-transition);
-
-      &:hover {
-        color: var(--op-primary);
-      }
-
-      &--active {
-        color: var(--op-primary-dark);
-        font-weight: var(--op-weight-bold);
-        border-bottom-color: var(--op-primary);
-      }
-
-      &:focus-visible {
-        outline: 2px solid var(--op-primary);
-        outline-offset: -2px;
-      }
     }
   }
 

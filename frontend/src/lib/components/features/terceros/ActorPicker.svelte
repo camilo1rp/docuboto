@@ -40,6 +40,7 @@
   import { createEventDispatcher, onDestroy, tick } from "svelte";
 
   import CascadaDivipola from "$lib/components/features/terceros/CascadaDivipola.svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -484,16 +485,16 @@
             </div>
           {/if}
           {#if faltaParaCanal(d)}
-            <p class="dest__aviso" role="alert">
+            <Aviso tipo="advertencia" separado role="alert">
               Marcado para envío <strong>{d.canal}</strong> y le falta {faltaParaCanal(d)}.
               Complételo aquí o cambie el canal: sin ese dato el envío no se puede hacer.
-            </p>
+            </Aviso>
           {/if}
           <!-- En compacto ya lo dice la línea del contacto. -->
           {#if !compacto && !(d.email ?? "").trim() && !(d.direccion ?? "").trim()}
-            <p class="dest__aviso" role="status">
+            <Aviso tipo="advertencia" separado role="status">
               Sin correo ni dirección no se le puede enviar por ningún canal.
-            </p>
+            </Aviso>
           {/if}
         </li>
       {/each}
@@ -533,9 +534,9 @@
     bind:municipioCodigo={fMunicipioCod}
   />
   {#if (fTipoDoc && !fNumDoc) || (!fTipoDoc && fNumDoc)}
-    <p class="dest__aviso" role="alert">
+    <Aviso tipo="advertencia" separado role="alert">
       El tipo y el número de documento van juntos o ninguno: uno sin el otro no identifica a nadie.
-    </p>
+    </Aviso>
   {/if}
   {#if errorModal}<p class="dest__error" role="alert">{errorModal}</p>{/if}
   <svelte:fragment slot="footer">
@@ -557,11 +558,11 @@
   size="sm"
   on:close={() => (modal = null)}
 >
-  <p class="dest__aviso">
+  <Aviso tipo="advertencia" separado>
     Lo que cambie aquí vale <strong>solo para este radicado</strong> y queda congelado con él: no modifica
     la ficha del catálogo. Es lo que permite enviar a una dirección concreta sin que cambie lo que dicen
     los envíos anteriores.
-  </p>
+  </Aviso>
   <FormField id="c-email" name="email" label="Correo electrónico" bind:value={cEmail} />
   <FormField id="c-direccion" name="direccion" label="Dirección física" bind:value={cDireccion} />
   <FormField id="c-telefono" name="telefono" label="Teléfono" bind:value={cTelefono} />
@@ -685,15 +686,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--op-space-1);
-  }
-  .dest__aviso {
-    flex: 1 1 100%;
-    margin-top: var(--op-space-2);
-    padding: var(--op-space-2);
-    border-left: 3px solid var(--op-warning);
-    background: var(--op-bg);
-    color: var(--op-text);
-    font-size: var(--op-font-sm);
   }
   .dest__error {
     color: var(--op-error);

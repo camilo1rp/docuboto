@@ -36,6 +36,7 @@
   import { permissions, sessionUser } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
@@ -1049,16 +1050,14 @@
 
   <!-- Error de carga -->
   {#if data.loadError}
-    <div class="borradores-page__error" role="alert">
-      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+    <Aviso tipo="error" separado>
       {data.loadError}
-    </div>
+    </Aviso>
   {/if}
   {#if data.dependenciasError}
-    <div class="borradores-page__error" role="alert" data-testid="borradores-dependencias-error">
-      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+    <Aviso tipo="error" separado data-testid="borradores-dependencias-error">
       {data.dependenciasError}
-    </div>
+    </Aviso>
   {/if}
 
   <!-- Estado de carga -->
@@ -1160,16 +1159,16 @@
         <LineaEstado {...linea} rutaActual="/borradores" />
       {/if}
     {:else if padre}
-      <p class="borrador-form__aviso">
+      <Aviso tipo="advertencia">
         Responde al radicado <strong>{padre.tracking_number}</strong>: {padre.subject}
-      </p>
+      </Aviso>
       {#if respuestaExistente}
-        <p class="borrador-form__aviso" role="status">
+        <Aviso tipo="advertencia" role="status">
           Este radicado ya tiene una respuesta en borrador: «{respuestaExistente.subject}».
           <Button size="sm" variant="secondary" on:click={() => openEdit(respuestaExistente)}>
             Abrir ese borrador
           </Button>
-        </p>
+        </Aviso>
       {/if}
     {/if}
 
@@ -1239,18 +1238,18 @@
       />
 
       {#if combinacionError}
-        <p class="borrador-form__aviso borrador-form__aviso--error" role="alert">
+        <Aviso tipo="error">
           {combinacionError}
-        </p>
+        </Aviso>
       {:else if combinacionFaltantes.length > 0}
         <!-- Un campo vacío en silencio es el defecto que esta lista evita: el
              oficio saldría con un hueco donde debía ir un dato, y nadie lo
              sabría hasta que llegara al ciudadano. -->
-        <p class="borrador-form__aviso" role="status">
+        <Aviso tipo="advertencia" role="status">
           Sin datos para {combinacionFaltantes.length === 1 ? "el campo" : "los campos"}:
           <strong>{combinacionFaltantes.join(", ")}</strong>. Complételos en el texto antes de
           radicar.
-        </p>
+        </Aviso>
       {/if}
     {/if}
 
@@ -1264,12 +1263,12 @@
          aviso justo cuando alguien empieza a tocar el documento sin haber
          rellenado necesariamente los huecos. -->
     {#if drawerMode === "edit" && faltantesGuardados.length > 0}
-      <p class="borrador-form__aviso" role="status">
+      <Aviso tipo="advertencia" role="status">
         Al combinar la plantilla no había datos para
         {faltantesGuardados.length === 1 ? "el campo" : "los campos"}:
         <strong>{faltantesGuardados.join(", ")}</strong>. Compruebe que el texto está completo antes
         de radicar.
-      </p>
+      </Aviso>
     {/if}
 
     <!-- Editor de cuerpo -->
@@ -1309,17 +1308,17 @@
           Previsualizar documento
         </Button>
         {#if previsualizacionFaltantes.length > 0}
-          <p class="borrador-form__aviso" role="status">
+          <Aviso tipo="advertencia" role="status">
             El documento sale sin {previsualizacionFaltantes.length === 1
               ? "el campo"
               : "los campos"}:
             <strong>{previsualizacionFaltantes.join(", ")}</strong>.
-          </p>
+          </Aviso>
         {/if}
         {#if previsualizacionError}
-          <p class="borrador-form__aviso borrador-form__aviso--error" role="alert">
+          <Aviso tipo="error">
             {previsualizacionError}
-          </p>
+          </Aviso>
         {/if}
       {/if}
 
@@ -1328,12 +1327,11 @@
            botón que solo puede fallar convierte una regla en un tropiezo. -->
       {#if canAprobar}
         {#if circuitoAbierto}
-          <p class="borrador-aviso" role="status">
-            <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+          <Aviso tipo="advertencia" role="status">
             Este borrador tiene un circuito de aprobación abierto: quedan
             {turnosDelCircuito.length - turnosCumplidos} de {turnosDelCircuito.length}
             turnos por resolver. Se aprueba solo cuando el circuito termine.
-          </p>
+          </Aviso>
         {:else}
           <Button
             variant="secondary"
@@ -1406,11 +1404,11 @@
                si se corrige el texto —que es para lo que se reabre— las
                aprobaciones ya recogidas dejan de valer, y quien las pidió
                debería saberlo antes de volver a pedirlas. -->
-          <p class="borrador-form__aviso" role="status">
+          <Aviso tipo="advertencia" role="status">
             Hay {turnosCumplidos}
             {turnosCumplidos === 1 ? "turno cumplido" : "turnos cumplidos"} en el circuito. Si corrige
             el texto habrá que recogerlos de nuevo.
-          </p>
+          </Aviso>
         {/if}
       {/if}
 
@@ -1422,30 +1420,26 @@
            devolviendo a edición, un consecutivo gastado no se devuelve nunca. -->
       {#if canRadicar}
         {#if sinDestino}
-          <p class="borrador-aviso" role="status" id="borrador-sin-destino">
-            <i class="fas fa-building-circle-exclamation" aria-hidden="true"></i>
+          <Aviso tipo="advertencia" role="status" id="borrador-sin-destino">
             El borrador no tiene dependencia destino: sin ella el radicado no se puede completar.
-          </p>
+          </Aviso>
         {/if}
         {#if circuitoAbierto}
-          <p class="borrador-aviso" role="status">
-            <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+          <Aviso tipo="advertencia" role="status">
             No se puede radicar todavía: quedan
             {turnosDelCircuito.length - turnosCumplidos} de {turnosDelCircuito.length}
             turnos del circuito por resolver. Radicar consume el número, y el número no se devuelve.
-          </p>
+          </Aviso>
         {:else if contextoNoCargado}
-          <p class="borrador-aviso" role="status" id="borrador-contexto-no-cargado">
-            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-            No se pudo cargar su contexto de dependencias, así que no se sabe desde qué dependencia radicar.
-            Recargue la página; si persiste, avise a un administrador.
-          </p>
+          <Aviso tipo="advertencia" role="status" id="borrador-contexto-no-cargado">
+            No se pudo cargar su contexto de dependencias, así que no se sabe desde qué dependencia
+            radicar. Recargue la página; si persiste, avise a un administrador.
+          </Aviso>
         {:else if sinOrigen}
-          <p class="borrador-aviso" role="status" id="borrador-sin-origen">
-            <i class="fas fa-user-lock" aria-hidden="true"></i>
-            No tiene una dependencia activa asignada: una Salida se radica desde su dependencia de origen.
-            Pida a un administrador que se la asigne.
-          </p>
+          <Aviso tipo="advertencia" role="status" id="borrador-sin-origen">
+            No tiene una dependencia activa asignada: una Salida se radica desde su dependencia de
+            origen. Pida a un administrador que se la asigne.
+          </Aviso>
         {:else}
           <Button
             icon="fas fa-paper-plane"
@@ -1486,10 +1480,14 @@
     </p>
 
     {#if data.tiposError}
-      <p class="borrador-aviso" role="alert">{data.tiposError}</p>
+      <Aviso tipo="error">
+        {data.tiposError}
+      </Aviso>
     {/if}
     {#if radAvisoTipo}
-      <p class="borrador-aviso" role="status">{radAvisoTipo}</p>
+      <Aviso tipo="advertencia" role="status">
+        {radAvisoTipo}
+      </Aviso>
     {/if}
 
     <FormField
@@ -1536,10 +1534,10 @@
     {#if radCargandoPlantilla}
       <p class="rad-form__estado" role="status">Cargando los metadatos del tipo documental…</p>
     {:else if radPlantillaError}
-      <p class="borrador-aviso" role="alert">
+      <Aviso tipo="error">
         {radPlantillaError}
         <Button variant="ghost" size="sm" on:click={cargarPlantillaRadicar}>Reintentar</Button>
-      </p>
+      </Aviso>
     {/if}
 
     {#if radPropiedades.length > 0}
@@ -1567,9 +1565,9 @@
     {/if}
 
     {#if radErrores.general}
-      <p class="borrador-aviso rad-form__error" role="alert" id="rad-error-general" tabindex="-1">
+      <Aviso tipo="error" id="rad-error-general" tabindex="-1">
         {radErrores.general}
-      </p>
+      </Aviso>
     {/if}
     {#if radMotivo}
       <p class="rad-form__estado" id="rad-motivo">{radMotivo}</p>
@@ -1675,17 +1673,19 @@
        backend las rechaza igual, pero enterarse por un 400 obliga a rehacer el
        formulario entero para averiguar qué faltaba. -->
   {#if turnos.length > 0 && !hayFirma}
-    <p class="borrador-form__aviso" role="status">
+    <Aviso tipo="advertencia" role="status">
       Falta el turno de firma: sin él no hay documento definitivo y el borrador no podría salir.
-    </p>
+    </Aviso>
   {/if}
   {#if hayRepetidos}
-    <p class="borrador-form__aviso borrador-form__aviso--error" role="alert">
+    <Aviso tipo="error">
       Una misma persona aparece dos veces: acabaría dando el visto bueno a su propia firma.
-    </p>
+    </Aviso>
   {/if}
   {#if circuitoError}
-    <p class="borrador-form__aviso borrador-form__aviso--error" role="alert">{circuitoError}</p>
+    <Aviso tipo="error">
+      {circuitoError}
+    </Aviso>
   {/if}
 
   <svelte:fragment slot="footer">
@@ -1770,18 +1770,6 @@
         outline: 2px solid var(--op-primary);
         outline-offset: 2px;
       }
-    }
-
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
-      margin-bottom: var(--op-space-4);
     }
 
     &__loader {
@@ -1990,26 +1978,6 @@
         color: var(--op-primary-dark);
         font-weight: var(--op-weight-bold);
       }
-    }
-  }
-
-  // ── Circuito de aprobación y firma (E23 Inc.4, RF-PRO-10) ──────────────────
-  //  Aviso en prosa: NO va dentro de un contenedor flex. Cinco avisos de esta
-  //  familia acabaron troceados en columnas de una palabra por heredar un
-  //  `display: flex` del padre — el texto se lee entero o no se lee.
-  .borrador-aviso {
-    display: block;
-    font-size: var(--op-font-sm);
-    color: var(--op-text-secondary);
-    background: var(--op-surface);
-    border: 1px solid var(--op-border);
-    border-radius: var(--op-radius);
-    padding: var(--op-space-3);
-    line-height: 1.5;
-
-    i {
-      margin-right: var(--op-space-2);
-      color: var(--op-warning);
     }
   }
 

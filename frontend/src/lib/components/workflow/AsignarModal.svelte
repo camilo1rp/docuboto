@@ -32,6 +32,7 @@
 -->
 <script>
   import { createEventDispatcher, tick } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -198,10 +199,9 @@
       <p class="modal-loader-inline">Cargando usuarios…</p>
     {:else}
       {#if usersError}
-        <p class="modal-users-error" role="alert">
-          <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+        <Aviso tipo="advertencia" role="alert">
           {usersError}
-        </p>
+        </Aviso>
       {/if}
       <UserPicker
         id="asignar-assigned-to"
@@ -249,17 +249,5 @@
   .modal-loader-inline {
     font-size: var(--op-font-xs);
     color: var(--op-text-secondary);
-  }
-  .modal-users-error {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    margin: 0;
-    padding: var(--op-space-2) var(--op-space-3);
-    background: var(--op-warning-bg);
-    color: var(--op-warning-fg);
-    border: 1px solid var(--op-warning);
-    border-radius: var(--op-radius-sm);
-    font-size: var(--op-font-xs);
   }
 </style>

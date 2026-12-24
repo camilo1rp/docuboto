@@ -54,6 +54,7 @@
   import { notifyError } from "$lib/stores/notifications.js";
   import { REASSIGN_CONFIRM_PHRASE } from "$lib/utils/reassignConfirm.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import UserPicker from "$lib/components/ui/UserPicker.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -231,19 +232,15 @@
     <!-- Aviso persistente desde el montaje, no algo que ocurra después —
          `role="alert"` es para lo segundo; un contenedor con estilo de aviso
          basta y no interrumpe al lector de pantalla al cargar la página. -->
-    <div class="reasig-page__warning">
-      <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-      <div>
-        <strong>Acción masiva e irreversible.</strong> Se reasignan todos los pasos activos del origen
-        elegido; no hay un "deshacer" automático.
-      </div>
-    </div>
+    <Aviso tipo="advertencia">
+      <strong>Acción masiva e irreversible.</strong> Se reasignan todos los pasos activos del origen elegido;
+      no hay un "deshacer" automático.
+    </Aviso>
 
     {#if data.loadError}
-      <div class="reasig-page__error" role="alert">
-        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+      <Aviso tipo="error">
         {data.loadError}
-      </div>
+      </Aviso>
     {/if}
 
     {#if data.usersIncompletos}
@@ -251,11 +248,10 @@
            movería el trabajo a la persona equivocada por no encontrar a la
            correcta. Un selector incompleto no se ve incompleto: se ve como que
            esa persona no está. -->
-      <div class="reasig-page__aviso" role="status">
-        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+      <Aviso tipo="advertencia" separado role="status">
         La lista muestra {users.length} de {data.usersTotal} usuarios activos. Si no encuentra a la persona
         de destino, no asuma que no existe.
-      </div>
+      </Aviso>
     {/if}
 
     <section class="reasig-section" aria-labelledby="reasig-origen-title">
@@ -425,45 +421,6 @@
       color: var(--op-text-secondary);
       margin: 0;
     }
-
-    &__warning {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--op-space-3);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: var(--op-warning-bg);
-      color: var(--op-text);
-      border: 1px solid var(--op-warning);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
-
-      i {
-        color: var(--op-warning-fg);
-        margin-top: 2px;
-      }
-    }
-
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
-    }
-  }
-
-  .reasig-page__aviso {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    background: var(--op-bg);
-    border-left: 3px solid var(--op-warning);
-    padding: var(--op-space-2) var(--op-space-3);
-    margin-bottom: var(--op-space-3);
-    font-size: var(--op-font-sm);
   }
 
   .reasig-section {

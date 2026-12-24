@@ -34,6 +34,7 @@
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
   import CatalogCrudPanel from "$lib/components/features/admin/CatalogCrudPanel.svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
@@ -268,10 +269,9 @@
   </header>
 
   {#if data.loadError}
-    <div class="cat-page__error" role="alert">
-      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+    <Aviso tipo="error">
       {data.loadError}
-    </div>
+    </Aviso>
   {:else}
     <div class="cat-layout" class:cat-layout--detail-active={selected !== null}>
       <!-- Maestro: lista de catálogos -->
@@ -470,17 +470,6 @@
     &__subtitle {
       color: var(--op-text-secondary);
       margin: 0;
-    }
-
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
     }
   }
 

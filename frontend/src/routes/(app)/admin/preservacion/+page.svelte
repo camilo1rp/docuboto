@@ -39,6 +39,8 @@
 
   import SellosArchivo from "$lib/components/features/preservacion/SellosArchivo.svelte";
   import ArchivoSellado from "$lib/components/features/preservacion/ArchivoSellado.svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
+  import Tabs from "$lib/components/ui/Tabs.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -89,21 +91,6 @@
   const TAB_SELLADO = { id: "sellado", label: "Archivo sellado", icon: "fa-vault" };
   $: TABS = [...TABS_BASE, ...(veSellado ? [TAB_SELLADO] : []), ...(veSellos ? [TAB_SELLOS] : [])];
   let activeTab = "plan";
-
-  function handleTabKeydown(e, tabId) {
-    const idx = TABS.findIndex((t) => t.id === tabId);
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      const next = TABS[(idx + 1) % TABS.length];
-      activeTab = next.id;
-      document.getElementById(`prsv-tab-${next.id}`)?.focus();
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      const prev = TABS[(idx - 1 + TABS.length) % TABS.length];
-      activeTab = prev.id;
-      document.getElementById(`prsv-tab-${prev.id}`)?.focus();
-    }
-  }
 
   // ---------------------------------------------------------------------------
   // Faceta: plan (POR FACETA — error/loading independiente)
@@ -265,24 +252,7 @@
       />
     </Card>
   {:else}
-    <div class="prsv-tabs" role="tablist" aria-label="Facetas de preservación">
-      {#each TABS as tab (tab.id)}
-        <button
-          id="prsv-tab-{tab.id}"
-          class="prsv-tabs__tab"
-          class:prsv-tabs__tab--active={activeTab === tab.id}
-          role="tab"
-          aria-selected={activeTab === tab.id}
-          aria-controls="prsv-panel-{tab.id}"
-          tabindex={activeTab === tab.id ? 0 : -1}
-          on:click={() => (activeTab = tab.id)}
-          on:keydown={(e) => handleTabKeydown(e, tab.id)}
-        >
-          <i class="fas {tab.icon}" aria-hidden="true"></i>
-          <span>{tab.label}</span>
-        </button>
-      {/each}
-    </div>
+    <Tabs label="Facetas de preservación" prefijo="prsv-" tabs={TABS} bind:activa={activeTab} />
 
     <!-- ===================================================================
          Panel — Plan de preservación
@@ -481,17 +451,14 @@
              faltaba: cuántos índices los acabó sellando el sistema y no el
              acto del cierre. -->
         {#if selladoDiferido !== null && selladoDiferido > 0}
-          <p class="prsv-diferido" role="status">
-            <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
-            <span>
-              <strong>{selladoDiferido.toLocaleString("es-CO")}</strong>
-              {selladoDiferido === 1 ? "índice" : "índices"}
-              {selladoDiferido === 1 ? "quedó sellado" : "quedaron sellados"} por el trabajo de reconciliación
-              y no en el acto del cierre: en esos casos el sellado inmediato falló y el sello quedó a
-              nombre del sistema, no de quien cerró el expediente. Un número que crece indica un fallo
-              del sellado síncrono, no un incidente puntual.
-            </span>
-          </p>
+          <Aviso tipo="advertencia" separado role="status">
+            <strong>{selladoDiferido.toLocaleString("es-CO")}</strong>
+            {selladoDiferido === 1 ? "índice" : "índices"}
+            {selladoDiferido === 1 ? "quedó sellado" : "quedaron sellados"} por el trabajo de reconciliación
+            y no en el acto del cierre: en esos casos el sellado inmediato falló y el sello quedó a nombre
+            del sistema, no de quien cerró el expediente. Un número que crece indica un fallo del sellado
+            síncrono, no un incidente puntual.
+          </Aviso>
         {/if}
         {#if pendientesFirmaError}
           <EmptyState
@@ -622,36 +589,6 @@
 
       i {
         color: var(--op-primary);
-      }
-    }
-  }
-
-  .prsv-tabs {
-    display: flex;
-    gap: var(--op-space-1);
-    border-bottom: 1px solid var(--op-border);
-    flex-wrap: wrap;
-
-    &__tab {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      min-height: 44px;
-      background: none;
-      border: none;
-      border-bottom: 3px solid transparent;
-      color: var(--op-text-secondary);
-      font-weight: var(--op-weight-bold);
-      cursor: pointer;
-
-      &:hover {
-        color: var(--op-primary-dark);
-      }
-
-      &--active {
-        color: var(--op-primary-dark);
-        border-bottom-color: var(--op-primary);
       }
     }
   }
@@ -794,22 +731,5 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .prsv-diferido {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    margin: 0 0 var(--op-space-4);
-    padding: var(--op-space-3) var(--op-space-4);
-    border-radius: var(--op-radius);
-    background: var(--op-warning-bg);
-    color: var(--op-warning-fg);
-    font-size: var(--op-font-sm);
-    line-height: var(--op-line-height);
-
-    i {
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
   }
 </style>

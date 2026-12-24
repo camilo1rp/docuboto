@@ -39,6 +39,7 @@
 -->
 <script>
   import { createEventDispatcher } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import { formatearFechaHora } from "$lib/utils/fecha.js";
   import Loader from "$lib/components/ui/Loader.svelte";
@@ -167,14 +168,12 @@
       <Loader />
     </div>
   {:else if loadError}
-    <p class="cert-drawer__error" role="alert">
-      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+    <Aviso tipo="error" separado>
       {loadError}
-    </p>
+    </Aviso>
   {:else if cert}
     <!-- Aviso permanente de alcance legal — nunca letra pequeña -->
-    <div class="cert-drawer__legal-banner" role="note">
-      <i class="fas fa-info-circle" aria-hidden="true"></i>
+    <Aviso tipo="info" role="note">
       {#if electronica}
         <span>
           Firma electrónica (XAdES) bajo Ley 527/1999 <strong>art. 7</strong> (reconocimiento general),
@@ -189,7 +188,7 @@
           7), pero quien quiera hacerla valer fuera de él debe demostrar su fiabilidad.
         </span>
       {/if}
-    </div>
+    </Aviso>
 
     <div class="cert-drawer__card" aria-label="Certificado de firma">
       <div class="cert-drawer__card-header">
@@ -331,7 +330,9 @@
           </Button>
 
           {#if verifyError}
-            <p class="cert-drawer__error" role="alert">{verifyError}</p>
+            <Aviso tipo="error" separado>
+              {verifyError}
+            </Aviso>
           {:else if verifyResult}
             {#if verifyResult.motivo === "esquema_hmac_retirado"}
               <!-- Esquema retirado: no es «inválida» ni indica alteración; el sistema
@@ -369,11 +370,11 @@
             {/if}
             <AdvertenciasVerificacion advertencias={verifyResult.advertencias} />
             {#if verifyResult.revocacion_status && verifyResult.revocacion_status !== "vigente"}
-              <p class="cert-drawer__error" role="alert">
+              <Aviso tipo="error" separado>
                 Estado de revocación del certificado: <strong
                   >{verifyResult.revocacion_status}</strong
                 >.
-              </p>
+              </Aviso>
             {/if}
           {/if}
         </div>
@@ -388,32 +389,6 @@
       display: flex;
       justify-content: center;
       padding: var(--op-space-6);
-    }
-
-    &__error {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--op-space-2);
-      font-size: var(--op-font-sm);
-      color: var(--op-error-fg);
-      background: var(--op-error-bg);
-      border: 1px solid var(--op-error);
-      border-radius: var(--op-radius-sm);
-      padding: var(--op-space-3);
-      margin: 0 0 var(--op-space-3);
-    }
-
-    &__legal-banner {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--op-space-2);
-      font-size: var(--op-font-xs);
-      color: var(--op-text-secondary);
-      background: var(--op-bg);
-      border: 1px solid var(--op-border);
-      border-radius: var(--op-radius-sm);
-      padding: var(--op-space-3);
-      margin: 0 0 var(--op-space-4);
     }
 
     &__card {

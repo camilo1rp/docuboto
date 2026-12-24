@@ -54,6 +54,7 @@
   } from "$lib/utils/workflowRuleConditions.js";
   import { mapaNombres, nombreActual, opcionesConHuerfanas } from "$lib/utils/dependenciaNombre.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -448,10 +449,9 @@
     <!-- Aviso persistente desde el montaje (no un evento que ocurra después),
          `role="alert"` es para lo segundo — un contenedor con estilo de
          aviso basta y no interrumpe al lector de pantalla al cargar. -->
-    <div class="reglas-page__error">
-      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+    <Aviso tipo="error" separado>
       {data.loadError}
-    </div>
+    </Aviso>
   {/if}
 
   {#if !isAdmin}
@@ -784,18 +784,6 @@
       color: var(--op-text-secondary);
       margin: 0;
       max-width: 60ch;
-    }
-
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
-      margin-bottom: var(--op-space-4);
     }
 
     &__name {

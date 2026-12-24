@@ -25,6 +25,7 @@
     mensaje       string|null   — por qué no hay veredicto (código, 404 neutro, 503)
 -->
 <script>
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import { formatearFechaHora } from "$lib/utils/fecha.js";
   import { veredicto, motivoEnPalabras } from "$lib/utils/verificacionFirma.js";
 
@@ -64,7 +65,9 @@
     </form>
 
     {#if mensaje}
-      <p class="verif__error" role="alert">{mensaje}</p>
+      <Aviso tipo="error" separado>
+        {mensaje}
+      </Aviso>
     {/if}
 
     {#if verificacion && v}
@@ -224,14 +227,6 @@
         outline: 2px solid var(--op-primary-dark);
         outline-offset: 2px;
       }
-    }
-
-    &__error {
-      margin-top: var(--op-space-4);
-      padding: var(--op-space-3);
-      border-radius: var(--op-radius);
-      background: var(--op-error-bg, #fdecea);
-      color: var(--op-error-fg, #8a1c1c);
     }
 
     &__resultado {

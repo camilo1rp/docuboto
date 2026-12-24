@@ -36,6 +36,7 @@
   import { permissions, userId } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess, notifyWarning } from "$lib/stores/notifications.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -624,10 +625,9 @@
     </div>
 
     {#if data.loadError}
-      <div class="firmas-page__load-error" role="alert">
-        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+      <Aviso tipo="error">
         {data.loadError}
-      </div>
+      </Aviso>
     {/if}
   </header>
 
@@ -900,7 +900,9 @@
           Ver documento
         </Button>
         {#if verDocumentoError}
-          <p class="firma-detail__ver-error" role="alert">{verDocumentoError}</p>
+          <Aviso tipo="error" separado>
+            {verDocumentoError}
+          </Aviso>
         {/if}
       </div>
     {/if}
@@ -911,10 +913,10 @@
         <hr class="firma-detail__divider" aria-hidden="true" />
         <p class="firma-detail__actions-title">Acciones sobre su turno</p>
         {#if esTurnoDeVistoBueno}
-          <p class="firma-detail__rol-nota">
+          <Aviso tipo="info" separado>
             Su turno es de <strong>visto bueno</strong>: usted aprueba el documento, no lo firma. La
             firma que compromete a la entidad la pone el último turno de la cadena.
-          </p>
+          </Aviso>
           <FormField
             id="firma-comentario-vobo"
             label="Comentario (opcional)"
@@ -963,10 +965,9 @@
   on:close={cerrarModalRechazar}
 >
   <div class="firma-modal-form">
-    <p class="firma-modal-form__info">
-      <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+    <Aviso tipo="advertencia">
       El rechazo detiene la cadena de firma. Esta acción no se puede deshacer.
-    </p>
+    </Aviso>
     <FormField
       id="firma-motivo"
       label="Motivo del rechazo"
@@ -1023,12 +1024,11 @@
   on:close={cerrarConfirmBatch}
 >
   <div class="firma-modal-form">
-    <p class="firma-modal-form__info">
-      <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+    <Aviso tipo="advertencia">
       Va a firmar electrónicamente {selectedCount}
       {selectedCount === 1 ? "solicitud" : "solicitudes"} de una sola vez. La firma tiene efectos jurídicos
       y no se puede deshacer.
-    </p>
+    </Aviso>
     <p class="firma-modal-form__hint">
       Los documentos que requieran un código de verificación (reservados/clasificados) se omitirán
       del lote — fírmelos individualmente desde "Ver / Firmar" para completar la verificación.
@@ -1084,18 +1084,6 @@
       gap: var(--op-space-2);
       font-size: var(--op-font-sm);
       color: var(--op-primary);
-    }
-
-    &__load-error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border: 1px solid var(--op-error);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
     }
   }
 
@@ -1480,28 +1468,6 @@
   .firma-detail__ver {
     display: block;
     margin: var(--op-space-3) 0 0;
-
-    &-error {
-      display: block;
-      margin: var(--op-space-2) 0 0;
-      font-size: var(--op-font-sm);
-      line-height: var(--op-line-height);
-      color: var(--op-error-fg);
-      background: var(--op-error-bg);
-      padding: var(--op-space-2) var(--op-space-3);
-      border-radius: var(--op-radius);
-    }
-  }
-
-  // Nota que explica QUÉ acto va a realizar el usuario en su turno.
-  .firma-detail__rol-nota {
-    font-size: var(--op-font-sm);
-    line-height: var(--op-line-height);
-    color: var(--op-info-fg);
-    background: var(--op-info-bg);
-    padding: var(--op-space-2) var(--op-space-3);
-    border-radius: var(--op-radius);
-    margin: 0 0 var(--op-space-3);
   }
 
   // ---------------------------------------------------------------------------
@@ -1511,19 +1477,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--op-space-4);
-
-    &__info {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--op-space-2);
-      font-size: var(--op-font-sm);
-      color: var(--op-warning-fg);
-      background: var(--op-warning-bg);
-      border: 1px solid var(--op-warning);
-      border-radius: var(--op-radius-sm);
-      padding: var(--op-space-3);
-      margin: 0;
-    }
 
     &__hint {
       font-size: var(--op-font-xs);

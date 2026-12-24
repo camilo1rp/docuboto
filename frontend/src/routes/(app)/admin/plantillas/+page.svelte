@@ -35,6 +35,7 @@
   import { permissions } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -274,10 +275,9 @@
 
   <!-- Error de carga -->
   {#if data.loadError}
-    <div class="plantillas-page__error" role="alert">
-      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+    <Aviso tipo="error" separado>
       {data.loadError}
-    </div>
+    </Aviso>
   {/if}
 
   <!-- Lista vacía -->
@@ -581,18 +581,6 @@
       font-weight: var(--op-weight-bold);
       color: var(--op-text);
       margin: 0;
-    }
-
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
-      margin-bottom: var(--op-space-4);
     }
   }
 

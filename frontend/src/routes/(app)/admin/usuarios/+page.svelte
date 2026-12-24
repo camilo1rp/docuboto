@@ -35,6 +35,7 @@
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
   import CatalogCrudPanel from "$lib/components/features/admin/CatalogCrudPanel.svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -428,10 +429,9 @@
     <Loader type="skeleton" lines={4} label="Cargando detalle del usuario…" />
   {:else}
     {#if detailError}
-      <div class="usuarios-drawer__error" role="alert">
-        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+      <Aviso tipo="error">
         {detailError}
-      </div>
+      </Aviso>
     {/if}
 
     <section class="usuarios-drawer__section" aria-labelledby="permisos-heading">
@@ -459,7 +459,9 @@
       <h3 id="urd-heading" class="usuarios-drawer__heading">URD — Usuario-Rol-Dependencia</h3>
 
       {#if urdError}
-        <p class="usuarios-drawer__error" role="alert">{urdError}</p>
+        <Aviso tipo="error">
+          {urdError}
+        </Aviso>
       {:else if urdList.length === 0}
         <p class="usuarios-drawer__hint">Sin dependencias asignadas.</p>
       {:else}
@@ -533,7 +535,9 @@
           Dependencia principal
         </label>
         {#if urdFormError}
-          <p class="usuarios-drawer__error-inline" role="alert">{urdFormError}</p>
+          <Aviso tipo="error">
+            {urdFormError}
+          </Aviso>
         {/if}
         <Button type="submit" icon="fas fa-plus" loading={urdActionLoading} fullWidth
           >Asignar URD</Button
@@ -654,19 +658,6 @@
       font-size: var(--op-font-sm);
       color: var(--op-text-secondary);
       margin: 0;
-    }
-
-    &__error,
-    &__error-inline {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-2) var(--op-space-3);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
-      margin: 0 0 var(--op-space-3) 0;
     }
 
     &__perm-list,

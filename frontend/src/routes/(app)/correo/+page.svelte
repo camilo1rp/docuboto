@@ -20,6 +20,7 @@
 <script>
   import { onMount } from "svelte";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
 
   /** @type {import('./$types').PageData} */
@@ -48,10 +49,10 @@
   </p>
 
   {#if cuentasError}
-    <div class="notification is-danger is-light" role="alert">
+    <Aviso tipo="error">
       <strong>No se pudieron leer los buzones.</strong>
       {cuentasError.detail}
-    </div>
+    </Aviso>
   {:else if cuentas.length === 0}
     <EmptyState
       icon="fas fa-envelope-open-text"

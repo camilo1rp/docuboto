@@ -21,6 +21,7 @@
   completo de marca (la otra es la landing pública).
 -->
 <script>
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   // Si la acción falló, `form.error` trae el mensaje en español ya mapeado
   // (nunca el texto crudo del backend) y `form.username` lo tecleado.
   /** @type {{ pedirEntidad?: boolean }} */
@@ -61,10 +62,9 @@
       <p class="login-subtitle">Sistema de Gestión Documental</p>
 
       {#if form?.error}
-        <div class="login-error" role="alert">
-          <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
-          <span>{form.error}</span>
-        </div>
+        <Aviso tipo="error" separado>
+          {form.error}
+        </Aviso>
       {/if}
 
       <form method="POST" class="login-form">
@@ -170,25 +170,6 @@
     font-size: var(--op-font-sm);
     color: var(--op-text-secondary);
     margin: 0 0 var(--op-space-6);
-  }
-
-  .login-error {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-2);
-    text-align: left;
-    background: var(--op-error-bg);
-    color: var(--op-error-fg);
-    border-radius: var(--op-radius);
-    padding: var(--op-space-3) var(--op-space-4);
-    font-size: var(--op-font-sm);
-    line-height: var(--op-line-height);
-    margin-bottom: var(--op-space-5);
-
-    i {
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
   }
 
   .login-form {

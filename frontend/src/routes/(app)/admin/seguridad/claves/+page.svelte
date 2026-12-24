@@ -36,6 +36,7 @@
   import { permissions } from "$lib/stores/auth.js";
   import { notifyInfo, notifyError } from "$lib/stores/notifications.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -133,22 +134,18 @@
       description="Su usuario no tiene el permiso de administración necesario para revocar credenciales de firma de otros usuarios."
     />
   {:else}
-    <div class="claves-page__warning">
-      <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-      <div>
-        <strong>Acción irreversible y sin previo aviso al usuario.</strong> Tras revocar, el usuario
-        no podrá firmar hasta enrolar (y re-emitir, un trámite fuera de línea) una credencial nueva.
-        Esta pantalla no puede saber de antemano si el usuario elegido tiene una credencial activa:
-        el sistema no ofrece un listado administrativo de ese estado — solo cada usuario ve el suyo
-        propio en <a href="/perfil">Mi perfil</a>.
-      </div>
-    </div>
+    <Aviso tipo="advertencia" separado>
+      <strong>Acción irreversible y sin previo aviso al usuario.</strong> Tras revocar, el usuario
+      no podrá firmar hasta enrolar (y re-emitir, un trámite fuera de línea) una credencial nueva.
+      Esta pantalla no puede saber de antemano si el usuario elegido tiene una credencial activa: el
+      sistema no ofrece un listado administrativo de ese estado — solo cada usuario ve el suyo
+      propio en <a href="/perfil">Mi perfil</a>.
+    </Aviso>
 
     {#if data.loadError}
-      <div class="claves-page__error" role="alert">
-        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+      <Aviso tipo="error" separado>
         {data.loadError}
-      </div>
+      </Aviso>
     {/if}
 
     <section class="claves-section" aria-labelledby="claves-usuario-title">
@@ -266,43 +263,6 @@
       font-size: var(--op-font-sm);
       color: var(--op-text-secondary);
       margin: 0;
-    }
-
-    &__warning {
-      display: flex;
-      gap: var(--op-space-3);
-      align-items: flex-start;
-      background: var(--op-primary-light);
-      border: 1px solid var(--op-warning);
-      border-radius: var(--op-radius);
-      padding: var(--op-space-3) var(--op-space-4);
-      margin-bottom: var(--op-space-4);
-      color: var(--op-text);
-      font-size: var(--op-font-sm);
-
-      i {
-        color: var(--op-warning);
-        margin-top: 2px;
-        flex-shrink: 0;
-      }
-
-      a {
-        color: var(--op-primary-dark);
-        text-decoration: underline;
-      }
-    }
-
-    &__error {
-      display: flex;
-      gap: var(--op-space-2);
-      align-items: center;
-      background: var(--op-surface);
-      border: 1px solid var(--op-error);
-      color: var(--op-error);
-      border-radius: var(--op-radius);
-      padding: var(--op-space-3);
-      margin-bottom: var(--op-space-4);
-      font-size: var(--op-font-sm);
     }
 
     &__actions {

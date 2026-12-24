@@ -34,12 +34,14 @@
   renderizado automático de DataTable no sabe dibujar una barra).
 -->
 <script>
-  import { onMount, tick } from "svelte";
+  import { onMount } from "svelte";
   import { nombreResumenRadicacion } from "$lib/utils/csvExport.js";
   import { goto } from "$app/navigation";
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { formatearFecha } from "$lib/utils/fecha.js";
   import { notifyError } from "$lib/stores/notifications.js";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
+  import Tabs from "$lib/components/ui/Tabs.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -65,30 +67,6 @@
     ...(data.canSeeIndice ? [{ id: "indice-clasificados", label: "Índice de clasificados" }] : []),
   ];
   let activeReportTab = "radicados";
-
-  /** @param {KeyboardEvent} e @param {string} tabId */
-  function handleReportTabKeydown(e, tabId) {
-    const idx = REPORT_TABS.findIndex((t) => t.id === tabId);
-    if (idx === -1) return;
-    /** @param {number} nextIdx */
-    const focusTab = (nextIdx) => {
-      activeReportTab = REPORT_TABS[nextIdx].id;
-      tick().then(() => document.getElementById(`report-tab-${REPORT_TABS[nextIdx].id}`)?.focus());
-    };
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      focusTab((idx + 1) % REPORT_TABS.length);
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      focusTab((idx - 1 + REPORT_TABS.length) % REPORT_TABS.length);
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      focusTab(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      focusTab(REPORT_TABS.length - 1);
-    }
-  }
 
   // ---------------------------------------------------------------------------
   // Índice de información clasificada y reservada (E08, Ley 1712/2014 art. 20)
@@ -558,23 +536,12 @@
     solo si el backend la autorizaría (data.canSeeIndice, PERM_RECLASIFICAR).
   ------------------------------------------------------------------------- -->
   {#if REPORT_TABS.length > 1}
-    <div class="reportes__tabs" role="tablist" aria-label="Tipo de reporte">
-      {#each REPORT_TABS as tab (tab.id)}
-        <button
-          id="report-tab-{tab.id}"
-          class="reportes__tab"
-          class:reportes__tab--active={activeReportTab === tab.id}
-          role="tab"
-          aria-selected={activeReportTab === tab.id}
-          aria-controls="report-panel-{tab.id}"
-          tabindex={activeReportTab === tab.id ? 0 : -1}
-          on:click={() => (activeReportTab = tab.id)}
-          on:keydown={(e) => handleReportTabKeydown(e, tab.id)}
-        >
-          {tab.label}
-        </button>
-      {/each}
-    </div>
+    <Tabs
+      label="Tipo de reporte"
+      prefijo="report-"
+      tabs={REPORT_TABS}
+      bind:activa={activeReportTab}
+    />
   {/if}
 
   <div
@@ -907,22 +874,19 @@
       tabindex="0"
       class="reportes__panel-wrap"
     >
-      <div class="indice-legal-banner" role="note" aria-label="Fundamento legal del índice">
-        <i class="fas fa-scale-balanced" aria-hidden="true"></i>
-        <div>
-          <p class="indice-legal-banner__title">
-            Índice de información clasificada y reservada (Ley 1712/2014, art. 20)
-          </p>
-          <p class="indice-legal-banner__body">
-            Este es un <strong>instrumento de transparencia</strong> que la ley obliga a publicar,
-            no un listado interno: enumera QUÉ radicados están clasificados o reservados, con su
-            fundamento jurídico y el plazo de la reserva —
-            <strong>nunca el asunto ni el contenido protegido</strong> (registro content-free por diseño).
-            Toda entidad pública debe mantener y divulgar este índice para que la ciudadanía pueda ejercer
-            el derecho de acceso a la información y conocer las excepciones aplicadas.
-          </p>
-        </div>
-      </div>
+      <Aviso tipo="info" role="note" aria-label="Fundamento legal del índice">
+        <p>
+          <strong>Índice de información clasificada y reservada (Ley 1712/2014, art. 20)</strong>
+        </p>
+        <p>
+          Este es un <strong>instrumento de transparencia</strong> que la ley obliga a publicar, no
+          un listado interno: enumera QUÉ radicados están clasificados o reservados, con su
+          fundamento jurídico y el plazo de la reserva —
+          <strong>nunca el asunto ni el contenido protegido</strong> (registro content-free por diseño).
+          Toda entidad pública debe mantener y divulgar este índice para que la ciudadanía pueda ejercer
+          el derecho de acceso a la información y conocer las excepciones aplicadas.
+        </p>
+      </Aviso>
 
       <div class="indice-toolbar">
         <p class="sr-only" aria-live="polite" aria-atomic="true">
@@ -1034,47 +998,6 @@
     gap: var(--op-space-5);
   }
 
-  // ---------------------------------------------------------------------------
-  // Pestañas de reporte
-  // ---------------------------------------------------------------------------
-
-  .reportes__tabs {
-    display: flex;
-    gap: var(--op-space-2);
-    border-bottom: 1px solid var(--op-border);
-  }
-
-  .reportes__tab {
-    padding: var(--op-space-3) var(--op-space-4);
-    background: none;
-    border: none;
-    border-bottom: 2px solid transparent;
-    font-size: var(--op-font-sm);
-    font-weight: var(--op-weight-medium);
-    color: var(--op-text-secondary);
-    cursor: pointer;
-
-    @media (pointer: coarse) {
-      min-height: 44px;
-    }
-
-    &:hover {
-      color: var(--op-text);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--op-primary);
-      outline-offset: -2px;
-      border-radius: var(--op-radius-sm);
-    }
-
-    &--active {
-      color: var(--op-primary-dark);
-      border-bottom-color: var(--op-primary-dark);
-      font-weight: var(--op-weight-bold);
-    }
-  }
-
   .reportes__panel-wrap {
     display: flex;
     flex-direction: column;
@@ -1083,41 +1006,6 @@
     &:focus-visible {
       outline: none;
     }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Índice de clasificados — banner legal + toolbar
-  // ---------------------------------------------------------------------------
-
-  .indice-legal-banner {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--op-space-3);
-    background: var(--op-primary-light);
-    border: 1px solid var(--op-primary);
-    border-radius: var(--op-radius-lg);
-    padding: var(--op-space-4) var(--op-space-5);
-
-    i {
-      color: var(--op-primary-dark);
-      font-size: var(--op-font-lg);
-      margin-top: 2px;
-      flex-shrink: 0;
-    }
-  }
-
-  .indice-legal-banner__title {
-    margin: 0 0 var(--op-space-1);
-    font-weight: var(--op-weight-bold);
-    color: var(--op-text);
-    font-size: var(--op-font-sm);
-  }
-
-  .indice-legal-banner__body {
-    margin: 0;
-    color: var(--op-text);
-    font-size: var(--op-font-sm);
-    line-height: 1.5;
   }
 
   .indice-toolbar {

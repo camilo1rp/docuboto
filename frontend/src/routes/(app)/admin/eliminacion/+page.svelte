@@ -24,6 +24,7 @@
 -->
 <script>
   import { invalidateAll } from "$app/navigation";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -326,14 +327,14 @@
       </dl>
 
       {#if detalle.estado === "anulado" && detalle.anulado_motivo}
-        <p class="elim__aviso">
+        <Aviso tipo="advertencia" separado>
           <strong>Lote retirado.</strong>
           {detalle.anulado_motivo}
-        </p>
+        </Aviso>
       {/if}
 
       {#if detalle.estado === "publicado"}
-        <p class="elim__aviso">
+        <Aviso tipo="advertencia" separado>
           El inventario está publicado y
           <a href="/eliminacion/{detalle.id}">se ve sin autenticar</a>. El aval del Comité no se
           registra hasta que venza el plazo para oponerse
@@ -342,7 +343,7 @@
           {:else}
             , y ese plazo ya venció.
           {/if}
-        </p>
+        </Aviso>
       {/if}
 
       {#if puedeActuar}
@@ -371,19 +372,20 @@
       {#if detalle.estado === "avalado" || detalle.estado === "ejecutado"}
         <h3 class="elim__inv-titulo">Acta de eliminación</h3>
         {#if data.actaSobreClearance}
-          <p class="elim__aviso">
+          <Aviso tipo="advertencia" separado>
             Este lote tiene acta, pero incluye expedientes con un nivel de clasificación superior a
             su nivel de acceso. <strong>No se puede mostrar recortada</strong>: es un documento
             firmado, y quitarle filas rompería su firma.
-          </p>
+          </Aviso>
         {:else if data.actaError}
           <p class="elim__error" role="alert">{data.actaError}</p>
         {:else if acta}
-          <p class="elim__aviso">
+          <Aviso tipo="advertencia" separado>
             El acta es de <strong>conservación permanente</strong>: sobrevive a lo eliminado y no se
-            elimina nunca. No se regenera ni se edita, y una vez firmada se <strong>sella</strong>
+            elimina nunca. No se regenera ni se edita, y una vez firmada se
+            <strong>sella</strong>
             — el archivo sellado deja de admitir su borrado, ni siquiera a un administrador.
-          </p>
+          </Aviso>
           <dl class="elim__datos">
             <div>
               <dt>Generada</dt>
@@ -436,10 +438,10 @@
             </div>
           {/if}
         {:else if puedeActuar}
-          <p class="elim__aviso">
+          <Aviso tipo="advertencia" separado>
             Todavía no hay acta. <strong>Se genera antes del borrado, no después</strong>: describe
             un inventario que sale de expedientes que van a dejar de existir.
-          </p>
+          </Aviso>
           <div class="elim__acciones">
             <Button variant="primary" on:click={() => abrir("acta")}>
               Generar el acta de eliminación
@@ -452,11 +454,11 @@
 
       {#if detalle.estado === "ejecutado"}
         <h3 class="elim__inv-titulo">Lo que queda</h3>
-        <p class="elim__aviso">
+        <Aviso tipo="advertencia" separado>
           Estos expedientes <strong>ya no existen</strong>. De cada uno queda su lápida —código,
           serie, fechas extremas, volumen y el acto que lo autorizó—, el acta de eliminación y los
           asientos de auditoría. <strong>La denominación no se conserva</strong>: era contenido.
-        </p>
+        </Aviso>
         {#if lapidas.length === 0}
           <p class="elim__sub">No se pudieron cargar las lápidas de este lote.</p>
         {:else}
@@ -550,10 +552,10 @@
     para que quien tenga algo que oponer pueda hacerlo antes. La oposición se recibe por la
     ventanilla única, citando el código del lote.
   </p>
-  <p class="elim__aviso">
+  <Aviso tipo="advertencia" separado>
     Publicar <strong>congela el inventario</strong>: después ya no se puede quitar ningún
     expediente. Y sigue sin eliminarse nada.
-  </p>
+  </Aviso>
   <FormField
     id="pub-hasta"
     name="publicado_hasta"
@@ -587,11 +589,11 @@
     Se registra la decisión del <strong>Comité Institucional de Gestión y Desempeño</strong> que autoriza
     la eliminación. El sistema no decide: deja constancia de que un Comité decidió, y con qué acto.
   </p>
-  <p class="elim__aviso">
+  <Aviso tipo="advertencia" separado>
     Avalar <strong>autoriza</strong> la destrucción; no la ejecuta. Faltan el acta firmada y el
     borrado seguro, que ejecuta <strong>otra persona</strong>: quien propone no avala y quien avala
     no ejecuta.
-  </p>
+  </Aviso>
   <FormField
     id="aval-acta"
     name="acta_comite"
@@ -642,10 +644,10 @@
     lo eliminado y no se elimina nunca, y una vez firmada se <strong>sella</strong>: el archivo
     sellado deja de admitir su borrado, ni siquiera por un administrador.
   </p>
-  <p class="elim__aviso">
+  <Aviso tipo="advertencia" separado>
     Se genera <strong>una sola vez</strong> y no se puede editar ni volver a generar. Revisa el inventario
     antes de continuar.
-  </p>
+  </Aviso>
   <FormField
     id="acta-metodo"
     name="metodo_borrado"
@@ -724,11 +726,11 @@
       <strong>{resultadoEjecucion.anexos_eliminados}</strong> anexos.
     </p>
     {#if resultadoEjecucion.fallidos?.length}
-      <p class="elim__peligro" role="alert">
+      <Aviso tipo="error" separado>
         <strong>No se eliminaron {resultadoEjecucion.fallidos.length}</strong>, y siguen
         <strong>intactos y sin lápida</strong>. El lote sigue sin marcarse como ejecutado; se puede
         volver a ejecutar cuando se resuelva el motivo.
-      </p>
+      </Aviso>
       <ul class="elim__rechazos">
         {#each resultadoEjecucion.fallidos as f (f.expediente_id)}
           <li>
@@ -753,10 +755,10 @@
   <p>
     El lote sale del procedimiento y sus expedientes vuelven a estar disponibles para otro lote.
   </p>
-  <p class="elim__aviso">
+  <Aviso tipo="advertencia" separado>
     Si el inventario llegó a publicarse, <strong>seguirá siendo público</strong> con este motivo: quien
     leyó que esos expedientes iban a eliminarse tiene que poder ver en qué quedó.
-  </p>
+  </Aviso>
   <FormField
     id="anular-motivo"
     name="motivo"
@@ -875,14 +877,6 @@
       font-size: var(--op-font-sm);
     }
   }
-  .elim__aviso {
-    margin: var(--op-space-2) 0;
-    padding: var(--op-space-2);
-    border-left: 3px solid var(--op-warning);
-    background: var(--op-bg);
-    color: var(--op-text);
-    font-size: var(--op-font-sm);
-  }
   .elim__acciones {
     display: flex;
     flex-wrap: wrap;
@@ -900,14 +894,6 @@
     color: var(--op-text-secondary);
     word-break: break-all;
     margin-bottom: var(--op-space-2);
-  }
-  .elim__peligro {
-    margin: var(--op-space-2) 0;
-    padding: var(--op-space-3);
-    border-left: 3px solid var(--op-error);
-    background: var(--op-bg);
-    color: var(--op-text);
-    font-size: var(--op-font-sm);
   }
   .elim__rechazos {
     margin: var(--op-space-2) 0 0 var(--op-space-4);

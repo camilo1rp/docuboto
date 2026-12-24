@@ -25,6 +25,7 @@
   llegaría a la app.
 -->
 <script>
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import { tick } from "svelte";
   import { formatearFechaHora } from "$lib/utils/fecha.js";
   import { mensajeError } from "$lib/utils/apiError.js";
@@ -159,7 +160,9 @@
       </form>
 
       {#if error}
-        <p class="cons__error" role="alert" id="codigo-error">{error}</p>
+        <Aviso tipo="error" separado id="codigo-error">
+          {error}
+        </Aviso>
       {/if}
 
       {#if resultado}
@@ -302,14 +305,6 @@
         outline: 2px solid var(--op-primary-dark);
         outline-offset: 2px;
       }
-    }
-
-    &__error {
-      margin-top: var(--op-space-4);
-      padding: var(--op-space-3);
-      border-radius: var(--op-radius);
-      background: var(--op-error-bg, #fdecea);
-      color: var(--op-error-fg, #8a1c1c);
     }
 
     &__resultado {

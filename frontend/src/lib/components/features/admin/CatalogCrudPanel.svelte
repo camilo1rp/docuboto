@@ -154,6 +154,7 @@
 -->
 <script>
   import { createEventDispatcher } from "svelte";
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -235,10 +236,9 @@
   </div>
 
   {#if loadError}
-    <div class="catalog-crud__error" role="alert">
-      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+    <Aviso tipo="error" separado>
       {loadError}
-    </div>
+    </Aviso>
   {:else if loading}
     <Loader type="skeleton" lines={5} label="Cargando {ariaLabel}…" />
   {:else if items.length === 0}
@@ -327,18 +327,6 @@
       align-items: center;
       gap: var(--op-space-2);
       flex-wrap: wrap;
-    }
-
-    &__error {
-      display: flex;
-      align-items: center;
-      gap: var(--op-space-2);
-      padding: var(--op-space-3) var(--op-space-4);
-      background: var(--op-error-bg);
-      color: var(--op-error-fg);
-      border-radius: var(--op-radius);
-      font-size: var(--op-font-sm);
-      margin-bottom: var(--op-space-4);
     }
 
     &__delete-text {

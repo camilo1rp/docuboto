@@ -60,6 +60,7 @@
   import { notifySuccess, notifyError } from "$lib/stores/notifications.js";
   import { MOTIVOS_REVOCACION } from "$lib/utils/motivoRevocacion.js";
 
+  import Aviso from "$lib/components/ui/Aviso.svelte";
   import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Stepper from "$lib/components/ui/Stepper.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -492,7 +493,9 @@
     </p>
 
     {#if totpLoadError}
-      <div class="perfil-page__error" role="alert">{totpLoadError}</div>
+      <Aviso tipo="error" separado>
+        {totpLoadError}
+      </Aviso>
     {/if}
 
     <Stepper steps={TOTP_STEP_LABELS} current={totpStepIndex} canGoBack={false} />
@@ -695,7 +698,9 @@
     </div>
 
     {#if signingKeyLoadError}
-      <div class="perfil-page__error" role="alert">{signingKeyLoadError}</div>
+      <Aviso tipo="error" separado>
+        {signingKeyLoadError}
+      </Aviso>
     {/if}
 
     {#if !puedeFirmar}
@@ -925,16 +930,6 @@
       font-size: var(--op-font-sm);
       color: var(--op-text-secondary);
       margin: 0;
-    }
-
-    &__error {
-      background: var(--op-surface);
-      border: 1px solid var(--op-error);
-      color: var(--op-error);
-      border-radius: var(--op-radius);
-      padding: var(--op-space-3);
-      font-size: var(--op-font-sm);
-      margin-bottom: var(--op-space-3);
     }
   }
 
