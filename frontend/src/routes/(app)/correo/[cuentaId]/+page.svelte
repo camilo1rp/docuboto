@@ -629,7 +629,7 @@
     </Button>
     <Button
       variant="danger"
-      disabled={motivoDescarte.trim().length < 5}
+      disabled={motivoDescarte.trim().length < 10}
       loading={Boolean(trabajando)}
       on:click={confirmarDescarte}
     >

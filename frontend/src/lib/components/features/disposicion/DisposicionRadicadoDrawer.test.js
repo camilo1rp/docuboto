@@ -15,7 +15,7 @@
  * antes de habilitar el guardado y lo envía; sin él, el acto salía siempre en 422.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/svelte";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/svelte";
 import DisposicionRadicadoDrawer from "./DisposicionRadicadoDrawer.svelte";
 
 const RADICADO = { id: "11111111-1111-1111-1111-111111111111", tracking_number: "2026-ICETEX-S-1" };
@@ -45,16 +45,19 @@ describe("DisposicionRadicadoDrawer", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(URL_DISP));
     const accion = await screen.findByLabelText(/Acción de disposición/i);
     await fireEvent.change(accion, { target: { value: "eliminar" } });
-    await fireEvent.click(screen.getByLabelText(/Entiendo que esta decisión/i));
+    await fireEvent.click(screen.getByRole("button", { name: /Guardar disposición/i }));
+    const dialogo = await screen.findByRole("dialog", { name: /Marcar para eliminación/ });
+    expect(dialogo.textContent).toContain(RADICADO.tracking_number);
 
-    const guardar = screen.getByRole("button", { name: /Guardar disposición/i });
-    expect(guardar).toBeDisabled();
+    // Sin fundamento no sale nada hacia el servidor.
+    const marcar = within(dialogo).getByRole("button", { name: /Marcar para eliminación/ });
+    await fireEvent.click(marcar);
+    expect(fetchMock.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(false);
 
-    await fireEvent.input(screen.getByLabelText(/Fundamento de la eliminación/i), {
+    await fireEvent.input(within(dialogo).getByLabelText(/Fundamento de la eliminación/i), {
       target: { value: "  Acta 3 del comité de archivo  " },
     });
-    await waitFor(() => expect(guardar).not.toBeDisabled());
-    await fireEvent.click(guardar);
+    await fireEvent.click(marcar);
 
     await waitFor(() => {
       const patch = fetchMock.mock.calls.find(([, o]) => o?.method === "PATCH");

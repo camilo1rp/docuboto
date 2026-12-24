@@ -38,10 +38,8 @@
   import { usarNombresDependencia } from "$lib/stores/dependencias.js";
   const nombresDependencia = usarNombresDependencia();
   import { nombreActual } from "$lib/utils/dependenciaNombre.js";
-  import { createEventDispatcher, tick } from "svelte";
-  import Modal from "$lib/components/ui/Modal.svelte";
-  import Button from "$lib/components/ui/Button.svelte";
-  import FormField from "$lib/components/ui/FormField.svelte";
+  import { createEventDispatcher } from "svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
   import { mensajeError } from "$lib/utils/apiError.js";
 
@@ -51,47 +49,11 @@
 
   const dispatch = createEventDispatcher();
 
-  const MOTIVO_MIN_LENGTH = 5;
-  const MOTIVO_MAX_LENGTH = 500;
-
-  let motivo = "";
-  let motivoError = "";
   let loading = false;
 
-  $: if (open) resetForm();
-
-  // El backend rechaza (422) un motivo por encima del límite — recortar en
-  // el cliente evita que ese 422 se dispare en el uso normal; el contador
-  // (hint de FormField, abajo) avisa antes de llegar al límite.
-  $: if (motivo.length > MOTIVO_MAX_LENGTH) {
-    motivo = motivo.slice(0, MOTIVO_MAX_LENGTH);
-  }
-
-  function resetForm() {
-    motivo = "";
-    motivoError = "";
-  }
-
-  function close() {
-    dispatch("close");
-  }
-
-  function onMotivoInput() {
-    if (motivoError) motivoError = "";
-  }
-
-  async function submit() {
+  /** @param {CustomEvent<{ motivo: string }>} e */
+  async function submit(e) {
     if (!step || loading) return;
-
-    motivoError = "";
-    if (motivo.trim().length < MOTIVO_MIN_LENGTH) {
-      motivoError = `Escriba el motivo de la devolución (mínimo ${MOTIVO_MIN_LENGTH} caracteres).`;
-      // Llevar el foco al campo que falló en vez de dejarlo en el botón.
-      tick().then(() => {
-        document.getElementById("revertir-motivo")?.focus();
-      });
-      return;
-    }
 
     loading = true;
     try {
@@ -100,7 +62,7 @@
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ motivo: motivo.trim() }),
+          body: JSON.stringify({ motivo: e.detail.motivo }),
         },
       );
       const result = await res.json().catch(() => ({}));
@@ -124,50 +86,28 @@
   }
 </script>
 
-<Modal {open} title="Devolver al paso anterior" size="sm" on:close={close}>
+<ConfirmDialog
+  {open}
+  nivel={2}
+  titulo="Devolver al paso anterior"
+  accion="Devolver"
+  icono="fas fa-rotate-left"
+  cargando={loading}
+  bloqueado={!step}
+  motivoId="revertir-motivo"
+  motivoEtiqueta="Motivo de la devolución"
+  motivoPlaceholder="Ej. Se asignó a la dependencia equivocada."
+  motivoAyuda="Queda registrado en la traza del radicado."
+  on:confirmar={submit}
+  on:close={() => dispatch("close")}
+>
   {#if step}
-    <p class="modal-desc">
+    <p>
       El radicado <strong>{step.tracking_number}</strong> sale de {nombreActual(
         step.to_dept_code,
         step.to_dept,
         $nombresDependencia,
       )} y vuelve a quien lo tenía antes. Si fue un error, puede trasladarlo de nuevo.
     </p>
-    <div class="modal-form">
-      <FormField
-        id="revertir-motivo"
-        label="Motivo de la devolución"
-        type="textarea"
-        bind:value={motivo}
-        required={true}
-        rows={3}
-        placeholder="Ej. Se asignó a la dependencia equivocada."
-        error={motivoError}
-        hint={!motivoError
-          ? `${motivo.length}/${MOTIVO_MAX_LENGTH} caracteres. Queda registrado en la traza del radicado.`
-          : ""}
-        on:input={onMotivoInput}
-      />
-    </div>
   {/if}
-  <svelte:fragment slot="footer">
-    <Button variant="primary" size="sm" {loading} disabled={!step} on:click={submit}>
-      <i class="fas fa-rotate-left" aria-hidden="true"></i>
-      Devolver
-    </Button>
-    <Button variant="ghost" size="sm" disabled={loading} on:click={close}>Cancelar</Button>
-  </svelte:fragment>
-</Modal>
-
-<style lang="scss">
-  .modal-desc {
-    margin: 0 0 var(--op-space-4);
-    font-size: var(--op-font-sm);
-    color: var(--op-text-secondary);
-  }
-  .modal-form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--op-space-4);
-  }
-</style>
+</ConfirmDialog>

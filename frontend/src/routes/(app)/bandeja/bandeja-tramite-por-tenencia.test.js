@@ -245,7 +245,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
     });
   });
 
-  it("Finalizar exige motivo, comentario Y casilla, y envía { comentario, motivo_cierre }", async () => {
+  it("Finalizar exige motivo y comentario, dice la consecuencia y envía { comentario, motivo_cierre }", async () => {
     login();
     const f = mockFetch(
       { status: "in_progress", assigned_to: YO, to_dept: "Jurídica", to_dept_code: 7 },
@@ -262,7 +262,12 @@ describe("bandeja — actos de trámite por tenencia", () => {
     const boton = Array.from(dialog.querySelectorAll("button")).find((b) =>
       /finalizar trámite/i.test(b.textContent ?? ""),
     );
-    expect(boton).toBeDisabled();
+    expect(dialog.textContent).toMatch(/Definitivo\.\s+No se puede deshacer/);
+    expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
+    // Sin comentario NO se envía.
+    await fireEvent.click(boton);
+    expect(screen.getByText(/escriba el comentario de cierre/i)).toBeTruthy();
+    expect(f.calls.some((x) => x.u.endsWith("/finalizar"))).toBe(false);
     // Etiquetas en español con tildes en el selector del motivo.
     const opciones = Array.from(dialog.querySelectorAll("select option")).map((o) => o.textContent);
     expect(opciones).toEqual(
@@ -276,9 +281,6 @@ describe("bandeja — actos de trámite por tenencia", () => {
     await fireEvent.input(dialog.querySelector("textarea"), {
       target: { value: "Se respondió y no hay más actuaciones." },
     });
-    expect(boton).toBeDisabled();
-    await fireEvent.click(dialog.querySelector('input[type="checkbox"]'));
-    expect(boton).not.toBeDisabled();
     // Sin motivo NO se envía: el backend daría 422.
     await fireEvent.click(boton);
     await waitFor(() => expect(screen.getByText(/seleccione el motivo de cierre/i)).toBeTruthy());

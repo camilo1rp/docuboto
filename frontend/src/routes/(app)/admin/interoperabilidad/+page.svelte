@@ -71,6 +71,7 @@
   import { permissions } from "$lib/stores/auth.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -186,7 +187,7 @@
   /** @type {File|null} */
   let importFile = null;
   let importFileError = "";
-  let importConfirmChecked = false;
+  let importConfirmOpen = false;
   let importLoading = false;
   /** @type {import('$lib/types/api.js').ImportResult|null} */
   let importResult = null;
@@ -199,7 +200,7 @@
     importStep = 0;
     importFile = null;
     importFileError = "";
-    importConfirmChecked = false;
+    importConfirmOpen = false;
     importResult = null;
     importFailureDetail = "";
     importConnectionError = "";
@@ -275,6 +276,7 @@
       importConnectionError = "No se pudo conectar al servidor de importación.";
     } finally {
       importLoading = false;
+      importConfirmOpen = false;
       importStep = IMPORT_STEPS.length - 1;
     }
   }
@@ -820,27 +822,10 @@
         {:else if importStep === 2}
           <div class="interop-step">
             <h2 class="interop-step__title">Confirmar importación</h2>
-            <p class="interop-alert interop-alert--warning" role="alert">
-              <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-              <!--
-                El texto va envuelto en UN span a propósito. `.interop-alert` es
-                `display: flex`, así que cada nodo suelto —los dos trozos de
-                frase y el `<strong>` del nombre del fichero— se convertía en
-                una columna: el aviso de una escritura oficial se leía partido
-                en tres bloques desalineados, con el nombre del paquete en
-                medio. Envuelto, el icono y el párrafo son los dos únicos ítems.
-              -->
-              <span>
-                Esta acción es una escritura oficial: volverá a ingresar en esta entidad los
-                radicados contenidos en <strong>{importFile?.name}</strong>, preservando su número
-                original. Un radicado que ya exista (mismo número) se omite sin sobreescribir; uno
-                por encima de su nivel de autorización se omite.
-              </span>
+            <p>
+              Paquete listo: <strong>{importFile?.name}</strong>. Antes de importar se le muestra
+              qué va a pasar.
             </p>
-            <label class="interop-checkbox">
-              <input type="checkbox" bind:checked={importConfirmChecked} />
-              Confirmo que deseo ejecutar la importación de este paquete.
-            </label>
             <div class="interop-step__actions">
               <Button
                 variant="ghost"
@@ -853,13 +838,31 @@
               <Button
                 icon="fas fa-file-import"
                 loading={importLoading}
-                disabled={!importConfirmChecked}
-                on:click={ejecutarImportacion}
+                on:click={() => (importConfirmOpen = true)}
               >
                 Importar
               </Button>
             </div>
           </div>
+          <ConfirmDialog
+            open={importConfirmOpen}
+            titulo="Importar el paquete"
+            accion="Importar"
+            icono="fas fa-file-import"
+            definitivo
+            cargando={importLoading}
+            on:confirmar={ejecutarImportacion}
+            on:close={() => (importConfirmOpen = false)}
+          >
+            <p>
+              Es una escritura oficial: vuelven a ingresar en esta entidad los radicados de
+              <strong>{importFile?.name}</strong>, con su número original.
+            </p>
+            <p>
+              Un radicado que ya exista (mismo número) se omite sin sobreescribir. También se omite
+              uno por encima de su nivel de autorización.
+            </p>
+          </ConfirmDialog>
         {:else if importStep === 3}
           <div class="interop-step">
             <h2 class="interop-step__title">Resultado</h2>
@@ -1510,26 +1513,6 @@
     font-size: var(--op-font-sm);
     color: var(--op-primary-dark);
     margin: var(--op-space-2) 0 0;
-  }
-
-  .interop-checkbox {
-    display: flex;
-    align-items: center;
-    gap: var(--op-space-2);
-    font-size: var(--op-font-sm);
-    color: var(--op-text);
-    cursor: pointer;
-
-    input {
-      width: 18px;
-      height: 18px;
-      accent-color: var(--op-primary);
-
-      &:focus-visible {
-        outline: 2px solid var(--op-primary);
-        outline-offset: 2px;
-      }
-    }
   }
 
   .interop-result {

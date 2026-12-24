@@ -35,11 +35,8 @@
   import { setBreadcrumbs } from "$lib/stores/ui.js";
   import { permissions } from "$lib/stores/auth.js";
   import { notifyInfo, notifyError } from "$lib/stores/notifications.js";
-  import {
-    isAdminRevokeConfirmed,
-    ADMIN_REVOKE_CONFIRM_PHRASE,
-  } from "$lib/utils/signingKeyConfirm.js";
 
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -62,29 +59,21 @@
   /** @type {string} */
   let selectedUserId = "";
   let motivo = "";
-  let confirmText = "";
+  let confirmando = false;
 
   let submitting = false;
   let resultMessage = "";
   /** @type {HTMLElement|null} */
   let resultEl = null;
 
-  $: selectionReady = !!selectedUserId;
-  $: confirmReady = isAdminRevokeConfirmed(confirmText);
-  $: canSubmit = selectionReady && confirmReady && !submitting;
-
-  $: missingRequirements = [
-    !selectionReady ? "seleccione un usuario" : null,
-    !confirmReady ? `escriba "${ADMIN_REVOKE_CONFIRM_PHRASE}" para confirmar` : null,
-  ].filter(Boolean);
+  $: elegido = users.find((u) => u.id === selectedUserId);
 
   async function submitRevoke() {
     resultMessage = "";
-    if (!canSubmit) return;
+    if (!selectedUserId || submitting) return;
     submitting = true;
     try {
-      // La frase tecleada es una barrera de la pantalla contra el clic suelto; la
-      // app no la pide (el gate es USUA_PERM_ADMIN). `motivo` vacío no viaja.
+      // `motivo` vacío no viaja.
       const res = await fetch(
         `/api/v1/auth/admin/users/${encodeURIComponent(selectedUserId)}/signing-key/revoke`,
         {
@@ -108,13 +97,13 @@
       resultMessage = `Se revocó la credencial de firma de "${targetLabel}".`;
       selectedUserId = "";
       motivo = "";
-      confirmText = "";
       query = "";
       await tick();
       resultEl?.focus();
     } catch {
       notifyError("No se pudo conectar al servidor.");
     } finally {
+      confirmando = false;
       submitting = false;
     }
   }
@@ -210,26 +199,18 @@
         options={MOTIVOS_REVOCACION}
         placeholder="Sin especificar"
         bind:value={motivo}
-        hint="Queda registrado en el asiento de auditoría (audit_log). «Clave comprometida» invalida también lo firmado antes."
+        hint="Queda registrado en el registro de auditoría. «Clave comprometida» invalida también lo firmado antes."
       />
     </section>
 
     <section class="claves-section" aria-labelledby="claves-confirm-title">
       <h2 id="claves-confirm-title" class="claves-section__title">3. Confirmar</h2>
-      <FormField
-        id="claves-confirm"
-        label={`Escriba "${ADMIN_REVOKE_CONFIRM_PHRASE}" para habilitar la revocación`}
-        bind:value={confirmText}
-        placeholder={ADMIN_REVOKE_CONFIRM_PHRASE}
-        hint="Confirmación tecleada — un clic no basta para esta acción."
-      />
-
       <div class="claves-page__actions">
-        <Button variant="danger" disabled={!canSubmit} loading={submitting} on:click={submitRevoke}>
+        <Button variant="danger" disabled={!elegido} on:click={() => (confirmando = true)}>
           Revocar credencial
         </Button>
-        {#if missingRequirements.length > 0}
-          <p class="claves-page__missing">Falta: {missingRequirements.join("; ")}.</p>
+        {#if !elegido}
+          <p class="claves-page__missing">Falta: seleccione un usuario.</p>
         {/if}
       </div>
 
@@ -248,6 +229,21 @@
     </section>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={confirmando}
+  titulo="Revocar la credencial de firma"
+  accion="Sí, revocar"
+  definitivo
+  cargando={submitting}
+  on:confirmar={submitRevoke}
+  on:close={() => (confirmando = false)}
+>
+  <p>
+    <strong>{elegido?.username ?? ""}</strong> dejará de poder firmar en este mismo instante, sin aviso
+    previo. Para volver a firmar necesitará una credencial nueva, que se emite fuera de línea.
+  </p>
+</ConfirmDialog>
 
 <style lang="scss">
   @use "$styles/_tokens" as t;

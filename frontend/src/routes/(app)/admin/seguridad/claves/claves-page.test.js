@@ -14,7 +14,7 @@
  * el usuario va en la ruta.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/svelte";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
 vi.mock("$app/state", () => ({
@@ -62,31 +62,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function elegirYConfirmar(frase) {
+async function elegirYConfirmar() {
   await fireEvent.click(screen.getByRole("radio"));
-  await fireEvent.input(screen.getByLabelText(/para habilitar la revocación/i), {
-    target: { value: frase },
-  });
+  await fireEvent.click(screen.getByRole("button", { name: /revocar credencial/i }));
+  const dialogo = await screen.findByRole("dialog");
+  await fireEvent.click(within(dialogo).getByRole("button", { name: "Sí, revocar" }));
 }
 
 describe("/admin/seguridad/claves", () => {
-  it("sin la frase exacta el botón queda deshabilitado", async () => {
+  it("sin usuario no se puede; con él, un clic solo abre la consecuencia y dice a quién", async () => {
     vi.stubGlobal("fetch", vi.fn());
     render(ClavesPage, { props: { data: data() } });
-    await elegirYConfirmar("revocar ya");
     const boton = screen.getByRole("button", { name: /revocar credencial/i });
     expect(boton.hasAttribute("disabled")).toBe(true);
+    await fireEvent.click(screen.getByRole("radio"));
+    await fireEvent.click(boton);
+    const dialogo = await screen.findByRole("dialog");
+    expect(dialogo.textContent).toContain(data().users[0].username);
+    expect(dialogo.textContent).toMatch(/No se puede deshacer/);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
-  it("revoca por la ruta de la app, con el usuario en la ruta y sin la frase en el cuerpo", async () => {
+  it("revoca por la ruta de la app, con el usuario en la ruta y sin nada de más en el cuerpo", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => respuesta(200, { estado: "revocado" })),
     );
     render(ClavesPage, { props: { data: data() } });
-    await elegirYConfirmar(" REVOCAR ");
-
-    await fireEvent.click(screen.getByRole("button", { name: /revocar credencial/i }));
+    await elegirYConfirmar();
 
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
     const [url, init] = globalThis.fetch.mock.calls[0];
@@ -110,9 +113,7 @@ describe("/admin/seguridad/claves", () => {
       ),
     );
     render(ClavesPage, { props: { data: data() } });
-    await elegirYConfirmar("REVOCAR");
-
-    await fireEvent.click(screen.getByRole("button", { name: /revocar credencial/i }));
+    await elegirYConfirmar();
 
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(/se revocó la credencial/i)).toBeNull();

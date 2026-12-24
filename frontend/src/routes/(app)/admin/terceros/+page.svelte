@@ -40,13 +40,13 @@
 -->
 <script>
   import { onMount } from "svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import Drawer from "$lib/components/ui/Drawer.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
-  import Modal from "$lib/components/ui/Modal.svelte";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import { permissionLevels } from "$lib/stores/auth.js";
@@ -150,14 +150,12 @@
     confirmar: "Confirmar como ficha nueva",
     descartar: "Descartar la identidad declarada",
   };
-  const FRASE_VINCULAR = "vincular";
 
   let modalConciliar = false;
   /** @type {'vincular'|'confirmar'|'descartar'} */ let accionConciliar = "vincular";
   /** @type {any} */ let provisional = null;
   /** @type {any} */ let destino = null;
   let motivo = "";
-  let fraseVincular = "";
   let medio = "";
   let conciliando = false;
   let busquedaDestino = "";
@@ -175,7 +173,6 @@
     destino = null;
     medio = "";
     motivo = "";
-    fraseVincular = "";
     busquedaDestino = "";
     candidatosDestino = [];
     errorConciliar = "";
@@ -231,8 +228,7 @@
     !conciliando &&
     motivoValido &&
     (!pideMedio || medio !== "") &&
-    (accionConciliar !== "vincular" ||
-      (Boolean(destino) && fraseVincular.trim().toLowerCase() === FRASE_VINCULAR));
+    (accionConciliar !== "vincular" || Boolean(destino));
 
   async function confirmarConciliar() {
     if (!puedeEnviarConciliar) return;
@@ -304,25 +300,18 @@
   }
 
   // --- Fusión: acto irreversible --------------------------------------------
-  // La frase tecleada nombra el acto Y el objeto. Un «sí» genérico confirma
-  // «una acción», no ESTA: quien lo teclea de memoria no se entera de a quién
-  // está consolidando.
-  const FRASE = "fusionar";
   let modalFusion = false;
   /** @type {any} */ let superviviente = null;
   /** @type {any} */ let absorbido = null;
-  let fraseTecleada = "";
   let fusionando = false;
 
   function abrirFusion(/** @type {any} */ vive, /** @type {any} */ muere) {
     superviviente = vive;
     absorbido = muere;
-    fraseTecleada = "";
     modalFusion = true;
   }
 
   async function confirmarFusion() {
-    if (fraseTecleada.trim().toLowerCase() !== FRASE) return;
     fusionando = true;
     try {
       const res = await fetch(`/api/v1/terceros/${encodeURIComponent(superviviente.id)}/fusionar`, {
@@ -587,44 +576,41 @@
   {/if}
 </Drawer>
 
-<Modal
+<ConfirmDialog
   open={modalFusion}
-  title="Consolidar fichas duplicadas"
+  titulo="Consolidar fichas duplicadas"
+  accion="Consolidar"
+  size="md"
+  definitivo
+  cargando={fusionando}
+  on:confirmar={confirmarFusion}
   on:close={() => (modalFusion = false)}
 >
   {#if superviviente && absorbido}
-    <p class="terceros__aviso">
+    <p>
       <strong>«{absorbido.nombre}»</strong> quedará marcada como la misma persona que
       <strong>«{superviviente.nombre}»</strong>, y dejará de aparecer al radicar.
     </p>
-    <p class="terceros__sub">
-      Lo que <strong>no</strong> ocurre: los radicados de la ficha absorbida seguirán nombrándola, porque
-      el día de cada envío existían dos fichas y se usó una — reescribirlo daría información errónea sobre
-      un acto ya ocurrido. El historial pasa a verse desde la ficha superviviente.
+    <p>
+      Los radicados de la ficha absorbida seguirán nombrándola, porque así se enviaron. El historial
+      pasa a verse desde la ficha superviviente.
     </p>
-    <p class="terceros__sub"><strong>No hay «deshacer fusión».</strong></p>
-    <FormField
-      id="fusion-frase"
-      label={`Escriba «${FRASE}» para confirmar`}
-      bind:value={fraseTecleada}
-    />
   {/if}
-  <svelte:fragment slot="footer">
-    <Button variant="ghost" on:click={() => (modalFusion = false)}>Cancelar</Button>
-    <Button
-      variant="primary"
-      loading={fusionando}
-      disabled={fraseTecleada.trim().toLowerCase() !== FRASE}
-      on:click={confirmarFusion}
-    >
-      Consolidar
-    </Button>
-  </svelte:fragment>
-</Modal>
+</ConfirmDialog>
 
-<Modal
+<ConfirmDialog
   open={modalConciliar}
-  title={TITULOS_CONCILIAR[accionConciliar]}
+  titulo={TITULOS_CONCILIAR[accionConciliar]}
+  accion={TITULOS_CONCILIAR[accionConciliar]}
+  size="md"
+  definitivo={accionConciliar === "vincular"}
+  conMotivo={motivoExigido}
+  bind:motivo
+  motivoId="conciliar-motivo"
+  bloqueado={!puedeEnviarConciliar}
+  cargando={conciliando}
+  error={errorConciliar}
+  on:confirmar={confirmarConciliar}
   on:close={() => (modalConciliar = false)}
 >
   {#if provisional}
@@ -636,129 +622,100 @@
       >
       sin verificar.
     </p>
-
     {#if accionConciliar === "vincular"}
-      <p class="terceros__sub">
+      <p>
         Sus radicados pasarán a verse desde la ficha elegida. Los números de radicado y lo que cada
-        envío declaró <strong>no cambian</strong>. <strong>No hay «deshacer».</strong>
+        envío declaró <strong>no cambian</strong>.
       </p>
-      {#if destino}
-        <p class="terceros__aviso" data-testid="destino-elegido">
-          Se vinculará a <strong>«{destino.nombre}»</strong>
-          {#if destino.municipio}<span class="terceros__tenue"> · {destino.municipio}</span>{/if}
-          {#if destino.coincide}
-            <StatusChip status="success" label="Documento coincide" />
-          {:else}
-            <StatusChip status="warning" label="Documento distinto" />
-          {/if}
-        </p>
-      {/if}
-      {#if provisional.candidata && destino?.id !== provisional.candidata.id}
-        <p class="terceros__aviso" data-testid="candidata-modal">
-          Ficha confirmada con el documento declarado: <strong
-            >{provisional.candidata.nombre}</strong
-          >
-          {#if provisional.candidata.municipio}
-            <span class="terceros__tenue"> · {provisional.candidata.municipio}</span>{/if}
-          <Button
-            variant="ghost"
-            size="sm"
-            on:click={() => (destino = { ...provisional.candidata, coincide: true })}
-          >
-            Elegir esta ficha
-          </Button>
-        </p>
-      {/if}
-      <div class="terceros__buscador">
-        <FormField
-          id="conciliar-buscar"
-          label={destino ? "Elegir otra ficha" : "Buscar la ficha existente"}
-          bind:value={busquedaDestino}
-          hint="Por nombre o entidad."
-        />
-        <Button variant="secondary" loading={buscandoDestino} on:click={buscarDestino}>
-          Buscar
-        </Button>
-      </div>
-      {#if candidatosDestino.length > 0}
-        <ul class="terceros__fichas" aria-label="Fichas encontradas">
-          {#each candidatosDestino as t (t.id)}
-            <li class="terceros__ficha">
-              <span>
-                <strong>{t.nombre}</strong>
-                {#if t.numero_documento}
-                  <span class="terceros__tenue"> · {t.numero_documento}</span>{/if}
-              </span>
-              <Button variant="ghost" size="sm" on:click={() => elegirDestino(t)}>Elegir</Button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
     {:else if accionConciliar === "confirmar"}
-      <p class="terceros__sub">
+      <p>
         El documento declarado pasa a ser la identidad de la ficha y queda en el directorio. Úselo
         solo si es una persona distinta de cualquier ficha existente.
       </p>
     {:else}
-      <p class="terceros__sub">
+      <p>
         La ficha se queda como copia de lo que declaró el remitente en sus radicados, sin identidad
         propia en el directorio. Úselo si hay sospecha de suplantación o los datos no sirven.
       </p>
     {/if}
-
-    {#if pideMedio}
-      <FormField
-        id="conciliar-medio"
-        type="select"
-        label="¿Cómo se comprobó que es la misma persona? (obligatorio)"
-        placeholder="Elija el medio de verificación"
-        options={MEDIOS}
-        required
-        bind:value={medio}
-      />
-    {/if}
-
-    {#if motivoExigido}
-      <p class="terceros__aviso" data-testid="aviso-motivo">
-        No escriba números de documento ni datos personales: el motivo queda en el registro de
-        auditoría, que no se puede borrar.
-      </p>
-      <FormField
-        id="conciliar-motivo"
-        type="textarea"
-        label="Motivo (obligatorio)"
-        bind:value={motivo}
-        hint={`Al menos ${MIN_MOTIVO} caracteres. Queda en la auditoría.`}
-        error={motivo.trim().length > 0 && !motivoValido
-          ? `Faltan caracteres: mínimo ${MIN_MOTIVO}.`
-          : ""}
-      />
-    {/if}
-
-    {#if accionConciliar === "vincular"}
-      <FormField
-        id="conciliar-frase"
-        label={`Escriba «${FRASE_VINCULAR}» para confirmar`}
-        bind:value={fraseVincular}
-      />
-    {/if}
-
-    {#if errorConciliar}
-      <p class="terceros__aviso" role="alert">{errorConciliar}</p>
-    {/if}
   {/if}
-  <svelte:fragment slot="footer">
-    <Button variant="ghost" on:click={() => (modalConciliar = false)}>Cancelar</Button>
-    <Button
-      variant="primary"
-      loading={conciliando}
-      disabled={!puedeEnviarConciliar}
-      on:click={confirmarConciliar}
-    >
-      {TITULOS_CONCILIAR[accionConciliar]}
-    </Button>
+  <svelte:fragment slot="campos">
+    {#if provisional}
+      {#if accionConciliar === "vincular"}
+        {#if destino}
+          <p class="terceros__aviso" data-testid="destino-elegido">
+            Se vinculará a <strong>«{destino.nombre}»</strong>
+            {#if destino.municipio}<span class="terceros__tenue"> · {destino.municipio}</span>{/if}
+            {#if destino.coincide}
+              <StatusChip status="success" label="Documento coincide" />
+            {:else}
+              <StatusChip status="warning" label="Documento distinto" />
+            {/if}
+          </p>
+        {/if}
+        {#if provisional.candidata && destino?.id !== provisional.candidata.id}
+          <p class="terceros__aviso" data-testid="candidata-modal">
+            Ficha confirmada con el documento declarado: <strong
+              >{provisional.candidata.nombre}</strong
+            >
+            {#if provisional.candidata.municipio}
+              <span class="terceros__tenue"> · {provisional.candidata.municipio}</span>{/if}
+            <Button
+              variant="ghost"
+              size="sm"
+              on:click={() => (destino = { ...provisional.candidata, coincide: true })}
+            >
+              Elegir esta ficha
+            </Button>
+          </p>
+        {/if}
+        <div class="terceros__buscador">
+          <FormField
+            id="conciliar-buscar"
+            label={destino ? "Elegir otra ficha" : "Buscar la ficha existente"}
+            bind:value={busquedaDestino}
+            hint="Por nombre o entidad."
+          />
+          <Button variant="secondary" loading={buscandoDestino} on:click={buscarDestino}>
+            Buscar
+          </Button>
+        </div>
+        {#if candidatosDestino.length > 0}
+          <ul class="terceros__fichas" aria-label="Fichas encontradas">
+            {#each candidatosDestino as t (t.id)}
+              <li class="terceros__ficha">
+                <span>
+                  <strong>{t.nombre}</strong>
+                  {#if t.numero_documento}
+                    <span class="terceros__tenue"> · {t.numero_documento}</span>{/if}
+                </span>
+                <Button variant="ghost" size="sm" on:click={() => elegirDestino(t)}>Elegir</Button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {/if}
+      {#if pideMedio}
+        <FormField
+          id="conciliar-medio"
+          type="select"
+          label="¿Cómo se comprobó que es la misma persona? (obligatorio)"
+          placeholder="Elija el medio de verificación"
+          options={MEDIOS}
+          required
+          bind:value={medio}
+        />
+      {/if}
+
+      {#if motivoExigido}
+        <p class="terceros__aviso" data-testid="aviso-motivo">
+          No escriba números de documento ni datos personales: el motivo queda en el registro de
+          auditoría, que no se puede borrar.
+        </p>
+      {/if}
+    {/if}
   </svelte:fragment>
-</Modal>
+</ConfirmDialog>
 
 <style lang="scss">
   .terceros {

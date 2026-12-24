@@ -59,8 +59,8 @@
   import { can, sessionUser } from "$lib/stores/auth.js";
   import { notifySuccess, notifyError } from "$lib/stores/notifications.js";
   import { MOTIVOS_REVOCACION } from "$lib/utils/motivoRevocacion.js";
-  import { isReenrollConfirmed, REENROLL_CONFIRM_PHRASE } from "$lib/utils/signingKeyConfirm.js";
 
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Stepper from "$lib/components/ui/Stepper.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -303,7 +303,7 @@
   let csrPem = "";
 
   let signingEnrolling = false;
-  let signingReenrollConfirm = "";
+  let signingReenrollOpen = false;
   let signingReenrollStepUp = "";
   let signingRevokeOpen = false;
   let signingRevokeStepUp = "";
@@ -312,12 +312,7 @@
 
   // Errores de validación asociados al campo (revisión UX lote 2, punto 4).
   let signingReenrollStepUpError = "";
-  let signingReenrollConfirmError = "";
   let signingRevokeStepUpError = "";
-
-  $: reenrollReady =
-    !signingActive ||
-    (isReenrollConfirmed(signingReenrollConfirm) && /^\d{6}$/.test(signingReenrollStepUp));
 
   async function enrollSigningKey() {
     if (!totpActive) {
@@ -325,14 +320,8 @@
       return;
     }
     signingReenrollStepUpError = "";
-    signingReenrollConfirmError = "";
-    if (signingActive && !reenrollReady) {
-      if (!isReenrollConfirmed(signingReenrollConfirm)) {
-        signingReenrollConfirmError = `Escriba exactamente "${REENROLL_CONFIRM_PHRASE}" para confirmar.`;
-      }
-      if (!/^\d{6}$/.test(signingReenrollStepUp)) {
-        signingReenrollStepUpError = "Ingrese el código actual de 6 dígitos (2FA).";
-      }
+    if (signingActive && !/^\d{6}$/.test(signingReenrollStepUp)) {
+      signingReenrollStepUpError = "Ingrese el código actual de 6 dígitos (2FA).";
       return;
     }
     signingEnrolling = true;
@@ -354,7 +343,7 @@
       }
       signingKey = { estado: "pendiente_emision" };
       csrPem = resData.csr_pem ?? "";
-      signingReenrollConfirm = "";
+      signingReenrollOpen = false;
       signingReenrollStepUp = "";
       notifySuccess(
         "Solicitud de credencial (CSR) generada. Entréguela al administrador de la PKI para su emisión.",
@@ -818,46 +807,17 @@
           </div>
         </dl>
 
-        <details class="perfil-danger">
-          <summary>Reemplazar la credencial (re-enrolar)</summary>
-          <p class="perfil-danger__warning">
-            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-            <strong>
-              Al reemplazarla, su credencial activa se revoca DE INMEDIATO. Se queda sin poder
-              firmar hasta completar de nuevo el trámite de emisión FUERA DE LÍNEA con el CSR nuevo.
-              Esto no es reversible desde aquí.
-            </strong>
-          </p>
-          <form
-            class="perfil-inline-form perfil-inline-form--stacked"
-            on:submit|preventDefault={enrollSigningKey}
-          >
-            <FormField
-              id="signing-reenroll-stepup"
-              label="Código actual de 6 dígitos (2FA)"
-              bind:value={signingReenrollStepUp}
-              placeholder="000000"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              error={signingReenrollStepUpError}
-            />
-            <FormField
-              id="signing-reenroll-confirm"
-              label={`Escriba "${REENROLL_CONFIRM_PHRASE}" para confirmar que entiende que quedará sin firma`}
-              bind:value={signingReenrollConfirm}
-              placeholder={REENROLL_CONFIRM_PHRASE}
-              error={signingReenrollConfirmError}
-            />
-            <Button
-              type="submit"
-              variant="danger"
-              disabled={!reenrollReady}
-              loading={signingEnrolling}
-            >
-              Reemplazar credencial
-            </Button>
-          </form>
-        </details>
+        <Button
+          variant="danger"
+          size="sm"
+          on:click={() => {
+            signingReenrollStepUp = "";
+            signingReenrollStepUpError = "";
+            signingReenrollOpen = true;
+          }}
+        >
+          Reemplazar la credencial
+        </Button>
 
         <details class="perfil-danger" bind:open={signingRevokeOpen}>
           <summary>Revocar la credencial</summary>
@@ -915,6 +875,31 @@
     </section>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={signingReenrollOpen}
+  titulo="Reemplazar la credencial de firma"
+  accion="Reemplazar credencial"
+  definitivo
+  cargando={signingEnrolling}
+  on:confirmar={enrollSigningKey}
+  on:close={() => (signingReenrollOpen = false)}
+>
+  <p>
+    Su credencial activa se revoca <strong>de inmediato</strong>. Se queda sin poder firmar hasta
+    que se emita la nueva, un trámite que se hace fuera de línea.
+  </p>
+  <FormField
+    slot="campos"
+    id="signing-reenroll-stepup"
+    label="Código actual de 6 dígitos (2FA)"
+    bind:value={signingReenrollStepUp}
+    placeholder="000000"
+    inputmode="numeric"
+    autocomplete="one-time-code"
+    error={signingReenrollStepUpError}
+  />
+</ConfirmDialog>
 
 <style lang="scss">
   @use "$styles/_tokens" as t;
@@ -1278,11 +1263,6 @@
       color: var(--op-error);
       font-size: var(--op-font-sm);
       margin: var(--op-space-2) 0 var(--op-space-3);
-
-      i {
-        margin-top: 2px;
-        flex-shrink: 0;
-      }
     }
   }
 </style>

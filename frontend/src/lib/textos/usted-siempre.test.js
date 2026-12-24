@@ -33,7 +33,6 @@ const EXCEPCIONES = [
   "src/lib/components/features/firmas/SignAssistant.svelte",
   "src/lib/components/features/terceros/CascadaDivipola.svelte",
   "src/lib/components/layout/AppLayout.svelte",
-  "src/lib/components/workflow/FinalizarTramiteModal.svelte",
   "src/routes/(app)/anulaciones/+page.svelte",
   "src/routes/(app)/archivo-fisico/+page.svelte",
   "src/routes/(app)/busqueda/+page.svelte",

@@ -196,7 +196,7 @@ describe("Fichas por conciliar — acciones", () => {
   const botonFinal = (dialogo, nombre) =>
     within(dialogo).getAllByRole("button", { name: nombre }).pop();
 
-  it("vincular: NO preselecciona la candidata; hay que elegirla, indicar el medio y teclear la frase", async () => {
+  it("vincular: NO preselecciona la candidata; hay que elegirla e indicar el medio", async () => {
     const { llamadas } = backend();
     const dialogo = await abrir(/Vincular a la ficha existente/);
     // Sin preselección: nada elegido hasta que quien concilia lo decide.
@@ -224,10 +224,7 @@ describe("Fichas por conciliar — acciones", () => {
     expect(within(dialogo).queryByLabelText(/Motivo/)).toBeNull();
 
     const enviar = botonFinal(dialogo, /Vincular a la ficha existente/);
-    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «vincular»/), {
-      target: { value: "vincular" },
-    });
-    // Control: con ficha y frase pero SIN medio, sigue deshabilitado.
+    // Control: con ficha pero SIN medio, sigue deshabilitado.
     expect(enviar).toBeDisabled();
     await elegirMedio(dialogo);
     expect(enviar).not.toBeDisabled();
@@ -248,9 +245,6 @@ describe("Fichas por conciliar — acciones", () => {
     const { llamadas } = backend();
     const dialogo = await abrir(/Vincular a la ficha existente/);
     await elegirCandidata(dialogo);
-    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «vincular»/), {
-      target: { value: "vincular" },
-    });
     const enviar = botonFinal(dialogo, /Vincular a la ficha existente/);
     await elegirMedio(dialogo, "respuesta_canal_registrado");
     expect(within(dialogo).queryByText(AVISO)).toBeNull();
@@ -283,9 +277,6 @@ describe("Fichas por conciliar — acciones", () => {
     await fireEvent.click(within(otra.closest("li")).getByRole("button", { name: "Elegir" }));
     expect(within(dialogo).getByText("Documento distinto")).toBeTruthy();
 
-    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «vincular»/), {
-      target: { value: "vincular" },
-    });
     await elegirMedio(dialogo);
     const enviar = botonFinal(dialogo, /Vincular a la ficha existente/);
     expect(enviar).toBeDisabled(); // falta el motivo
@@ -389,9 +380,6 @@ describe("Fichas por conciliar — acciones", () => {
     });
     const dialogo = await abrir(/Vincular a la ficha existente/);
     await elegirCandidata(dialogo);
-    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «vincular»/), {
-      target: { value: "vincular" },
-    });
     await elegirMedio(dialogo);
     await fireEvent.click(botonFinal(dialogo, /Vincular a la ficha existente/));
     await within(dialogo).findByRole("alert");
@@ -416,9 +404,9 @@ describe("Fusión de duplicados", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: /Consolidar en la primera/ }));
     const dialogo = await screen.findByRole("dialog");
-    await fireEvent.input(within(dialogo).getByLabelText(/Escriba «fusionar»/), {
-      target: { value: "fusionar" },
-    });
+    // Dice a quién le pasa qué, y que no hay vuelta atrás.
+    expect(dialogo.textContent).toMatch(/«Ana Ruíz»[\s\S]*«Ana Ruiz»/);
+    expect(dialogo.textContent).toMatch(/No se puede deshacer/);
     await fireEvent.click(within(dialogo).getByRole("button", { name: "Consolidar" }));
     await waitFor(() => expect(llamadas.some(([u]) => u.endsWith("/fusionar"))).toBe(true));
     const [url, init] = llamadas.find(([u]) => u.endsWith("/fusionar"));

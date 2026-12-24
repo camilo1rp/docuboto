@@ -315,8 +315,8 @@
     // qué tiene que subsanar. Se comprueba antes de llamar para señalar el
     // campo en vez de devolver un error de validación del servidor.
     rechazarError = "";
-    if (rechazarObservacion.trim().length < 3) {
-      rechazarError = "Indique el motivo del rechazo (mínimo 3 caracteres).";
+    if (rechazarObservacion.trim().length < 10) {
+      rechazarError = "Indique el motivo del rechazo (mínimo 10 caracteres).";
       return;
     }
     rechazarLoading = true;
