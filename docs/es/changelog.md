@@ -227,6 +227,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `style(frontend)`: **una sola fuente de colores y medidas, con la paleta del rediseño 3.0 (CR-001 UI-60, UI-65).**
+  *Por qué*: los colores estaban copiados en dos archivos, y el ámbar y el verde de estado se usaban como texto sin contraste suficiente (3:1 y 4,3:1 sobre blanco).
+  *Qué cambia*:
+  - **Dos capas en `_tokens.scss`**: `--db-*` lleva los valores y los 84 `--op-*` que usan las pantallas apuntan a ellos. Vestir la aplicación con los colores de una entidad es cambiar los `--db-*`.
+  - **Paleta**: lienzo, tinta, líneas, estados y sombras del 3.0. La marca y la inteligencia conservan el color de `main` con el nombre nuevo (`-ink`, `-soft`).
+  - **Bulma** toma los colores de los tokens; se borra la copia.
+  - **De paso**: el punto de «Hay filtros activos» y un foco del asistente de firma no se distinguían, y el color de la barra del navegador seguía siendo el verde anterior.
+  - **Sin cambio** de tamaños, espacios, radios ni barras: 16 pantallas miden lo mismo antes y después. El tema oscuro no entra.
+  *Pruebas*: `los-tokens-se-derivan.test.js`: todo `--op-*` es un alias (queda uno, el velo, con su motivo), 33 pares de texto miden al menos 4,5:1 y ningún tamaño de letra baja de 12 px.
+  *Impacto*: visual. `--db-brand-dark`, `--db-brand-light`, `--db-ai-fg` y `--db-ai-bg` cambian de nombre.
+
 - `feat(frontend)`: **«Responder» abre un borrador ligado a la entrada, y se ve en qué va la respuesta (CR-001 UI-44, UI-45).**
   *Por qué*: «Responder» radicaba en el acto una salida vacía: gastaba un número que no se devuelve antes de que existiera el texto, la aprobación o la firma.
   *Qué cambia*:

@@ -188,13 +188,13 @@
     &:hover,
     &:focus-visible {
       border-color: var(--db-brand);
-      background: var(--db-brand-light);
+      background: var(--db-brand-soft);
       outline: none;
     }
 
     &--selected {
       border-color: var(--db-brand);
-      background: var(--db-brand-light);
+      background: var(--db-brand-soft);
       box-shadow: 0 0 0 3px var(--op-focus-ring);
     }
 
@@ -229,7 +229,7 @@
   .entry-status {
     font-size: var(--op-font-sm);
     font-weight: var(--op-weight-medium);
-    color: var(--db-brand-dark);
+    color: var(--db-brand-ink);
     margin: 0 0 var(--op-space-3);
 
     &--failed {

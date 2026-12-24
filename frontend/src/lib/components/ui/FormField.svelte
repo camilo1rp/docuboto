@@ -303,8 +303,8 @@
     }
 
     &__chip--ai {
-      background: var(--db-ai-bg);
-      color: var(--db-ai-fg);
+      background: var(--db-ai-soft);
+      color: var(--db-ai-ink);
       border: 1px solid var(--db-ai);
     }
 
