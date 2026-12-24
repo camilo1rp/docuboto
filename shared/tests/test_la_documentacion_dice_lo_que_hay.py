@@ -277,14 +277,18 @@ def test_no_quedan_todo_de_funciones_que_ya_existen_en_bandeja_y_radicar() -> No
     assert "TODO T-08b" not in bandeja
     assert "cuando exista un endpoint de asignación automática de flujo" not in radicar
     # El hecho que desmiente el TODO: la bandeja llama a la app para esas acciones
-    # (por el proxy BFF único, ADR-056).
-    for ruta in (
-        "/api/v1/documents/${encodeURIComponent(selectedDoc.id)}/anulacion",
-        "/api/v1/workflows/${encodeURIComponent(selectedDoc.id)}/devolver",
-        "/api/v1/documents/${encodeURIComponent(selectedDoc.id)}/respuesta",
-        "/api/v1/workflows/${encodeURIComponent(selectedDoc.id)}/vistos-buenos/decidir",
+    # (por el proxy BFF único, ADR-056). Cada una vive en su modal desde CR-001 PR-31.
+    for modal, ruta in (
+        ("AnulacionModal", "/api/v1/documents/${encodeURIComponent(radicado.id)}/anulacion"),
+        ("DevolverModal", "/api/v1/workflows/${encodeURIComponent(radicado.id)}/devolver"),
+        ("ResponderModal", "/api/v1/documents/${encodeURIComponent(radicado.id)}/respuesta"),
+        ("VistoBuenoModal", "/api/v1/workflows/${encodeURIComponent(radicado.id)}/vistos-buenos/decidir"),
     ):
-        assert ruta in bandeja, ruta
+        fuente = _leer(f"frontend/src/lib/components/features/bandeja/{modal}.svelte")
+        assert "TODO T-08b" not in fuente, modal
+        assert ruta in fuente, ruta
+        # Y la página lo monta: un modal que nadie usa no desmentiría nada.
+        assert f"<{modal}" in bandeja, modal
 
 
 # --------------------------------------------------------------------------- AREA-14-19

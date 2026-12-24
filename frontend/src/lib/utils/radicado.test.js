@@ -78,7 +78,9 @@ describe("etiquetaEstadoRadicado", () => {
 
 describe("las pantallas importan los mapas en vez de redeclararlos", () => {
   for (const pantalla of [
-    "routes/(app)/bandeja/+page.svelte",
+    // La lista y el detalle de la Bandeja viven en sus bloques desde CR-001 PR-31.
+    "lib/components/features/bandeja/BandejaLista.svelte",
+    "lib/components/features/bandeja/BandejaDetalle.svelte",
     // La pantalla de éxito de Radicar vive en su bloque desde CR-001 PR-20.
     "lib/components/features/radicar/ExitoRadicado.svelte",
   ]) {

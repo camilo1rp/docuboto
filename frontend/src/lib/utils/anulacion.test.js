@@ -43,7 +43,8 @@ describe("ANULACION_ESTADO_CHIP / ANULACION_ESTADO_LABEL", () => {
 describe("M12 — fuente única (sin copias locales)", () => {
   const PAGES = [
     "../../routes/(app)/anulaciones/+page.svelte",
-    "../../routes/(app)/bandeja/+page.svelte",
+    // El detalle de la Bandeja vive en su bloque desde CR-001 PR-31.
+    "../components/features/bandeja/BandejaDetalle.svelte",
   ];
 
   it.each(PAGES)("%s importa las constantes desde $lib/utils/anulacion.js", (relPath) => {
