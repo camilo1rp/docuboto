@@ -63,6 +63,7 @@ from document.schemas.document import (
 from document.schemas.respuesta import RespuestaItem, RespuestaRapidaCreate
 from document.services.metadata_service import validate_metadata
 from document.services.tercero_service import TerceroService
+from tenant.api import Deadline, load_deadlines
 
 logger = logging.getLogger(__name__)
 
@@ -564,7 +565,7 @@ class DocumentService:
             await abrir_flujo_si_hay(self._conn, self._slug, payload_evento)
             await self._encolar_created(radicado, actor, payload_evento)
 
-        return _to_response(radicado)
+        return (await self._responses([radicado]))[0]
 
     def _payload_created(self, radicado: Radicado) -> dict[str, Any]:
         return {
@@ -804,7 +805,14 @@ class DocumentService:
             user_id=user_id,
             canal=canal,
         )
-        return [_to_response(r) for r in radicados], total
+        return await self._responses(radicados), total
+
+    async def _responses(
+        self, radicados: builtins.list[Radicado]
+    ) -> builtins.list[DocumentResponse]:
+        """Los radicados con su semáforo (`tenant.api.load_deadlines`), calculado por página."""
+        plazos = await load_deadlines(self._conn, [r.due_date for r in radicados])
+        return [_to_response(r, plazos[r.due_date]) for r in radicados]
 
     async def get_by_id(
         self,
@@ -818,7 +826,7 @@ class DocumentService:
         if radicado is None:
             raise DocumentNotFoundError(str(document_id))
         await self._audit_read_access(radicado.tracking_number, user_id=user_id, canal=canal)
-        return _to_response(radicado)
+        return (await self._responses([radicado]))[0]
 
     async def get_anexo_for_download(
         self,
@@ -953,7 +961,7 @@ class DocumentService:
         if radicado is None:
             raise DocumentNotFoundError(tracking_number)
         await self._audit_read_access(radicado.tracking_number, user_id=user_id, canal=canal)
-        return _to_response(radicado)
+        return (await self._responses([radicado]))[0]
 
     async def historial_acceso(
         self,
@@ -1744,7 +1752,7 @@ class DocumentService:
                         "tracking_number": radicado.tracking_number,
                     },
                 )
-        return _to_response(radicado)
+        return (await self._responses([radicado]))[0]
 
 
 # ---------------------------------------------------------------------------
@@ -1752,7 +1760,7 @@ class DocumentService:
 # ---------------------------------------------------------------------------
 
 
-def _to_response(radicado: Radicado) -> DocumentResponse:
+def _to_response(radicado: Radicado, deadline: Deadline) -> DocumentResponse:
     return DocumentResponse(
         id=radicado.id,
         tracking_number=radicado.tracking_number,
@@ -1775,6 +1783,7 @@ def _to_response(radicado: Radicado) -> DocumentResponse:
         registered_at=radicado.registered_at,
         updated_at=radicado.updated_at,
         due_date=radicado.due_date,
+        deadline=deadline,
         metadata=radicado.metadata,
         publicable=radicado.publicable,
         publicado_at=radicado.publicado_at,

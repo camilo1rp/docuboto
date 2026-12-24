@@ -18,7 +18,7 @@ Los nombres de las funciones son los que document ya inyecta como
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Any
@@ -27,13 +27,24 @@ import asyncpg
 from fastapi import HTTPException
 from orpycamcp_common.database import acquire_tenant
 
+from docuboto.core.local_time import local_today
 from tenant.core.calendar import add_business_days
+from tenant.core.deadline import (
+    NO_DEADLINE,
+    THRESHOLDS_PARAM,
+    Deadline,
+    DeadlineThresholds,
+    deadline_status,
+    parse_thresholds,
+)
 from tenant.repositories.config_repository import ConfigRepository
 from tenant.repositories.dependencias_repository import DependenciaRepository
 from tenant.repositories.pinar_repository import PinarRepository
 from tenant.schemas.dependencias import DependenciaResponse
 
 logger = logging.getLogger("tenant.api")
+
+__all__ = ["NO_DEADLINE", "Deadline"]  # tipos de respuesta que usan document y workflow
 
 
 class TenantUnavailableError(Exception):
@@ -59,6 +70,29 @@ async def calculate_due_date(*, tenant_slug: str, from_date: date, business_days
         window_end = from_date + timedelta(days=business_days * 2 + 60)
         non_business = await ConfigRepository(conn).non_business_dates(from_date, window_end)
     return add_business_days(from_date, business_days, non_business)
+
+
+async def load_deadlines(
+    conn: asyncpg.Connection, due_dates: Iterable[date | None]
+) -> dict[date | None, Deadline]:
+    """El semáforo de cada vencimiento, con el calendario y los umbrales de la entidad.
+
+    Recibe la conexión del llamante (con el `search_path` del tenant ya puesto) en vez
+    de abrir otra: se llama en cada lista, y dos conexiones por petición agotan el pool.
+    Una página entera cuesta dos consultas, y ninguna si nada en ella tiene plazo.
+    """
+    out: dict[date | None, Deadline] = {None: NO_DEADLINE}
+    fechas = {d for d in due_dates if d is not None}
+    if not fechas:
+        return out
+    hoy = local_today()
+    repo = ConfigRepository(conn)
+    non_business = await repo.non_business_dates(min(fechas | {hoy}), max(fechas | {hoy}))
+    # Un valor que no se entiende no deja la bandeja sin colores: rige el del procedimiento.
+    umbrales = parse_thresholds(await repo.get_param(THRESHOLDS_PARAM)) or DeadlineThresholds()
+    for d in fechas:
+        out[d] = deadline_status(d, today=hoy, non_business=non_business, thresholds=umbrales)
+    return out
 
 
 async def get_dependencia(*, tenant_slug: str, codigo: int) -> dict[str, Any] | None:

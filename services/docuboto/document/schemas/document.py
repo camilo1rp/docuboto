@@ -30,6 +30,7 @@ from document.core.causales_reserva import (
 from document.core.datos_minimos import faltantes, mensaje_faltantes
 from document.core.html_sanitizer import sanitize_html
 from document.schemas.tercero import ActorVincular
+from tenant.api import Deadline
 
 
 class AnexoInput(BaseModel):
@@ -254,6 +255,8 @@ class DocumentResponse(BaseModel):
     registered_at: datetime
     updated_at: datetime
     due_date: date | None = None
+    # Semáforo en días hábiles (ADR-057 §4): lo calcula el servidor, no la pantalla.
+    deadline: Deadline
     metadata: dict[str, Any] = Field(default_factory=dict)
     inherited_metadata: bool = False
     # Estado del acto de publicación (Ley 1712/2014 art. 12). Aditivo: el acto

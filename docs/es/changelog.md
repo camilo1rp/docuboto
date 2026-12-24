@@ -18,6 +18,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `feat(tenant,workflow,document)`: **el servidor calcula el semáforo de los plazos en días hábiles (CR-001 contrato §4.1, DEV-15; ADR-057 §4).**
+  *Por qué*: el Tablero contaba días calendario con umbrales fijos y sin naranja, y el panel principal hacía otra cuenta. SG-GD-PRO-02 pide cuatro colores en días hábiles.
+  *Qué cambia*:
+  - **`deadline`** (`status` y `business_days_left`) va en cada paso de flujo y en cada radicado: detalle, lista y búsqueda. Sustituye a `semaforo`, que se retira.
+  - **`deadline_thresholds`**, parámetro de la entidad, con 5 y 3 días por defecto. Un valor mal formado es `422 valor_invalido`.
+  - **Corrección**: el reparto automático guardaba el plazo del paso como medianoche UTC, que en Colombia es la víspera. El paso vence ahora al final del día legal, igual que cuando se corrige el vencimiento, y el aviso de vencidos deja de salir antes de tiempo.
+  - La tarjeta del Tablero lee el campo nuevo. El componente único (`SemaforoChip`) y el panel llegan con PR-30.
+  *Pruebas*: `tests/tenant/test_deadline.py`, `test_calendar.py` y, contra Postgres real, `tests/workflow/integration/test_deadline_integration.py` (paso, detalle, lista y búsqueda dicen lo mismo).
+  *Impacto*: fila nueva en `sgd_param_admin` (`120_sgd_param_admin.sql`, editado en sitio). `paused` queda en el contrato, pero nada lo produce hasta la suspensión del término (plan de brechas §5).
+
 - `docs(adr)`: **ADR-055 (PR 8) — `conformidad.md` sustituye al roadmap.**
   *Por qué*: una casilla no prueba que una obligación se cumple. El roadmap tenía pendientes abiertos dentro de casillas marcadas y afirmaciones que el código contradecía.
   *Qué cambia*: `docs/es/conformidad.md` lista cada obligación con la norma, el archivo y el nombre de la prueba. Sin prueba, la fila dice `no demostrado`. El guardián `test_conformidad_nombra_pruebas_que_existen.py` exige que cada prueba y cada archivo citados existan. El roadmap queda como remisión; el texto anterior pasa a `docs/es/historia/roadmap.md`. Se retira el guardián que comparaba casillas abiertas ES/EN. ADR-055 queda implementado.

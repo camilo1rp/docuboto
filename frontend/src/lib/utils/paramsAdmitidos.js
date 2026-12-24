@@ -25,6 +25,7 @@ export const PARAMS_ADMITIDOS = [
   "politica_tratamiento_version",
   "politica_tratamiento_url",
   "politica_tratamiento_texto",
+  "deadline_thresholds",
 ];
 
 /** Claves admitidas que aún no existen en el tenant (las que se pueden «crear»). @param {string[]} existentes */

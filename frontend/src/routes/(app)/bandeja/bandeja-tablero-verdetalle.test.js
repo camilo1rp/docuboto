@@ -47,7 +47,7 @@ const STEP = {
   completed_at: null,
   doc_type: "E",
   due_at: null,
-  semaforo: "verde",
+  deadline: { status: "green", business_days_left: 8 },
 };
 
 const DOC_DETAIL = {

@@ -23,7 +23,7 @@ Code asks this module for the day and passes it into SQL as a parameter
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime, tzinfo
+from datetime import UTC, date, datetime, time, tzinfo
 from zoneinfo import ZoneInfo
 
 from docuboto.config import common as settings
@@ -65,3 +65,11 @@ def local_date(valor: datetime) -> date:
     if valor.tzinfo is None:
         valor = valor.replace(tzinfo=UTC)
     return valor.astimezone(local_zone()).date()
+
+
+def end_of_local_day(day: date) -> datetime:
+    """Last second of `day` in the legal zone.
+
+    For a due date stored as an instant: midnight UTC would be the evening before.
+    """
+    return datetime.combine(day, time(23, 59, 59), tzinfo=local_zone())

@@ -10,7 +10,7 @@
 """Tests de búsqueda avanzada (E09, ADR-014)."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -36,6 +36,7 @@ def _hit_row(**kw) -> dict:
         "ubicacion_dept": "Jurídica",
         "status": "registered",
         "registered_at": datetime.now(tz=UTC),
+        "due_date": None,
         "rank": 0.5,
     }
     base.update(kw)
@@ -150,3 +151,22 @@ async def test_la_busqueda_ignora_los_acentos(client_with_conn) -> None:
     # ranking— pasaría desapercibido y ordenaría por una relevancia calculada
     # con otro diccionario.
     assert "websearch_to_tsquery('spanish'" not in sql
+
+
+@pytest.mark.asyncio
+async def test_el_resultado_lleva_el_semaforo(client_with_conn, monkeypatch) -> None:
+    client, mock_conn = client_with_conn
+    monkeypatch.setattr("tenant.api.local_today", lambda: date(2026, 3, 4))
+
+    async def fetch(sql, *args):
+        if "non_business_days" in sql:
+            return []
+        return [_hit_row(due_date=date(2026, 3, 9)), _hit_row()]
+
+    mock_conn.fetch.side_effect = fetch
+    resp = await client.get("/api/v1/search?q=tutela", headers=TENANT_HEADERS)
+    assert resp.status_code == 200
+    assert [h["deadline"] for h in resp.json()["hits"]] == [
+        {"status": "orange", "business_days_left": 3},
+        {"status": "none", "business_days_left": None},
+    ]

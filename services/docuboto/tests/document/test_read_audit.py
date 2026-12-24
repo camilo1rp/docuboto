@@ -68,6 +68,7 @@ def _hit_row(**kw) -> dict:
         "ubicacion_dept": "Jurídica",
         "status": "registered",
         "registered_at": datetime.now(tz=UTC),
+        "due_date": None,
         "rank": 0.5,
     }
     base.update(kw)

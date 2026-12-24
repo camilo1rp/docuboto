@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import asyncpg
@@ -26,6 +26,8 @@ from orpycamcp_common.rbac import (
     nivel_efectivo,
 )
 
+from docuboto.core.local_time import local_date
+from tenant.api import Deadline, load_deadlines
 from workflow.core.dependencias import (
     dependencia_ambigua,
     dependencia_desconocida,
@@ -121,20 +123,6 @@ VALID_BOXES = frozenset(_BOX_TO_DOC_TYPE)
 _SCOPE_WIDENING_PERMS = ("PERM_TRAMITAR", "USUA_PERM_ADMIN")
 
 logger = logging.getLogger(__name__)
-
-
-def _semaforo(due_at: datetime | None, now: datetime) -> str | None:
-    """Estado del plazo (RF-FLU-07): verde > 3d, amarillo ≤ 3d, rojo ≤ 1d, vencido < 0."""
-    if due_at is None:
-        return None
-    days = (due_at - now).total_seconds() / 86400
-    if days < 0:
-        return "vencido"
-    if days <= 1:
-        return "rojo"
-    if days <= 3:
-        return "amarillo"
-    return "verde"
 
 
 def _no_active_step_error(radicado_id: uuid.UUID) -> HTTPException:
@@ -261,7 +249,7 @@ class WorkflowService:
             regla_id=regla_id,
             regla_nombre=regla_nombre,
         )
-        return _to_response(step)
+        return (await self._responses([step]))[0]
 
     async def transfer(self, payload: FlowStepCreate, assigned_by: uuid.UUID) -> FlowStepResponse:
         """Transfer a radicado from one dependencia to another.
@@ -270,7 +258,7 @@ class WorkflowService:
         deriva el servidor del paso activo (ADR-032) y el cliente solo puede
         CONFIRMARLO (409 `origen_desactualizado` si ya no coincide)."""
         step = await self._create_step(payload, assigned_by)
-        return _to_response(step)
+        return (await self._responses([step]))[0]
 
     async def get_history(
         self,
@@ -292,7 +280,7 @@ class WorkflowService:
         return FlowHistoryResponse(
             radicado_id=radicado_id,
             tracking_number=tracking_number,
-            steps=[_to_response(s) for s in steps],
+            steps=await self._responses(steps),
         )
 
     async def get_events(
@@ -484,7 +472,7 @@ class WorkflowService:
             user_id=user_id,
             canal=canal,
         )
-        return [_to_response(s) for s in steps], total
+        return await self._responses(steps), total
 
     async def scan_overdue(self) -> int:
         """Detecta pasos vencidos no alertados, emite `workflow.step.overdue` a E16
@@ -596,7 +584,7 @@ class WorkflowService:
                 canal=audit.CANAL_PETICION,
             )
             await self._emitir_cambios(actor)
-        return _to_response(reactivated)
+        return (await self._responses([reactivated]))[0]
 
     async def devolver(
         self,
@@ -679,7 +667,7 @@ class WorkflowService:
                 canal=audit.CANAL_PETICION,
             )
             await self._emitir_cambios(actor)
-        return _to_response(new_step)
+        return (await self._responses([new_step]))[0]
 
     async def reassign_cascade(
         self,
@@ -792,7 +780,7 @@ class WorkflowService:
             action=_TRAMITE_ACTION,
             tracking_number=step.tracking_number,
         )
-        return _to_response(step)
+        return (await self._responses([step]))[0]
 
     async def list_pending(
         self,
@@ -833,7 +821,7 @@ class WorkflowService:
             user_id=user_id,
             canal=canal,
         )
-        return [_to_response(s) for s in steps], total
+        return await self._responses(steps), total
 
     async def complete_step(
         self, step_id: uuid.UUID, payload: FlowStepComplete, actor: uuid.UUID
@@ -890,7 +878,7 @@ class WorkflowService:
             )
             await self._publish(_EVT_COMPLETED, step)
             await self._emitir_cambios(actor)
-        return _to_response(step)
+        return (await self._responses([step]))[0]
 
     async def finalizar(
         self,
@@ -970,7 +958,7 @@ class WorkflowService:
             )
             await self._publish(_EVT_COMPLETED, step)
             await self._emitir_cambios(actor)
-        return _to_response(step)
+        return (await self._responses([step]))[0]
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -1368,6 +1356,14 @@ class WorkflowService:
             await self._emitir_cambios(assigned_by)
         return step
 
+    async def _responses(self, steps: list[FlowStep]) -> list[FlowStepResponse]:
+        """Los pasos con su semáforo (`tenant.api.load_deadlines`), calculado por página."""
+        dias = [_due_day(s) for s in steps]
+        if any(dias):
+            await self._conn.execute(f'SET search_path TO "{tenant_schema(self._tenant_slug)}"')
+        plazos = await load_deadlines(self._conn, dias)
+        return [_to_response(s, plazos[d]) for s, d in zip(steps, dias, strict=True)]
+
     async def _publish(self, event_type: str, step: FlowStep) -> None:
         # Sobre canónico de orpycamcp_common (ADR-010): los campos de dominio
         # viajan en `payload`. Va en la transacción del acto (ADR-049): si el
@@ -1426,7 +1422,12 @@ def _to_event_response(row: asyncpg.Record) -> FlowEventResponse:
     )
 
 
-def _to_response(step: FlowStep) -> FlowStepResponse:
+def _due_day(step: FlowStep) -> date | None:
+    """Día legal en que vence el paso: `due_at` es un instante, el semáforo cuenta días."""
+    return local_date(step.due_at) if step.due_at else None
+
+
+def _to_response(step: FlowStep, deadline: Deadline) -> FlowStepResponse:
     return FlowStepResponse(
         id=step.id,
         radicado_id=step.radicado_id,
@@ -1445,5 +1446,5 @@ def _to_response(step: FlowStep) -> FlowStepResponse:
         completed_at=step.completed_at,
         doc_type=step.doc_type,
         due_at=step.due_at,
-        semaforo=_semaforo(step.due_at, datetime.now(tz=UTC)),
+        deadline=deadline,
     )

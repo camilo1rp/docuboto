@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `feat(tenant,workflow,document)`: **the server computes deadline status in business days (CR-001 contract §4.1; ADR-057 §4).**
+  Every flow step and radicado now carries `deadline` (`status`, `business_days_left`), computed with the entity's calendar and its `deadline_thresholds` parameter (default 5 and 3). It replaces `semaforo`, which counted calendar days. Automatic distribution also stored a step's due date as midnight UTC, the evening before in Colombia; steps now fall due at the end of the legal day.
+
 - `docs(adr)`: **ADR-055 (PR 8) — `conformidad.md` replaces the roadmap.**
   Each obligation lists the rule, the file and the test that proves it. A row without a test says `no demostrado`. The previous roadmap text moves to `historia/`. ADR-055 is implemented.
 

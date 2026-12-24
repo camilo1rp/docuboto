@@ -495,9 +495,13 @@ verde.
 ## 4. Contratos de backend que este plan necesita
 
 El plan de backend cubre identidad (§2), correo saliente (§3), envío por correo (§4) y
-suspensión del término (§5). Estos cuatro no están, y bloquean PR-13, PR-22, PR-23 y PR-30.
+suspensión del término (§5). Estos cuatro no están ahí. El §4.1 ya está hecho; los otros tres bloquean
+PR-13, PR-22 y PR-23.
 
 ### 4.1 Semáforo en días hábiles (DEV-15)
+
+**Estado.** Implementado (2026-12-24), salvo `paused`: el estado existe, pero nada lo produce hasta el
+plan de backend §5. PR-30 ya puede empezar.
 
 **Hoy.** `_semaforo()` (`services/workflow-service/workflow/services/workflow_service.py:127-138`)
 usa días calendario, umbrales fijos (3 y 1) y cuatro valores sin naranja. Solo sale en la respuesta

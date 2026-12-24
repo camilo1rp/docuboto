@@ -19,11 +19,13 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import date, datetime
 from typing import Any
 
 import asyncpg
 from orpycamcp_common import audit
 
+from docuboto.core.local_time import end_of_local_day
 from workflow.repositories.workflow_repository import WorkflowRepository
 from workflow.schemas.rules import RuleEvaluationRequest
 from workflow.schemas.workflow import FlowStepCreate
@@ -57,6 +59,16 @@ async def _codigo_del_evento(
         return None
     codigo, candidatos = await repo.resolver_alias(str(nombre), historico=True)
     return codigo if candidatos == 1 else None
+
+
+def _due_at(payload: dict[str, Any]) -> datetime | None:
+    """Plazo del paso: el final del día en que vence el radicado.
+
+    El evento trae una fecha. Leída como instante sería medianoche UTC, que en
+    Colombia es la víspera: el paso vencía un día antes que su radicado.
+    """
+    crudo = payload.get("due_date")
+    return end_of_local_day(date.fromisoformat(str(crudo))) if crudo else None
 
 
 async def auto_distribute(
@@ -181,7 +193,7 @@ async def auto_distribute(
                 action="assign",
                 notes=result.assign_notes,
                 doc_type=payload.get("doc_type"),
-                due_at=payload.get("due_date"),
+                due_at=_due_at(payload),
             ),
             assigned_by=SYSTEM_USER,
             # Actor de sistema: sin clearance ni tenencia que comprobar (ADR-028).

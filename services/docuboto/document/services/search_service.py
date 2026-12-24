@@ -25,10 +25,11 @@ from orpycamcp_common.rbac import resolve_caller_clearance
 
 from document.schemas.search import SearchHit
 from document.services.document_service import audit_search_access
+from tenant.api import load_deadlines
 
 _SELECT = (
     "id, tracking_number, doc_type, subject, sender_name, sender_entity, doc_class, "
-    "dest_dept, ubicacion_dept_code, ubicacion_dept, status, registered_at"
+    "dest_dept, ubicacion_dept_code, ubicacion_dept, status, registered_at, due_date"
 )
 
 
@@ -127,6 +128,7 @@ async def search_radicados(
         offset,
     )
 
+    plazos = await load_deadlines(conn, [r["due_date"] for r in rows])
     hits = [
         SearchHit(
             id=r["id"],
@@ -141,6 +143,7 @@ async def search_radicados(
             ubicacion_dept=r["ubicacion_dept"],
             status=r["status"],
             registered_at=r["registered_at"],
+            deadline=plazos[r["due_date"]],
             rank=float(r["rank"]),
         )
         for r in rows

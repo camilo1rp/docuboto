@@ -14,6 +14,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from tenant.api import Deadline
+
 
 class SearchHit(BaseModel):
     id: UUID
@@ -33,6 +35,8 @@ class SearchHit(BaseModel):
     ubicacion_dept: str | None = None
     status: str
     registered_at: datetime
+    # Semáforo en días hábiles (ADR-057 §4).
+    deadline: Deadline
     rank: float = Field(description="Relevance score (0.0 - 1.0)")
 
 

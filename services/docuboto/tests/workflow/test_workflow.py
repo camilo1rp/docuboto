@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -979,18 +979,73 @@ async def test_execute_transaction_no_flow(
 # ---------------------------------------------------------------------------
 
 
+def _calendario(conn: AsyncMock, pasos: list[dict]) -> None:
+    """El doble responde pasos a la consulta de pasos y ningún festivo a la del calendario."""
+
+    async def fetch(sql: str, *args: object) -> list[dict]:
+        return [] if "non_business_days" in sql else pasos
+
+    async def fetchval(sql: str, *args: object) -> object:
+        return None if "sgd_param_admin" in sql else 1
+
+    conn.fetch.side_effect = fetch
+    conn.fetchval.side_effect = fetchval
+
+
 @pytest.mark.asyncio
-async def test_inbox_semaforo_vencido(
+async def test_inbox_lleva_el_semaforo_en_dias_habiles(
     client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Miércoles 4 de marzo de 2026. El lunes 9 son 5 días calendario y 3 hábiles."""
     client, mock_conn, _ = client_with_conn
-    past = datetime.now(tz=UTC) - timedelta(days=2)
-    mock_conn.fetchval.return_value = 1
-    mock_conn.fetch.return_value = [make_step_record(due_at=past)]
+    monkeypatch.setattr("tenant.api.local_today", lambda: date(2026, 3, 4))
+    vencimientos = [
+        datetime(2026, 3, 3, 12, tzinfo=UTC),
+        datetime(2026, 3, 9, 12, tzinfo=UTC),
+        datetime(2026, 3, 11, 12, tzinfo=UTC),
+        datetime(2026, 3, 12, 12, tzinfo=UTC),
+        None,
+    ]
+    _calendario(mock_conn, [make_step_record(due_at=v) for v in vencimientos])
 
     response = await client.get("/api/v1/workflows/inbox", headers=TENANT_HEADERS)
     assert response.status_code == 200
-    assert response.json()[0]["semaforo"] == "vencido"
+    assert [p["deadline"] for p in response.json()] == [
+        {"status": "red", "business_days_left": -1},
+        {"status": "orange", "business_days_left": 3},
+        {"status": "yellow", "business_days_left": 5},
+        {"status": "green", "business_days_left": 6},
+        {"status": "none", "business_days_left": None},
+    ]
+    assert "semaforo" not in response.json()[0]
+
+
+@pytest.mark.asyncio
+async def test_el_dia_del_plazo_es_el_de_colombia(
+    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Las 23:59:59 del día 4 en Colombia ya son el día 5 en UTC."""
+    client, mock_conn, _ = client_with_conn
+    monkeypatch.setattr("tenant.api.local_today", lambda: date(2026, 3, 4))
+    _calendario(mock_conn, [make_step_record(due_at=datetime(2026, 3, 5, 4, 59, 59, tzinfo=UTC))])
+
+    response = await client.get("/api/v1/workflows/inbox", headers=TENANT_HEADERS)
+    assert response.json()[0]["deadline"] == {"status": "orange", "business_days_left": 0}
+
+
+def test_el_reparto_automatico_vence_el_mismo_dia_que_el_radicado() -> None:
+    """Leída como instante, la fecha era medianoche UTC: la víspera en Colombia."""
+    from docuboto.core.local_time import local_date
+    from workflow.services.distribution import _due_at
+
+    due = _due_at({"due_date": "2026-03-04"})
+    assert due is not None
+    assert local_date(due) == date(2026, 3, 4)
+    assert due == datetime(2026, 3, 5, 4, 59, 59, tzinfo=UTC)
+    assert _due_at({"due_date": None}) is None
+    assert _due_at({}) is None
 
 
 @pytest.mark.asyncio

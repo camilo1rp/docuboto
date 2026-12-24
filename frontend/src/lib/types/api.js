@@ -76,6 +76,7 @@
  * @property {string}              registered_at       — ISO 8601
  * @property {string}              updated_at          — ISO 8601
  * @property {string|null}         due_date            — ISO date (RF-RAD-04)
+ * @property {Deadline}            [deadline] - semáforo en días hábiles, calculado por el servidor
  * @property {Record<string,any>}  metadata
  * @property {boolean}             [inherited_metadata]
  * @property {AnexoResponse[]}     anexos
@@ -515,6 +516,15 @@
 // ---------------------------------------------------------------------------
 
 /**
+ * Semáforo de un plazo (ADR-057 §4). `red` es «pasó la fecha»; `business_days_left` es
+ * negativo si venció y nulo sin plazo o suspendido.
+ *
+ * @typedef {object} Deadline
+ * @property {'green'|'yellow'|'orange'|'red'|'paused'|'none'} status
+ * @property {number|null} business_days_left
+ */
+
+/**
  * @typedef {object} FlowStepResponse
  * @property {string}      id            — id del PASO (flow_steps.id) — NUNCA confundir con radicado_id.
  * @property {string}      radicado_id
@@ -533,7 +543,7 @@
  * @property {string|null} completed_at
  * @property {string|null} doc_type      — 'E'|'S'|'I'
  * @property {string|null} due_at
- * @property {string|null} semaforo      — 'verde'|'amarillo'|'rojo'|'vencido'
+ * @property {Deadline}    deadline      — semáforo en días hábiles, calculado por el servidor
  */
 
 // ---------------------------------------------------------------------------

@@ -357,6 +357,41 @@ async def test_set_param_firma_xades_rechaza_lo_que_signature_no_reconoce(
     assert not any("INSERT" in str(c) for c in conn.execute.await_args_list)
 
 
+# --- umbrales del semáforo de plazos (ADR-057 §4) --------------------------------
+
+
+@pytest.mark.asyncio
+async def test_set_param_umbrales_del_semaforo(
+    client_conn: tuple[AsyncClient, AsyncMock],
+) -> None:
+    client, conn = client_conn
+    conn.fetchval.side_effect = [True, '{"yellow": 5, "orange": 3}']
+    resp = await client.put(
+        "/api/v1/config/params/deadline_thresholds",
+        json={"value": {"yellow": 8, "orange": 2}},
+        headers=_HDRS,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["value"] == {"yellow": 8, "orange": 2}
+    assert client.audit_append.await_args.kwargs["object_ref"] == "deadline_thresholds"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("valor", [5, "5,3", {"yellow": 5}, {"yellow": 3, "orange": 5}])
+async def test_set_param_umbrales_invalidos_es_422(
+    client_conn: tuple[AsyncClient, AsyncMock], valor: object
+) -> None:
+    """Quien lee cae a los valores por defecto: aquí se avisa a quien se equivoca."""
+    client, conn = client_conn
+    resp = await client.put(
+        "/api/v1/config/params/deadline_thresholds", json={"value": valor}, headers=_HDRS
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error"] == "valor_invalido"
+    assert client.audit_append.await_count == 0
+    assert not any("INSERT" in str(c) for c in conn.execute.await_args_list)
+
+
 # --- escritura de parámetros: nivel y motivo (auditoría 2026-10-08) --------------
 
 

@@ -31,14 +31,14 @@ Dead-letter / reclamación (R-4, ADR-021):
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime
-from datetime import time as hora
+from datetime import date
 from functools import partial
 
 from orpycamcp_common import deadletter, events
 from orpycamcp_common.database import acquire_tenant
 
 from docuboto.core import bus
+from docuboto.core.local_time import end_of_local_day
 from workflow.core.constants import DLQ_GROUP
 from workflow.services.distribution import auto_distribute
 
@@ -70,8 +70,8 @@ async def alinear_vencimiento(conn, payload: dict) -> None:
     """Copia el vencimiento del radicado al `due_at` de los pasos activos.
 
     Los pasos ya cerrados conservan el plazo con el que se tramitaron. El
-    instante es el final de ese día en UTC: el radicado guarda una fecha, y el
-    paso un instante.
+    instante es el final de ese día en la hora legal: el radicado guarda una
+    fecha, y el paso un instante.
     """
     rid = payload.get("id")
     if not rid:
@@ -79,8 +79,7 @@ async def alinear_vencimiento(conn, payload: dict) -> None:
     crudo = payload.get("due_date")
     due = None
     if crudo:
-        dia = date.fromisoformat(crudo)
-        due = datetime.combine(dia, hora(23, 59), tzinfo=UTC)
+        due = end_of_local_day(date.fromisoformat(crudo))
     await conn.execute(
         """
         UPDATE flow_steps
