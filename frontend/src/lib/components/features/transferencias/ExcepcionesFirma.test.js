@@ -19,7 +19,7 @@
  *  - mostrar el fundamento a quien el servidor no se lo entregó.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/svelte";
 
 const { default: ExcepcionesFirma } = await import("./ExcepcionesFirma.svelte");
 const { initSession, clearSession } = await import("$lib/stores/auth.js");
@@ -107,7 +107,7 @@ const montar = (props = {}, events = {}) =>
 
 const botonDeclarar = () => screen.queryByRole("button", { name: /declarar firma inobtenible/i });
 
-async function llenarYConfirmar({ totp = null, anexo = true } = {}) {
+async function llenar({ totp = null, anexo = true } = {}) {
   await fireEvent.click(botonDeclarar());
   await fireEvent.change(screen.getByLabelText(/parte que no puede firmar/i), {
     target: { value: "recibe" },
@@ -130,7 +130,6 @@ async function llenarYConfirmar({ totp = null, anexo = true } = {}) {
       target: { value: totp },
     });
 }
-const confirmar = () => fireEvent.click(screen.getByLabelText(/entiendo que esta declaración/i));
 const enviar = () =>
   fireEvent.click(screen.getAllByRole("button", { name: /declarar firma inobtenible/i }).at(-1));
 
@@ -190,14 +189,13 @@ describe("ExcepcionesFirma — quién ve el acto", () => {
 });
 
 describe("ExcepcionesFirma — declarar", () => {
-  it("no se puede enviar sin la confirmación explícita", async () => {
+  it("la consecuencia está a la vista y no hay casilla que marcar", async () => {
     sesion();
     montar();
-    await llenarYConfirmar();
-    expect(
-      screen.getAllByRole("button", { name: /declarar firma inobtenible/i }).at(-1),
-    ).toBeDisabled();
-    await confirmar();
+    await llenar();
+    const dialogo = screen.getByRole("dialog");
+    expect(dialogo.textContent).toMatch(/constancia\s+sellada/);
+    expect(within(dialogo).queryByRole("checkbox")).toBeNull();
     expect(
       screen.getAllByRole("button", { name: /declarar firma inobtenible/i }).at(-1),
     ).not.toBeDisabled();
@@ -206,9 +204,8 @@ describe("ExcepcionesFirma — declarar", () => {
   it("un fundamento de menos de 20 caracteres no habilita el envío", async () => {
     sesion();
     montar();
-    await llenarYConfirmar();
+    await llenar();
     await fireEvent.input(screen.getByLabelText(/^fundamento/i), { target: { value: "corto" } });
-    await confirmar();
     expect(
       screen.getAllByRole("button", { name: /declarar firma inobtenible/i }).at(-1),
     ).toBeDisabled();
@@ -222,8 +219,7 @@ describe("ExcepcionesFirma — declarar", () => {
     });
     const cambio = vi.fn();
     montar({}, { changed: cambio });
-    await llenarYConfirmar({ anexo: true });
-    await confirmar();
+    await llenar({ anexo: true });
     await enviar();
     await waitFor(() => expect(cambio).toHaveBeenCalled());
     const llamada = fetchMock.mock.calls.find(([u]) =>
@@ -253,8 +249,7 @@ describe("ExcepcionesFirma — declarar", () => {
   it("sin anexo elegido no se habilita el envío (obligatorio desde FIRMA-2)", async () => {
     sesion();
     montar();
-    await llenarYConfirmar({ anexo: false });
-    await confirmar();
+    await llenar({ anexo: false });
     expect(
       screen.getAllByRole("button", { name: /declarar firma inobtenible/i }).at(-1),
     ).toBeDisabled();
@@ -267,8 +262,7 @@ describe("ExcepcionesFirma — declarar", () => {
       "/acta/firma-inobtenible": { status: 201, body: {} },
     });
     montar();
-    await llenarYConfirmar({ totp: "123456" });
-    await confirmar();
+    await llenar({ totp: "123456" });
     await enviar();
     await waitFor(() =>
       expect(
@@ -290,8 +284,7 @@ describe("ExcepcionesFirma — declarar", () => {
       },
     });
     montar();
-    await llenarYConfirmar();
-    await confirmar();
+    await llenar();
     await enviar();
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toMatch(/código de verificación/i),
@@ -317,8 +310,7 @@ describe("ExcepcionesFirma — declarar", () => {
       "/firma-inobtenible": { status, body: { detail: { error, detail: "english" } } },
     });
     montar();
-    await llenarYConfirmar();
-    await confirmar();
+    await llenar();
     await enviar();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(patron));
     expect(screen.getByLabelText(/parte que no puede firmar/i)).toBeTruthy();
@@ -384,7 +376,7 @@ describe("ExcepcionesFirma — lista y revocación", () => {
     expect(screen.queryByRole("button", { name: /revocar excepción/i })).toBeNull();
   });
 
-  it("revocar pide fundamento de 20+ caracteres y confirmación, y envía rol y fundamento", async () => {
+  it("revocar pide causa y fundamento de 20+ caracteres, y envía rol y fundamento", async () => {
     sesion();
     respuestas({ "/revocar": { status: 201, body: {} } });
     const cambio = vi.fn();
@@ -398,8 +390,6 @@ describe("ExcepcionesFirma — lista y revocación", () => {
     await fireEvent.input(screen.getByLabelText(/fundamento de la revocación/i), {
       target: { value: "Se declaró por error: el receptor sí puede firmar." },
     });
-    expect(boton()).toBeDisabled();
-    await fireEvent.click(screen.getByLabelText(/confirmo que quiero revocar/i));
     await fireEvent.click(boton());
     await waitFor(() => expect(cambio).toHaveBeenCalled());
     const llamada = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/revocar"));
@@ -427,7 +417,6 @@ describe("ExcepcionesFirma — lista y revocación", () => {
     await fireEvent.input(screen.getByLabelText(/fundamento de la revocación/i), {
       target: { value: "Se declaró por error: el receptor sí puede firmar." },
     });
-    await fireEvent.click(screen.getByLabelText(/confirmo que quiero revocar/i));
     await fireEvent.click(screen.getAllByRole("button", { name: /revocar excepción/i }).at(-1));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/ya fue revocada/));
   });
@@ -547,7 +536,6 @@ describe("ExcepcionesFirma — FIRMA-2: cadena, soporte y verificación", () => 
     await fireEvent.input(screen.getByLabelText(/fundamento de la revocación/i), {
       target: { value: "Se declaró por error: el receptor sí puede firmar." },
     });
-    await fireEvent.click(screen.getByLabelText(/confirmo que quiero revocar/i));
     await fireEvent.click(screen.getAllByRole("button", { name: /revocar excepción/i }).at(-1));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/firmar también/i));
     expect(screen.getAllByRole("button", { name: /revocar excepción/i }).at(-1)).toBeDisabled();
@@ -572,7 +560,6 @@ describe("ExcepcionesFirma — contrato final FIRMA-2", () => {
     await fireEvent.input(screen.getByLabelText(/fundamento de la revocación/i), {
       target: { value: "Se declaró por error: el receptor sí puede firmar." },
     });
-    await fireEvent.click(screen.getByLabelText(/confirmo que quiero revocar/i));
     expect(screen.getAllByRole("button", { name: /revocar excepción/i }).at(-1)).toBeDisabled();
   });
 
@@ -694,7 +681,6 @@ describe("ExcepcionesFirma — foco, jerga y accesibilidad", () => {
     await fireEvent.input(screen.getByLabelText(/fundamento de la revocación/i), {
       target: { value: "Se declaró por error: el receptor sí puede firmar." },
     });
-    await fireEvent.click(screen.getByLabelText(/confirmo que quiero revocar/i));
     await fireEvent.click(screen.getAllByRole("button", { name: /revocar excepción/i }).at(-1));
     await waitFor(() => expect(document.activeElement?.id).toBe("exc-titulo"));
     expect(document.getElementById("exc-titulo").getAttribute("tabindex")).toBe("-1");

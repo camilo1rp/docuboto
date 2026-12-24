@@ -40,6 +40,7 @@
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
   import DependenciaTreeNode from "$lib/components/features/admin/DependenciaTreeNode.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
@@ -441,26 +442,16 @@
 <!-- =========================================================================
      Modal: confirmación de riesgo (renombrar / desactivar) — nunca un tooltip
      ========================================================================= -->
-<Modal
+<ConfirmDialog
   open={confirmarRiesgoOpen}
-  title="Confirmar desactivación"
-  size="sm"
-  closeOnBackdrop={false}
+  titulo="Desactivar la dependencia"
+  accion="Desactivar"
+  cargando={actionLoading}
+  on:confirmar={confirmarRiesgoYGuardar}
   on:close={cancelarRiesgo}
 >
-  <p class="dependencia-risk__text">{riesgoTexto}</p>
-  <svelte:fragment slot="footer">
-    <Button variant="ghost" on:click={cancelarRiesgo}>Cancelar</Button>
-    <Button
-      variant="danger"
-      icon="fas fa-triangle-exclamation"
-      loading={actionLoading}
-      on:click={confirmarRiesgoYGuardar}
-    >
-      Entiendo el riesgo, continuar
-    </Button>
-  </svelte:fragment>
-</Modal>
+  <p>{riesgoTexto}</p>
+</ConfirmDialog>
 
 <style lang="scss">
   .dependencias-page {
@@ -546,12 +537,5 @@
       color: var(--op-warning, var(--op-text-secondary));
       margin: 0;
     }
-  }
-
-  .dependencia-risk__text {
-    font-size: var(--op-font-sm);
-    color: var(--op-text);
-    line-height: var(--op-line-height);
-    margin: 0;
   }
 </style>

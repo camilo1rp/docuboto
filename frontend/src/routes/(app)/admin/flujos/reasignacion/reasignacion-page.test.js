@@ -39,6 +39,13 @@ function sessionWith({ permissions = [] } = {}) {
   };
 }
 
+/** Abre la confirmación y devuelve su botón final. */
+async function abrirConfirmacion() {
+  await fireEvent.click(screen.getByRole("button", { name: "Ejecutar reasignación" }));
+  await screen.findByRole("dialog");
+  return screen.getByRole("button", { name: "Reasignar todo" });
+}
+
 describe("/admin/flujos/reasignacion — sin USUA_PERM_ADMIN", () => {
   beforeEach(() => {
     clearSession();
@@ -65,7 +72,7 @@ describe("/admin/flujos/reasignacion — con USUA_PERM_ADMIN", () => {
     vi.restoreAllMocks();
   });
 
-  it("el botón de ejecución arranca deshabilitado (sin origen/destino/confirmación)", () => {
+  it("el botón de ejecución arranca deshabilitado (sin origen/destino)", () => {
     render(ReasignacionPage, { props: { data: { users: USERS, loadError: null } } });
     const execBtn = screen.getByRole("button", { name: "Ejecutar reasignación" });
     expect(execBtn).toBeDisabled();
@@ -83,7 +90,7 @@ describe("/admin/flujos/reasignacion — con USUA_PERM_ADMIN", () => {
     const addBetoButtons = screen.getAllByRole("button", { name: /agregar a beto/i });
     await fireEvent.click(addBetoButtons[addBetoButtons.length - 1]);
 
-    const execBtn = screen.getByRole("button", { name: "Ejecutar reasignación" });
+    const execBtn = await abrirConfirmacion();
     expect(execBtn).toBeDisabled();
 
     await fireEvent.click(execBtn);
@@ -97,26 +104,23 @@ describe("/admin/flujos/reasignacion — con USUA_PERM_ADMIN", () => {
     const addBetoButtons = screen.getAllByRole("button", { name: /agregar a beto/i });
     await fireEvent.click(addBetoButtons[addBetoButtons.length - 1]);
 
+    const execBtn = await abrirConfirmacion();
     const confirmInput = screen.getByLabelText(/escriba "REASIGNAR"/i);
     await fireEvent.input(confirmInput, { target: { value: "reasignar" } });
 
-    expect(screen.getByRole("button", { name: "Ejecutar reasignación" })).toBeDisabled();
+    expect(execBtn).toBeDisabled();
 
     await fireEvent.input(confirmInput, { target: { value: "sí, confirmo" } });
-    expect(screen.getByRole("button", { name: "Ejecutar reasignación" })).toBeDisabled();
+    expect(execBtn).toBeDisabled();
   });
 
-  it("origen y destino con la MISMA persona: el botón permanece deshabilitado aunque se teclee la confirmación", async () => {
+  it("origen y destino con la MISMA persona: no se llega a la confirmación", async () => {
     render(ReasignacionPage, { props: { data: { users: USERS, loadError: null } } });
 
     await fireEvent.click(screen.getAllByRole("button", { name: /agregar a ana/i })[0]);
     // Selecciona a "ana" también como destino (mismo usuario en ambos picker).
     const addAnaButtons = screen.getAllByRole("button", { name: /agregar a ana/i });
     await fireEvent.click(addAnaButtons[addAnaButtons.length - 1]);
-
-    await fireEvent.input(screen.getByLabelText(/escriba "REASIGNAR"/i), {
-      target: { value: "REASIGNAR" },
-    });
 
     expect(screen.getByText(/el origen y el destino no pueden ser el mismo usuario/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Ejecutar reasignación" })).toBeDisabled();
@@ -137,11 +141,11 @@ describe("/admin/flujos/reasignacion — con USUA_PERM_ADMIN", () => {
     await fireEvent.click(screen.getAllByRole("button", { name: /agregar a ana/i })[0]);
     const addBetoButtons = screen.getAllByRole("button", { name: /agregar a beto/i });
     await fireEvent.click(addBetoButtons[addBetoButtons.length - 1]);
+    const execBtn = await abrirConfirmacion();
     await fireEvent.input(screen.getByLabelText(/escriba "REASIGNAR"/i), {
       target: { value: "REASIGNAR" },
     });
 
-    const execBtn = screen.getByRole("button", { name: "Ejecutar reasignación" });
     expect(execBtn).not.toBeDisabled();
 
     await fireEvent.click(execBtn);
@@ -180,13 +184,12 @@ describe("/admin/flujos/reasignacion — con USUA_PERM_ADMIN", () => {
     expect(params.has("dept_code")).toBe(false);
   });
 
-  it("botón deshabilitado: explica qué requisito falta (sin origen/destino/confirmación)", () => {
+  it("botón deshabilitado: explica qué requisito falta (sin origen/destino)", () => {
     render(ReasignacionPage, { props: { data: { users: USERS, loadError: null } } });
     const missing = document.getElementById("reasig-missing");
     expect(missing).toBeTruthy();
     expect(missing.textContent).toMatch(/seleccione el origen/i);
     expect(missing.textContent).toMatch(/seleccione el destino/i);
-    expect(missing.textContent).toMatch(/escriba "REASIGNAR"/i);
   });
 
   it("origen por dependencia: es un desplegable del catálogo, no texto libre (A10)", async () => {

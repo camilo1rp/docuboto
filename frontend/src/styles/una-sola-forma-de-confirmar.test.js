@@ -31,7 +31,8 @@ const fuente = (/** @type {string} */ f) =>
 
 const PROHIBIDO = [
   { patron: /bind:checked=\{\w*(confirm|entiend|ack\b)\w*\}/i, que: "casilla de confirmación" },
-  { patron: /type="checkbox"[\s\S]{0,200}?(Entiendo|Confirmo) que/, que: "casilla «Entiendo…»" },
+  { patron: /type="checkbox"[\s\S]{0,200}?Confirmo que/, que: "casilla «Confirmo…»" },
+  { patron: />\s*Entiendo\b/, que: "botón o casilla «Entiendo…»" },
   { patron: /label=(\{`|")[^`"]*\b(para confirmar|para habilitar)\b/i, que: "frase tecleada" },
 ];
 

@@ -231,10 +231,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   *Por qué*: había seis —casillas «Entiendo…», palabras fijas, dos pasos, el código del lote—. Quien las usa todas no aprende ninguna, y una casilla se marca sin leer.
   *Qué cambia*:
   - **`ConfirmDialog.svelte`**, con los niveles del ADR-057: motivo (2), consecuencia a la vista (3) y teclear el identificador (4). Dice qué va a pasar y a quién; lo que no tiene vuelta atrás lleva candado y «Definitivo».
-  - **Nivel 3**: finalizar el trámite, marcar para eliminación, declarar y revocar una firma inobtenible, importar un paquete, consolidar y vincular fichas, revocar y reemplazar una credencial de firma. **Nivel 4**: ejecutar una eliminación, reasignar en cascada y aprobar una desclasificación.
+  - **Nivel 3**: finalizar el trámite, marcar para eliminación, declarar y revocar una firma inobtenible, importar un paquete, consolidar y vincular fichas, desactivar una dependencia, revocar y reemplazar una credencial de firma. **Nivel 4**: ejecutar una eliminación, reasignar en cascada y aprobar una desclasificación.
   - **«Devolver al paso anterior»** usa el nivel 2.
   - **Motivo mínimo**: 10 caracteres en toda la aplicación (20 donde el servidor lo exige).
-  *Pruebas*: `ConfirmDialog.test.js` y el guardián `una-sola-forma-de-confirmar.test.js`.
+  - **Queda aparte** levantar una retención legal, que pide repetir el motivo: esa comprobación la hace el servidor.
+  *Pruebas*: `ConfirmDialog.test.js` y el guardián `una-sola-forma-de-confirmar.test.js`. Seis archivos de pruebas pasan a exigir la consecuencia a la vista en vez de la casilla o la palabra. Se borra `signingKeyConfirm.js`, que nadie usa.
   *Impacto*: solo pantallas. Los permisos, el código de verificación y las segundas personas que exige el servidor no cambian.
 
 - `feat(frontend)`: **el menú va por grupos y cada quien entra a la pantalla de su tarea (CR-001 UI-61, UI-62, UI-66).**

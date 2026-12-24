@@ -148,7 +148,7 @@ Se **ocultan**, no se dejan apuntando a un 404. «Buscar» y «antecedentes» po
   - un `secret` de webhook en blanco es «sin secreto»;
   - los booleanos del asistente son estrictos;
   - la reasignación en cascada exige `confirm: "REASIGNAR"`.
-- **Frases de confirmación.** La de la reasignación en cascada pasa a la app porque es un acto masivo e irreversible sobre una dependencia entera. La de revocar la clave de firma de otro usuario («REVOCAR») se queda en la pantalla, como «REENROLAR» en el perfil (PR 2): `signingKeyConfirm.js` las define como barreras de la pantalla, y el control real es el permiso administrativo.
+- **Frases de confirmación.** La de la reasignación en cascada pasa a la app porque es un acto masivo e irreversible sobre una dependencia entera. La de revocar la clave de firma de otro usuario («REVOCAR») se queda en la pantalla, como «REENROLAR» en el perfil (PR 2): `signingKeyConfirm.js` las define como barreras de la pantalla, y el control real es el permiso administrativo. Desde el CR-001 (UI-63) esas dos frases ya no existen: la pantalla confirma con `ConfirmDialog`, y el control sigue siendo el permiso.
 - **Defectos que el cambio destapó y quedan corregidos:**
   - el proxy de catálogos descartaba `ambito`: el ámbito de una causal no se podía fijar ni cambiar desde la pantalla;
   - un `secret: ""` llamando a la API se cifraba, y cada entrega se firmaba con una clave vacía;
