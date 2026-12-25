@@ -26,9 +26,8 @@
   secundaria colapsable, CERRADA por defecto (progressive disclosure) — no
   compiten por la atención con los módulos personales.
 
-  Datos: ver +page.server.js. El módulo 03 "Alertas" usa `due_date` de los
-  radicados abiertos como proxy real (RF-RAD-04) — no hay hoy un endpoint de
-  alertas dedicado; ver la nota de alcance allí y el followup registrado.
+  Datos: ver +page.server.js. El módulo 03 «Alertas» son los radicados abiertos con plazo,
+  con el semáforo que calcula el servidor (ADR-057 §4).
 -->
 <script>
   import { onMount } from "svelte";
@@ -327,31 +326,13 @@
         {:else}
           <ul class="alert-list" role="list">
             {#each alertas.items as doc (doc.id)}
-              {@const vencido = doc.diasRestantes < 0}
-              {@const proximo = !vencido && doc.diasRestantes <= 3}
               <li>
-                <a
-                  href={enlaceRadicado(doc.id)}
-                  class="alert-list__item"
-                  class:alert-list__item--critical={vencido}
-                  class:alert-list__item--warning={proximo}
-                >
-                  <span class="alert-list__icon" aria-hidden="true">
-                    <i class={vencido ? "fas fa-circle-exclamation" : "fas fa-clock"}></i>
-                  </span>
-                  <div class="alert-list__body">
-                    <span class="alert-list__tracking">{doc.tracking_number}</span>
-                    <span class="alert-list__subject" title={doc.subject}>{doc.subject}</span>
-                  </div>
-                  <span class="alert-list__due">
-                    {#if vencido}
-                      Vencido hace {Math.abs(doc.diasRestantes)}
-                      {Math.abs(doc.diasRestantes) === 1 ? "día" : "días"}
-                    {:else if doc.diasRestantes === 0}
-                      Vence hoy
-                    {:else}
-                      Vence en {doc.diasRestantes} {doc.diasRestantes === 1 ? "día" : "días"}
-                    {/if}
+                <a href={enlaceRadicado(doc.id)} class="alert-list__item">
+                  <span class="alert-list__tracking">{doc.tracking_number}</span>
+                  <span class="alert-list__subject" title={doc.subject}>{doc.subject}</span>
+                  <span class="alert-list__plazo">
+                    <SemaforoChip deadline={doc.deadline} />
+                    <span class="alert-list__due">Vence {formatDate(doc.due_date)}</span>
                   </span>
                 </a>
               </li>
@@ -794,7 +775,7 @@
     white-space: nowrap;
   }
 
-  // ---- Alertas: jerarquía por icono + texto, no solo color ----
+  // ---- Alertas: el color lo pone solo el semáforo ----
   .alert-list {
     list-style: none;
     padding: 0;
@@ -806,8 +787,8 @@
 
   .alert-list__item {
     display: flex;
-    align-items: center;
-    gap: var(--op-space-3);
+    flex-direction: column;
+    gap: 2px;
     padding: var(--op-space-2) var(--op-space-3);
     border-radius: var(--op-radius-sm);
     border: 1px solid var(--op-border);
@@ -818,49 +799,12 @@
     &:focus-visible .alert-list__tracking {
       text-decoration: underline;
     }
-
-    &--warning {
-      border-color: var(--op-warning);
-      background: var(--op-warning-bg);
-    }
-    &--critical {
-      border-color: var(--op-error);
-      background: var(--op-error-bg);
-    }
-  }
-
-  .alert-list__icon {
-    flex-shrink: 0;
-    color: var(--op-text-secondary);
-    font-size: 1rem;
-  }
-  .alert-list__item--warning .alert-list__icon {
-    color: var(--op-warning-fg);
-  }
-  .alert-list__item--critical .alert-list__icon {
-    color: var(--op-error-fg);
-  }
-
-  .alert-list__body {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-    flex: 1;
   }
 
   .alert-list__tracking {
-    // --op-font-mono es un TAMAÑO (12px), no una familia: usar el stack real
-    // hasta que exista un token de familia monoespaciada en _tokens.scss.
     font-family: var(--op-font-family-mono);
     font-size: var(--op-font-xs);
     color: var(--op-text-secondary);
-  }
-  .alert-list__item--warning .alert-list__tracking {
-    color: var(--op-warning-fg);
-  }
-  .alert-list__item--critical .alert-list__tracking {
-    color: var(--op-error-fg);
   }
 
   .alert-list__subject {
@@ -871,18 +815,18 @@
     text-overflow: ellipsis;
   }
 
+  .alert-list__plazo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--op-space-1) var(--op-space-2);
+    margin-top: var(--op-space-1);
+  }
+
   .alert-list__due {
     font-size: var(--op-font-xs);
-    font-weight: var(--op-weight-medium);
     color: var(--op-text-secondary);
     white-space: nowrap;
-    flex-shrink: 0;
-  }
-  .alert-list__item--warning .alert-list__due {
-    color: var(--op-warning-fg);
-  }
-  .alert-list__item--critical .alert-list__due {
-    color: var(--op-error-fg);
   }
 
   // ---- Favoritos ----

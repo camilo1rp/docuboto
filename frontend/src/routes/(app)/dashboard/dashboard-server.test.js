@@ -16,7 +16,7 @@
  *    total que da el servidor.
  *  - 02 Actividad reciente: una llamada sin filtro de estado.
  *  - 03 Alertas: derivadas de `due_date` de los radicados abiertos, con
- *    `diasRestantes` calculado y orden ascendente (más urgente primero).
+ *    el semáforo del servidor y orden ascendente (más urgente primero).
  *  - Métricas agregadas (sección secundaria): /reports/radicados, sin cambios
  *    de contrato frente a la versión anterior.
  *  - Degradación independiente por módulo: un fetch caído no debe tumbar los
@@ -279,16 +279,17 @@ describe("dashboard/+page.server.js#load — módulo 03 Alertas", () => {
     ]);
   });
 
-  it("respeta el orden que da el servidor y traduce los días que faltan", async () => {
+  it("respeta el orden y el semáforo que da el servidor, sin contar días", async () => {
     const now = Date.now();
     const iso = (deltaDays) => new Date(now + deltaDays * 24 * 60 * 60 * 1000).toISOString();
 
     // Llegan ya ordenadas por el backend. El loader NO las reordena: hacerlo
     // sobre una ventana de 5 daría un orden correcto dentro de una selección
     // equivocada, que es el error que se acaba de quitar.
+    const vencido = { status: "red", business_days_left: -1 };
     const fetch = fakeGatewayFetch({
       alertas: [
-        makeDoc({ id: "vencido", due_date: iso(-2) }),
+        makeDoc({ id: "vencido", due_date: iso(-2), deadline: vencido }),
         makeDoc({ id: "vence-en-1", due_date: iso(1) }),
         makeDoc({ id: "vence-en-10", due_date: iso(10) }),
       ],
@@ -297,12 +298,13 @@ describe("dashboard/+page.server.js#load — módulo 03 Alertas", () => {
     const result = await load({ cookies: { get: () => "tok" }, parent: parentWithUser(), fetch });
 
     expect(result.alertas.items.map((d) => d.id)).toEqual(["vencido", "vence-en-1", "vence-en-10"]);
-    expect(result.alertas.items[0].diasRestantes).toBeLessThan(0);
+    expect(result.alertas.items[0].deadline).toEqual(vencido);
+    expect(result.alertas.items[0]).not.toHaveProperty("diasRestantes");
   });
 
   it("un radicado sin due_date no se pinta aunque llegue", async () => {
     // El `NULLS LAST` del backend ya impide que llegue; la vista no depende de
-    // esa garantía para no mostrar «NaN días».
+    // esa garantía para no pintar una alerta sin fecha.
     const fetch = fakeGatewayFetch({ alertas: [makeDoc({ id: "sin-fecha", due_date: null })] });
 
     const result = await load({ cookies: { get: () => "tok" }, parent: parentWithUser(), fetch });

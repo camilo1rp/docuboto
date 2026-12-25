@@ -241,10 +241,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   *Por qué*: el servidor ya calcula el estado del plazo, pero solo el Tablero lo mostraba, sin los días y con el mismo color para amarillo y naranja.
   *Qué cambia*:
   - **`SemaforoChip`** y `utils/semaforo.js`, fuente única de nombres, iconos y colores: «Por vencer · quedan 4 días hábiles».
-  - Sale en el Tablero, el detalle del radicado, los pendientes del panel y la pantalla de éxito de Radicar.
+  - Sale en el Tablero, el detalle del radicado, los pendientes y las alertas del panel, y la pantalla de éxito de Radicar.
+  - **Las alertas del panel** dejan de contar días calendario (UI-50): decían «Vence en 14 días» donde el detalle decía 10 hábiles.
   - **Al corregir un vencimiento** se vuelve a pedir el radicado, para no dejar el color viejo junto a la fecha nueva. La fecha pierde el ámbar fijo que tenía aunque sobrara plazo.
   - Token nuevo `--db-orange` para «Próximo a vencer». Se retiran las clases `.semaforo-*`, que nadie usaba.
-  *Pruebas*: `SemaforoChip.test.js`, `bandeja-semaforo.test.js` y el guardián `semaforo-unico.test.js`.
+  *Pruebas*: tres del panel piden ahora días hábiles; nuevas `SemaforoChip.test.js`, `bandeja-semaforo.test.js` y el guardián `semaforo-unico.test.js`.
 
 - `feat(frontend)`: **la marca en pantalla es Docuboto, y toda la aplicación habla de usted (CR-001 UI-01, UI-03; ADR-057 §8).**
   *Por qué*: el menú, el ingreso, la portada y las páginas de error mostraban el logo y el nombre de Orpyca, y quedaban 18 pantallas con tuteo o códigos internos.
