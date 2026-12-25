@@ -16,6 +16,7 @@
   import { formatearFechaHora } from "$lib/utils/fecha.js";
   import { RADICADO_TIPO_LABEL, etiquetaEstadoRadicado } from "$lib/utils/radicado.js";
   import Button from "$lib/components/ui/Button.svelte";
+  import SemaforoChip from "$lib/components/ui/SemaforoChip.svelte";
 
   /** @type {import('$lib/types/api.js').DocumentResponse} */
   export let documento;
@@ -48,7 +49,7 @@
     {#if documento.due_date}
       <div>
         <dt>Vence</dt>
-        <dd>{documento.due_date}</dd>
+        <dd>{documento.due_date} <SemaforoChip deadline={documento.deadline} /></dd>
       </div>
     {/if}
   </dl>

@@ -56,6 +56,7 @@
   import { PASO_ESTADO_CHIP, PASO_ESTADO_LABEL } from "$lib/utils/flujo.js";
   import { formatearFecha } from "$lib/utils/fecha.js";
   import { createEventDispatcher } from "svelte";
+  import SemaforoChip from "$lib/components/ui/SemaforoChip.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
 
   /** @type {import('$lib/types/api.js').FlowStepResponse} */
@@ -82,16 +83,6 @@
   // `pending`, el valor por defecto — y era el que se veía en la hoja de ruta.
   const STATUS_CHIP = PASO_ESTADO_CHIP;
   const STATUS_LABEL = PASO_ESTADO_LABEL;
-  // Provisional: `SemaforoChip` (CR-001 PR-30) trae los colores, iconos y días de ADR-057 §4.
-  const DEADLINE_LABEL = {
-    green: "A tiempo",
-    yellow: "Por vencer",
-    orange: "Próximo a vencer",
-    red: "Vencido",
-    paused: "Plazo suspendido",
-  };
-  const DEADLINE_CHIP = { green: "success", yellow: "warning", orange: "warning", red: "error" };
-
   /** @param {string|null|undefined} iso */
   function formatDate(iso) {
     return formatearFecha(iso);
@@ -124,12 +115,8 @@
       label={STATUS_LABEL[step.status] ?? step.status}
       dot
     />
-    {#if DEADLINE_LABEL[step.deadline?.status]}
-      <StatusChip
-        status={DEADLINE_CHIP[step.deadline.status] ?? "neutral"}
-        label={DEADLINE_LABEL[step.deadline.status]}
-        dot
-      />
+    {#if step.deadline?.status !== "none"}
+      <SemaforoChip deadline={step.deadline} />
     {/if}
   </div>
 

@@ -49,6 +49,7 @@
   import { NAV_ITEMS, filterVisibleNavItems } from "$lib/utils/navItems.js";
   import Card from "$lib/components/ui/Card.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
+  import SemaforoChip from "$lib/components/ui/SemaforoChip.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -230,6 +231,7 @@
                       dot={true}
                     />
                     {#if doc.due_date}
+                      <SemaforoChip deadline={doc.deadline} />
                       <span class="doc-list__due">Vence {formatDate(doc.due_date)}</span>
                     {/if}
                   </div>

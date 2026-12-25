@@ -24,6 +24,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **a single deadline traffic light, with colour, icon and business days (CR-001 PR-30, UI-40; ADR-057 §4).**
+  *What changes*: `SemaforoChip` and `utils/semaforo.js` are the only source of names, icons and colours, used on the board, the record detail, the dashboard's pending list and the filing success screen. Correcting a due date reloads the record so the colour matches the new date.
+
 - `feat(frontend)`: **the brand on screen is Docuboto, and the whole application uses formal address (CR-001 UI-01, UI-03; ADR-057 §8).**
   *What changes*: name and logo in the menu, sign-in, landing, sign-out, error pages, favicon and link preview. Authorship and licence notices stay. The remaining screens with informal address or internal codes are fixed, and the guardian now reads messages raised from code too.
   *Impact*: screens only. File names set by the server do not change here.

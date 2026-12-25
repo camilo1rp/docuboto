@@ -28,6 +28,7 @@
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import FormField from "$lib/components/ui/FormField.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
+  import SemaforoChip from "$lib/components/ui/SemaforoChip.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
@@ -149,6 +150,16 @@
     };
     notify({ type, message: messages[type] });
   }
+
+  /** @type {import('$lib/types/api.js').Deadline[]} */
+  const PLAZOS = [
+    { status: "green", business_days_left: 8 },
+    { status: "yellow", business_days_left: 4 },
+    { status: "orange", business_days_left: 1 },
+    { status: "red", business_days_left: -3 },
+    { status: "paused", business_days_left: null },
+    { status: "none", business_days_left: null },
+  ];
 </script>
 
 <svelte:head>
@@ -213,7 +224,7 @@
 
   <!-- ── 3. StatusChip ── -->
   <section class="kit-section" aria-labelledby="section-status">
-    <h2 id="section-status" class="kit-section__title">3. StatusChip</h2>
+    <h2 id="section-status" class="kit-section__title">3. StatusChip y SemaforoChip</h2>
     <Card>
       <div class="kit-row flex-wrap">
         <StatusChip status="active" label="Activo" dot />
@@ -223,6 +234,11 @@
         <StatusChip status="neutral" label="Anulado" dot />
         <StatusChip status="open" label="Abierto" />
         <StatusChip status="error" label="Error" />
+      </div>
+      <div class="kit-row flex-wrap">
+        {#each PLAZOS as deadline (deadline.status)}
+          <SemaforoChip {deadline} />
+        {/each}
       </div>
     </Card>
   </section>

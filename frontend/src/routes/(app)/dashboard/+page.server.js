@@ -116,6 +116,7 @@ async function fetchInbox(fetchFn, token, tenant) {
     detalle: paso.to_dept ?? paso.notes ?? "",
     status: paso.status,
     due_date: paso.due_at ?? null,
+    deadline: paso.deadline ?? null,
   }));
   return { items, total };
 }
