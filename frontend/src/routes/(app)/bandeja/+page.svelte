@@ -15,13 +15,7 @@
   Criterio de hecho: filtrar y abrir el detalle (drawer) NO provoca
   navegación a otra pantalla. Todo ocurre en esta vista.
 
-  Filtros soportados por el backend (/api/v1/documents):
-    - doc_type: E (Entrada) | S (Salida) | I (Interno)
-    - status: registered | distributed | in_progress | closed
-
-  Filtros NO disponibles en /documents pero sí en /search (T-11):
-    - date_from, date_to, dest_dept_code, q (texto libre)
-    → Implementar en T-11; aquí solo los que el backend soporta directamente.
+  Filtros de la Lista: `$lib/utils/listaBandeja.js`. Por fecha, dependencia o texto: /busqueda.
 
   Acciones inline implementadas (T-08; anular, devolver y VoBo
   también, contra /api/v1/… por el proxy BFF único, ADR-056):
@@ -60,6 +54,7 @@
   import PublicacionRadicadoDrawer from "$lib/components/features/publicacion/PublicacionRadicadoDrawer.svelte";
   import { mensajeError } from "$lib/utils/apiError.js";
   import { causalesDe } from "$lib/utils/causal.js";
+  import { estadoAbierto, pedirLista, urlDeLista } from "$lib/utils/listaBandeja.js";
   import {
     CRUD_HISTORIAL,
     NIVEL_DOBLE_FIRMA_DEFECTO,
@@ -125,47 +120,38 @@
   // recarga completa siempre reflejan el mismo estado que ve el servidor.
   let filterDocType = "";
   let filterStatus = "";
+  /** @type {import('$lib/utils/listaBandeja.js').FiltroVence} */
+  let filterVence = "";
   let currentPage = 1;
   const pageSize = 20;
+  /** @type {BandejaLista|undefined} */
+  let listaEl;
 
-  /** @param {{docType?: string, status?: string, page?: number}|undefined} filters */
+  /** @param {{docType?: string, status?: string, vence?: any, page?: number}|undefined} filters */
   function syncFiltersFromUrl(filters) {
     filterDocType = filters?.docType ?? "";
     filterStatus = filters?.status ?? "";
+    filterVence = filters?.vence ?? "";
     currentPage = filters?.page ?? 1;
   }
 
   $: syncFiltersFromUrl(data.initialFilters);
 
-  /**
-   * Construye la URL de navegación para un cambio de filtro/página,
-   * preservando el resto de los parámetros vigentes (p. ej. `vista`).
-   * Es SOLO para reflejar el estado en la URL (deep-link/bookmarkeable) —
-   * el dato en pantalla lo trae `loadDocuments()` (GET /api/v1/documents por
-   * el BFF, D-05). No se leen los datos que devuelve el `load()` que
-   * este `goto()` vuelve a ejecutar, así que no hay bucle entre el load del
-   * servidor y esta escritura del cliente (#1 de la revisión UX Fase 1).
-   * @param {{docType: string, status: string, page: number}} filters
-   */
-  function buildFilterUrl({ docType, status, page: pageNum }) {
-    const params = new URLSearchParams(page.url.search);
-    if (docType) params.set("doc_type", docType);
-    else params.delete("doc_type");
-    if (status) params.set("status", status);
-    else params.delete("status");
-    if (pageNum > 1) params.set("page", String(pageNum));
-    else params.delete("page");
-    const qs = params.toString();
-    return qs ? `?${qs}` : "?";
-  }
+  $: filtros = {
+    docType: filterDocType,
+    status: filterStatus,
+    vence: filterVence,
+    page: currentPage,
+  };
 
-  /** @param {{docType: string, status: string, page: number}} filters */
-  function syncUrl(filters) {
-    // replaceState: no llenar el historial con cada tecleo de filtro/página
-    // (el usuario esperaría que "Atrás" lo saque de la bandeja, no que lo
-    // pasee por sus propios filtros). reset: false: la escritura de la
-    // URL no debe robarle el foco al operador ni saltar el scroll.
-    goto(buildFilterUrl(filters), { replaceState: true, reset: false });
+  /**
+   * Refleja los filtros en la URL (deep-link). El dato en pantalla lo trae
+   * `loadDocuments()`: no se leen los que devuelve el `load()` que este `goto()` vuelve a
+   * ejecutar, así que no hay bucle (#1 de la revisión UX Fase 1). `replaceState`: «Atrás»
+   * sale de la bandeja, no recorre filtros. `reset: false`: no roba el foco ni el scroll.
+   */
+  function syncUrl() {
+    goto(urlDeLista(page.url.search, filtros), { replaceState: true, reset: false });
   }
 
   // ---------------------------------------------------------------------------
@@ -312,14 +298,10 @@
   async function loadDocuments() {
     loading = true;
     try {
-      const params = new URLSearchParams({
-        page: String(currentPage),
-        size: String(pageSize),
+      const res = await pedirLista((ruta) => fetch(`/api/v1${ruta}`), {
+        ...filtros,
+        size: pageSize,
       });
-      if (filterDocType) params.set("doc_type", filterDocType);
-      if (filterStatus) params.set("status", filterStatus);
-
-      const res = await fetch(`/api/v1/documents?${params}`);
       const result = await res.json();
       if (!res.ok) {
         throw result;
@@ -337,18 +319,29 @@
   // Filtros
   // ---------------------------------------------------------------------------
 
-  function applyFilters() {
-    currentPage = 1;
+  /** `filtros` es reactivo: se espera a que recoja lo recién escrito. */
+  async function recargar(pagina = 1) {
+    currentPage = pagina;
+    await tick();
     loadDocuments();
-    syncUrl({ docType: filterDocType, status: filterStatus, page: 1 });
+    syncUrl();
+  }
+
+  function applyFilters() {
+    if (!estadoAbierto(filterStatus)) filterVence = "";
+    recargar();
   }
 
   function clearFilters() {
-    filterDocType = "";
-    filterStatus = "";
-    currentPage = 1;
-    loadDocuments();
-    syncUrl({ docType: "", status: "", page: 1 });
+    filterDocType = filterStatus = filterVence = "";
+    recargar();
+  }
+
+  /** Filtro rápido: solo tiene sentido sobre lo abierto. */
+  function filtrarPorVence(vence) {
+    if (!estadoAbierto(filterStatus)) filterStatus = "";
+    filterVence = vence;
+    recargar();
   }
 
   // ---------------------------------------------------------------------------
@@ -359,9 +352,7 @@
 
   function goToPage(targetPage) {
     if (targetPage < 1 || targetPage > totalPages) return;
-    currentPage = targetPage;
-    loadDocuments();
-    syncUrl({ docType: filterDocType, status: filterStatus, page: targetPage });
+    recargar(targetPage);
   }
 
   // ---------------------------------------------------------------------------
@@ -649,6 +640,7 @@
   /** Tras un acto de operador: la lista se relee y el detalle se cierra. */
   async function trasActo() {
     await loadDocuments();
+    listaEl?.contar();
     if (drawerOpen) closeDrawer();
   }
 
@@ -762,6 +754,7 @@
   /** Tras un acto de trámite: el estado y el paso salen de nuevo del servidor. */
   async function refrescarTrasActo(docId) {
     await loadDocuments();
+    listaEl?.contar();
     try {
       const res = await fetch(`/api/v1/documents/${encodeURIComponent(docId)}`);
       if (res.ok && selectedDoc?.id === docId) selectedDoc = await res.json();
@@ -875,13 +868,7 @@
     {/if}
   </header>
 
-  <!-- -----------------------------------------------------------------------
-    Conmutador de vista (T-Fase1) — resuelto en SSR por ?vista=, ver
-    bandeja/+page.server.js. Enlaces normales (funcionan sin JS); SvelteKit
-    los intercepta como navegación cliente sin recarga completa. Los href
-    preservan doc_type/status/page vigentes (vistaHref) — cambiar de pestaña
-    y volver a Lista NO descarta los filtros (revisión UX Fase 1, #1).
-  ----------------------------------------------------------------------- -->
+  <!-- Vistas: enlaces normales, resueltos en SSR por ?vista=; conservan los filtros. -->
   <nav class="bandeja__vista-tabs" aria-label="Vista de la bandeja">
     <a
       href={vistaHref("tablero")}
@@ -938,21 +925,21 @@
       on:verDetalle={(e) => openDrawerFromStep(e.detail)}
     />
   {:else}
-    <!-- -----------------------------------------------------------------------
-    Vista Lista (T-08 original, preservada sin degradar): la única con
-    exportación, filtros y búsqueda masiva vía DataTable. No se reescribe.
-  ----------------------------------------------------------------------- -->
     <BandejaLista
+      bind:this={listaEl}
       {documents}
       {loading}
       loadError={data.loadError}
       {currentPage}
       {totalPages}
+      {total}
       seleccionado={selectedDoc?.id ?? null}
       {canAnular}
       ocupado={actionLoading}
       bind:filterDocType
       bind:filterStatus
+      {filterVence}
+      on:vence={(e) => filtrarPorVence(e.detail)}
       on:filtrar={applyFilters}
       on:limpiar={clearFilters}
       on:reintentar={loadDocuments}
@@ -1010,7 +997,9 @@
       {umbralDobleFirma}
       {canAnular}
       {canReclasificar}
+      dependencias={dependenciaOptions}
       ocupado={actionLoading}
+      on:trasladado={trasActo}
       on:responder={() => goto(`/borradores?nuevo=1&padre=${selectedDoc?.id}`)}
       on:devolver={() => (modalDevolver = true)}
       on:vistoBueno={() => (modalVoBo = true)}
@@ -1136,22 +1125,30 @@
 />
 
 <style lang="scss">
+  // Título y vistas comparten renglón: el alto es para los radicados (UI-42).
   .bandeja {
-    padding: var(--op-space-6);
     max-width: var(--op-content-max);
     margin: 0 auto;
-    display: flex;
-    flex-direction: column;
-    gap: var(--op-space-4);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--op-space-2) var(--op-space-5);
+
+    > :global(*) {
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+    > .bandeja__header {
+      grid-column: 1;
+    }
+    > .bandeja__vista-tabs {
+      grid-column: 2;
+    }
   }
 
   .bandeja__header {
     display: flex;
     align-items: baseline;
-    gap: var(--op-space-4);
-    flex-wrap: wrap;
-    padding-bottom: var(--op-space-4);
-    border-bottom: 1px solid var(--op-border);
+    gap: var(--op-space-3);
   }
 
   .bandeja__title {
@@ -1208,9 +1205,10 @@
     }
   }
 
-  @media (max-width: 768px) {
-    .bandeja {
-      padding: var(--op-space-4);
+  @media (max-width: 1024px) {
+    .bandeja > .bandeja__header,
+    .bandeja > .bandeja__vista-tabs {
+      grid-column: 1 / -1;
     }
   }
 </style>

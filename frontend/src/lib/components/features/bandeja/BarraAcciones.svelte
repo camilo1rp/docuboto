@@ -12,6 +12,9 @@
 <!--
   Acciones del pie del cajón de la Bandeja (CR-001 UI-41).
 
+  Una acción principal según el estado, «Responder» siempre a la vista en una entrada y
+  el resto en «Más» (UI-43): nueve botones del mismo peso no dicen qué toca hacer.
+
   Decide qué se OFRECE, según los permisos y la tenencia del paso; quien ejecuta es
   la página. La interfaz filtra y el backend re-valida (D-05, ADR-013/020/028).
 -->
@@ -26,9 +29,11 @@
     puedeFinalizarTramite,
     puedeDevolver,
     puedeAsignarAFlujo,
+    esPoseedor,
     tieneACargo,
   } from "$lib/utils/tenencia.js";
   import Button from "$lib/components/ui/Button.svelte";
+  import TrasladarModal from "$lib/components/workflow/TrasladarModal.svelte";
 
   /** @type {import('$lib/types/api.js').DocumentResponse|null} */
   export let doc = null;
@@ -44,6 +49,8 @@
   export let canAnular = false;
   export let canReclasificar = false;
   export let ocupado = false;
+  /** Destinos del traslado. @type {Array<{value: string; label: string}>} */
+  export let dependencias = [];
 
   const dispatch = createEventDispatcher();
 
@@ -66,16 +73,16 @@
   $: canDevolver = $permissions.includes("PERM_TRAMITAR");
   // Responder abre un borrador ligado, y el servidor pide PERM_RADI para crearlo.
   $: canResponder = $permissions.includes("PERM_RADI");
+  $: aCargo = tieneACargo({
+    hayPaso: hasActiveStep,
+    step: currentStep,
+    historial: historialPasos,
+    registeredBy: doc?.registered_by,
+    userId: $userId,
+    dependencias: misDependencias,
+  });
   /** Se avisa antes de redactar: el servidor no dejaría terminar la respuesta. */
   function responder() {
-    const aCargo = tieneACargo({
-      hayPaso: hasActiveStep,
-      step: currentStep,
-      historial: historialPasos,
-      registeredBy: doc?.registered_by,
-      userId: $userId,
-      dependencias: misDependencias,
-    });
     if (aCargo === false) {
       notifyError("Solo puede responder quien tiene el radicado a cargo. Pida que se lo asignen.");
       return;
@@ -126,111 +133,272 @@
       userId: $userId,
       dependencias: misDependencias,
     });
+
+  let trasladoAbierto = false;
+  $: canTrasladar = canTramitarPaso && esPoseedor(currentStep, $userId, misDependencias);
+  $: abierto = doc?.status !== "closed" && doc?.status !== "anulado";
+
+  /**
+   * @typedef {{ id: string, etiqueta: string, icono: string, si: boolean,
+   *             hacer?: () => void, peligro?: boolean }} Accion
+   */
+  /** En orden: la primera disponible de las marcadas como principal es la que toca. */
+  /** @type {Accion[]} */
+  $: acciones = !doc
+    ? []
+    : [
+        {
+          id: "tramitar",
+          etiqueta: "Marcar en trámite",
+          icono: "fa-play",
+          si: canMarcarEnTramite,
+        },
+        {
+          id: "responder",
+          etiqueta: "Responder",
+          icono: "fa-reply",
+          si: canManage && canResponder && doc.doc_type === "E",
+          hacer: responder,
+        },
+        {
+          id: "finalizar",
+          etiqueta: "Finalizar trámite",
+          icono: "fa-flag-checkered",
+          si: canFinalizarTramite,
+        },
+        {
+          // T-ASIGNAR: solo radicados SIN paso; los que ya tienen uno se trasladan.
+          id: "asignar",
+          etiqueta: "Asignar a flujo",
+          icono: "fa-inbox",
+          si: canAsignarSinPaso && !hasActiveStepLoading && hasActiveStep === false,
+        },
+        {
+          id: "trasladar",
+          etiqueta: "Trasladar",
+          icono: "fa-arrow-right",
+          si: canTrasladar,
+          hacer: () => (trasladoAbierto = true),
+        },
+        // Lo gatea PERM_TRAMITAR en el backend, no PERM_RADI: quien tramita sin ser
+        // radicador también lo necesita.
+        { id: "devolver", etiqueta: "Devolver", icono: "fa-undo", si: canDevolverInDrawer },
+        {
+          id: "vistoBueno",
+          etiqueta: "Visto bueno",
+          icono: "fa-check-double",
+          si: canManage && canVoBo && doc.status === "in_progress",
+        },
+        {
+          id: "crearCadena",
+          etiqueta: "Cadena de vistos buenos",
+          icono: "fa-users",
+          si: canManage && canVoBo && doc.status === "in_progress",
+        },
+        {
+          id: "cadenaFirmas",
+          etiqueta: "Cadena de firmas",
+          icono: "fa-file-signature",
+          si:
+            canManage && canAbrirCadenaFirma && admiteCadenaFirma(doc) && doc.status !== "anulado",
+        },
+        {
+          id: "reclasificar",
+          etiqueta:
+            Number(doc.nivel_seguridad ?? 0) >= umbralDobleFirma
+              ? "Reclasificar / solicitar desclasificación"
+              : "Reclasificar nivel",
+          icono: "fa-shield-alt",
+          si: canReclasificar,
+        },
+        {
+          id: "disposicion",
+          etiqueta: "Disposición final",
+          icono: "fa-box-archive",
+          si: canDisposicion,
+        },
+        { id: "publicacion", etiqueta: "Publicación", icono: "fa-bullhorn", si: canPublicar },
+        {
+          id: "anular",
+          etiqueta: "Solicitar anulación",
+          icono: "fa-ban",
+          si: canManage && canAnular && admiteAnulacion(doc) && abierto,
+          peligro: true,
+        },
+      ].filter((a) => a.si);
+
+  const PRINCIPALES = ["tramitar", "responder", "finalizar", "asignar"];
+  // «Responder» solo es lo que toca si se tiene a cargo y sigue abierto; si no, queda a la
+  // vista sin destacar, y al pulsarlo dice por qué no se puede.
+  $: principal = acciones.find(
+    (a) => PRINCIPALES.includes(a.id) && (a.id !== "responder" || (aCargo === true && abierto)),
+  );
+  $: aLaVista = acciones.filter((a) => a === principal || a.id === "responder");
+  $: enMas = acciones.filter((a) => !aLaVista.includes(a));
+
+  /** @type {HTMLDetailsElement|undefined} */
+  let menu;
+  const cerrarMenu = () => menu && (menu.open = false);
+
+  /** @param {Accion} a */
+  function ejecutar(a) {
+    cerrarMenu();
+    if (a.hacer) a.hacer();
+    else dispatch(a.id);
+  }
+
+  /** Escape cierra el menú, no el cajón que lo contiene. @param {KeyboardEvent} e */
+  function teclaEnMenu(e) {
+    if (e.key !== "Escape" || !menu?.open) return;
+    e.stopPropagation();
+    cerrarMenu();
+    menu.querySelector("summary")?.focus();
+  }
 </script>
 
-{#if doc && !canManage && canDevolverInDrawer}
-  <!-- Devolver lo gatea PERM_TRAMITAR en el backend, no PERM_RADI: quien tramita
-       sin ser radicador también lo necesita (con PERM_RADI va en el bloque de abajo). -->
-  <Button variant="secondary" size="sm" disabled={ocupado} on:click={() => dispatch("devolver")}>
-    <i class="fas fa-undo" aria-hidden="true"></i>
-    Devolver
-  </Button>
-{/if}
-{#if doc && canManage}
-  <!-- T-08b: acciones de operador -->
-  {#if canResponder && doc.doc_type === "E"}
-    <Button variant="secondary" size="sm" disabled={ocupado} on:click={responder}>
-      <i class="fas fa-reply" aria-hidden="true"></i>
-      Responder
-    </Button>
-  {/if}
-  {#if canDevolverInDrawer}
-    <Button variant="secondary" size="sm" disabled={ocupado} on:click={() => dispatch("devolver")}>
-      <i class="fas fa-undo" aria-hidden="true"></i>
-      Devolver
-    </Button>
-  {/if}
-  {#if canVoBo && doc.status === "in_progress"}
-    <Button
-      variant="secondary"
-      size="sm"
-      disabled={ocupado}
-      on:click={() => dispatch("vistoBueno")}
-    >
-      <i class="fas fa-check-double" aria-hidden="true"></i>
-      VoBo
-    </Button>
-    <Button
-      variant="secondary"
-      size="sm"
-      disabled={ocupado}
-      on:click={() => dispatch("crearCadena")}
-    >
-      <i class="fas fa-users" aria-hidden="true"></i>
-      Cadena VoBo
-    </Button>
-  {/if}
-  {#if canAbrirCadenaFirma && admiteCadenaFirma(doc) && doc.status !== "anulado"}
-    <Button
-      variant="secondary"
-      size="sm"
-      disabled={ocupado}
-      on:click={() => dispatch("cadenaFirmas")}
-    >
-      <i class="fas fa-file-signature" aria-hidden="true"></i>
-      Cadena de firmas
-    </Button>
-  {/if}
-  {#if canAnular && admiteAnulacion(doc) && doc.status !== "closed" && doc.status !== "anulado"}
-    <Button variant="danger" size="sm" disabled={ocupado} on:click={() => dispatch("anular")}>
-      <i class="fas fa-ban" aria-hidden="true"></i>
-      Anular
-    </Button>
-  {/if}
-{/if}
-{#if doc && canMarcarEnTramite}
-  <Button variant="primary" size="sm" disabled={ocupado} on:click={() => dispatch("tramitar")}>
-    <i class="fas fa-play" aria-hidden="true"></i>
-    Marcar en trámite
-  </Button>
-{/if}
-{#if doc && canFinalizarTramite}
-  <Button variant="secondary" size="sm" disabled={ocupado} on:click={() => dispatch("finalizar")}>
-    <i class="fas fa-flag-checkered" aria-hidden="true"></i>
-    Finalizar trámite
-  </Button>
-{/if}
-{#if doc && canAsignarSinPaso && !hasActiveStepLoading && hasActiveStep === false}
-  <!-- T-ASIGNAR: solo aplica a radicados SIN paso de flujo (ver openDrawer).
-       Los que ya tienen uno se trasladan desde el Tablero (Trasladar). -->
-  <Button variant="secondary" size="sm" disabled={ocupado} on:click={() => dispatch("asignar")}>
-    <i class="fas fa-inbox" aria-hidden="true"></i>
-    Asignar a flujo
-  </Button>
-{/if}
-{#if doc && canReclasificar}
+<svelte:window
+  on:click={(e) => {
+    if (menu?.open && !menu.contains(/** @type {Node} */ (e.target))) cerrarMenu();
+  }}
+/>
+
+{#each aLaVista as a (a.id)}
   <Button
-    variant="secondary"
+    variant={a === principal ? "primary" : "secondary"}
     size="sm"
     disabled={ocupado}
-    on:click={() => dispatch("reclasificar")}
+    on:click={() => ejecutar(a)}
   >
-    <i class="fas fa-shield-alt" aria-hidden="true"></i>
-    {Number(doc.nivel_seguridad ?? 0) >= umbralDobleFirma
-      ? "Reclasificar / solicitar desclasificación"
-      : "Reclasificar nivel"}
+    <i class="fas {a.icono}" aria-hidden="true"></i>
+    {a.etiqueta}
   </Button>
-{/if}
-{#if doc && canDisposicion}
-  <Button variant="secondary" size="sm" disabled={ocupado} on:click={() => dispatch("disposicion")}>
-    <i class="fas fa-box-archive" aria-hidden="true"></i>
-    Disposición final
-  </Button>
-{/if}
-{#if doc && canPublicar}
-  <Button variant="secondary" size="sm" disabled={ocupado} on:click={() => dispatch("publicacion")}>
-    <i class="fas fa-bullhorn" aria-hidden="true"></i>
-    Publicación
-  </Button>
+{/each}
+{#if enMas.length > 0}
+  <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
+  <details class="mas" bind:this={menu} on:keydown={teclaEnMenu}>
+    <summary class="mas__boton">
+      Más
+      <i class="fas fa-chevron-up" aria-hidden="true"></i>
+    </summary>
+    <ul class="mas__lista">
+      {#each enMas as a (a.id)}
+        <li>
+          <button
+            type="button"
+            class="mas__accion"
+            class:mas__accion--peligro={a.peligro}
+            disabled={ocupado}
+            on:click={() => ejecutar(a)}
+          >
+            <i class="fas {a.icono}" aria-hidden="true"></i>
+            {a.etiqueta}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </details>
 {/if}
 <Button variant="ghost" size="sm" on:click={() => dispatch("cerrar")}>Cerrar</Button>
+
+{#if canTrasladar}
+  <TrasladarModal
+    open={trasladoAbierto}
+    step={currentStep}
+    {dependencias}
+    on:close={() => (trasladoAbierto = false)}
+    on:success={() => {
+      trasladoAbierto = false;
+      dispatch("trasladado");
+    }}
+  />
+{/if}
+
+<style lang="scss">
+  .mas {
+    position: relative;
+
+    &__boton {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--op-space-1);
+      height: 100%;
+      min-height: 28px;
+      padding: 0 var(--op-space-3);
+      border: 1px solid var(--op-control-border);
+      border-radius: var(--op-radius-sm);
+      background: var(--op-surface);
+      color: var(--op-text);
+      font-size: var(--op-font-xs);
+      font-weight: var(--op-weight-medium);
+      list-style: none;
+      cursor: pointer;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+      &:hover {
+        background: var(--op-bg);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--op-primary);
+        outline-offset: 2px;
+      }
+      @media (pointer: coarse) {
+        min-height: 44px;
+      }
+    }
+
+    // El pie está abajo del cajón: el menú abre hacia arriba.
+    &__lista {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + var(--op-space-1));
+      z-index: 1;
+      min-width: 240px;
+      max-height: 60vh;
+      overflow-y: auto;
+      margin: 0;
+      padding: var(--op-space-1);
+      list-style: none;
+      background: var(--op-surface);
+      border: 1px solid var(--op-border);
+      border-radius: var(--op-radius-sm);
+      box-shadow: var(--op-shadow-lg);
+    }
+
+    &__accion {
+      display: flex;
+      align-items: center;
+      gap: var(--op-space-2);
+      width: 100%;
+      min-height: 36px;
+      padding: 0 var(--op-space-3);
+      border: 0;
+      border-radius: var(--op-radius-sm);
+      background: none;
+      color: var(--op-text);
+      font: inherit;
+      font-size: var(--op-font-sm);
+      text-align: left;
+      cursor: pointer;
+
+      &:hover:not(:disabled) {
+        background: var(--op-bg);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--op-primary);
+        outline-offset: -2px;
+      }
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      &--peligro {
+        color: var(--op-error);
+      }
+      @media (pointer: coarse) {
+        min-height: 44px;
+      }
+    }
+  }
+</style>

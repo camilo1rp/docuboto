@@ -80,6 +80,7 @@
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
   import { anotarPendientes } from "$lib/stores/pendientes.js";
   import { mensajeError } from "$lib/utils/apiError.js";
+  import { porVencimiento } from "$lib/utils/semaforo.js";
   import { userId, sessionUser } from "$lib/stores/auth.js";
   import {
     esPoseedor,
@@ -162,7 +163,7 @@
       const res = await fetch(`${ENDPOINT[source]}?${params}`);
       const result = await res.json();
       if (!res.ok) throw result;
-      items = Array.isArray(result) ? result : [];
+      items = Array.isArray(result) ? result.sort(porVencimiento) : [];
       total = Number(res.headers.get("X-Total-Count") ?? items.length);
       // Solo la bandeja entera: con un tipo filtrado, el total es otro.
       if (source === "inbox" && !currentBox) anotarPendientes("bandeja", total);
