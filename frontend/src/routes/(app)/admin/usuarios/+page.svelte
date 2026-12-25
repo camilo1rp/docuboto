@@ -344,7 +344,7 @@
     createLabel="Nuevo usuario"
     emptyIcon="fas fa-users"
     emptyTitle="Sin usuarios"
-    emptyDescription="Crea el primero con «Nuevo usuario»."
+    emptyDescription="Cree el primero con «Nuevo usuario»."
     bind:createOpen
     on:create={openCreate}
   >

@@ -237,6 +237,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `feat(frontend)`: **la marca en pantalla es Docuboto, y toda la aplicación habla de usted (CR-001 UI-01, UI-03; ADR-057 §8).**
+  *Por qué*: el menú, el ingreso, la portada y las páginas de error mostraban el logo y el nombre de Orpyca, y quedaban 18 pantallas con tuteo o códigos internos.
+  *Qué cambia*:
+  - **Docuboto con el isotipo de Proboto** en el menú, la barra superior, el ingreso, la portada, el cierre de sesión, los errores, el icono de la pestaña y la imagen al compartir un enlace.
+  - **Los avisos de autoría y licencia no se tocan.**
+  - **Textos** en usted y sin códigos, también en los mensajes que salen del código, que ningún guardián leía.
+  - Colas de errores deja de sugerir un nombre técnico como ejemplo.
+  *Pruebas*: `la-marca-es-docuboto.test.js`; `usted-siempre` revisa además los mensajes del código. Los dos guardianes de texto quedan sin excepciones. Cuatro pruebas piden ahora el texto en usted.
+  *Impacto*: solo pantallas. El nombre que el servidor pone a los archivos exportados y a las copias de consulta no cambia aquí.
+
 - `refactor(frontend)`: **un solo componente de pestañas y uno de avisos (CR-001 UI-64).**
   *Por qué*: 11 pantallas copiaban su lista de pestañas, casi todas sin las teclas Inicio y Fin y dos sin flechas; y había unas 65 cajas de aviso, cada una con su color, su borde y su aire.
   *Qué cambia*:

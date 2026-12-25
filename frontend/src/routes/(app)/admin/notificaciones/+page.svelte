@@ -290,7 +290,7 @@
         <EmptyState
           icon="fas fa-satellite-dish"
           title="Sin webhooks configurados"
-          description="Crea el primero con «Nuevo webhook»."
+          description="Cree el primero con «Nuevo webhook»."
         />
       {:else}
         <DataTable
@@ -336,7 +336,7 @@
       id="webhook-url"
       label="URL de destino"
       bind:value={fUrl}
-      placeholder="https://ejemplo.org/webhooks/orpycamcp"
+      placeholder="https://ejemplo.org/webhooks/docuboto"
       required
       error={fUrlError}
     />

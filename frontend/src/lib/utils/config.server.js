@@ -8,7 +8,7 @@
 // SIN GARANTÍA ALGUNA. Véase el archivo LICENSE y <https://www.gnu.org/licenses/>.
 
 /**
- * config.server.js — Configuración SERVER-ONLY de OrpycaMCP.
+ * config.server.js — Configuración SERVER-ONLY de Docuboto.
  *
  * Contiene la URL interna que usa el servidor SSR (adapter-node) dentro de la
  * red Docker para alcanzar la app (API y emisor de identidad, ADR-048).

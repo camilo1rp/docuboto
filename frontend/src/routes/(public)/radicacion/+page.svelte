@@ -543,7 +543,7 @@
             {/if}
 
             <label class="vent__label" for="entidad">
-              Entidad o empresa <span class="vent__opt">(si escribe en nombre de una)</span>
+              Entidad o empresa <span class="vent__opt">(si actúa en nombre de una)</span>
             </label>
             <input
               id="entidad"
@@ -759,7 +759,7 @@
 </div>
 
 <style lang="scss">
-  // Los `--altcha-*` del widget se resuelven a los tokens Orpyca (cero hex sueltos);
+  // Los `--altcha-*` del widget se resuelven a los tokens (cero hex sueltos);
   // `:global` porque el elemento personalizado vive fuera del ámbito de este componente.
   :global(altcha-widget) {
     --altcha-color-base: var(--op-surface);

@@ -65,7 +65,7 @@
 
 <main class="error-page">
   <div class="error-page__card">
-    <img src="/brand/orpyca-mark.svg" alt="" class="error-page__icon" aria-hidden="true" />
+    <img src="/brand/docuboto-mark.svg" alt="" class="error-page__icon" aria-hidden="true" />
 
     <p class="error-page__code" aria-hidden="true">{status}</p>
 
@@ -89,7 +89,7 @@
 </main>
 
 <style lang="scss">
-  // Tokens Orpyca disponibles via CSS custom properties --op-* (definidas en :root por _tokens.scss).
+  // Tokens disponibles via CSS custom properties --op-* (definidas en :root por _tokens.scss).
 
   .error-page {
     min-height: 100vh;

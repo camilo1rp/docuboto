@@ -225,7 +225,7 @@
             <summary>Detalles avanzados</summary>
             <FormField
               id="tramite-detalles"
-              label="Detalles adicionales — JSON (opcional)"
+              label="Detalles adicionales (opcional)"
               type="textarea"
               bind:value={detallesJson}
               rows={3}

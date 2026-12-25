@@ -360,7 +360,7 @@
     createLabel="Nueva agrupación TVD"
     emptyIcon="fas fa-box-archive"
     emptyTitle="Sin agrupaciones TVD"
-    emptyDescription="Crea la primera con «Nueva agrupación TVD»."
+    emptyDescription="Cree la primera con «Nueva agrupación TVD»."
     bind:createOpen
     on:create={openCreate}
     bind:editOpen

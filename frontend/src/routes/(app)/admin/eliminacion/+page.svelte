@@ -203,7 +203,7 @@
   }
 </script>
 
-<svelte:head><title>Eliminación documental · OrpycaMCP</title></svelte:head>
+<svelte:head><title>Eliminación documental · Docuboto</title></svelte:head>
 
 <div class="elim">
   <header class="elim__cab">
@@ -645,7 +645,7 @@
     sellado deja de admitir su borrado, ni siquiera por un administrador.
   </p>
   <Aviso tipo="advertencia" separado>
-    Se genera <strong>una sola vez</strong> y no se puede editar ni volver a generar. Revisa el inventario
+    Se genera <strong>una sola vez</strong> y no se puede editar ni volver a generar. Revise el inventario
     antes de continuar.
   </Aviso>
   <FormField
@@ -738,7 +738,7 @@
             {#if f.motivo === "soporte_citado_no_avalado"}
               <br /><span class="elim__sub"
                 >Una constancia de firma inobtenible declarada después de proponer el lote cita su
-                soporte. Anula el lote y propón uno nuevo para que el Comité avale esa baja.</span
+                soporte. Anule el lote y proponga uno nuevo para que el Comité avale esa baja.</span
               >
             {/if}
           </li>

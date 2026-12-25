@@ -566,7 +566,7 @@
       createLabel="Nuevo elemento"
       emptyIcon="fas fa-tags"
       emptyTitle="Sin elementos de metadato"
-      emptyDescription="Crea el primero con «Nuevo elemento»."
+      emptyDescription="Cree el primero con «Nuevo elemento»."
       bind:createOpen={elCreateOpen}
       on:create={openElCreate}
       bind:editOpen={elEditOpen}

@@ -449,7 +449,7 @@
         <dd>{user.email ?? "—"}</dd>
       </div>
       <div class="perfil-identity__row">
-        <dt>Tenant</dt>
+        <dt>Entidad</dt>
         <dd>{user.tenant_slug ?? "—"}</dd>
       </div>
       {#if roles.length > 0}

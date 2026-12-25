@@ -422,7 +422,7 @@
 
   async function handleLocalizar() {
     if (!localizarExpedienteId.trim()) {
-      notifyError("Introduce el ID del expediente.");
+      notifyError("Escriba el número del expediente.");
       return;
     }
     localizarLoading = true;
@@ -865,7 +865,7 @@
           <EmptyState
             icon="fas fa-exclamation-triangle"
             title="Error al cargar ubicaciones"
-            description={mensajeError(ubicacionesError, "Intenta recargar la página.")}
+            description={mensajeError(ubicacionesError, "Intente recargar la página.")}
           />
         {:else if ubicaciones.length === 0}
           <EmptyState
@@ -1031,7 +1031,7 @@
             <EmptyState
               icon="fas fa-box-open"
               title="Sin resultados"
-              description="Aplica filtros y pulsa Buscar para ver unidades de conservación."
+              description="Aplique filtros y pulse Buscar para ver unidades de conservación."
             />
           {:else}
             <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
@@ -1183,8 +1183,8 @@
           {:else}
             <EmptyState
               icon="fas fa-map-marker-alt"
-              title="Busca un expediente"
-              description="Introduce el número del expediente (ej. EXP-2026-0020) y pulsa Localizar."
+              title="Busque un expediente"
+              description="Escriba el número del expediente (ej. EXP-2026-0020) y pulse Localizar."
             />
           {/if}
         </div>
@@ -1462,8 +1462,8 @@
           {:else}
             <EmptyState
               icon="fas fa-file-alt"
-              title="Consulta el FUID"
-              description="Aplica filtros opcionales y pulsa Consultar para ver el inventario documental."
+              title="Consulte el FUID"
+              description="Aplique filtros opcionales y pulse Consultar para ver el inventario documental."
             />
           {/if}
         </div>
@@ -1528,7 +1528,7 @@
       label="Nivel *"
       type="select"
       required
-      placeholder="— Selecciona nivel —"
+      placeholder="— Seleccione nivel —"
       bind:value={ubicacionForm.nivel}
       options={NIVELES_UBICACION_OPTIONS}
     />
@@ -1607,7 +1607,7 @@
       label="Tipo *"
       type="select"
       required
-      placeholder="— Selecciona tipo —"
+      placeholder="— Seleccione tipo —"
       bind:value={nuevaUnidadForm.tipo}
       options={TIPOS_UNIDAD_OPTIONS}
     />
@@ -1719,7 +1719,7 @@
           }}
           required
         >
-          <option value="">— Selecciona la unidad —</option>
+          <option value="">— Seleccione la unidad —</option>
           {#each catalogoUnidades as u (u.id)}
             <option value={u.id}>{etiquetaUnidad(u)}</option>
           {/each}
@@ -1729,7 +1729,7 @@
         <p class="help">Cargando unidades…</p>
       {:else if catalogoUnidades.length === 0}
         <p class="help is-danger">
-          No hay unidades de conservación registradas. Crea una antes de prestar.
+          No hay unidades de conservación registradas. Cree una antes de prestar.
         </p>
       {/if}
     </div>

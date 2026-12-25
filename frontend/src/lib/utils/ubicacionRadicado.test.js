@@ -49,9 +49,9 @@ describe("ubicacionRadicado (ADR-029)", () => {
     expect(ubicadoPorFlujo({})).toBe(false);
   });
 
-  it("responsableDe: Tú, nombre resuelto, o null (nunca el UUID)", () => {
+  it("responsableDe: Usted, nombre resuelto, o null (nunca el UUID)", () => {
     const doc = { flujo_usuario: "u-1" };
-    expect(responsableDe(doc, "u-1", {})).toBe("Tú");
+    expect(responsableDe(doc, "u-1", {})).toBe("Usted");
     expect(responsableDe(doc, "u-2", { "u-1": "maria" })).toBe("maria");
     expect(responsableDe(doc, "u-2", {})).toBeNull();
     expect(responsableDe({}, "u-2", { "u-1": "maria" })).toBeNull();
@@ -99,9 +99,9 @@ describe("ubicacionEtiqueta (ADR-029 §2-3)", () => {
 
 describe("responsableTexto", () => {
   const doc = { flujo_dept: "Archivo", flujo_usuario: "u-9", status: "in_progress" };
-  it("nombra, dice «Tú» o cae al genérico; nunca el UUID", () => {
+  it("nombra, dice «Usted» o cae al genérico; nunca el UUID", () => {
     expect(responsableTexto(doc, "u-1", { "u-9": "maria" })).toBe("Responsable: maria");
-    expect(responsableTexto(doc, "u-9", {})).toBe("Responsable: Tú");
+    expect(responsableTexto(doc, "u-9", {})).toBe("Responsable: Usted");
     expect(responsableTexto(doc, "u-1", {})).toBe("A cargo de un responsable de la dependencia");
   });
   it("null sin pasos, sin poseedor o en terminal", () => {

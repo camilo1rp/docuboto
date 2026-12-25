@@ -26,17 +26,17 @@
     {
       icon: "fa-solid fa-inbox",
       title: "Radicación E/S/I",
-      body: "Registra comunicaciones de entrada, salida e internas con número de radicado único e inmutable.",
+      body: "Registre comunicaciones de entrada, salida e internas con número de radicado único e inmutable.",
     },
     {
       icon: "fa-solid fa-folder-tree",
       title: "Expedientes & TRD",
-      body: "Organiza cada asunto en expedientes y aplica la Tabla de Retención Documental de tu entidad.",
+      body: "Organice cada asunto en expedientes y aplique la Tabla de Retención Documental de su entidad.",
     },
     {
       icon: "fa-solid fa-diagram-project",
       title: "Flujos de distribución",
-      body: "Enruta documentos entre dependencias con trazabilidad completa de cada traslado.",
+      body: "Reparta documentos entre dependencias con trazabilidad completa de cada traslado.",
     },
     {
       icon: "fa-solid fa-signature",
@@ -51,7 +51,7 @@
     {
       icon: "fa-solid fa-wand-magic-sparkles",
       title: "Capa MCP",
-      body: "Herramientas MCP auditadas sobre tu archivo: búsqueda por conocimiento y acciones con tu autorización.",
+      body: "Búsqueda por conocimiento sobre su archivo y acciones que siempre piden su autorización.",
     },
   ];
 
@@ -78,7 +78,7 @@
   <title>Docuboto — Gestión documental libre, moderna e inteligente</title>
   <meta
     name="description"
-    content="OrpycaMCP: radica, traza y conserva cada documento oficial con validez legal. Software libre, multi-entidad y listo para la IA."
+    content="Docuboto: radique, trace y conserve cada documento oficial con validez legal. Software libre, multi-entidad y listo para la IA."
   />
 </svelte:head>
 
@@ -95,8 +95,8 @@
           nombre en texto: se lee a cualquier tamaño y no obliga a servir un mapa
           de bits enorme para una franja de 36px.
         -->
-        <img src="/brand/orpyca-mark.svg" alt="" class="landing-nav__logo" />
-        <span class="landing-nav__wordmark">Orpyca</span>
+        <img src="/brand/docuboto-mark.svg" alt="" class="landing-nav__logo" />
+        <span class="landing-nav__wordmark">Docuboto</span>
       </a>
 
       <nav class="landing-nav__links" aria-label="Navegación principal">
@@ -132,18 +132,18 @@
           </span>
 
           <h1 class="hero__title">
-            El sistema de gestión documental que tu entidad ya conoce, ahora moderno, libre e
+            El sistema de gestión documental que su entidad ya conoce, ahora moderno, libre e
             inteligente.
           </h1>
 
           <p class="hero__subtitle">
-            Radica, traza y conserva cada documento oficial con validez legal. Software libre,
+            Radique, trace y conserve cada documento oficial con validez legal. Software libre,
             multi-entidad y listo para la IA.
           </p>
 
           <div class="hero__actions">
             <Button href="/login" variant="primary" size="lg">Iniciar sesión</Button>
-            <Button href="#caracteristicas" variant="secondary" size="lg">Conocer ORPYCA</Button>
+            <Button href="#caracteristicas" variant="secondary" size="lg">Conocer Docuboto</Button>
           </div>
         </div>
 
@@ -199,7 +199,7 @@
     <!-- ========================== CARACTERÍSTICAS ========================== -->
     <section class="features" id="caracteristicas" aria-labelledby="features-heading">
       <div class="section-inner">
-        <h2 id="features-heading" class="section-title">Todo lo que tu entidad necesita</h2>
+        <h2 id="features-heading" class="section-title">Todo lo que su entidad necesita</h2>
         <p class="section-subtitle">Un sistema, un flujo de trabajo, sin pestañas dispersas.</p>
 
         <div class="features__grid">
@@ -219,19 +219,20 @@
     <!-- ========================== EVOLUCIÓN ========================== -->
     <section class="evolution" id="evolucion" aria-labelledby="evolution-heading">
       <div class="section-inner">
-        <h2 id="evolution-heading" class="section-title">De Orfeo a ORPYCA</h2>
+        <h2 id="evolution-heading" class="section-title">De Orfeo a Docuboto</h2>
         <p class="section-subtitle">
-          Conservamos las reglas de negocio que tu entidad ya conoce; modernizamos la tecnología que
+          Conservamos las reglas de negocio que su entidad ya conoce; modernizamos la tecnología que
           las soporta.
         </p>
 
         <div class="evolution__table-wrap">
           <table class="evolution__table">
-            <caption class="visually-hidden">Comparación tecnológica entre Orfeo y ORPYCA</caption>
+            <caption class="visually-hidden">Comparación tecnológica entre Orfeo y Docuboto</caption
+            >
             <thead>
               <tr>
                 <th scope="col">Orfeo (antes)</th>
-                <th scope="col">ORPYCA (ahora)</th>
+                <th scope="col">Docuboto (ahora)</th>
               </tr>
             </thead>
             <tbody>
@@ -253,10 +254,10 @@
     <!-- ========================== CTA FINAL ========================== -->
     <section class="cta-final" aria-labelledby="cta-final-heading">
       <h2 id="cta-final-heading" class="cta-final__title">
-        Empieza a radicar, trazar y conservar hoy mismo.
+        Empiece a radicar, trazar y conservar hoy mismo.
       </h2>
       <p class="cta-final__subtitle">
-        Ingresa con tu cuenta institucional y encuentra tus radicados en segundos.
+        Ingrese con su cuenta institucional y encuentre sus radicados en segundos.
       </p>
       <Button href="/login" variant="primary" size="lg">Iniciar sesión</Button>
     </section>
@@ -266,8 +267,8 @@
   <footer class="landing-footer">
     <div class="landing-footer__inner">
       <span class="landing-footer__brand">
-        <img src="/brand/orpyca-mark.svg" alt="" class="landing-footer__mark" />
-        ORPYCA
+        <img src="/brand/docuboto-mark.svg" alt="" class="landing-footer__mark" />
+        Docuboto
       </span>
       <p class="landing-footer__note">
         Software libre bajo licencia AGPL v3. Hereda las reglas de negocio de

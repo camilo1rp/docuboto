@@ -54,7 +54,7 @@
 
 <main class="entidad">
   <div class="entidad__card">
-    <img src="/brand/orpyca-mark.svg" alt="" class="entidad__icon" aria-hidden="true" />
+    <img src="/brand/docuboto-mark.svg" alt="" class="entidad__icon" aria-hidden="true" />
 
     <h1 class="entidad__title" tabindex="-1" bind:this={titulo}>{texto.titulo}</h1>
 

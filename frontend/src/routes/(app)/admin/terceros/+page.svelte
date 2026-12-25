@@ -534,7 +534,7 @@
       <EmptyState
         icon="fas fa-address-book"
         title="No hay fichas que coincidan"
-        description="Prueba con menos palabras: buscar «Pérez» encuentra más que «José Pérez Gómez»."
+        description="Pruebe con menos palabras: buscar «Pérez» encuentra más que «José Pérez Gómez»."
       />
     {:else}
       <DataTable columns={COLUMNAS} rows={terceros} on:rowclick={(e) => verFicha(e.detail)} />

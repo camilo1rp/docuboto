@@ -41,7 +41,7 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
 
-  const CLAVE = "orpyca:oauth-correo-cuenta";
+  const CLAVE = "docuboto:oauth-correo-cuenta";
 
   /** @type {"canjeando" | "hecho" | "error"} */
   let estado = "canjeando";

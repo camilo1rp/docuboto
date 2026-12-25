@@ -382,7 +382,7 @@
       <EmptyState
         icon="fas fa-exclamation-triangle"
         title="No se pudo cargar la transferencia"
-        description={mensajeError(transferenciaError, "Intenta recargar la página.")}
+        description={mensajeError(transferenciaError, "Intente recargar la página.")}
       />
     </Card>
   {:else if !transferencia}
@@ -470,8 +470,8 @@
           icon="fas fa-exclamation-triangle"
           title="No se pudo consultar el acta"
           description={actaLocal
-            ? mensajeError(actaLocalError, "Intenta de nuevo.")
-            : mensajeError(actaError, "Intenta de nuevo.")}
+            ? mensajeError(actaLocalError, "Intente de nuevo.")
+            : mensajeError(actaError, "Intente de nuevo.")}
         />
       {:else if !actaEfectiva}
         <!-- 404 neutro (RF-SEG-08): puede ser que la transferencia aún no se
@@ -567,8 +567,8 @@
                 icon="fas fa-exclamation-circle"
                 title="No se pudo consultar el estado de las firmas"
                 description={verificacionLocal
-                  ? mensajeError(verificacionLocalError, "Intenta de nuevo.")
-                  : mensajeError(verificacionError, "Intenta de nuevo.")}
+                  ? mensajeError(verificacionLocalError, "Intente de nuevo.")
+                  : mensajeError(verificacionError, "Intente de nuevo.")}
               />
             {:else}
               <ul class="trd-roles-list">
@@ -825,7 +825,7 @@
     }
   }
 
-  // Apariencia de certificado (Sistema de Diseño Orpyca: 60/30/10, sin abusar del verde)
+  // Apariencia de certificado (Sistema de diseño: 60/30/10, sin abusar del verde)
   .trd-certificate {
     border: 1px solid var(--op-border);
     border-radius: var(--op-radius);

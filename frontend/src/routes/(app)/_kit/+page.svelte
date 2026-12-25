@@ -10,7 +10,7 @@
 -->
 
 <!--
-  /_kit/+page.svelte — Catálogo de componentes del design system Orpyca.
+  /_kit/+page.svelte — Catálogo de componentes del sistema de diseño.
 
   Sirve de verificación visual de T-06: todo componente de ui/ está instanciado
   aquí con sus variantes y estados relevantes. No es visible en producción para
@@ -159,8 +159,8 @@
   <header class="kit-page__header">
     <h1 class="kit-page__title">Catálogo de componentes</h1>
     <p class="kit-page__subtitle text-secondary text-sm">
-      Design system Orpyca — verificación visual de T-06. Cada componente se muestra con sus
-      variantes y estados relevantes.
+      Sistema de diseño: verificación visual. Cada componente se muestra con sus variantes y estados
+      relevantes.
     </p>
   </header>
 

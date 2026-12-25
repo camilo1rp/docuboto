@@ -15,7 +15,7 @@
 
   Muestra qué se firmó, quién, cuándo y con qué nivel de conformidad (XAdES
   B/T/LT/LTA o nativa/HMAC) — con apariencia de certificado, como pide el
-  Sistema de Diseño Orpyca para este tipo de comprobante.
+  Sistema de diseño para este tipo de comprobante.
 
   Honestidad del comprobante (frontend/CLAUDE.md, regla no negociable):
     - `acreditado` del backend es SIEMPRE false en este incremento — este

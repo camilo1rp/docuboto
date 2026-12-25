@@ -29,13 +29,12 @@
 
 <main class="logout">
   <div class="logout__card">
-    <img src="/brand/orpyca-mark.svg" alt="" class="logout__icon" aria-hidden="true" />
+    <img src="/brand/docuboto-mark.svg" alt="" class="logout__icon" aria-hidden="true" />
 
     <h1 class="logout__title">¿Cerrar la sesión?</h1>
 
     <p class="logout__message">
-      Se cerrará tu sesión en OrpycaMCP y también en el servidor de autenticación de la entidad.
-      Cualquier formulario sin guardar se perderá.
+      Se cerrará su sesión en Docuboto. Cualquier formulario sin guardar se perderá.
     </p>
 
     <div class="logout__actions">
@@ -48,7 +47,7 @@
 </main>
 
 <style lang="scss">
-  // Tokens Orpyca disponibles via CSS custom properties --op-* (definidas en :root por _tokens.scss).
+  // Tokens disponibles via CSS custom properties --op-* (definidas en :root por _tokens.scss).
 
   .logout {
     min-height: 100vh;

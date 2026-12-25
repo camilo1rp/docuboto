@@ -141,7 +141,7 @@ export async function load({ params, cookies, parent }) {
   const id = await resolverExpediente(referencia, token, tenant);
   if (!id) {
     error(404, {
-      message: `No se encontró un expediente con la referencia «${referencia}». Revisa el código (ej. EXP-2026-0002).`,
+      message: `No se encontró un expediente con la referencia «${referencia}». Revise el código (ej. EXP-2026-0002).`,
     });
   }
 

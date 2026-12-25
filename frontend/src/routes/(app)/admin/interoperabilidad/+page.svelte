@@ -159,7 +159,7 @@
       const excluded = res.headers.get("X-Export-Excluded");
       const disposition = res.headers.get("Content-Disposition") ?? "";
       const match = /filename="?([^"]+)"?/.exec(disposition);
-      const filename = match?.[1] ?? "orpyca-export.zip";
+      const filename = match?.[1] ?? "docuboto-export.zip";
 
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

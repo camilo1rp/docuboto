@@ -253,7 +253,7 @@
     qError = "";
     dateRangeError = "";
     if (!q.trim() || q.trim().length < 2) {
-      qError = "Introduce al menos 2 caracteres para buscar.";
+      qError = "Escriba al menos 2 caracteres para buscar.";
       return;
     }
     if (filterDateFrom && filterDateTo && filterDateFrom > filterDateTo) {
@@ -301,7 +301,7 @@
    */
   async function loadPage(page) {
     if (q.trim().length < 2) {
-      qError = "Introduce al menos 2 caracteres para buscar.";
+      qError = "Escriba al menos 2 caracteres para buscar.";
       return;
     }
     loading = true;
@@ -359,7 +359,7 @@
     // El backend exige ≥2 caracteres (SearchRequest.query); avisar aquí evita
     // un 422 de Pydantic sin mensaje útil.
     if (query.length < 2) {
-      semanticaQError = "Introduce al menos 2 caracteres para la búsqueda por conocimiento.";
+      semanticaQError = "Escriba al menos 2 caracteres para la búsqueda por conocimiento.";
       return;
     }
     semanticaLoading = true;
@@ -439,7 +439,7 @@
     pivotPreview = null;
     const tracking = atr.trim();
     if (!tracking) {
-      pivotError = "Introduce un número de radicado.";
+      pivotError = "Escriba un número de radicado.";
       return;
     }
     pivotLoading = true;
@@ -467,11 +467,11 @@
     const tracking = atr.trim();
     // ≥2 caracteres: el mínimo de AntecedentesRequest.query en el backend.
     if (aMode === "texto" && query.length < 2) {
-      antecedentesFieldError = "Introduce al menos 2 caracteres para buscar antecedentes.";
+      antecedentesFieldError = "Escriba al menos 2 caracteres para buscar antecedentes.";
       return;
     }
     if (aMode === "radicado" && !tracking) {
-      antecedentesFieldError = "Introduce un número de radicado.";
+      antecedentesFieldError = "Escriba un número de radicado.";
       return;
     }
     antecedentesLoading = true;
@@ -661,7 +661,7 @@
                 id="filter-ubicacion"
                 bind:value={filterUbicacion}
                 options={ubicacionOptions}
-                hint="Dependencia donde está ahora el radicado. Filtra por el código de la dependencia: un radicado cuyo nombre coincide con varias dependencias no tiene código único y no aparece en este filtro."
+                hint="Dependencia donde está ahora el radicado. Se filtra por el código de la dependencia: un radicado cuyo nombre coincide con varias dependencias no tiene código único y no aparece en este filtro."
               />
               <FormField
                 label="Código de dependencia de radicación"
@@ -717,8 +717,8 @@
       {:else if !searched}
         <EmptyState
           icon="fas fa-search"
-          title="Realiza una búsqueda"
-          description="Introduce al menos 2 caracteres en el campo de búsqueda y pulsa Buscar."
+          title="Haga una búsqueda"
+          description="Escriba al menos 2 caracteres en el campo de búsqueda y pulse Buscar."
         />
       {:else if !loading && results.length === 0}
         <EmptyState
@@ -824,7 +824,7 @@
         >
           <div class="search-form__main">
             <label for="semantica-q" class="search-form__label">
-              Describe lo que buscas (no necesitas las palabras exactas)
+              Describa el tema (no hacen falta las palabras exactas)
             </label>
             <div class="search-form__input-row">
               <input
@@ -901,19 +901,19 @@
         {:else if !semanticaSearched}
           <EmptyState
             icon="fas fa-brain"
-            title="Busca por significado"
-            description="Describe el contenido que buscas; no hace falta que uses las palabras exactas del documento."
+            title="Busque por significado"
+            description="Describa el contenido; no hace falta usar las palabras exactas del documento."
           />
         {:else if (semanticaResults ?? []).length === 0}
           <EmptyState
             icon="fas fa-file-search"
             title="Sin resultados"
-            description="No se encontraron documentos parecidos a tu búsqueda."
+            description="No se encontraron documentos parecidos a su búsqueda."
           />
         {:else}
           <Aviso tipo="info" separado>
             Estos son documentos <strong>parecidos</strong> por significado, no coincidencias exactas
-            de texto. Verifica cada uno contra el radicado original antes de darlo por válido.
+            de texto. Verifique cada uno contra el radicado original antes de darlo por válido.
           </Aviso>
           <ul class="result-cards">
             {#each semanticaResults as hit (hit.id)}
@@ -1093,8 +1093,8 @@
         {:else if !antecedentesSearched}
           <EmptyState
             icon="fas fa-diagram-project"
-            title="Busca antecedentes"
-            description="Busca por texto o a partir de un radicado existente para encontrar trámites relacionados."
+            title="Busque antecedentes"
+            description="Busque por texto o a partir de un radicado existente para encontrar trámites relacionados."
           />
         {:else if (antecedentesData?.antecedentes ?? []).length === 0}
           <EmptyState

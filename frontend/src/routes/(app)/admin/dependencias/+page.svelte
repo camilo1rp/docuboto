@@ -146,7 +146,7 @@
   let pendingTargetNode = null;
 
   const RIESGO_TEXTO_DESACTIVAR =
-    "Vas a desactivar esta dependencia. Deja de aparecer en los selectores y no podrá recibir radicados nuevos. Si tiene trámites en curso (pasos de flujo vivos o reglas de enrutamiento que la usan), el sistema rechazará la desactivación hasta que los reasigne.";
+    "Va a desactivar esta dependencia. Deja de aparecer en los selectores y no podrá recibir radicados nuevos. Si tiene trámites en curso (pasos de flujo vivos o reglas de enrutamiento que la usan), el sistema rechazará la desactivación hasta que los reasigne.";
 
   $: riesgoTexto = RIESGO_TEXTO_DESACTIVAR;
 
@@ -335,7 +335,7 @@
     <EmptyState
       icon="fas fa-sitemap"
       title="Sin dependencias"
-      description="Crea la primera con «Nueva dependencia»."
+      description="Cree la primera con «Nueva dependencia»."
     />
   {:else}
     <ul class="dependencias-tree" aria-label="Árbol de dependencias">

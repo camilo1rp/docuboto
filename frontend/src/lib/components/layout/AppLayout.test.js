@@ -176,7 +176,7 @@ describe("AppLayout — aviso de permisos degradados", () => {
     initSession(sessionWith());
     render(AppLayout);
 
-    expect(screen.queryByText(/No pudimos cargar tus permisos/)).toBeNull();
+    expect(screen.queryByText(/No pudimos cargar sus permisos/)).toBeNull();
   });
 
   it("avisa cuando /auth/me no respondió, en vez de dejar el menú vacío en silencio", () => {
@@ -186,14 +186,14 @@ describe("AppLayout — aviso de permisos degradados", () => {
     initSession({ ...sessionWith(), permisosDegradados: true });
     render(AppLayout);
 
-    expect(screen.getByText(/No pudimos cargar tus permisos/)).toBeInTheDocument();
+    expect(screen.getByText(/No pudimos cargar sus permisos/)).toBeInTheDocument();
   });
 
   it("el aviso es un role=status: los lectores de pantalla lo anuncian sin robar el foco", () => {
     initSession({ ...sessionWith(), permisosDegradados: true });
     render(AppLayout);
 
-    expect(screen.getByRole("status")).toHaveTextContent(/No pudimos cargar tus permisos/);
+    expect(screen.getByRole("status")).toHaveTextContent(/No pudimos cargar sus permisos/);
   });
 });
 

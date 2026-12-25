@@ -208,7 +208,7 @@ describe("/anulaciones — con PERM_PANU_CODI", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByText(/escribe al menos 2 caracteres/i)).toBeTruthy();
+    expect(screen.getByText(/escriba al menos 2 caracteres/i)).toBeTruthy();
   });
 
   it("A4: sin resultados, el estado vacío NO afirma que no hay anulaciones pendientes", async () => {

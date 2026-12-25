@@ -591,7 +591,7 @@
 
         {#if sinAgrupacionesTvd}
           <Aviso tipo="advertencia" role="status">
-            No hay agrupaciones de TVD disponibles. Regístralas en
+            No hay agrupaciones de TVD disponibles. Regístrelas en
             <a href="/admin/tvd">Administración → TVD</a> antes de crear un expediente de fondo acumulado.
           </Aviso>
         {/if}

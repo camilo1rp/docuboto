@@ -572,7 +572,7 @@
             {/each}
           </select>
         </div>
-        <small>A quién se reparte para su trámite. Se elige del organigrama.</small>
+        <small>A quién se reparte para su trámite. Es una dependencia del organigrama.</small>
       </label>
       <label class="form__campo">
         <span>Tipo documental <em>(opcional)</em></span>

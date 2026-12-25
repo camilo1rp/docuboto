@@ -212,7 +212,7 @@
     if (status_ === 401 && code === "totp_incorrecto") {
       return {
         kind: "otp_error",
-        message: "El código de tu app autenticadora no es correcto.",
+        message: "El código de su app autenticadora no es correcto.",
         intentosRestantes: result?.intentos_restantes ?? null,
       };
     }
@@ -220,34 +220,34 @@
       return {
         kind: "fatal",
         message:
-          "Se agotaron los intentos con tu app autenticadora. Contacta al administrador para desbloquear tu segundo factor.",
+          "Se agotaron los intentos con su app autenticadora. Avise al administrador para desbloquear su segundo factor.",
       };
     }
     if (status_ === 422 && code === "totp_no_activo") {
       return {
         kind: "fatal",
         message:
-          "Tu credencial de firma exige un segundo factor de app autenticadora que no tienes activo. Actívalo en Mi perfil para poder firmar.",
+          "Su credencial de firma exige un segundo factor de app autenticadora que no tiene activo. Actívelo en Mi perfil para poder firmar.",
       };
     }
     if (status_ === 403 && (code === "no_es_su_turno" || code === "no_es_firmante")) {
       return {
         kind: "fatal",
         message:
-          "Este documento ya no está en tu turno. Cierra el asistente y actualiza la bandeja.",
+          "Este documento ya no está en su turno. Cierre el asistente y actualice la bandeja.",
       };
     }
     if (status_ === 409 && code === "solicitud_no_pendiente") {
       return {
         kind: "fatal",
-        message: "Esta solicitud ya no está pendiente. Cierra el asistente y actualiza la bandeja.",
+        message: "Esta solicitud ya no está pendiente. Cierre el asistente y actualice la bandeja.",
       };
     }
     if (status_ === 422 && code === "firma_xades_requerida") {
       return {
         kind: "fatal",
         message:
-          "Este acto requiere un certificado de firma personal activo que tu usuario no tiene. Contacta al administrador para completar el trámite de emisión.",
+          "Este acto requiere un certificado de firma personal activo que su usuario no tiene. Avise al administrador para completar el trámite de emisión.",
       };
     }
     return {
@@ -317,7 +317,7 @@
     } catch {
       // Fallo de red: NUNCA se interpreta como éxito ni como "sin firmas".
       const message =
-        "No se pudo conectar al servidor de firmas. Verifica tu conexión e inténtalo de nuevo.";
+        "No se pudo conectar al servidor de firmas. Revise su conexión e inténtelo de nuevo.";
       if (step === 1) {
         otpError = message;
       } else {
@@ -398,7 +398,7 @@
         step = 1;
       } else if (res.status === 429) {
         otpError =
-          "Ya se envió un código recientemente. Espera un momento antes de solicitar otro.";
+          "Ya se envió un código recientemente. Espere un momento antes de solicitar otro.";
         step = 1;
       } else if (res.status === 409 && codigoError(result) === "totp_requerido") {
         // El backend vetó el correo: en un acto de nivel >= 2 quien ya tiene
@@ -409,7 +409,7 @@
       } else {
         confirmError = mensajeError(
           result,
-          "No se pudo emitir el código de verificación. Inténtalo de nuevo.",
+          "No se pudo emitir el código de verificación. Inténtelo de nuevo.",
         );
         step = 0;
       }
@@ -425,8 +425,8 @@
     otpError = "";
     if (!otpValue.trim()) {
       otpError = modoTotp
-        ? "Introduce el código de tu app autenticadora."
-        : "Introduce el código recibido por correo.";
+        ? "Escriba el código de su app autenticadora."
+        : "Escriba el código recibido por correo.";
       return;
     }
     if (modoTotp) {
@@ -462,7 +462,7 @@
 
     {#if step === 0}
       <Aviso tipo="advertencia">
-        Vas a firmar electrónicamente este documento. La firma tiene efectos jurídicos y no se puede
+        Va a firmar electrónicamente este documento. La firma tiene efectos jurídicos y no se puede
         deshacer.
       </Aviso>
       <p class="sign-assistant__legal">
@@ -480,15 +480,15 @@
       {#if modoTotp}
         {#if totpObligatorio}
           <p class="sign-assistant__status" aria-live="polite">
-            Tu credencial de firma electrónica exige el código de tu <strong
+            Su credencial de firma electrónica exige el código de su <strong
               >app autenticadora</strong
-            >. Este documento se firmará con tu certificado personal (XAdES), no con la firma nativa
+            >. Este documento se firmará con su certificado personal (XAdES), no con la firma nativa
             del sistema.
           </p>
         {:else}
           <p class="sign-assistant__status" aria-live="polite">
-            Introduce el código de tu <strong>app autenticadora</strong>. No se envió ningún correo:
-            tu segundo factor está activo y es más seguro que un código por correo.
+            Escriba el código de su <strong>app autenticadora</strong>. No se envió ningún correo:
+            su segundo factor está activo y es más seguro que un código por correo.
           </p>
         {/if}
 
@@ -598,7 +598,7 @@
         <p class="sign-assistant__legal">
           No es una firma electrónica verificable por terceros: el sistema registra con su propia
           clave (HMAC) que usted declaró este documento en este instante. Íntegra dentro del
-          sistema, sin certificado personal (Ley 527/1999 art. 7; ADR-054).
+          sistema, sin certificado personal (Ley 527/1999 art. 7).
         </p>
       {:else if claseFirmada === "electronic_signature"}
         <p class="sign-assistant__success" role="status">

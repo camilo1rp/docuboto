@@ -288,9 +288,8 @@
       />
       <FormField
         id="colas-origin"
-        label="Stream de origen (opcional)"
+        label="Cola de origen (opcional)"
         bind:value={originStreamFilter}
-        placeholder="p. ej. orpycamcp.workflow.events"
       />
       <div class="colas-filters__actions">
         <Button type="submit" icon="fas fa-filter" loading={listLoading}>Filtrar</Button>

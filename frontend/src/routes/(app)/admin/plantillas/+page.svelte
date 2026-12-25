@@ -285,7 +285,7 @@
     <EmptyState
       icon="fa-copy"
       title="Sin plantillas"
-      description="Crea la primera plantilla de contenido con el botón «Nueva plantilla»."
+      description="Cree la primera plantilla de contenido con el botón «Nueva plantilla»."
     />
   {:else if plantillas.length > 0}
     <!-- Tabla -->

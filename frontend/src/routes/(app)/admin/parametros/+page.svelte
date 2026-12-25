@@ -459,7 +459,7 @@
       <EmptyState
         icon="fas fa-sliders"
         title="Sin parámetros definidos"
-        description="Crea el primero con el formulario de abajo."
+        description="Cree el primero con el formulario de abajo."
       />
     {:else}
       <!-- Técnica WCAG SCR29: región con overflow horizontal alcanzable con teclado (WCAG 2.1.1). -->
