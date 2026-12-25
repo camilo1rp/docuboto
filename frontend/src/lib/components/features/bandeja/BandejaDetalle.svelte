@@ -32,6 +32,7 @@
   import LineaDeRadicado from "$lib/components/features/radicados/LineaDeRadicado.svelte";
   import HistorialAcceso from "$lib/components/features/radicados/HistorialAcceso.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import SemaforoChip from "$lib/components/ui/SemaforoChip.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
   import SchemaValue from "$lib/components/ui/SchemaValue.svelte";
   import StatusChip from "$lib/components/ui/StatusChip.svelte";
@@ -119,7 +120,9 @@
         notifyError(mensajeError(result, "No se pudo corregir el vencimiento."));
         return;
       }
-      dispatch("plazo", result.due_date);
+      // El color lo da el servidor: se retira el viejo mientras la página recarga el radicado.
+      doc = { ...doc, due_date: result.due_date, deadline: undefined };
+      dispatch("plazo");
       plazoFecha = "";
       plazoDias = "";
       plazoMotivo = "";
@@ -181,6 +184,7 @@
           <dd>
             {#if doc.due_date}
               <time datetime={doc.due_date} class="due-date">{doc.due_date}</time>
+              <SemaforoChip deadline={doc.deadline} />
             {:else}
               Sin plazo
             {/if}
@@ -572,8 +576,8 @@
     font-size: var(--op-font-sm);
   }
 
+  // Sin color propio: el del plazo lo pone el semáforo.
   .due-date {
-    color: var(--op-warning-fg);
     font-weight: var(--op-weight-medium);
   }
 

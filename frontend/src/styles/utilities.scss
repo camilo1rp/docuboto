@@ -639,25 +639,6 @@
   }
 }
 
-// Semáforo PQRSD (T-17b, verde/amarillo/rojo/vencido)
-.semaforo-verde {
-  @extend .status-chip;
-  @extend .status-chip--success;
-}
-.semaforo-amarillo {
-  @extend .status-chip;
-  @extend .status-chip--warning;
-}
-.semaforo-rojo {
-  @extend .status-chip;
-  @extend .status-chip--error;
-}
-.semaforo-vencido {
-  @extend .status-chip;
-  background: var(--op-error-strong-bg);
-  color: var(--op-error-strong-fg);
-}
-
 // =============================================================================
 // 8. Accesibilidad
 // =============================================================================

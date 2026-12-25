@@ -995,7 +995,7 @@
     {descRetirando}
     {canCorregirPlazo}
     {canReclasificar}
-    on:plazo={(e) => (selectedDoc = { ...selectedDoc, due_date: e.detail })}
+    on:plazo={() => refrescarTrasActo(selectedDoc.id)}
     on:retirarDesclasificacion={retirarDesclasificacion}
   />
 

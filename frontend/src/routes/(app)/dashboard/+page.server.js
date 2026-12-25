@@ -116,6 +116,7 @@ async function fetchInbox(fetchFn, token, tenant) {
     detalle: paso.to_dept ?? paso.notes ?? "",
     status: paso.status,
     due_date: paso.due_at ?? null,
+    deadline: paso.deadline ?? null,
   }));
   return { items, total };
 }
@@ -205,22 +206,13 @@ export async function load({ cookies, parent, fetch }) {
   const pendientesTotal = pendientesOk ? pendientesSettled.value.total : 0;
 
   // ---- Alertas (módulo 03) ----------------------------------------------
-  // El orden lo da el servidor; aquí solo se traducen los días que faltan. Un
-  // radicado sin `due_date` no llega —el `NULLS LAST` del backend los manda al
-  // final y nunca entran en esta ventana—, pero el filtro se conserva porque
-  // esta vista no debe depender de esa garantía para no mostrar «NaN días».
+  // El orden y el semáforo (`deadline`, en días hábiles) los da el servidor; aquí no se
+  // cuenta nada (ADR-057 §4). El backend manda al final los radicados sin `due_date`: el
+  // filtro evita que uno llene el hueco de una alerta cuando hay pocos plazos.
   const alertasSettled = alertasResult[0];
-  const now = Date.now();
-  const alertasItems = (alertasSettled.status === "fulfilled" ? alertasSettled.value.items : [])
-    .filter((doc) => !!doc.due_date)
-    .map((doc) => {
-      const dueMs = new Date(doc.due_date).getTime();
-      const diasRestantes = Number.isFinite(dueMs)
-        ? Math.ceil((dueMs - now) / (1000 * 60 * 60 * 24))
-        : null;
-      return { ...doc, diasRestantes };
-    })
-    .filter((doc) => doc.diasRestantes !== null);
+  const alertasItems = (
+    alertasSettled.status === "fulfilled" ? alertasSettled.value.items : []
+  ).filter((doc) => !!doc.due_date);
 
   const alertasError =
     alertasSettled.status === "rejected"

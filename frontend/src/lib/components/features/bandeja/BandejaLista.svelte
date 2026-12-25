@@ -102,7 +102,7 @@ Filtros
 
   <!-- Nota: filtros por fecha y dependencia disponibles en Búsqueda avanzada (T-11) -->
   <p class="filters-note">
-    Para filtrar por fecha, dependencia o texto libre usa
+    Para filtrar por fecha, dependencia o texto libre use
     <a href="/busqueda" class="filters-note__link">Búsqueda avanzada</a>.
   </p>
 </section>

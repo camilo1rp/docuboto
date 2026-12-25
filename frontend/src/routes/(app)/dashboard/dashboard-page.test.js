@@ -160,29 +160,45 @@ describe("/dashboard — módulo 03 Alertas: jerarquía por icono + texto, no so
     expect(screen.getByText("Sin vencimientos próximos")).toBeInTheDocument();
   });
 
-  it("un radicado vencido muestra texto explícito 'Vencido hace' (no solo un color)", () => {
+  it("un radicado vencido lo dice con palabras, no solo con un color", () => {
     initSession(sessionWith());
     render(DashboardPage, {
       data: baseData({
         alertas: {
-          items: [makeDoc({ id: "a1", diasRestantes: -3 })],
+          items: [
+            makeDoc({
+              id: "a1",
+              due_date: "2026-01-05",
+              deadline: { status: "red", business_days_left: -3 },
+            }),
+          ],
           error: null,
         },
       }),
     });
 
-    expect(screen.getByText(/Vencido hace 3 días/)).toBeInTheDocument();
+    expect(screen.getByText("Vencido · hace 3 días hábiles")).toBeInTheDocument();
   });
 
-  it("un radicado próximo a vencer muestra 'Vence en N días'", () => {
+  it("un radicado próximo a vencer muestra los días hábiles que quedan y la fecha", () => {
     initSession(sessionWith());
     render(DashboardPage, {
       data: baseData({
-        alertas: { items: [makeDoc({ id: "a2", diasRestantes: 2 })], error: null },
+        alertas: {
+          items: [
+            makeDoc({
+              id: "a2",
+              due_date: "2026-01-12",
+              deadline: { status: "orange", business_days_left: 2 },
+            }),
+          ],
+          error: null,
+        },
       }),
     });
 
-    expect(screen.getByText(/Vence en 2 días/)).toBeInTheDocument();
+    expect(screen.getByText("Próximo a vencer · quedan 2 días hábiles")).toBeInTheDocument();
+    expect(screen.getByText(/^Vence .*2026/)).toBeInTheDocument();
   });
 });
 
@@ -239,7 +255,7 @@ describe("/dashboard — cada fila abre su radicado (CR-001 UI-09)", () => {
 
   it.each([
     ["recientes", { items: [makeDoc({ id: "rad-2" })], error: null }],
-    ["alertas", { items: [makeDoc({ id: "rad-2", diasRestantes: 1 })], error: null }],
+    ["alertas", { items: [makeDoc({ id: "rad-2" })], error: null }],
   ])("una fila de %s enlaza a su radicado", (modulo, valor) => {
     initSession(sessionWith());
     render(DashboardPage, { data: baseData({ [modulo]: valor }) });
