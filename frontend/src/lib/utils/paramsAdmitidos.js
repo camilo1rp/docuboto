@@ -21,6 +21,8 @@ export const PARAMS_ADMITIDOS = [
   "entidad_telefono",
   "entidad_email",
   "entidad_web",
+  "entidad_color",
+  "entidad_horario",
   "firma_personal_require_xades",
   "politica_tratamiento_version",
   "politica_tratamiento_url",

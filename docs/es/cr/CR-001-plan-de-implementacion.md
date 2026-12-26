@@ -495,8 +495,8 @@ verde.
 ## 4. Contratos de backend que este plan necesita
 
 El plan de backend cubre identidad (§2), correo saliente (§3), envío por correo (§4) y
-suspensión del término (§5). Estos cuatro no están ahí. El §4.1 ya está hecho; los otros tres bloquean
-PR-13, PR-22 y PR-23.
+suspensión del término (§5). Estos cuatro no están ahí. El §4.1 y el §4.4 ya están hechos; los otros
+dos bloquean PR-22 y PR-23.
 
 ### 4.1 Semáforo en días hábiles (DEV-15)
 
@@ -552,11 +552,18 @@ del paso de flujo (`:1475`).
 
 ### 4.4 Identidad de la entidad
 
-- **Parámetro `entidad_escudo`**, una imagen PNG o SVG de hasta 200 KB, que se sube desde
-  `admin/parametros` y se guarda con el almacenamiento existente.
-- **`GET /public/entity`** devuelve lo que hoy junta `contactoEntidad.js` más la URL pública del
-  escudo y un color institucional (`entidad_color`). Sin sesión, para portada, inicio de sesión y
-  ventanilla pública.
+**Estado.** Implementado (2026-12-26). PR-13 ya puede empezar. Los campos y errores están en
+`docs/es/api.md`.
+
+- **Parámetro `entidad_escudo`**, una imagen PNG de hasta 200 KB. Se sube con `PUT /config/shield` y
+  se retira con `DELETE /config/shield`; el `PUT` genérico de parámetros lo rechaza. SVG queda fuera
+  porque puede llevar scripts y el escudo se sirve sin sesión.
+- **Parámetros `entidad_color`** (`#RRGGBB`, con contraste de 4,5:1 contra blanco) **y
+  `entidad_horario`** (texto libre), que se editan en `admin/parametros`.
+- **`GET /public/{tenant}/entity`** devuelve lo que hoy junta `contactoEntidad.js` más el horario, el
+  color y la URL pública del escudo. Sin sesión, para portada, inicio de sesión y ventanilla pública.
+- **Una entidad sin aprovisionar** sigue respondiendo el 404 neutro (ADR-035): sin su esquema no hay
+  contacto que mostrar.
 
 ---
 
