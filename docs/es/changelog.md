@@ -18,6 +18,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Added
 
+- `feat(tenant)`: **la entidad publica su nombre, contacto, color y escudo (CR-001 contrato §4.4).**
+  *Por qué*: la portada, el inicio de sesión y las páginas del ciudadano se cargan antes de que nadie entre, y no tenían de dónde leer de quién es el sistema.
+  *Qué cambia*:
+  - **`GET /api/v1/public/{tenant}/entity`** y **`/entity/shield`**, sin sesión. Lo que la entidad no declaró llega en `null`; el nombre cae al del alta.
+  - **`PUT` y `DELETE /api/v1/config/shield`** (`USUA_PERM_ADMIN` nivel 3): solo PNG, hasta 200 KB. El `PUT` genérico de parámetros rechaza `entidad_escudo`, porque apuntarlo a otro archivo lo publicaría.
+  - **`entidad_color`** exige contraste de 4,5:1 contra blanco. **`entidad_horario`** es texto libre.
+  *Pruebas*: `tests/tenant/test_entity_identity.py` y, contra Postgres real, `tests/tenant/integration/test_entity_identity_integration.py`.
+  *Impacto*: tres filas nuevas en `sgd_param_admin` (`120_sgd_param_admin.sql`, editado en sitio). Ninguna pantalla lo usa todavía: es PR-13.
+
 - `feat(tenant,workflow,document)`: **el servidor calcula el semáforo de los plazos en días hábiles (CR-001 contrato §4.1, DEV-15; ADR-057 §4).**
   *Por qué*: el Tablero contaba días calendario con umbrales fijos y sin naranja, y el panel principal hacía otra cuenta. SG-GD-PRO-02 pide cuatro colores en días hábiles.
   *Qué cambia*:

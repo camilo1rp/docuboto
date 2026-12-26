@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Added
 
+- `feat(tenant)`: **the entity publishes its name, contact details, color and coat of arms (CR-001 contract §4.4).**
+  `GET /api/v1/public/{tenant}/entity` and `/entity/shield` need no session. Administrators upload the coat of arms with `PUT /api/v1/config/shield` (PNG only, up to 200 KB); the generic parameter `PUT` rejects it, because pointing it at another file would publish that file. `entidad_color` requires 4.5:1 contrast against white, and `entidad_horario` holds the opening hours. No screen uses it yet.
+
 - `feat(tenant,workflow,document)`: **the server computes deadline status in business days (CR-001 contract §4.1; ADR-057 §4).**
   Every flow step and radicado now carries `deadline` (`status`, `business_days_left`), computed with the entity's calendar and its `deadline_thresholds` parameter (default 5 and 3). It replaces `semaforo`, which counted calendar days. Automatic distribution also stored a step's due date as midnight UTC, the evening before in Colombia; steps now fall due at the end of the legal day.
 
