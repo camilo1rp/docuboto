@@ -23,7 +23,7 @@
 
   Props:
     open          boolean              — controla la visibilidad
-    radicado      {id, tracking_number, doc_type} | null — radicado destino (requerido si open)
+    radicado      {id, tracking_number, doc_type, due_date} | null — radicado destino (requerido si open)
     dependencias  Array<{value,label}> — catálogo SSR de dependencias activas
 
   Eventos:
@@ -39,9 +39,10 @@
   import UserPicker from "$lib/components/ui/UserPicker.svelte";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
   import { mensajeError } from "$lib/utils/apiError.js";
+  import { pistaDelPlazo } from "$lib/utils/plazoDelPaso.js";
 
   export let open = false;
-  /** @type {{id: string; tracking_number: string; doc_type?: string} | null} */
+  /** @type {{id: string; tracking_number: string; doc_type?: string; due_date?: string|null} | null} */
   export let radicado = null;
   /** @type {Array<{value: string; label: string}>} */
   export let dependencias = [];
@@ -70,7 +71,7 @@
   function resetForm() {
     toDept = "";
     notes = "";
-    dueAt = "";
+    dueAt = radicado?.due_date ?? "";
     assignedTo = [];
     toDeptError = "";
     usersError = "";
@@ -216,7 +217,13 @@
         hint="Seleccione como máximo un responsable de la asignación."
       />
     {/if}
-    <FormField id="asignar-due-at" label="Fecha límite (opcional)" type="date" bind:value={dueAt} />
+    <FormField
+      id="asignar-due-at"
+      label="Fecha límite (opcional)"
+      type="date"
+      bind:value={dueAt}
+      hint={pistaDelPlazo(dueAt, radicado?.due_date)}
+    />
     <FormField
       id="asignar-notes"
       label="Notas (opcional)"

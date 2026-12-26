@@ -24,6 +24,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `fix(frontend)`: **transferring or assigning a record no longer drops its deadline when nobody types the date.** Both dialogs come with the record's due date filled in and warn when it is cleared or exceeded. Returning a record still loses it: that is decided by the server.
+
+- `chore(frontend)`: **the five unused `static/brand/orpyca-*` images are removed** (CR-001 UI-03). Authorship and licence notices do not change.
+
 - `feat(frontend)`: **the inbox list is ordered by due date, with quick filters, and the detail offers one main action (CR-001 PR-32, UI-42 and UI-43).**
   *What changes*: two-line 56 px rows with a due column (nine fit at 1366×768); open records only by default, overdue first; quick filters with counts; the board uses the same order; one main action by state, the rest under "Más", which now includes transferring. Closed or voided records no longer show a traffic light.
 
