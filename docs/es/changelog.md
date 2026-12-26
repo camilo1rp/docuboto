@@ -237,6 +237,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `fix(frontend)`: **trasladar o asignar un radicado ya no le quita el plazo si nadie escribe la fecha.**
+  *Por qué*: el servidor guarda la fecha que llega. Con el campo vacío, el trámite quedaba sin semáforo en el Tablero y fuera del aviso de vencidos, aunque el radicado venciera.
+  *Qué cambia*: las dos ventanas traen escrita la fecha en que vence el radicado, dicen si la elegida es posterior y avisan de lo que se pierde al borrarla.
+  *Pruebas*: `plazo-al-crear-paso.test.js` y `plazoDelPaso.test.js`.
+  *Impacto*: solo el formulario. **Devolver** sigue perdiendo el plazo: lo decide el servidor.
+
+- `chore(frontend)`: **se retiran las cinco imágenes `static/brand/orpyca-*`**, que ninguna pantalla pedía desde el cambio de marca (CR-001 UI-03). Los avisos de autoría y licencia no cambian.
+
 - `feat(frontend)`: **la Lista de la Bandeja va por vencimiento, con filtros rápidos, y el detalle propone una sola acción (CR-001 PR-32, UI-42 y UI-43).**
   *Por qué*: la Lista ordenaba por fecha de radicación, no decía cuándo vencía nada y mostraba cinco filas; el pie del detalle ofrecía hasta nueve botones del mismo peso.
   *Qué cambia*:

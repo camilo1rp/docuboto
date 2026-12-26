@@ -304,6 +304,7 @@
   <TrasladarModal
     open={trasladoAbierto}
     step={currentStep}
+    vence={doc?.due_date ?? null}
     {dependencias}
     on:close={() => (trasladoAbierto = false)}
     on:success={() => {

@@ -22,6 +22,8 @@
     open          boolean            — controla la visibilidad
     step          FlowStepResponse   — paso activo a trasladar (requerido si open)
     dependencias  Array<{value,label}> — catálogo SSR de dependencias activas
+    vence         string|null|undefined — vencimiento del radicado (fecha pura); `null` es
+                  «sin plazo». Sin la prop se consulta al abrir: el paso no lo trae.
 
   Eventos:
     on:close    — se cerró sin completar la acción
@@ -38,6 +40,7 @@
   import { usarNombresDependencia } from "$lib/stores/dependencias.js";
   const nombresDependencia = usarNombresDependencia();
   import { nombreActual } from "$lib/utils/dependenciaNombre.js";
+  import { pistaDelPlazo, vencimientoDelRadicado } from "$lib/utils/plazoDelPaso.js";
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
 
   export let open = false;
@@ -45,6 +48,8 @@
   export let step = null;
   /** @type {Array<{value: string; label: string}>} */
   export let dependencias = [];
+  /** @type {string|null|undefined} */
+  export let vence = undefined;
 
   const dispatch = createEventDispatcher();
 
@@ -52,6 +57,11 @@
   let toDeptError = "";
   let notes = "";
   let dueAt = "";
+  /** Vencimiento del radicado, ya resuelto. */
+  let venceRadicado = "";
+  let venceError = "";
+  /** @type {Promise<void>} */
+  let plazoListo = Promise.resolve();
   /** @type {string[]} */
   let assignedTo = [];
   let loading = false;
@@ -75,6 +85,25 @@
     assignedTo = [];
     usersError = "";
     loadUsers();
+    plazoListo = traerPlazo(step?.radicado_id);
+  }
+
+  /** Escribe la fecha del radicado, salvo que la persona ya haya puesto otra. */
+  async function traerPlazo(radicadoId) {
+    venceRadicado = vence ?? "";
+    venceError = "";
+    dueAt = venceRadicado;
+    if (vence !== undefined || !radicadoId) return;
+    try {
+      const fecha = await vencimientoDelRadicado(radicadoId);
+      // La ventana pudo cerrarse y abrirse sobre otro radicado mientras respondía.
+      if (step?.radicado_id !== radicadoId) return;
+      venceRadicado = fecha;
+      dueAt ||= fecha;
+    } catch {
+      venceError =
+        "No se pudo consultar cuándo vence el radicado. Escriba la fecha para que el trámite no pierda el plazo.";
+    }
   }
 
   /** Carga perezosa del universo de usuarios asignables (GET /auth/users/pickable). */
@@ -122,6 +151,7 @@
 
     loading = true;
     try {
+      await plazoListo;
       /** @type {Record<string, unknown>} */
       const payload = {
         radicado_id: step.radicado_id,
@@ -215,6 +245,7 @@
         label="Fecha límite (opcional)"
         type="date"
         bind:value={dueAt}
+        hint={dueAt || !venceError ? pistaDelPlazo(dueAt, venceRadicado) : venceError}
       />
       <FormField
         id="traslado-notes"
