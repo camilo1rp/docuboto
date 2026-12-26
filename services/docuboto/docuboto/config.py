@@ -820,7 +820,11 @@ storage = StorageSettings()
 
 
 class WorkflowSettings(CommonSettings):
-    """Workflow no tiene ajustes propios: su consumidor y su dead-letter son del bus."""
+    # Aviso periódico de pasos vencidos (RF-FLU-07). Apagado por defecto: la primera
+    # barrida manda un correo por cada paso ya vencido. Antes de encenderlo, cuéntelos
+    # con `POST /api/v1/workflows/overdue/scan?dry_run=true`.
+    overdue_scan_enabled: bool = False
+    overdue_scan_interval_seconds: int = Field(default=3600, ge=60)
 
 
 workflow = WorkflowSettings()

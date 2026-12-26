@@ -19,6 +19,7 @@ import asyncpg
 from orpycamcp_common.database import tenant_schema
 from orpycamcp_common.rbac import resolve_caller_clearance
 
+from docuboto.core.local_time import local_zone
 from document.api import mover_flujo
 from workflow.models.flow import FlowStep
 from workflow.services.estado_radicado import (
@@ -134,6 +135,32 @@ def _no_terminal_condition(tabla: str = "flow_steps") -> str:
         "NOT EXISTS (SELECT 1 FROM radicados rt "
         f"WHERE rt.id = {tabla}.radicado_id AND rt.status IN ('closed', 'anulado'))"
     )
+
+
+def _plazo_heredado(id_idx: int, tz_idx: int) -> str:
+    """`due_at` que un paso hereda de su radicado: el final del día legal de
+    `radicados.due_date` (lo mismo que `end_of_local_day`), o NULL si no tiene plazo
+    o está suspendido. Va dentro del `INSERT`/`UPDATE` para leer la fecha que protege
+    `lock_radicado`, sin un viaje más."""
+    return (
+        "(SELECT (rp.due_date + time '23:59:59') AT TIME ZONE "
+        f"${tz_idx}::text FROM radicados rp WHERE rp.id = ${id_idx})"
+    )
+
+
+def _tipo_heredado(id_idx: int) -> str:
+    """`doc_type` del radicado: sin él, el paso no sale en ninguna bandeja tipada."""
+    return f"(SELECT rp.doc_type FROM radicados rp WHERE rp.id = ${id_idx})"
+
+
+#: Lo que vence antes va primero; sin plazo, al final y por antigüedad. `id` desempata:
+#: sin él, dos páginas podrían repetir un paso y saltarse otro.
+_ORDEN_BANDEJA = "due_at ASC NULLS LAST, created_at ASC, id ASC"
+
+_VENCIDOS_SIN_AVISAR = (
+    "status IN ('pending', 'in_progress') AND due_at IS NOT NULL AND due_at < now() "
+    f"AND overdue_notified = false AND {_no_terminal_condition()}"
+)
 
 
 # Clase del cerrojo de ALCANCE (par de enteros de `pg_advisory_xact_lock`, un
@@ -647,18 +674,21 @@ class WorkflowRepository:
         doc_type: str | None = None,
         due_at: datetime | None = None,
     ) -> FlowStep:
+        """Abre un paso. Sin `due_at` o `doc_type`, hereda los del radicado."""
         await self._set_search_path()
         # El paso (proyección) y su evento append-only se escriben atómicamente:
         # no hay paso de trámite sin su registro inalterable (RF-FLU-02).
         async with self._conn.transaction():
             row = await self._conn.fetchrow(
-                """
+                f"""
                 INSERT INTO flow_steps (
                     radicado_id, tracking_number, step_number,
                     from_dept, to_dept, assigned_to, assigned_by,
                     action, notes, status, doc_type, due_at,
                     to_dept_code, from_dept_code
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11, $12, $13)
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending',
+                          COALESCE($10, {_tipo_heredado(1)}),
+                          COALESCE($11, {_plazo_heredado(1, 14)}), $12, $13)
                 RETURNING *
                 """,
                 radicado_id,
@@ -674,6 +704,7 @@ class WorkflowRepository:
                 due_at,
                 to_dept_code,
                 from_dept_code,
+                str(local_zone()),
             )
             await self._insert_flow_event(
                 radicado_id=radicado_id,
@@ -863,7 +894,7 @@ class WorkflowRepository:
             f"""
             SELECT * FROM flow_steps
              WHERE {where}
-             ORDER BY created_at ASC
+             ORDER BY {_ORDEN_BANDEJA}
              LIMIT ${idx} OFFSET ${idx + 1}
             """,
             *params,
@@ -957,7 +988,7 @@ class WorkflowRepository:
         limit: int,
     ) -> tuple[list[FlowStep], int]:
         """Bandeja tipada: pasos activos filtrados por doc_type (E/S/I), dependencia
-        y/o responsable, priorizados por antigüedad (RF-FLU-03).
+        y/o responsable, lo que vence antes primero (RF-FLU-03, `_ORDEN_BANDEJA`).
 
         ``max_clearance`` es keyword-only y obligatorio (RF-SEG-08, no-read-up):
         mismo predicado y misma garantía COUNT==SELECT que `list_pending`.
@@ -994,7 +1025,7 @@ class WorkflowRepository:
         )
         rows = await self._conn.fetch(
             f"SELECT * FROM flow_steps WHERE {where} "
-            f"ORDER BY created_at ASC LIMIT ${idx} OFFSET ${idx + 1}",
+            f"ORDER BY {_ORDEN_BANDEJA} LIMIT ${idx} OFFSET ${idx + 1}",
             *params,
             limit,
             offset,
@@ -1002,19 +1033,33 @@ class WorkflowRepository:
         return [_row_to_model(r) for r in rows], total
 
     async def list_overdue_unnotified(self) -> list[FlowStep]:
-        """Pasos activos vencidos (due_at < now) aún no alertados (RF-FLU-07)."""
+        """Pasos activos vencidos (due_at < now) aún no alertados (RF-FLU-07).
+
+        Bloquea lo que devuelve: dentro de la transacción que los marca, dos barridos
+        a la vez (el periódico y el manual) no avisan dos veces del mismo paso."""
         await self._set_search_path()
         rows = await self._conn.fetch(
-            """
-            SELECT * FROM flow_steps
-             WHERE status IN ('pending', 'in_progress')
-               AND due_at IS NOT NULL AND due_at < now()
-               AND overdue_notified = false
-               AND """ + _no_terminal_condition() + """
-             ORDER BY due_at ASC
-            """
+            f"SELECT * FROM flow_steps WHERE {_VENCIDOS_SIN_AVISAR} "
+            "ORDER BY due_at ASC FOR UPDATE SKIP LOCKED"
         )
         return [_row_to_model(r) for r in rows]
+
+    async def count_overdue_unnotified(self) -> int:
+        """Cuántos avisaría `list_overdue_unnotified`, sin bloquear ni marcar nada."""
+        await self._set_search_path()
+        return await self._conn.fetchval(
+            f"SELECT COUNT(*) FROM flow_steps WHERE {_VENCIDOS_SIN_AVISAR}"
+        )
+
+    async def radicados_terminales(self, radicado_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+        """De estos radicados, los cerrados o anulados."""
+        await self._set_search_path()
+        rows = await self._conn.fetch(
+            "SELECT id FROM radicados WHERE id = ANY($1::uuid[]) AND status = ANY($2::text[])",
+            radicado_ids,
+            list(ESTADOS_TERMINALES),
+        )
+        return {r["id"] for r in rows}
 
     async def mark_overdue_notified(self, step_ids: list[uuid.UUID]) -> None:
         if not step_ids:
@@ -1169,11 +1214,16 @@ class WorkflowRepository:
             if cancelado is None:
                 return None
             row = await self._conn.fetchrow(
-                """
-                UPDATE flow_steps SET status='pending', completed_at=NULL
+                f"""
+                UPDATE flow_steps
+                   SET status='pending', completed_at=NULL,
+                       doc_type = COALESCE(doc_type, {_tipo_heredado(2)}),
+                       due_at = COALESCE(due_at, {_plazo_heredado(2, 3)})
                  WHERE id=$1 RETURNING *
                 """,
                 previous.id,
+                current.radicado_id,
+                str(local_zone()),
             )
             await self._insert_flow_event(
                 radicado_id=current.radicado_id,
@@ -1203,7 +1253,8 @@ class WorkflowRepository:
         """Devuelve el radicado al remitente/origen con causal (RF-FLU): cierra el
         paso actual como 'returned' y crea un paso nuevo hacia `to_dept`, atómicamente.
         Repite la condición de tenencia en el `UPDATE` (activo + poseedor + nivel):
-        `None` si ya no la cumple, sin crear el paso nuevo."""
+        `None` si ya no la cumple, sin crear el paso nuevo. El paso nuevo hereda el
+        plazo del radicado, no el del paso que se cierra: ese lo fijó otra dependencia."""
         await self._set_search_path()
         now = datetime.now(tz=UTC)
         async with self._conn.transaction():
@@ -1220,12 +1271,13 @@ class WorkflowRepository:
             if cerrado is None:
                 return None
             row = await self._conn.fetchrow(
-                """
+                f"""
                 INSERT INTO flow_steps (
                     radicado_id, tracking_number, step_number,
                     from_dept, to_dept, assigned_to, assigned_by, action, notes, status,
-                    from_dept_code, to_dept_code
-                ) VALUES ($1, $2, $3, $4, $5, NULL, $6, 'devolucion', $7, 'pending', $8, $9)
+                    from_dept_code, to_dept_code, doc_type, due_at
+                ) VALUES ($1, $2, $3, $4, $5, NULL, $6, 'devolucion', $7, 'pending', $8, $9,
+                          {_tipo_heredado(1)}, {_plazo_heredado(1, 10)})
                 RETURNING *
                 """,
                 current.radicado_id,
@@ -1237,6 +1289,7 @@ class WorkflowRepository:
                 comentario,
                 current.to_dept_code,
                 to_dept_code,
+                str(local_zone()),
             )
             await self._insert_flow_event(
                 radicado_id=current.radicado_id,

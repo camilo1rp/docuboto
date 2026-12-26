@@ -48,6 +48,17 @@ class Deadline(BaseModel):
 
 NO_DEADLINE = Deadline(status="none")
 
+#: Un radicado en estos estados ya no corre contra ningún plazo.
+FINISHED_STATUSES = frozenset({"closed", "anulado"})
+
+
+def running_due_date(due_date: date | None, radicado_status: str) -> date | None:
+    """El vencimiento que todavía corre: ninguno si el radicado está cerrado o anulado.
+
+    Si se cerró fuera de plazo lo dice el asiento de `finalizar` (`fuera_de_plazo`).
+    """
+    return None if radicado_status in FINISHED_STATUSES else due_date
+
 
 def parse_thresholds(value: Any) -> DeadlineThresholds | None:
     """`{"yellow": n, "orange": m}` con ``0 <= m < n``, o `None` si no lo es."""

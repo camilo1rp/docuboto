@@ -387,7 +387,7 @@ Routes radicados between dependencias: assignment, transfer, return, rollback, f
 
 **Tables** (21 tenant migrations): `flow_steps`, `flow_events`, `transaction_types`, `workflow_rules`, `workflow_rule_activations`, `visto_bueno`, `evento_dead_letter`.
 
-**Coupling to note**: no HTTP clients, but it writes document-service's `radicados` table directly (`status`, `flujo_dept`, `flujo_usuario`). Overdue detection runs only when something calls `POST /overdue/scan`.
+**Coupling to note**: no HTTP clients, but it writes document-service's `radicados` table directly (`status`, `flujo_dept`, `flujo_usuario`). Overdue detection runs through `POST /overdue/scan` and, with `OVERDUE_SCAN_ENABLED`, every hour (`workflow/jobs/overdue_scan.py`; off by default).
 
 ### notification-service
 
@@ -469,7 +469,7 @@ Every capability in the table below sits on one stage of this path; the event pu
 | Annulment | Request, approve, reject with approver queue; roadmap notes one person can still decide it end to end | document | Partial |
 | Classification and reserve | Reclassification with legal grounds, two-person declassification, Ley 1712 index of classified information (internal and public) | document, archive | Live |
 | Distribution and processing | Assign, transfer, return, rollback, finalize, transactions, rules engine for auto-distribution, cascade reassignment | workflow | Live |
-| Overdue detection | `scan_overdue` and `workflow.step.overdue` alerts, triggered manually through `POST /overdue/scan` | workflow, notification | Partial |
+| Overdue detection | `scan_overdue` and `workflow.step.overdue` alerts, through `POST /overdue/scan` or the periodic job (`OVERDUE_SCAN_ENABLED`, off by default) | workflow, notification | Partial |
 | Approvals (vistos buenos) | Sequential approval chains on radicados | workflow | Live |
 | Electronic signature | Institutional XAdES seal with TSA, personal PKI signature with TOTP, signature chains with turn order, batch signing, LTA renewal; LT/OCSP off by default, CA not accredited | signature, auth | Partial |
 | Case files (expedientes) | Create, link radicados, close, foliation, electronic index (XML, XSD-validated, signed, sealed at close), access history | archive | Live |
@@ -628,7 +628,7 @@ Priority below is a suggested starting point from this review, not a decision; l
 | Uneven event reliability: workflow published best-effort with no outbox; `firma.*` events have no consumer | workflow, signature | Lost notifications after a broker blip | Publish every event in the domain transaction | Medium | Closed by ADR-049 (`firma.*` still has no consumer) |
 | No Prometheus in the production manifest, no alerts; DLQ list loses the oldest above 1,000 pending; missing `phase=sealing` signals | Ops | Failures surface only when users complain | Add Prometheus + alert rules to prod compose; cursor-paginate DLQ | Medium | Open |
 | Edge rate limits are only tested by reading the nginx template | edge | A broken `limit_req` zone fails at nginx startup, not in CI | Smoke the template with `nginx -t` in CI | Low | Open |
-| Overdue detection only on manual `POST /overdue/scan` | workflow | Legal response deadlines can pass without alert | Add a periodic job like the archive loops | Medium | Open |
+| The periodic overdue sweep is off by default | workflow | Legal response deadlines can pass without alert until it is turned on | Count the first run with `?dry_run=true`, then set `OVERDUE_SCAN_ENABLED=true` | Medium | Open |
 | Annulment can be decided by one person end to end | document | Separation-of-duties gap flagged in roadmap | Require approver ≠ requester, as in declassification | Medium | Open |
 | Bloque C residue: reserve term does not expire automatically; `GET /trd/cuadro` has no `require_permission`; rolling renewal ignores S series marked `conservar`; `agotada` hold row cannot be reactivated | document, archive | Known compliance edge cases | Work the undeclared rows in `docs/es/conformidad.md` as a batch | Medium | Open |
 | Postal operator connector is a stub (deterministic tracking, no status query) | document | Shipments cannot be tracked with real carriers | Implement 4-72 / Servientrega providers behind `postal_provider` | Medium | Open |
