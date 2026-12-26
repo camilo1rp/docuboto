@@ -513,3 +513,27 @@ describe("SignAssistant — 2fa_requerido con app autenticadora activa", () => {
     expect(screen.queryByRole("button", { name: /por correo/i })).toBeNull();
   });
 });
+
+describe("SignAssistant — reservado sin certificado (CR-001 UI-48)", () => {
+  it.each([["/sign"], ["/challenge"]])(
+    "si lo responde %s, dice qué falta y enlaza dónde inscribirlo",
+    async (donde) => {
+      globalThis.fetch = vi.fn(async (input) => {
+        const u = String(input);
+        if (u.endsWith("/me/totp")) return new Response(JSON.stringify({ estado: "inactivo" }));
+        if (u.endsWith(donde)) {
+          const detail = { error: "firma_xades_requerida", detail: "x", status: 422 };
+          return new Response(JSON.stringify({ detail }), { status: 422 });
+        }
+        return new Response(JSON.stringify({ error: "2fa_requerido" }), { status: 409 });
+      });
+      render(SignAssistant, { props: { open: true, solicitudId: SOLICITUD_ID, titulo: "R" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Firmar" }));
+      expect(await screen.findByText(/exige firma con certificado/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Ir a Perfil → Firma" })).toHaveAttribute(
+        "href",
+        "/perfil#perfil-firma-title",
+      );
+    },
+  );
+});

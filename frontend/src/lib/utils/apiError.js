@@ -162,6 +162,10 @@ export const MENSAJES_FIRMA = {
     "El documento cambió después de abrir la cadena de firmas. Se debe invalidar esta cadena y abrir una nueva sobre la versión vigente.",
   cadena_sin_huella:
     "Esta cadena se abrió antes de que se fijara la huella del documento y ya no se puede firmar. Pida que se invalide y abra una nueva.",
+  // Lo exige `firma_personal_require_xades`: por ser reservado o para todos (ADR-054). El
+  // servidor no dice por cuál de las dos, así que el mensaje nombra ambas (UI-48).
+  firma_xades_requerida:
+    "Este documento exige firma con certificado, por ser reservado o por decisión de la entidad, y usted no tiene uno activo. Inscriba su certificado en Perfil → Firma, o pida al administrador que revise la exigencia.",
   verificacion_documento_no_disponible:
     "No se pudo comprobar que el documento siga siendo el mismo. No se firmó nada; intente de nuevo en unos minutos.",
   // --- firma inobtenible ---

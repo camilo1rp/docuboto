@@ -86,11 +86,12 @@ export function rangoDeVence(vence, hoy, limitePronto) {
  * demás, por fecha de radicación, porque su plazo ya no corre.
  *
  * @param {{ docType?: string, status?: string, vence?: FiltroVence, page?: number,
- *           size: number, hoy: string, limitePronto?: string }} f
+ *           size: number, hoy: string, limitePronto?: string, dependencia?: number }} f
  */
 export function consultaLista({ docType, status = "", vence = "", page = 1, size, hoy, ...resto }) {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (docType) params.set("doc_type", docType);
+  if (resto.dependencia) params.set("ubicacion_dept_code", String(resto.dependencia));
   if (!estadoAbierto(status)) {
     if (status !== "todos") params.set("status", status);
     return params;

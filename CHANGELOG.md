@@ -24,6 +24,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **signers see what awaits their decision first, and signing a restricted document without a certificate says what is missing (CR-001 PR-36, UI-48 and UI-49).**
+  *What changes*: a "Por decidir" block for people with signing permission (their signature and approval turns, and their department's overdue records), a headline built from data, `/firmas?solicitud=` deep links, and a proper message for `firma_xades_requerida`, batch signing included.
+
 - `fix(frontend)`: **transferring or assigning a record no longer drops its deadline when nobody types the date.** Both dialogs come with the record's due date filled in and warn when it is cleared or exceeded. Returning a record still loses it: that is decided by the server.
 
 - `chore(frontend)`: **the five unused `static/brand/orpyca-*` images are removed** (CR-001 UI-03). Authorship and licence notices do not change.

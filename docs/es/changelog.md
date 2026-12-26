@@ -237,6 +237,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `feat(frontend)`: **quien firma ve primero lo que espera su decisión, y un reservado sin certificado dice qué falta (CR-001 PR-36, UI-48 y UI-49).**
+  *Por qué*: el jefe tenía que abrir Firmas y la Bandeja para saber qué le tocaba. Y al firmar un documento que exige certificado, el aviso no decía dónde inscribirlo; en la firma por lote salía el código interno.
+  *Qué cambia*:
+  - **«Por decidir»**, primer bloque del panel para quien tiene permiso de firma: sus turnos de firma y visto bueno, y lo vencido de su dependencia, cada uno con enlace. Un grupo vacío no se pinta.
+  - **Titular con datos**: «Tiene 3 vencidos y 5 por vencer en Oficina Jurídica». No depende del asistente.
+  - **`/firmas?solicitud=`** abre esa solicitud.
+  - **`firma_xades_requerida`** tiene mensaje propio y enlace a Perfil → Firma, también en la firma por lote.
+  *Pruebas*: `porDecidir.test.js`, `PorDecidir.test.js`, `titularDelJefe.test.js`, `firmaLote.test.js` y `dashboard-jefe.test.js`.
+
 - `fix(frontend)`: **trasladar o asignar un radicado ya no le quita el plazo si nadie escribe la fecha.**
   *Por qué*: el servidor guarda la fecha que llega. Con el campo vacío, el trámite quedaba sin semáforo en el Tablero y fuera del aviso de vencidos, aunque el radicado venciera.
   *Qué cambia*: las dos ventanas traen escrita la fecha en que vence el radicado, dicen si la elegida es posterior y avisan de lo que se pierde al borrarla.

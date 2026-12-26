@@ -46,6 +46,8 @@
   import { favoriteHrefs, initFavorites, pickFavoriteNavItems } from "$lib/stores/favorites.js";
   import { anotarPendientes } from "$lib/stores/pendientes.js";
   import { NAV_ITEMS, filterVisibleNavItems } from "$lib/utils/navItems.js";
+  import PorDecidir from "$lib/components/features/panel/PorDecidir.svelte";
+  import { titularDelJefe } from "$lib/utils/titularDelJefe.js";
   import Card from "$lib/components/ui/Card.svelte";
   import EmptyState from "$lib/components/ui/EmptyState.svelte";
   import SemaforoChip from "$lib/components/ui/SemaforoChip.svelte";
@@ -63,6 +65,7 @@
   // ---------------------------------------------------------------------------
   // Datos de los cuatro módulos (server load, T-07)
   // ---------------------------------------------------------------------------
+  $: titular = titularDelJefe(data.porDecidir);
   $: pendientes = data.pendientes;
   $: if (!pendientes.error) anotarPendientes("bandeja", pendientes.total);
   $: alertas = data.alertas;
@@ -165,6 +168,9 @@
           {/if}
         </p>
       {/if}
+      {#if titular}
+        <p class="dashboard__titular">{titular}</p>
+      {/if}
     </div>
     <a href="/bandeja" class="dashboard__action-link" aria-label="Ir a la bandeja de radicados">
       <i class="fas fa-inbox" aria-hidden="true"></i>
@@ -178,6 +184,8 @@
       <span aria-hidden="true">Actualizando…</span>
     </div>
   {/if}
+
+  <PorDecidir datos={data.porDecidir} />
 
   <!-- -----------------------------------------------------------------------
     Módulos personales (§10) — contenido principal, visible sin scroll.
@@ -613,6 +621,13 @@
   }
 
   // ---- Módulos personales (§10) ----
+  .dashboard__titular {
+    margin: var(--op-space-2) 0 0;
+    font-size: var(--op-font-md);
+    font-weight: var(--op-weight-medium);
+    color: var(--op-text);
+  }
+
   .dashboard__modules {
     display: grid;
     grid-template-columns: 1fr 1fr;
