@@ -34,10 +34,12 @@ import os
 import re
 import secrets
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import asyncpg
+from orpycamcp_common import audit
 from orpycamcp_common import migrations as ledger
 
 # ---------------------------------------------------------------------------
@@ -46,7 +48,8 @@ from orpycamcp_common import migrations as ledger
 # ---------------------------------------------------------------------------
 
 BASE = Path(__file__).parent.parent
-MIGRATIONS_DIR = BASE / "services" / "docuboto" / "migrations"
+APP_DIR = BASE / "services" / "docuboto"
+MIGRATIONS_DIR = APP_DIR / "migrations"
 
 
 def _dsn(raw: str) -> str:
@@ -90,6 +93,53 @@ async def register_tenant(
         slug, name, code,
     )
     print(f"  [tenant] registrado — slug={slug}, id={row['id']}")
+
+
+# ---------------------------------------------------------------------------
+# Festivos nacionales (Ley 51/1983)
+#
+# Sin ellos los plazos legales salen cortos y nada en pantalla lo dice.
+# ---------------------------------------------------------------------------
+
+ANIOS_DE_FESTIVOS = 5
+
+
+async def sembrar_festivos(conn: asyncpg.Connection, slug: str, *, desde: int) -> int:
+    """Carga los festivos de `desde` y los cuatro años siguientes. Devuelve cuántos.
+
+    Solo toca los años sin ningún festivo nacional: reejecutar no repone un día que la
+    entidad quitó de su calendario.
+    """
+    if str(APP_DIR) not in sys.path:
+        sys.path.insert(0, str(APP_DIR))
+    from tenant.core.calendar import colombian_holidays
+    from tenant.repositories.config_repository import ConfigRepository
+
+    async with conn.transaction():
+        await conn.execute(f'SET LOCAL search_path = "{esquema_de(slug)}"')
+        repo = ConfigRepository(conn)
+        anios = await repo.years_without_holidays(range(desde, desde + ANIOS_DE_FESTIVOS))
+        if not anios:
+            return 0
+        creados = await repo.bulk_insert_holidays(
+            [
+                (fecha, nombre, "festivo", True)
+                for anio in anios
+                for fecha, nombre in colombian_holidays(anio).items()
+            ]
+        )
+        await audit.append(
+            conn,
+            tenant_slug=slug,
+            service="tenant-service",
+            action="config.festivos_sembrados",
+            object_type="festivo",
+            object_ref=f"{anios[0]}-{anios[-1]}",
+            actor="system",
+            payload={"created": creados, "years": anios},
+            canal="system",
+        )
+    return creados
 
 
 # ---------------------------------------------------------------------------
@@ -239,6 +289,10 @@ async def main(slug: str, name: str, code: str) -> None:
 
             print("\n── Registro en public.tenants ────────────────────────────────")
             await register_tenant(conn, slug, name, code)
+
+            print("\n── Festivos ─────────────────────────────────────────────────")
+            creados = await sembrar_festivos(conn, slug, desde=date.today().year)
+            print(f"  [festivos] {creados} días cargados")
 
             print("\n── Cuenta de servicio de inteligencia ────────────────────────")
             linea = await aprovisionar_cuenta_inteligencia(

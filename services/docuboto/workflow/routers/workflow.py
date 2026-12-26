@@ -123,12 +123,18 @@ async def list_transaction_types(
     dependencies=[Depends(require_permission("USUA_PERM_ADMIN"))],
 )
 async def scan_overdue(
+    dry_run: bool = Query(
+        default=False, description="Solo cuenta los avisos que saldrían; no envía ni marca nada"
+    ),
     tenant_slug: str = Depends(_require_tenant),
     conn: asyncpg.Connection = Depends(get_db_conn),
 ) -> dict[str, int]:
-    """Barrido de vencimientos del tenant (idempotente por paso). Pensado para que
-    un scheduler externo lo invoque periódicamente. Devuelve cuántos se alertaron."""
+    """Barrido de vencimientos del tenant (idempotente por paso). Es el mismo que corre
+    solo con `OVERDUE_SCAN_ENABLED`. Devuelve cuántos se alertaron; con `dry_run`,
+    cuántos se alertarían (`would_alert`)."""
     service = WorkflowService(conn, tenant_slug)
+    if dry_run:
+        return {"alerted": 0, "would_alert": await service.count_overdue()}
     return {"alerted": await service.scan_overdue()}
 
 

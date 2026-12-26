@@ -55,7 +55,9 @@ from storage.core.minio_client import init_minio
 from storage.jobs import blob_replica, fixity, seal_pending
 from storage.jobs.format_migration import run_once as _format_migration_once
 from storage.main import _descargar_para_migracion, _subir_para_migracion
+from tenant.api import warn_missing_holidays
 from workflow.api import abrir_al_radicar
+from workflow.jobs import overdue_scan
 from workflow.workers import document_consumer as workflow_consumer
 
 logger = logging.getLogger(__name__)
@@ -141,6 +143,21 @@ async def _fixity() -> None:
         await asyncio.sleep(settings.storage.fixity_check_interval_seconds)
 
 
+async def _overdue_scan() -> None:
+    """Aviso de pasos vencidos (RF-FLU-07). Liviano: no toma `heavy_slot`."""
+    request_log.canal_de_fondo()
+    while True:
+        try:
+            resumen = await overdue_scan.run_once()
+            if resumen["alerted"] or resumen["failed"]:
+                logger.info("vencidos: %s", resumen)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("vencidos: pasada fallida")
+        await asyncio.sleep(settings.workflow.overdue_scan_interval_seconds)
+
+
 async def _lta_renewal() -> None:
     """LTA renewal (supervised). Same cadence as `renovacion_lta.run`, one heavy slot."""
     request_log.canal_de_fondo()
@@ -201,6 +218,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     bind_pool(pool)
     app.state.db_pool = pool
     registrar_apertura_de_flujo(abrir_al_radicar)
+    await warn_missing_holidays(pool)
 
     init_minio(
         settings.storage.minio_endpoint,
@@ -227,6 +245,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         )
     if settings.document.barrido_enabled:
         tareas.start("barrido", bucle_de_barrido)
+    if settings.workflow.overdue_scan_enabled:
+        tareas.start("overdue-scan", _overdue_scan)
     tareas.start("workflow", workflow_consumer.run, supervised=True)
     tareas.start("notification", stream_worker.run, supervised=True)
     tareas.start("signature", signature_consumer.run, supervised=True)

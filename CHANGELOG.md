@@ -243,6 +243,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Fixed
 
+- `fix(workflow,tenant,document)`: **steps keep the radicado's deadline, and what depended on it works again (CR-001, ADR-057 §4).**
+  Assigning or transferring without a date, and every return, opened a step with no deadline: no status on the board, and invisible to the overdue sweep. Steps now inherit `due_at` and `doc_type` (`440_flow_steps_due_backfill.sql` fills the active ones). `/inbox` and `/pending` sort by due date. A `closed` or `anulado` radicado answers `none`. The overdue sweep can run on its own (`OVERDUE_SCAN_ENABLED`, off by default) and `?dry_run=true` counts the emails first. Creating an entity loads five years of holidays, and the app logs a warning when a year is missing.
+
 - `fix(docuboto)`: **`pypdf` sube a 7.2.0 por CVE-2026-150312.**
   *Por qué*: un PDF manipulado podía consumir mucha memoria al leer sus CMap, y `dependency-audit` falla mientras haya una corrección disponible sin aplicar.
   *Qué cambia*: la fijación en `services/docuboto/requirements.txt` y su línea del `requirements.lock`; ninguna otra versión se mueve.

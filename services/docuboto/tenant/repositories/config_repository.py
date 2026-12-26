@@ -12,7 +12,7 @@ fijado al schema del tenant por get_tenant_conn."""
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date
 from typing import Any
 
@@ -81,6 +81,21 @@ class ConfigRepository:
             end,
         )
         return {r["fecha"] for r in rows}
+
+    async def years_without_holidays(self, years: Iterable[int]) -> list[int]:
+        """De estos años, los que no tienen ningún festivo nacional cargado."""
+        rows = await self._conn.fetch(
+            """
+            SELECT y FROM unnest($1::int[]) AS y
+             WHERE NOT EXISTS (
+                   SELECT 1 FROM non_business_days
+                    WHERE is_national
+                      AND fecha BETWEEN make_date(y, 1, 1) AND make_date(y, 12, 31))
+             ORDER BY y
+            """,
+            list(years),
+        )
+        return [r["y"] for r in rows]
 
     # --- parámetros ---------------------------------------------------------
     async def get_params(self) -> dict[str, Any]:

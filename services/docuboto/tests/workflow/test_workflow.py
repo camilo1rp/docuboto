@@ -1067,6 +1067,20 @@ async def test_scan_overdue_emits_and_marks(
 
 
 @pytest.mark.asyncio
+async def test_scan_overdue_dry_run_cuenta_y_no_emite(
+    client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
+) -> None:
+    client, mock_conn, eventos = client_with_conn
+    mock_conn.fetchval.return_value = 7
+
+    response = await client.post(
+        "/api/v1/workflows/overdue/scan?dry_run=true", headers=TENANT_HEADERS
+    )
+    assert response.json() == {"alerted": 0, "would_alert": 7}
+    assert not eventos
+
+
+@pytest.mark.asyncio
 async def test_scan_overdue_none(
     client_with_conn: tuple[AsyncClient, AsyncMock, MagicMock],
 ) -> None:

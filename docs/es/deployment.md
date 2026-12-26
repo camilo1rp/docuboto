@@ -282,6 +282,7 @@ Compruébelo contra el endpoint con
 | `FORMAT_MIGRATION_ENABLED` | `true` en los manifiestos | Bucle de migración de formatos obsoletos; corre en la app (antes en el contenedor `worker`) |
 | `BLOB_REPLICA_ENABLED` | `true` en los manifiestos | Bucle que replica cada blob al bucket versionado `orpycamcp-{slug}-blobs` (ADR-050). Intervalo `BLOB_REPLICA_INTERVAL_SECONDS` (60), tanda `BLOB_REPLICA_BATCH_SIZE` (200) |
 | `FIXITY_CHECK_ENABLED` | `true` en los manifiestos | Verificación periódica de fixity de los blobs, su réplica y los objetos sellados, por entidad según su plan de preservación (`FIXITY_DEFAULT_PERIOD_DAYS`, 7, sin plan). Mira cada `FIXITY_CHECK_INTERVAL_SECONDS` (3600) a quién le toca |
+| `OVERDUE_SCAN_ENABLED` | `false` | Aviso periódico por correo de pasos vencidos, cada `OVERDUE_SCAN_INTERVAL_SECONDS` (3600). Antes de encenderlo, ver «Encender el aviso de vencidos» |
 | `TRUSTED_PROXIES` | `172.20.128.0/17` en prod | Saltos que pueden escribir `X-Forwarded-For` (ver arriba); lo lee la app |
 
 ### Variables que impiden el arranque si faltan
@@ -555,6 +556,35 @@ hay registro de entidades por HTTP ni veto de entidad suspendida. Se conserva el
 docker compose exec -T app python -m auth.ops.activar_certificado \
   --tenant <slug> --user-id <uuid> --cert - < user.crt
 ```
+
+### Festivos de la entidad
+
+El alta carga los festivos nacionales del año en curso y de los cuatro siguientes. Sin ellos los
+plazos legales salen cortos. Una entidad creada antes de este cambio puede no tenerlos: compruébelo
+**antes de radicar**, porque cargarlos después no corrige los vencimientos ya calculados.
+
+```bash
+# No debe salir ninguna línea. Se comprueba el año en curso y el siguiente en cada arranque.
+docker compose logs app | grep "no tiene festivos cargados"
+```
+
+Si sale, cárguelos en **Administración → Parámetros** o vuelva a correr `init-tenant.sh` con los
+mismos argumentos: es idempotente y solo toca los años sin festivos. Los días cívicos propios del
+municipio se añaden a mano.
+
+### Encender el aviso de vencidos
+
+La primera barrida manda un correo por **cada** paso que ya esté vencido. Cuéntelos antes, con un
+usuario que tenga `USUA_PERM_ADMIN`:
+
+```bash
+curl -s -X POST "https://<api>/api/v1/workflows/overdue/scan?dry_run=true" \
+  -H "Authorization: Bearer $TOKEN"
+# {"alerted":0,"would_alert":12}
+```
+
+Si el número es razonable, ponga `OVERDUE_SCAN_ENABLED=true` en `infra/.env` y recree `app`. Desde
+ahí cada paso se avisa una sola vez.
 
 ### Verificación post-despliegue
 
@@ -1147,6 +1177,7 @@ Configurar alertas para:
 - [ ] CORS configurado restringidamente
 - [ ] Audit logging habilitado en PostgreSQL
 - [ ] Backup diario con pruebas de recuperación
+- [ ] Festivos de la entidad cargados para este año y el siguiente (ver «Festivos de la entidad»)
 - [ ] Límite de tasa por IP en `edge` (`limit_req`) y `RATE_LIMIT_PER_USER` en la app
 - [ ] Headers de seguridad (HSTS, X-Content-Type-Options, etc.)
 

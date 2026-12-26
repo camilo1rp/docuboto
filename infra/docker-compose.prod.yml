@@ -168,6 +168,9 @@ services:
       # renovación LTA y la cola pesada. Comparten HEAVY_JOBS_CONCURRENCY plazas.
       FORMAT_MIGRATION_ENABLED: ${FORMAT_MIGRATION_ENABLED:-true}
       HEAVY_JOBS_CONCURRENCY: ${HEAVY_JOBS_CONCURRENCY:-1}
+      # Aviso periódico de pasos vencidos. Cuente antes los correos de la primera
+      # barrida: docs/es/deployment.md, «Encender el aviso de vencidos».
+      OVERDUE_SCAN_ENABLED: ${OVERDUE_SCAN_ENABLED:-false}
       # Emisor de identidad (ADR-048): `iss` y descubrimiento OIDC en la URL
       # pública del API; la clave sella los pares de firma de los JWT.
       IDENTITY_ISSUER: https://${API_PUBLIC_HOSTNAME:?Public API hostname required}

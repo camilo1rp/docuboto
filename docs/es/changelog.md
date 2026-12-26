@@ -568,6 +568,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Fixed
 
+- `fix(workflow,tenant,document)`: **los pasos conservan el plazo del radicado, y lo que dependía de él vuelve a funcionar (CR-001, ADR-057 §4).**
+  *Por qué*: asignar o trasladar sin fecha, y devolver siempre, abrían un paso sin plazo: sin semáforo en el Tablero e invisible para el aviso de vencidos. Devolver tampoco guardaba el tipo, y el paso salía de las bandejas tipadas.
+  *Qué cambia*:
+  - **Herencia**: un paso sin `due_at` o `doc_type` toma los del radicado al asignar, trasladar, devolver y revertir. `440_flow_steps_due_backfill.sql` rellena los pasos activos.
+  - **Orden**: `/inbox` y `/pending` van por vencimiento, con lo que no tiene plazo al final.
+  - **Semáforo**: un radicado `closed` o `anulado` responde `none`.
+  - **Aviso de vencidos**: corre solo con `OVERDUE_SCAN_ENABLED`, apagado por defecto. `?dry_run=true` cuenta antes los correos. Corregir la fecha de un paso ya avisado permite avisar de la nueva.
+  - **Festivos**: el alta de la entidad carga cinco años, y la app avisa en el log si faltan.
+  *Pruebas*: `tests/workflow/test_overdue_scan.py` y, contra Postgres real, `tests/workflow/integration/test_plazo_heredado_integration.py` y `tests/tenant/integration/test_festivos_cargados.py`.
+  *Impacto*: migración solo de datos. Los pasos rellenados que ya vencieron cuentan para la primera barrida.
+
 - `fix(docuboto)`: **`pypdf` sube a 7.2.0 por CVE-2026-150312.**
   *Por qué*: un PDF manipulado podía consumir mucha memoria al leer sus CMap, y `dependency-audit` falla mientras haya una corrección disponible sin aplicar.
   *Qué cambia*: la fijación en `services/docuboto/requirements.txt` y su línea del `requirements.lock`; ninguna otra versión se mueve.
