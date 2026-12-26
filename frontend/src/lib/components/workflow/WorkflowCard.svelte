@@ -23,7 +23,7 @@
   de detalle, que sí trae el asunto vía GET /documents): siempre visible, sin
   gate de RBAC (leer no requiere PERM_TRAMITAR).
 
-  Las acciones de EJECUCIÓN (Trasladar/Trámite/Completar/Revertir/En trámite)
+  Las acciones de EJECUCIÓN (Trasladar/Trámite/Completar/Revertir/Recibir)
   se ocultan si `canTramitar` es falso (espejo de RBAC — el backend las gatea
   con PERM_TRAMITAR y devolvería 403) o si el paso ya no está activo
   (`completed`/`cancelled` → 409 garantizado, ver columna "Otros" en
@@ -46,7 +46,7 @@
                   ejecución solo se ofrecen al poseedor, no a quien solo lo ve
 
   Eventos: verDetalle, trasladar, tramite, completar, revertir, enTramite (solo
-  se dispara desde el botón "Marcar en trámite", visible solo cuando
+  se dispara desde el botón "Recibir", visible solo cuando
   step.status==='pending').
 -->
 <script>
@@ -151,7 +151,7 @@
           on:click={() => dispatch("enTramite")}
         >
           <i class="fas fa-play" aria-hidden="true"></i>
-          En trámite
+          Recibir
         </button>
       {/if}
       <button

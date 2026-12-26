@@ -31,6 +31,7 @@
   import { ubicacionEtiqueta, responsableTexto } from "$lib/utils/ubicacionRadicado.js";
   import LineaDeRadicado from "$lib/components/features/radicados/LineaDeRadicado.svelte";
   import HistorialAcceso from "$lib/components/features/radicados/HistorialAcceso.svelte";
+  import { plazoVigente } from "$lib/utils/semaforo.js";
   import Button from "$lib/components/ui/Button.svelte";
   import SemaforoChip from "$lib/components/ui/SemaforoChip.svelte";
   import Loader from "$lib/components/ui/Loader.svelte";
@@ -184,7 +185,7 @@
           <dd>
             {#if doc.due_date}
               <time datetime={doc.due_date} class="due-date">{doc.due_date}</time>
-              <SemaforoChip deadline={doc.deadline} />
+              <SemaforoChip deadline={plazoVigente(doc)} />
             {:else}
               Sin plazo
             {/if}

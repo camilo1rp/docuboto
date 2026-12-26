@@ -11,7 +11,7 @@
  * Bandeja — actos de trámite por TENENCIA del paso activo (ADR-028).
  *
  * El estado del radicado lo mueve el flujo: ya no hay «Distribuir»/«Iniciar
- * trámite» manuales. «Marcar en trámite», «Finalizar trámite» y «Devolver» solo
+ * trámite» manuales. «Recibir», «Finalizar trámite» y «Devolver» solo
  * los ofrece quien POSEE el paso activo; el backend re-valida.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -113,7 +113,7 @@ async function abrirDetalle() {
 }
 
 const FIN = /finalizar trámite/i;
-const MARCAR = /marcar en trámite/i;
+const RECIBIR = /^recibir$/i;
 
 describe("bandeja — sin avance manual de estado", () => {
   it("la fila ya no ofrece Distribuir ni Iniciar trámite", () => {
@@ -131,7 +131,7 @@ describe("bandeja — sin avance manual de estado", () => {
 });
 
 describe("bandeja — actos de trámite por tenencia", () => {
-  it("poseedor (asignado a mí): ve Marcar en trámite, Finalizar y Devolver", async () => {
+  it("poseedor (asignado a mí): ve Recibir, Finalizar y Devolver", async () => {
     login();
     globalThis.fetch = mockFetch({
       status: "pending",
@@ -140,7 +140,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
       to_dept_code: 7,
     });
     await abrirDetalle();
-    expect(screen.getByRole("button", { name: MARCAR })).toBeTruthy();
+    expect(screen.getByRole("button", { name: RECIBIR })).toBeTruthy();
     expect(screen.getByRole("button", { name: FIN })).toBeTruthy();
     expect(screen.getByRole("button", { name: /devolver/i })).toBeTruthy();
   });
@@ -157,7 +157,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
     expect(screen.getByRole("button", { name: FIN })).toBeTruthy();
   });
 
-  it("paso en trámite: Finalizar sí, Marcar en trámite no", async () => {
+  it("paso en trámite: Finalizar sí, Recibir no", async () => {
     login();
     globalThis.fetch = mockFetch({
       status: "in_progress",
@@ -167,7 +167,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
     });
     await abrirDetalle();
     expect(screen.getByRole("button", { name: FIN })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: MARCAR })).toBeNull();
+    expect(screen.queryByRole("button", { name: RECIBIR })).toBeNull();
   });
 
   it("NO poseedor (asignado a un colega de mi dependencia): ningún acto, ni Devolver", async () => {
@@ -180,7 +180,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
     });
     await abrirDetalle();
     expect(screen.queryByRole("button", { name: FIN })).toBeNull();
-    expect(screen.queryByRole("button", { name: MARCAR })).toBeNull();
+    expect(screen.queryByRole("button", { name: RECIBIR })).toBeNull();
     expect(screen.queryByRole("button", { name: /devolver/i })).toBeNull();
   });
 
@@ -216,7 +216,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
     expect(screen.queryByRole("button", { name: /devolver/i })).toBeNull();
   });
 
-  it("poseedor sin PERM_TRAMITAR: no se ofrecen Marcar ni Finalizar", async () => {
+  it("poseedor sin PERM_TRAMITAR: no se ofrecen Recibir ni Finalizar", async () => {
     login(["PERM_RADI"]);
     globalThis.fetch = mockFetch({
       status: "pending",
@@ -226,10 +226,10 @@ describe("bandeja — actos de trámite por tenencia", () => {
     });
     await abrirDetalle();
     expect(screen.queryByRole("button", { name: FIN })).toBeNull();
-    expect(screen.queryByRole("button", { name: MARCAR })).toBeNull();
+    expect(screen.queryByRole("button", { name: RECIBIR })).toBeNull();
   });
 
-  it("Marcar en trámite envía marcar_leido a las transacciones del flujo", async () => {
+  it("Recibir envía marcar_leido a las transacciones del flujo", async () => {
     login();
     const f = mockFetch(
       { status: "pending", assigned_to: YO, to_dept: "Jurídica", to_dept_code: 7 },
@@ -237,7 +237,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
     );
     globalThis.fetch = f;
     await abrirDetalle();
-    await fireEvent.click(screen.getByRole("button", { name: MARCAR }));
+    await fireEvent.click(screen.getByRole("button", { name: RECIBIR }));
     await waitFor(() => {
       const c = f.calls.find((x) => x.u.endsWith("/transactions"));
       expect(c).toBeTruthy();
@@ -320,7 +320,7 @@ describe("bandeja — actos de trámite por tenencia", () => {
       to_dept_code: 7,
     });
     await abrirDetalle();
-    expect(screen.getByRole("button", { name: MARCAR })).toBeTruthy();
+    expect(screen.getByRole("button", { name: RECIBIR })).toBeTruthy();
     expect(screen.queryByRole("button", { name: FIN })).toBeNull();
   });
 

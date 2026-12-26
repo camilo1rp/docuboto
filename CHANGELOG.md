@@ -24,6 +24,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **the inbox list is ordered by due date, with quick filters, and the detail offers one main action (CR-001 PR-32, UI-42 and UI-43).**
+  *What changes*: two-line 56 px rows with a due column (nine fit at 1366×768); open records only by default, overdue first; quick filters with counts; the board uses the same order; one main action by state, the rest under "Más", which now includes transferring. Closed or voided records no longer show a traffic light.
+
 - `feat(frontend)`: **a single deadline traffic light, with colour, icon and business days (CR-001 PR-30, UI-40; ADR-057 §4).**
   *What changes*: `SemaforoChip` and `utils/semaforo.js` are the only source of names, icons and colours, used on the board, the record detail, the dashboard's pending list and alerts (which stop counting calendar days, UI-50) and the filing success screen. Correcting a due date reloads the record so the colour matches the new date.
 

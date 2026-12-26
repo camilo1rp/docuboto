@@ -237,6 +237,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `feat(frontend)`: **la Lista de la Bandeja va por vencimiento, con filtros rápidos, y el detalle propone una sola acción (CR-001 PR-32, UI-42 y UI-43).**
+  *Por qué*: la Lista ordenaba por fecha de radicación, no decía cuándo vencía nada y mostraba cinco filas; el pie del detalle ofrecía hasta nueve botones del mismo peso.
+  *Qué cambia*:
+  - **Filas de 56 px a dos líneas**, con barra de color y columna «Vence»: nueve a 1366×768.
+  - **Orden por vencimiento**, lo vencido primero. **Por defecto salen solo los abiertos**; «Cerrado», «Anulado» y «Todos los estados» siguen en el selector, por fecha de radicación.
+  - **Vencidos, Vencen pronto, Esta semana y Todos**, con su conteo. «Vencen pronto» usa los umbrales y el calendario de la entidad.
+  - **El Tablero** ordena igual.
+  - **Una acción principal** según el estado, «Responder» a la vista en las entradas y el resto en «Más», donde ahora también está «Trasladar». «Marcar en trámite» se llama ahora «Recibir», también en las tarjetas del Tablero.
+  - Un radicado cerrado o anulado ya no muestra semáforo: su plazo no corre.
+  *Pruebas*: `listaBandeja.test.js`, `semaforo.test.js`, `BandejaLista.test.js`, `BarraAcciones.test.js` y una e2e de las nueve filas.
+
 - `feat(frontend)`: **un solo semáforo de plazos, con color, icono y días hábiles (CR-001 PR-30, UI-40; ADR-057 §4).**
   *Por qué*: el servidor ya calcula el estado del plazo, pero solo el Tablero lo mostraba, sin los días y con el mismo color para amarillo y naranja.
   *Qué cambia*:

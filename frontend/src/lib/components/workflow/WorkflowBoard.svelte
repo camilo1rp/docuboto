@@ -48,7 +48,7 @@
   `target_step_status` es `in_progress` — ver migración
   `workflow-service/migrations/tenant/007_transaction_types.sql`). La MISMA
   acción está disponible sin arrastrar: cada tarjeta en "Pendientes" tiene un
-  botón "Marcar en trámite". Trasladar/Trámite/Revertir necesitan datos que un
+  botón "Recibir". Trasladar/Trámite/Revertir necesitan datos que un
   arrastre no puede transportar (dependencia destino, tipo de trámite, motivo)
   y por eso viven solo en los botones — accesibles por teclado de extremo a
   extremo, igual que el resto de la pantalla.
@@ -80,6 +80,7 @@
   import { notifyError, notifySuccess } from "$lib/stores/notifications.js";
   import { anotarPendientes } from "$lib/stores/pendientes.js";
   import { mensajeError } from "$lib/utils/apiError.js";
+  import { porVencimiento } from "$lib/utils/semaforo.js";
   import { userId, sessionUser } from "$lib/stores/auth.js";
   import {
     esPoseedor,
@@ -96,7 +97,7 @@
   const dispatch = createEventDispatcher();
 
   // ADR-028: tenencia. Los actos que mueven el paso (trasladar, trámite,
-  // completar, revertir, marcar en trámite y el arrastre) son del POSEEDOR; un
+  // completar, revertir, recibir y el arrastre) son del POSEEDOR; un
   // colega ve la tarjeta pero no la acciona (el backend da 404).
   $: misDependencias = codigosDeDependenciasDelUsuario($sessionUser);
 
@@ -162,7 +163,7 @@
       const res = await fetch(`${ENDPOINT[source]}?${params}`);
       const result = await res.json();
       if (!res.ok) throw result;
-      items = Array.isArray(result) ? result : [];
+      items = Array.isArray(result) ? result.sort(porVencimiento) : [];
       total = Number(res.headers.get("X-Total-Count") ?? items.length);
       // Solo la bandeja entera: con un tipo filtrado, el total es otro.
       if (source === "inbox" && !currentBox) anotarPendientes("bandeja", total);
@@ -274,7 +275,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // Marcar en trámite (transacción de catálogo `marcar_leido`) — disponible
+  // Recibir (transacción de catálogo `marcar_leido`) — disponible
   // por botón Y por arrastre a la columna "En trámite" (misma función).
   // -------------------------------------------------------------------------
   async function marcarEnTramite(step) {
@@ -291,7 +292,7 @@
       );
       const result = await res.json().catch(() => ({}));
       if (res.status === 403) {
-        notifyError("No tiene permiso para marcar este radicado en trámite.");
+        notifyError("No tiene permiso para recibir este radicado.");
         return;
       }
       if (!res.ok) throw result;
@@ -307,7 +308,7 @@
 
   // -------------------------------------------------------------------------
   // Arrastre (mejora — ver cabecera). El equivalente de teclado es el botón
-  // "Marcar en trámite" de cada tarjeta en Pendientes (misma función).
+  // "Recibir" de cada tarjeta en Pendientes (misma función).
   // -------------------------------------------------------------------------
   /** @type {string} */
   let draggingId = "";
@@ -475,7 +476,7 @@
             {#if pendientes.length > 0}
               <!-- El arrastre HTML5 no existe en dispositivos táctiles (no hay
                 puntero fino) — el hint solo tiene sentido con mouse/trackpad.
-                El botón "Iniciar trámite" de WorkflowCard es la vía universal
+                El botón "Recibir" de WorkflowCard es la vía universal
                 y ya funciona igual en ambos casos. -->
               <span class="wf-board__drag-hint"
                 >Suelte aquí una tarjeta de Pendientes para avanzarla.</span

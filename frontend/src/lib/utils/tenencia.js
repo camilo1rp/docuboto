@@ -11,7 +11,7 @@
  * tenencia.js — ¿Tengo YO este trámite? (ADR-028)
  *
  * El estado del radicado lo mueve el flujo, y los actos que lo mueven desde la
- * bandeja (marcar en trámite, finalizar) solo los admite el POSEEDOR del paso
+ * bandeja (recibir, finalizar) solo los admite el POSEEDOR del paso
  * activo. Poseedor = `assigned_to` es el usuario, o el paso es de una
  * dependencia SIN dueño (`assigned_to` nulo) a la que el usuario pertenece.
  *
@@ -60,7 +60,7 @@ export function esPoseedor(step, userId, dependencias) {
   return esMia(step.to_dept_code, dependencias);
 }
 
-/** «Marcar en trámite» solo tiene sentido sobre un paso aún sin leer. */
+/** «Recibir» solo tiene sentido sobre un paso aún sin leer. */
 export function puedeMarcarEnTramite(step, userId, dependencias) {
   return step?.status === "pending" && esPoseedor(step, userId, dependencias);
 }

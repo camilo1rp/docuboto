@@ -11,7 +11,8 @@
  * bandeja/+page.server.js — Carga SSR de la bandeja (T-08/T-Fase1, RF-UI-03/RF-FLU-03).
  *
  * Endpoint real: GET /api/v1/documents?doc_type=&status=&page=&size=
- *   - Filtros soportados por el backend: doc_type (E|S|I), status, page, size
+ *   - Filtros: doc_type (E|S|I), status, vence (rango de `due_date`), page, size. Sin
+ *     estado elegido salen los abiertos, por vencimiento (`$lib/utils/listaBandeja.js`)
  *   - Paginación vía X-Total-Count (header de respuesta)
  *   - Filtros de fecha y dependencia disponibles en /api/v1/search (T-11)
  *
@@ -36,6 +37,7 @@
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
 import { API_V1 } from "$lib/utils/config.server.js";
 import { mensajeError } from "$lib/utils/apiError.js";
+import { estadoAbierto, filtroVence, pedirLista } from "$lib/utils/listaBandeja.js";
 
 const VALID_VISTAS = new Set(["tablero", "lista", "pendientes"]);
 
@@ -63,9 +65,8 @@ export async function load({ cookies, parent, url, fetch }) {
   const page = Math.max(1, Number(url.searchParams.get("page") ?? 1));
   const size = 20;
 
-  const params = new URLSearchParams({ page: String(page), size: String(size) });
-  if (docType) params.set("doc_type", docType);
-  if (status) params.set("status", status);
+  // El vencimiento solo filtra lo abierto (UI-42).
+  const vence = estadoAbierto(status) ? filtroVence(url.searchParams.get("vence")) : "";
 
   let documents = [];
   let total = 0;
@@ -75,7 +76,13 @@ export async function load({ cookies, parent, url, fetch }) {
   // vista Lista lo usa. Se carga siempre igual (barato, ya paginado a 20) para
   // no complicar el cambio de vista en cliente sin recargar.
   try {
-    const res = await fetch(`${API_V1}/documents?${params.toString()}`, { headers });
+    const res = await pedirLista((ruta) => fetch(`${API_V1}${ruta}`, { headers }), {
+      docType,
+      status,
+      vence,
+      page,
+      size,
+    });
 
     if (res.ok) {
       total = Number(res.headers.get("X-Total-Count") ?? 0);
@@ -144,7 +151,7 @@ export async function load({ cookies, parent, url, fetch }) {
     causales,
     catalogoReserva,
     // Filtros activos al cargar (para deep-link)
-    initialFilters: { docType, status, page },
+    initialFilters: { docType, status, vence, page },
     // token y tenant NO se exponen: las llamadas cliente van por el BFF (D-05)
   };
 }
