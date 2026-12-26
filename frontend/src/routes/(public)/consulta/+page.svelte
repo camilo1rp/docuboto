@@ -26,9 +26,10 @@
 -->
 <script>
   import Aviso from "$lib/components/ui/Aviso.svelte";
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { formatearFechaHora } from "$lib/utils/fecha.js";
   import { mensajeError } from "$lib/utils/apiError.js";
+  import { codigoDelEnlace } from "$lib/utils/codigoConsulta.js";
 
   /** @type {import('./$types').PageData} */
   export let data;
@@ -110,6 +111,12 @@
       cargando = false;
     }
   }
+
+  // Desde la constancia se llega con el código puesto: se consulta sin volver a escribirlo.
+  onMount(() => {
+    codigo = codigoDelEnlace(window.location.hash);
+    if (codigo) consultar();
+  });
 </script>
 
 <svelte:head>

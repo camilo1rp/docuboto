@@ -30,6 +30,7 @@
   import Aviso from "$lib/components/ui/Aviso.svelte";
   import { onDestroy, onMount, tick } from "svelte";
   import "altcha/altcha.css";
+  import ConstanciaCiudadana from "$lib/components/features/ventanilla/ConstanciaCiudadana.svelte";
   import CanalesAlternos from "$lib/components/features/ventanilla/CanalesAlternos.svelte";
   import { normalizarContacto } from "$lib/utils/contactoEntidad.js";
   import { urlHttpSegura } from "$lib/utils/urlSegura.js";
@@ -393,35 +394,13 @@
 
     <main id="contenido" tabindex="-1">
       {#if acuse}
-        <!-- Acuse: lo único que se lleva quien radica. El código va destacado
-           porque es la ÚNICA forma de consultar después sin identificarse, y
-           perderlo no tiene arreglo. -->
-        <h1 class="vent__title">Su documento quedó radicado</h1>
-        <p class="vent__lead">Guarde estos datos. Los necesitará para hacer seguimiento.</p>
-
-        <dl class="vent__acuse">
-          <div>
-            <dt>Número de radicado</dt>
-            <dd><code class="op-dato">{acuse.tracking_number}</code></dd>
-          </div>
-          <div>
-            <dt>Código de verificación</dt>
-            <dd><code class="op-dato vent__dato--clave">{acuse.verification_code}</code></dd>
-          </div>
-          {#if acuse.dependencia_destino}
-            <div>
-              <dt>Recibido por</dt>
-              <dd>{acuse.dependencia_destino}</dd>
-            </div>
-          {/if}
-        </dl>
-
-        <p class="vent__aviso">
-          <strong>Conserve el código de verificación.</strong> Es lo único que permite consultar el estado
-          de su trámite sin identificarse, y no podemos volver a mostrárselo.
-        </p>
-
-        <a class="vent__btn" href="/consulta">Consultar mi trámite</a>
+        <ConstanciaCiudadana
+          {acuse}
+          tenant={data.tenantPortal}
+          {asunto}
+          {nombre}
+          anexos={archivos?.length ?? 0}
+        />
       {:else if !data.habilitada}
         <h1 class="vent__title">Radicación en línea no disponible</h1>
         {#if data.sinVentanilla}
@@ -963,42 +942,24 @@
         outline-offset: 2px;
       }
     }
+  }
 
-    &__acuse {
-      display: grid;
-      gap: var(--op-space-4);
-      margin: 0 0 var(--op-space-4);
+  // La hoja impresa es la constancia sola, sin el fondo ni la navegación.
+  @media print {
+    .vent {
+      min-height: 0;
+      padding: 0;
+      background: none;
 
-      div {
-        display: grid;
-        gap: 4px;
+      &__card {
+        max-width: none;
+        padding: 0;
+        border: 0;
+        box-shadow: none;
       }
-
-      dt {
-        font-size: var(--op-font-sm);
-        color: var(--op-text-secondary);
+      &__volver {
+        display: none;
       }
-
-      dd {
-        margin: 0;
-      }
-    }
-
-    /* Solo el énfasis propio de ESTE acuse: el código de verificación es lo
-       único que se lleva quien radica, así que pesa más que el número. Lo
-       demás —fuente, fondo, color— lo pone `.op-dato`. */
-    &__dato--clave {
-      font-size: 1.15rem;
-      font-weight: 700;
-    }
-
-    &__aviso {
-      margin: 0;
-      padding: var(--op-space-3);
-      border-radius: var(--op-radius);
-      background: var(--op-primary-light);
-      color: var(--op-primary-dark);
-      font-size: var(--op-font-sm);
     }
   }
 </style>

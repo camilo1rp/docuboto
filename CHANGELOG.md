@@ -24,6 +24,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **people who file online keep their receipt (CR-001 PR-14, UI-18).**
+  *What changes*: the filing result can be copied and printed as a one-page receipt with the official date, and links to the enquiry page with the code already filled in. The code travels after `#`, so it never reaches server logs. The page says the receipt is not emailed, because the web counter does not send it.
+
 - `feat(frontend)`: **signers see what awaits their decision first, and signing a restricted document without a certificate says what is missing (CR-001 PR-36, UI-48 and UI-49).**
   *What changes*: a "Por decidir" block for people with signing permission (their signature and approval turns, and their department's overdue records), a headline built from data, `/firmas?solicitud=` deep links, and a proper message for `firma_xades_requerida`, batch signing included.
 
