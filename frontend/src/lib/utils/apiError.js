@@ -139,7 +139,7 @@ export const MENSAJES_ACTO_TRAMITE = {
     "Ese paso ya no está abierto o no está a su cargo. Actualice la bandeja para ver el estado actual.",
   radicado_not_found: "No se encontró el radicado, o está por encima de su nivel de acceso.",
   status_managed_by_workflow:
-    "El estado del radicado lo mueve el flujo de trámite y no se edita a mano. Use «Marcar en trámite» o «Finalizar trámite».",
+    "El estado del radicado lo mueve el flujo de trámite y no se edita a mano. Use «Recibir» o «Finalizar trámite».",
 };
 
 /**

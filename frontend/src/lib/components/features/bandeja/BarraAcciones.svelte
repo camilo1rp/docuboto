@@ -149,7 +149,7 @@
     : [
         {
           id: "tramitar",
-          etiqueta: "Marcar en trámite",
+          etiqueta: "Recibir",
           icono: "fa-play",
           si: canMarcarEnTramite,
         },

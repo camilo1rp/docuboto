@@ -244,7 +244,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   - **Orden por vencimiento**, lo vencido primero. **Por defecto salen solo los abiertos**; «Cerrado», «Anulado» y «Todos los estados» siguen en el selector, por fecha de radicación.
   - **Vencidos, Vencen pronto, Esta semana y Todos**, con su conteo. «Vencen pronto» usa los umbrales y el calendario de la entidad.
   - **El Tablero** ordena igual.
-  - **Una acción principal** según el estado, «Responder» a la vista en las entradas y el resto en «Más», donde ahora también está «Trasladar».
+  - **Una acción principal** según el estado, «Responder» a la vista en las entradas y el resto en «Más», donde ahora también está «Trasladar». «Marcar en trámite» se llama ahora «Recibir».
   - Un radicado cerrado o anulado ya no muestra semáforo: su plazo no corre.
   *Pruebas*: `listaBandeja.test.js`, `semaforo.test.js`, `BandejaLista.test.js`, `BarraAcciones.test.js` y una e2e de las nueve filas.
 

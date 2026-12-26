@@ -44,6 +44,11 @@ export const TERMINOS = [
     uso: "Regresar un radicado al paso o a la persona anterior.",
     evitar: ["revertir"],
   },
+  {
+    termino: "recibir",
+    uso: "Tomar un radicado asignado: el paso queda en trámite.",
+    evitar: ["marcar en trámite"],
+  },
   { termino: "reasignar", uso: "Cambiar a la persona responsable dentro del mismo paso." },
   { termino: "finalizar el trámite", uso: "Terminar la atención de un radicado." },
   { termino: "cerrar un expediente", uso: "Terminar un expediente de archivo." },

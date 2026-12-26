@@ -51,7 +51,7 @@ afterEach(clearSession);
 describe("BarraAcciones — una principal y el resto en «Más» (UI-43)", () => {
   it("paso sin recibir: la principal es recibirlo", () => {
     pintar();
-    expect(principales()).toEqual(["Marcar en trámite"]);
+    expect(principales()).toEqual(["Recibir"]);
     expect(enMas()).toEqual(
       expect.arrayContaining(["Finalizar trámite", "Trasladar", "Devolver", "Reclasificar nivel"]),
     );

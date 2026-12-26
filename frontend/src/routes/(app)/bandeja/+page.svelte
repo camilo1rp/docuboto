@@ -21,8 +21,7 @@
   también, contra /api/v1/… por el proxy BFF único, ADR-056):
     - Ver detalle en drawer (sin navegar)
     - El estado del radicado NO se edita aquí (ADR-028): lo mueve el flujo en
-      el backend. Desde el detalle, el POSEEDOR del paso activo puede «Marcar en
-      trámite» (marcar_leido) y «Finalizar trámite» (cierra, irreversible).
+      el backend. Desde el detalle, el POSEEDOR del paso activo puede «Recibir» (marcar_leido) y «Finalizar trámite» (cierra, irreversible).
 -->
 <script>
   import { onMount, tick } from "svelte";
@@ -227,7 +226,7 @@
   let hasActiveStep = null;
   let hasActiveStepLoading = false;
   // Paso activo del radicado del drawer (GET /current): de su TENENCIA dependen
-  // «Marcar en trámite», «Finalizar trámite» y «Devolver» (ADR-028).
+  // «Recibir», «Finalizar trámite» y «Devolver» (ADR-028).
   /** @type {import('$lib/types/api.js').FlowStepResponse|null} */
   let currentStep = null;
   let modalFinalizar = false;
@@ -725,7 +724,7 @@
   // ---------------------------------------------------------------------------
 
   /**
-   * «Marcar en trámite»: transacción de catálogo `marcar_leido` (ADR-028). Solo
+   * «Recibir»: transacción de catálogo `marcar_leido` (ADR-028). Solo
    * la ofrece la tenencia del paso activo; el backend la re-valida (404
    * `no_active_step` a un no-poseedor) y es quien mueve el estado a `in_progress`.
    * POST /api/v1/workflows/{id}/transactions
