@@ -131,6 +131,9 @@ export function campoError(data) {
  * @type {Record<string,string>}
  */
 export const MENSAJES_ACTO_TRAMITE = {
+  // La sesión venció con la pantalla abierta: recargar lleva a ingresar y vuelve aquí (UI-15).
+  unauthenticated:
+    "Su sesión terminó. Copie lo que no haya guardado y recargue la página para ingresar de nuevo.",
   radicado_terminal: "El radicado está cerrado o anulado y ya no admite actos de trámite.",
   no_active_step: "Este trámite no está a su cargo: no tiene paso activo o lo posee otra persona.",
   no_flow:

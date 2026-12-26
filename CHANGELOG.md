@@ -24,6 +24,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/) + [Conventiona
 
 ### Changed
 
+- `feat(frontend)`: **an expired session says so and returns to the same screen, and a locked account says what to do (CR-001 PR-10, UI-13 and UI-15).**
+  *What changes*: people whose session expired are told on the sign-in page and land back where they were; a data-free marker cookie tells them apart from people who never signed in. Locked accounts explain that they unlock on their own, with the time once the server sends `locked_until`. Sign-in field borders now reach 3:1 contrast.
+
 - `feat(frontend)`: **people who file online keep their receipt (CR-001 PR-14, UI-18).**
   *What changes*: the filing result can be copied and printed as a one-page receipt with the official date, and links to the enquiry page with the code already filled in. The code travels after `#`, so it never reaches server logs. The page says the receipt is not emailed, because the web counter does not send it.
 

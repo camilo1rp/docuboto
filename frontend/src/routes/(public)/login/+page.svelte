@@ -24,7 +24,7 @@
   import Aviso from "$lib/components/ui/Aviso.svelte";
   // Si la acción falló, `form.error` trae el mensaje en español ya mapeado
   // (nunca el texto crudo del backend) y `form.username` lo tecleado.
-  /** @type {{ pedirEntidad?: boolean }} */
+  /** @type {{ pedirEntidad?: boolean, sesionTerminada?: boolean }} */
   export let data;
   /** @type {{ error?: string, username?: string } | null} */
   export let form;
@@ -57,8 +57,12 @@
       <p class="login-subtitle">Sistema de Gestión Documental</p>
 
       {#if form?.error}
-        <Aviso tipo="error" separado>
+        <Aviso tipo="error" separado id="login-error">
           {form.error}
+        </Aviso>
+      {:else if data?.sesionTerminada}
+        <Aviso separado role="status">
+          Su sesión terminó. Ingrese de nuevo para continuar donde estaba.
         </Aviso>
       {/if}
 
@@ -71,6 +75,7 @@
           autocomplete="username"
           autocapitalize="none"
           required
+          aria-describedby={form?.error ? "login-error" : undefined}
           value={form?.username ?? ""}
         />
 
@@ -82,6 +87,7 @@
           type="password"
           autocomplete="current-password"
           required
+          aria-describedby={form?.error ? "login-error" : undefined}
         />
 
         {#if data?.pedirEntidad}
@@ -182,7 +188,7 @@
   .login-input {
     font: inherit;
     padding: var(--op-space-2) var(--op-space-3);
-    border: 1px solid var(--op-border);
+    border: 1px solid var(--op-control-border);
     border-radius: var(--op-radius);
     background: var(--op-surface);
     color: var(--op-text);

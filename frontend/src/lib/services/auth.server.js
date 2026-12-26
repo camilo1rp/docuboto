@@ -27,6 +27,7 @@
  * SvelteKit previene su inclusión en el bundle cliente.
  */
 
+import { olvidarSesion } from "$lib/services/sesionTerminada.js";
 import { dev } from "$app/env";
 import { API_V1 } from "$lib/utils/config.server.js";
 import { codigoError } from "$lib/utils/apiError.js";
@@ -61,11 +62,13 @@ export class LoginError extends Error {
   /**
    * @param {string} code
    * @param {number} status
+   * @param {string|null} [hasta] cuándo se desbloquea la cuenta, si el servidor lo dice
    */
-  constructor(code, status) {
+  constructor(code, status, hasta = null) {
     super(code);
     this.code = code;
     this.status = status;
+    this.hasta = hasta;
   }
 }
 
@@ -84,7 +87,8 @@ export async function login(username, password, tenantSlug) {
   });
   if (!res.ok) {
     const cuerpo = await res.json().catch(() => ({}));
-    throw new LoginError(codigoError(cuerpo) ?? "login_failed", res.status);
+    const hasta = cuerpo?.locked_until ?? cuerpo?.detail?.locked_until ?? null;
+    throw new LoginError(codigoError(cuerpo) ?? "login_failed", res.status, hasta);
   }
   return res.json();
 }
@@ -261,12 +265,15 @@ export function setSessionCookies(cookies, tokenSet) {
 }
 
 /**
- * Elimina todas las cookies de sesión (logout local).
+ * Elimina las cookies de sesión.
  * @param {import('@sveltejs/kit').Cookies} cookies
+ * @param {{ vencida?: boolean }} [opciones] `vencida`: la persona no salió, la sesión se
+ *   acabó; se conserva la marca con la que `/login` se lo dice (`sesionTerminada.js`)
  */
-export function clearSessionCookies(cookies) {
+export function clearSessionCookies(cookies, { vencida = false } = {}) {
   cookies.delete(COOKIE_ACCESS_TOKEN, { path: "/" });
   cookies.delete(COOKIE_REFRESH_TOKEN, { path: "/" });
+  if (!vencida) olvidarSesion(cookies);
 }
 
 // ---------------------------------------------------------------------------

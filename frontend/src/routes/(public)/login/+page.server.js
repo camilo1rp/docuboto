@@ -30,7 +30,9 @@ import {
   tokenVigente,
 } from "$lib/services/auth.server.js";
 import { pantallaDeInicio } from "$lib/services/inicio.server.js";
+import { huboSesion, marcarSesion } from "$lib/services/sesionTerminada.js";
 import { PUBLIC_TENANT } from "$lib/utils/config.server.js";
+import { TEXTOS_ENTIDAD } from "$lib/utils/estadoEntidad.js";
 
 /**
  * Mensajes en español para los códigos que devuelve el backend. Mapa cerrado:
@@ -38,12 +40,29 @@ import { PUBLIC_TENANT } from "$lib/utils/config.server.js";
  */
 const LOGIN_ERROR_MESSAGES = {
   invalid_credentials: "Usuario o contraseña incorrectos.",
-  account_locked:
-    "La cuenta está bloqueada temporalmente por intentos fallidos. Intente más tarde o avise al administrador de su entidad.",
-  tenant_inactivo: "La entidad no está habilitada.",
-  tenant_no_provisionado: "La entidad todavía no está lista.",
+  tenant_inactivo: TEXTOS_ENTIDAD.suspendida.cuerpo,
+  tenant_no_provisionado: TEXTOS_ENTIDAD.no_lista.cuerpo,
   tenant_estado_no_disponible: "No se pudo comprobar la entidad. Intente de nuevo en un momento.",
 };
+
+/**
+ * Cuánto esperar y a quién acudir (CR-001 UI-13). El servidor todavía no manda
+ * `locked_until`: sin él se dice que es cuestión de minutos, no una hora inventada.
+ * @param {string|null} hasta
+ */
+function cuentaBloqueada(hasta) {
+  const fecha = hasta ? new Date(hasta) : null;
+  // La zona se fija: esto corre en el servidor, que está en UTC.
+  const plazo =
+    fecha && !Number.isNaN(fecha.getTime())
+      ? `Cuenta bloqueada hasta las ${new Intl.DateTimeFormat("es-CO", {
+          timeZone: "America/Bogota",
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(fecha)} por varios intentos fallidos.`
+      : "Cuenta bloqueada por varios intentos fallidos. Se desbloquea sola en unos minutos.";
+  return `${plazo} Si es urgente, pida al administrador de su entidad que le asigne una contraseña nueva.`;
+}
 
 const LOGIN_ERROR_FALLBACK =
   "No fue posible iniciar sesión. Intente de nuevo o avise al administrador de su entidad.";
@@ -55,7 +74,11 @@ export async function load({ cookies, url, fetch }) {
     const next = url.searchParams.get("next");
     redirect(302, next ? destinoSeguro(next) : await pantallaDeInicio(fetch, token));
   }
-  return { pedirEntidad: !PUBLIC_TENANT };
+  return {
+    pedirEntidad: !PUBLIC_TENANT,
+    // Con `next` y sin haber cerrado sesión: la mandó aquí una sesión vencida (UI-15).
+    sesionTerminada: url.searchParams.has("next") && huboSesion(cookies),
+  };
 }
 
 export const actions = {
@@ -76,13 +99,15 @@ export const actions = {
     } catch (e) {
       const codigo = e instanceof LoginError ? e.code : "";
       const status = e instanceof LoginError && e.status >= 400 && e.status < 500 ? e.status : 503;
-      return fail(status, {
-        username,
-        error: LOGIN_ERROR_MESSAGES[codigo] ?? LOGIN_ERROR_FALLBACK,
-      });
+      const error =
+        codigo === "account_locked"
+          ? cuentaBloqueada(/** @type {LoginError} */ (e).hasta)
+          : (LOGIN_ERROR_MESSAGES[codigo] ?? LOGIN_ERROR_FALLBACK);
+      return fail(status, { username, error });
     }
 
     setSessionCookies(cookies, tokenSet);
+    marcarSesion(cookies);
     const next = url.searchParams.get("next");
     redirect(
       303,

@@ -237,6 +237,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `feat(frontend)`: **la sesión que vence lo dice y devuelve a la misma pantalla, y la cuenta bloqueada dice qué hacer (CR-001 PR-10, UI-13 y UI-15).**
+  *Por qué*: la sesión se cierra a los 30 minutos sin uso, y la persona aparecía en el ingreso sin explicación. El aviso de bloqueo no decía cuánto esperar.
+  *Qué cambia*:
+  - **«Su sesión terminó. Ingrese de nuevo para continuar donde estaba»**, solo a quien tenía sesión y no la cerró. Lo sabe por una marca sin datos (`op_hubo_sesion`), porque tras una noche el navegador ya borró las demás.
+  - Si vence con la pantalla abierta, el error pide copiar lo escrito y recargar.
+  - **Cuenta bloqueada**: se desbloquea sola en unos minutos y quién puede resolverlo antes. Si el servidor manda `locked_until`, dice la hora.
+  - Entidad suspendida o sin terminar: los mismos textos que dentro de la aplicación.
+  - El borde de los campos del ingreso llega a 3:1.
+  *Pruebas*: `sesionTerminada.test.js`, `login-sesion.test.js` y la e2e `sesion-terminada.spec.js`.
+
 - `feat(frontend)`: **quien radica por la web se lleva su constancia (CR-001 PR-14, UI-18).**
   *Por qué*: el código es lo único con lo que puede consultar sin cuenta, y la pantalla solo le pedía conservarlo.
   *Qué cambia*:
