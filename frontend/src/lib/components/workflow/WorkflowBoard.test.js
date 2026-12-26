@@ -14,7 +14,7 @@
  *  - Fetch inicial a /api/v1/workflows/inbox (con `box` cuando se elige una pestaña).
  *  - EL BUG QUE QUEREMOS IMPOSIBILITAR: "Completar" llama a
  *    /api/v1/workflows/{step.id}/complete — NUNCA con el radicado_id.
- *  - "Marcar en trámite" (equivalente de teclado del arrastre) llama al
+ *  - "Recibir" (equivalente de teclado del arrastre) llama al
  *    endpoint de transacciones con el radicado_id, tipo_tx=marcar_leido.
  *  - El arrastre de una tarjeta de Pendientes soltada en "En trámite" dispara
  *    la MISMA acción que el botón (misma función, mismo endpoint).
@@ -208,8 +208,8 @@ describe("WorkflowBoard — I10 (revisión UX): una acción en vuelo bloquea TOD
   });
 });
 
-describe("WorkflowBoard — Marcar en trámite (botón y arrastre, misma acción)", () => {
-  it("botón 'En trámite' ejecuta la transacción marcar_leido sobre el radicado_id", async () => {
+describe("WorkflowBoard — Recibir (botón y arrastre, misma acción)", () => {
+  it("botón 'Recibir' ejecuta la transacción marcar_leido sobre el radicado_id", async () => {
     const fetchMock = mockFetchRouter([
       ["/api/v1/workflows/inbox", () => listResponse([step()], 1)],
       [
@@ -226,7 +226,7 @@ describe("WorkflowBoard — Marcar en trámite (botón y arrastre, misma acción
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
     await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
 
-    await fireEvent.click(screen.getByRole("button", { name: /en trámite/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /^recibir$/i }));
 
     await waitFor(() => {
       const calls = fetchMock.mock.calls.map(([u]) => u.toString());
@@ -316,7 +316,7 @@ describe("WorkflowBoard — espejo de RBAC (canTramitar)", () => {
     await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
 
     expect(screen.queryByRole("button", { name: /trasladar/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^en trámite$/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^recibir$/i })).toBeNull();
     // "Ver detalle" sigue disponible — es consulta, no ejecución.
     expect(screen.getByRole("button", { name: /ver detalle/i })).toBeTruthy();
   });
@@ -412,18 +412,18 @@ describe("WorkflowBoard — tenencia (ADR-028)", () => {
     ]);
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
     await waitFor(() => expect(screen.getByText("2026-ICETEX-E-000001")).toBeTruthy());
-    for (const n of [/^en trámite$/i, /trasladar/i, /^trámite$/i, /completar/i, /revertir/i]) {
+    for (const n of [/^recibir$/i, /trasladar/i, /^trámite$/i, /completar/i, /revertir/i]) {
       expect(screen.queryByRole("button", { name: n })).toBeNull();
     }
     expect(screen.getByRole("button", { name: /ver detalle/i })).toBeTruthy();
   });
 
-  it("paso mío: ofrece Marcar en trámite y las demás acciones", async () => {
+  it("paso mío: ofrece Recibir y las demás acciones", async () => {
     globalThis.fetch = mockFetchRouter([
       ["/api/v1/workflows/inbox", () => listResponse([step({ assigned_to: YO })], 1)],
     ]);
     render(WorkflowBoard, { props: { source: "inbox", dependencias: [] } });
-    await waitFor(() => expect(screen.getByRole("button", { name: /^en trámite$/i })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^recibir$/i })).toBeTruthy());
     expect(screen.getByRole("button", { name: /completar/i })).toBeTruthy();
   });
 

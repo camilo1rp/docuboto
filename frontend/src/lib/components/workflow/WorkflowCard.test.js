@@ -81,7 +81,7 @@ describe("WorkflowCard — espejo de RBAC (canTramitar)", () => {
   it("con canTramitar=true (default) y paso pending, ofrece las acciones de ejecución", () => {
     const { container } = render(WorkflowCard, { props: { step: step({ status: "pending" }) } });
     const scoped = within(container);
-    expect(scoped.getByRole("button", { name: /en trámite/i })).toBeTruthy();
+    expect(scoped.getByRole("button", { name: /^recibir$/i })).toBeTruthy();
     expect(scoped.getByRole("button", { name: /trasladar/i })).toBeTruthy();
     expect(scoped.getByRole("button", { name: /revertir/i })).toBeTruthy();
   });
@@ -115,7 +115,7 @@ describe("WorkflowCard — I10 (revisión UX): boardBusy deshabilita esta tarjet
       props: { step: step({ status: "pending" }), busy: false, boardBusy: true },
     });
     const scoped = within(container);
-    expect(scoped.getByRole("button", { name: /en trámite/i })).toBeDisabled();
+    expect(scoped.getByRole("button", { name: /^recibir$/i })).toBeDisabled();
     expect(scoped.getByRole("button", { name: /trasladar/i })).toBeDisabled();
     expect(scoped.getByRole("button", { name: "Trámite" })).toBeDisabled();
     expect(scoped.getByRole("button", { name: /completar/i })).toBeDisabled();
@@ -136,7 +136,7 @@ describe("WorkflowCard — I10 (revisión UX): boardBusy deshabilita esta tarjet
 describe("WorkflowCard — tenencia (ADR-028)", () => {
   it("con poseedor=false oculta todas las acciones de ejecución (aunque canTramitar) y deja Detalle", () => {
     render(WorkflowCard, { props: { step: step(), canTramitar: true, poseedor: false } });
-    for (const n of [/^en trámite$/i, /trasladar/i, /^trámite$/i, /completar/i, /revertir/i]) {
+    for (const n of [/^recibir$/i, /trasladar/i, /^trámite$/i, /completar/i, /revertir/i]) {
       expect(screen.queryByRole("button", { name: n })).toBeNull();
     }
     expect(screen.getByRole("button", { name: /detalle/i })).toBeTruthy();
@@ -149,7 +149,7 @@ describe("WorkflowCard — tenencia (ADR-028)", () => {
 
   it("con poseedor=true (default) las ofrece", () => {
     render(WorkflowCard, { props: { step: step(), poseedor: true } });
-    expect(screen.getByRole("button", { name: /^en trámite$/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^recibir$/i })).toBeTruthy();
   });
 });
 
