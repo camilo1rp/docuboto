@@ -15,8 +15,10 @@ este archivo se sirve sin sesión.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import struct
+import uuid
 import zlib
 from typing import Any, TypeGuard
 
@@ -33,6 +35,15 @@ MIN_CONTRAST = 4.5
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def shield_version(file_id: uuid.UUID) -> str:
+    """Lo que cambia en la URL y el `ETag` con cada escudo.
+
+    No es el id del archivo: con él, quien radica podría adjuntar el escudo a un radicado,
+    y eliminar ese expediente borraría el escudo.
+    """
+    return hashlib.sha256(file_id.bytes).hexdigest()[:16]
 
 
 def is_png(data: bytes) -> bool:

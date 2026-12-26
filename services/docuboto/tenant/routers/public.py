@@ -25,7 +25,12 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from orpycamcp_common.tenant import entidad_publica, slug_valido, tenant_schema
 
 from storage import api as storage_api
-from tenant.core.entity_identity import COLOR_PARAM, SHIELD_PARAM, is_valid_color
+from tenant.core.entity_identity import (
+    COLOR_PARAM,
+    SHIELD_PARAM,
+    is_valid_color,
+    shield_version,
+)
 from tenant.repositories.config_repository import ConfigRepository
 from tenant.schemas.public_entity import EntityIdentity
 
@@ -77,7 +82,7 @@ def _file_id(value: Any) -> uuid.UUID | None:
 
 
 def shield_url(slug: str, file_id: uuid.UUID) -> str:
-    return f"/api/v1/public/{slug}/entity/shield?v={file_id}"
+    return f"/api/v1/public/{slug}/entity/shield?v={shield_version(file_id)}"
 
 
 @router.get(
@@ -124,7 +129,7 @@ async def entity_shield(tenant: str, request: Request) -> Response:
         file_id = _file_id(await ConfigRepository(conn).get_param(SHIELD_PARAM))
     if file_id is None:
         raise _not_found()
-    headers = {"ETag": f'"{file_id}"', "Cache-Control": "public, max-age=86400"}
+    headers = {"ETag": f'"{shield_version(file_id)}"', "Cache-Control": "public, max-age=86400"}
     if request.headers.get("if-none-match") == headers["ETag"]:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     try:

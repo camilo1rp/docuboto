@@ -26,12 +26,18 @@ from httpx import ASGITransport, AsyncClient
 from orpycamcp_common.database import get_tenant_conn
 
 from storage import api as storage_api
-from tenant.core.entity_identity import SHIELD_MAX_BYTES, is_png, is_valid_color
+from tenant.core.entity_identity import (
+    SHIELD_MAX_BYTES,
+    is_png,
+    is_valid_color,
+    shield_version,
+)
 from tests.tenant.app import app
 
 _HDRS = {"X-User-Id": str(uuid.uuid4()), "X-Tenant-Slug": "demo"}
 _PUBLIC = "/api/v1/public/demo/entity"
 _FILE_ID = uuid.uuid4()
+_SHIELD_URL = f"{_PUBLIC}/shield?v={shield_version(_FILE_ID)}"
 
 
 def _chunk(kind: bytes, body: bytes) -> bytes:
@@ -90,6 +96,13 @@ def test_colores_claros_o_mal_escritos(color: object) -> None:
     assert not is_valid_color(color)
 
 
+def test_la_version_del_escudo_cambia_y_no_revela_el_id() -> None:
+    otro = uuid.uuid4()
+    assert shield_version(_FILE_ID) == shield_version(_FILE_ID) != shield_version(otro)
+    assert shield_version(_FILE_ID) not in (str(_FILE_ID), _FILE_ID.hex)
+    assert str(_FILE_ID) not in _SHIELD_URL
+
+
 # --- administración ----------------------------------------------------------
 
 
@@ -128,7 +141,7 @@ def _writes(conn: AsyncMock) -> list[str]:
 async def test_subir_el_escudo(admin: SimpleNamespace) -> None:
     resp = await admin.client.put("/api/v1/config/shield", files={"file": ("e.png", PNG)})
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"shield_url": f"{_PUBLIC}/shield?v={_FILE_ID}"}
+    assert resp.json() == {"shield_url": _SHIELD_URL}
     kwargs = admin.upload.await_args.kwargs
     assert (kwargs["tenant_slug"], kwargs["mime_type"], kwargs["data"]) == ("demo", "image/png", PNG)
     # Con autor habría deduplicación, y el escudo compartiría fila con un anexo.
@@ -171,6 +184,7 @@ async def test_si_el_almacen_falla_no_cambia_el_escudo(admin: SimpleNamespace) -
     admin.upload.side_effect = storage_api.StorageError("disco")
     resp = await admin.client.put("/api/v1/config/shield", files={"file": ("e.png", PNG)})
     assert resp.status_code == 503
+    assert resp.json()["detail"]["error"] == "shield_unavailable"
     assert not _writes(admin.conn)
 
 
@@ -272,7 +286,7 @@ async def test_identidad_completa(public: SimpleNamespace) -> None:
         "website": "https://b.co",
         "opening_hours": "Lunes a viernes, 8 a. m. a 5 p. m.",
         "color": "#0b5394",
-        "shield_url": f"{_PUBLIC}/shield?v={_FILE_ID}",
+        "shield_url": _SHIELD_URL,
     }
 
 
@@ -315,6 +329,7 @@ async def test_escudo_publico(public: SimpleNamespace) -> None:
         assert resp.status_code == 200
         assert resp.content == PNG
         assert resp.headers["content-type"] == "image/png"
+        assert str(_FILE_ID) not in str(resp.headers)
         again = await public.client.get(
             _PUBLIC + "/shield", headers={"If-None-Match": resp.headers["etag"]}
         )
