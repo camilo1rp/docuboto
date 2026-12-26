@@ -237,6 +237,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
 
 ### Changed
 
+- `feat(frontend)`: **quien radica por la web se lleva su constancia (CR-001 PR-14, UI-18).**
+  *Por qué*: el código es lo único con lo que puede consultar sin cuenta, y la pantalla solo le pedía conservarlo.
+  *Qué cambia*:
+  - **«Copiar código» e «Imprimir constancia»**, una hoja con el número, el código, la fecha y hora oficiales, el asunto y dónde consultar.
+  - **«Consultar mi trámite»** abre la consulta ya hecha. El código va tras `#`, así que no llega a los registros del servidor.
+  - La pantalla dice que la constancia no se envía por correo: el envío de `acuse_correo.py` es solo del buzón de la entidad.
+  - El foco pasa al resultado al radicar.
+  *Pruebas*: `ConstanciaCiudadana.test.js`, `codigoConsulta.test.js` y `consulta-desde-constancia.test.js`.
+
 - `feat(frontend)`: **quien firma ve primero lo que espera su decisión, y un reservado sin certificado dice qué falta (CR-001 PR-36, UI-48 y UI-49).**
   *Por qué*: el jefe tenía que abrir Firmas y la Bandeja para saber qué le tocaba. Y al firmar un documento que exige certificado, el aviso no decía dónde inscribirlo; en la firma por lote salía el código interno.
   *Qué cambia*:
