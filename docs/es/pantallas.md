@@ -139,6 +139,7 @@ Presentes en **todas** las pantallas `(app)/`, provistas por `AppLayout` y `Side
   persona, en la barra superior.
 - **Pantalla de inicio** (CR-001 UI-62, `inicioPorPerfil.js`): ventanilla a `/radicar`, quien
   firma a `/dashboard` y los demás a `/bandeja`; un `next` en la dirección manda.
+- **Sesión vencida** (CR-001 UI-15): el ingreso lo dice y vuelve a la pantalla donde se estaba.
 - **Favoritos**: cada entrada del menú lateral tiene un control fijar/desfijar
   (`aria-pressed`, nunca señalizado solo por color). Los ítems fijados encabezan el menú
   y alimentan el módulo 04 del `/dashboard`. Se persisten en `localStorage`

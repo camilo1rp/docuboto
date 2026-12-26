@@ -68,18 +68,18 @@ export async function load({ cookies, url, fetch }) {
     }
   }
 
-  // --- Sin tokens válidos: redirect al login ---
+  // --- Sin tokens válidos: redirect al login, que devuelve a esta misma pantalla ---
+  const volverAqui = `/login?next=${encodeURIComponent(url.pathname + url.search)}`;
   if (!tokenVigente(accessToken)) {
-    clearSessionCookies(cookies);
-    const next = encodeURIComponent(url.pathname + url.search);
-    redirect(302, `/login?next=${next}`);
+    clearSessionCookies(cookies, { vencida: true });
+    redirect(302, volverAqui);
   }
 
   // --- Extraer claims básicos del JWT ---
   const claims = decodeJwt(accessToken);
   if (!claims) {
-    clearSessionCookies(cookies);
-    redirect(302, "/login?error=invalid_token");
+    clearSessionCookies(cookies, { vencida: true });
+    redirect(302, volverAqui);
   }
 
   const user = extractSessionUser(claims);

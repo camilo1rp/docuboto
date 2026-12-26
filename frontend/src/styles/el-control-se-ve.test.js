@@ -62,6 +62,7 @@ describe("el control se ve", () => {
     ["src/lib/components/ui/FormField.svelte", "&__control"],
     ["src/routes/(public)/radicacion/+page.svelte", "&__input"],
     ["src/routes/(public)/consulta/+page.svelte", "&__input"],
+    ["src/routes/(public)/login/+page.svelte", ".login-input"],
   ])("%s usa el token en el borde de sus campos", (archivo, selector) => {
     const fuente = readFileSync(archivo, "utf8");
     const regla = fuente.slice(fuente.indexOf(`${selector} {`)).slice(0, 700);
