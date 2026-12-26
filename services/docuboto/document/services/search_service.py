@@ -25,7 +25,7 @@ from orpycamcp_common.rbac import resolve_caller_clearance
 
 from document.schemas.search import SearchHit
 from document.services.document_service import audit_search_access
-from tenant.api import load_deadlines
+from tenant.api import load_deadlines, running_due_date
 
 _SELECT = (
     "id, tracking_number, doc_type, subject, sender_name, sender_entity, doc_class, "
@@ -128,7 +128,8 @@ async def search_radicados(
         offset,
     )
 
-    plazos = await load_deadlines(conn, [r["due_date"] for r in rows])
+    fechas = [running_due_date(r["due_date"], r["status"]) for r in rows]
+    plazos = await load_deadlines(conn, fechas)
     hits = [
         SearchHit(
             id=r["id"],
@@ -143,10 +144,10 @@ async def search_radicados(
             ubicacion_dept=r["ubicacion_dept"],
             status=r["status"],
             registered_at=r["registered_at"],
-            deadline=plazos[r["due_date"]],
+            deadline=plazos[f],
             rank=float(r["rank"]),
         )
-        for r in rows
+        for r, f in zip(rows, fechas, strict=True)
     ]
     # Traza AGREGADA de búsqueda (RF-BUS-10/E09; Ley 1712/2014, Decreto
     # 1081/2015): UNA sola entrada por consulta exitosa, nunca por hit. `q`

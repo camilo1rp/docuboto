@@ -477,12 +477,10 @@ class WorkflowService:
     async def scan_overdue(self) -> int:
         """Detecta pasos vencidos no alertados, emite `workflow.step.overdue` a E16
         y los marca para no duplicar alertas (RF-FLU-07). Devuelve el conteo."""
-        steps = await self._repo.list_overdue_unnotified()
-        if not steps:
-            return 0
         # El aviso y la marca de «avisado» en la misma transacción (ADR-049): no
         # hay aviso sin marca ni marca sin aviso.
         async with self._conn.transaction():
+            steps = await self._repo.list_overdue_unnotified()
             for s in steps:
                 await events.emit(
                     self._conn,
@@ -502,6 +500,10 @@ class WorkflowService:
                 )
             await self._repo.mark_overdue_notified([s.id for s in steps])
         return len(steps)
+
+    async def count_overdue(self) -> int:
+        """Cuántos correos mandaría ahora `scan_overdue` (uno por paso). No avisa ni marca."""
+        return await self._repo.count_overdue_unnotified()
 
     async def rollback(
         self, radicado_id: uuid.UUID, actor: uuid.UUID | None, motivo: str
@@ -1357,8 +1359,23 @@ class WorkflowService:
         return step
 
     async def _responses(self, steps: list[FlowStep]) -> list[FlowStepResponse]:
-        """Los pasos con su semáforo (`tenant.api.load_deadlines`), calculado por página."""
+        """Los pasos con su semáforo (`tenant.api.load_deadlines`), calculado por página.
+
+        El de un radicado cerrado o anulado es `none`, como en su detalle. Solo se
+        consulta por los pasos ya terminados: un terminal no tiene pasos activos.
+        """
         dias = [_due_day(s) for s in steps]
+        por_mirar = {
+            s.radicado_id
+            for s, d in zip(steps, dias, strict=True)
+            if d and s.status not in ("pending", "in_progress")
+        }
+        if por_mirar:
+            terminales = await self._repo.radicados_terminales(list(por_mirar))
+            dias = [
+                None if s.radicado_id in terminales else d
+                for s, d in zip(steps, dias, strict=True)
+            ]
         if any(dias):
             await self._conn.execute(f'SET search_path TO "{tenant_schema(self._tenant_slug)}"')
         plazos = await load_deadlines(self._conn, dias)

@@ -36,6 +36,7 @@ from tenant.core.deadline import (
     DeadlineThresholds,
     deadline_status,
     parse_thresholds,
+    running_due_date,
 )
 from tenant.repositories.config_repository import ConfigRepository
 from tenant.repositories.dependencias_repository import DependenciaRepository
@@ -44,7 +45,14 @@ from tenant.schemas.dependencias import DependenciaResponse
 
 logger = logging.getLogger("tenant.api")
 
-__all__ = ["NO_DEADLINE", "Deadline"]  # tipos de respuesta que usan document y workflow
+#: Sin festivos el plazo sale corto y nada más lo delata.
+_NO_HOLIDAYS = (
+    "La entidad %r no tiene festivos cargados para %s: sus plazos los cuentan como días "
+    "hábiles. Cárguelos en Administración → Parámetros o con POST /api/v1/config/holidays/seed."
+)
+
+# Lo que usan document y workflow al responder un plazo.
+__all__ = ["NO_DEADLINE", "Deadline", "running_due_date"]
 
 
 class TenantUnavailableError(Exception):
@@ -68,8 +76,39 @@ async def calculate_due_date(*, tenant_slug: str, from_date: date, business_days
     async with _tenant_conn(tenant_slug) as conn:
         # Ventana amplia para cubrir fines de semana y festivos del intervalo.
         window_end = from_date + timedelta(days=business_days * 2 + 60)
-        non_business = await ConfigRepository(conn).non_business_dates(from_date, window_end)
-    return add_business_days(from_date, business_days, non_business)
+        repo = ConfigRepository(conn)
+        non_business = await repo.non_business_dates(from_date, window_end)
+        due = add_business_days(from_date, business_days, non_business)
+        missing = await repo.years_without_holidays(range(from_date.year, due.year + 1))
+    if missing:
+        logger.warning(_NO_HOLIDAYS, tenant_slug, _years(missing))
+    return due
+
+
+def _years(years: list[int]) -> str:
+    return ", ".join(map(str, years))
+
+
+async def warn_missing_holidays(pool: asyncpg.Pool) -> None:
+    """Al arrancar: avisa en el log de cada entidad sin festivos este año o el siguiente.
+
+    Nunca impide el arranque: es un aviso, no una condición."""
+    year = local_today().year
+    try:
+        async with pool.acquire() as conn:
+            slugs = [r["slug"] for r in await conn.fetch("SELECT slug FROM public.tenants")]
+    except (asyncpg.PostgresError, OSError):
+        logger.warning("No se pudo comprobar el calendario de festivos", exc_info=True)
+        return
+    for slug in slugs:
+        try:
+            async with _tenant_conn(slug) as conn:
+                missing = await ConfigRepository(conn).years_without_holidays((year, year + 1))
+        except TenantUnavailableError:
+            logger.warning("No se pudo comprobar el calendario de festivos de %r", slug)
+            continue
+        if missing:
+            logger.warning(_NO_HOLIDAYS, slug, _years(missing))
 
 
 async def load_deadlines(

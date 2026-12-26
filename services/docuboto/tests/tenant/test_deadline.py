@@ -20,10 +20,12 @@ import pytest
 from tenant import api
 from tenant.core.calendar import colombian_holidays
 from tenant.core.deadline import (
+    FINISHED_STATUSES,
     Deadline,
     DeadlineThresholds,
     deadline_status,
     parse_thresholds,
+    running_due_date,
 )
 
 FESTIVOS = set(colombian_holidays(2026))
@@ -133,3 +135,13 @@ async def test_sin_umbrales_validos_rigen_los_del_procedimiento(
     monkeypatch.setattr(api, "local_today", lambda: MIERCOLES)
     vence = date(2026, 3, 11)
     assert (await api.load_deadlines(_conn(valor), [vence]))[vence].status == "yellow"
+
+
+def test_un_radicado_terminado_ya_no_corre_contra_su_plazo() -> None:
+    from workflow.services.estado_radicado import ESTADOS_TERMINALES
+
+    vence = date(2026, 3, 11)
+    # La misma lista en los dos dominios: tenant no puede importar de workflow.
+    assert FINISHED_STATUSES == ESTADOS_TERMINALES
+    assert running_due_date(vence, "in_progress") == vence
+    assert {running_due_date(vence, s) for s in FINISHED_STATUSES} == {None}

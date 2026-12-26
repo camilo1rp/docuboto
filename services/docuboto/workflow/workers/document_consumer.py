@@ -71,7 +71,8 @@ async def alinear_vencimiento(conn, payload: dict) -> None:
 
     Los pasos ya cerrados conservan el plazo con el que se tramitaron. El
     instante es el final de ese día en la hora legal: el radicado guarda una
-    fecha, y el paso un instante.
+    fecha, y el paso un instante. Con otra fecha, un paso ya avisado puede volver a
+    vencer, así que vuelve a poder avisarse.
     """
     rid = payload.get("id")
     if not rid:
@@ -83,7 +84,8 @@ async def alinear_vencimiento(conn, payload: dict) -> None:
     await conn.execute(
         """
         UPDATE flow_steps
-           SET due_at = $2
+           SET due_at = $2,
+               overdue_notified = overdue_notified AND due_at IS NOT DISTINCT FROM $2
          WHERE radicado_id = $1
            AND status IN ('pending', 'in_progress')
         """,

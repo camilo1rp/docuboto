@@ -63,7 +63,7 @@ from document.schemas.document import (
 from document.schemas.respuesta import RespuestaItem, RespuestaRapidaCreate
 from document.services.metadata_service import validate_metadata
 from document.services.tercero_service import TerceroService
-from tenant.api import Deadline, load_deadlines
+from tenant.api import Deadline, load_deadlines, running_due_date
 
 logger = logging.getLogger(__name__)
 
@@ -811,8 +811,9 @@ class DocumentService:
         self, radicados: builtins.list[Radicado]
     ) -> builtins.list[DocumentResponse]:
         """Los radicados con su semáforo (`tenant.api.load_deadlines`), calculado por página."""
-        plazos = await load_deadlines(self._conn, [r.due_date for r in radicados])
-        return [_to_response(r, plazos[r.due_date]) for r in radicados]
+        fechas = [running_due_date(r.due_date, r.status) for r in radicados]
+        plazos = await load_deadlines(self._conn, fechas)
+        return [_to_response(r, plazos[f]) for r, f in zip(radicados, fechas, strict=True)]
 
     async def get_by_id(
         self,
