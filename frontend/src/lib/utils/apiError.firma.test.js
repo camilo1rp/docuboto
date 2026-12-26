@@ -21,6 +21,7 @@ const CODIGOS = [
   "documento_modificado",
   "cadena_sin_huella",
   "verificacion_documento_no_disponible",
+  "firma_xades_requerida",
   // firma inobtenible
   "declarante_es_parte_de_la_transferencia",
   "declarante_sin_permiso_de_firma",

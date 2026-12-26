@@ -20,6 +20,7 @@
  *                              ascendente (RF-RAD-04), consulta PROPIA
  *   04 Favoritos             — resuelto en el cliente (favorites.js + navItems.js),
  *                              no requiere carga server-side.
+ * Quien firma ve antes «Por decidir» (UI-49): `$lib/server/porDecidir.server.js`.
  *
  * Las métricas agregadas del tenant (E09, GET /reports/radicados) se conservan
  * pero bajan a una sección secundaria colapsable (progressive disclosure).
@@ -42,6 +43,7 @@
 import { COOKIE_ACCESS_TOKEN } from "$lib/services/auth.server.js";
 import { API_V1 } from "$lib/utils/config.server.js";
 import { mensajeError } from "$lib/utils/apiError.js";
+import { cargarPorDecidir } from "$lib/server/porDecidir.server.js";
 
 // Estados de un radicado ABIERTO —ni cerrado ni anulado—, para las alertas de plazo.
 //
@@ -188,6 +190,15 @@ export async function load({ cookies, parent, fetch }) {
     return res.json();
   })();
 
+  // Quien firma ve primero lo que espera su decisión (CR-001 UI-49); a los demás, `null`.
+  const porDecidirFetch = cargarPorDecidir(
+    (ruta) =>
+      fetch(`${API_V1}${ruta}`, {
+        headers: { Authorization: `Bearer ${token}`, "X-Tenant-Slug": tenant },
+      }),
+    user,
+  ).catch(() => null);
+
   const [pendientesResult, alertasResult, recentResult, summaryResult] = await Promise.all([
     Promise.allSettled([pendientesFetch]),
     Promise.allSettled([alertasFetch]),
@@ -236,6 +247,7 @@ export async function load({ cookies, parent, fetch }) {
       : null;
 
   return {
+    porDecidir: await porDecidirFetch,
     pendientes: { items: pendientesItems, total: pendientesTotal, error: openError },
     alertas: { items: alertasItems, error: alertasError },
     recientes: { items: recientesItems, error: recientesError },

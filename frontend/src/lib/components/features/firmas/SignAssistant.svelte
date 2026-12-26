@@ -81,6 +81,8 @@
   let signing = false;
   /** @type {string} */
   let confirmError = "";
+  /** El motivo es que falta el certificado: se enlaza dónde inscribirlo (UI-48). */
+  let faltaCertificado = false;
 
   // ---------------------------------------------------------------------------
   // Paso 1: verificación OTP (solo si el backend la exigió)
@@ -246,8 +248,8 @@
     if (status_ === 422 && code === "firma_xades_requerida") {
       return {
         kind: "fatal",
-        message:
-          "Este acto requiere un certificado de firma personal activo que su usuario no tiene. Avise al administrador para completar el trámite de emisión.",
+        message: mensajeError(result, "Este documento exige firma con certificado."),
+        faltaCertificado: true,
       };
     }
     return {
@@ -313,6 +315,7 @@
       }
       // fatal — no se puede continuar el asistente
       confirmError = outcome.message;
+      faltaCertificado = outcome.faltaCertificado === true;
       step = 0;
     } catch {
       // Fallo de red: NUNCA se interpreta como éxito ni como "sin firmas".
@@ -375,6 +378,7 @@
 
   async function iniciarFirma() {
     confirmError = "";
+    faltaCertificado = false;
     signing = true;
     await attemptSign();
     signing = false;
@@ -407,6 +411,7 @@
         // en vez de un error sin salida, se pide el código de la app.
         entrarModoTotp(true);
       } else {
+        faltaCertificado = codigoError(result) === "firma_xades_requerida";
         confirmError = mensajeError(
           result,
           "No se pudo emitir el código de verificación. Inténtelo de nuevo.",
@@ -470,7 +475,14 @@
         firma se custodia en el servidor institucional.
       </p>
       {#if confirmError}
-        <p class="sign-assistant__error" role="alert">{confirmError}</p>
+        <p class="sign-assistant__error" role="alert">
+          {confirmError}
+          {#if faltaCertificado}
+            <a class="sign-assistant__enlace" href="/perfil#perfil-firma-title"
+              >Ir a Perfil → Firma</a
+            >
+          {/if}
+        </p>
       {/if}
     {:else if step === 1}
       <Aviso tipo="advertencia">
@@ -739,6 +751,10 @@
       }
     }
 
+    &__enlace {
+      color: var(--op-primary-dark);
+      text-decoration: underline;
+    }
     &__error {
       font-size: var(--op-font-sm);
       color: var(--op-error);

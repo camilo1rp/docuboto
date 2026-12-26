@@ -48,6 +48,8 @@
   import SignAssistant from "$lib/components/features/firmas/SignAssistant.svelte";
   import CertificadoDrawer from "$lib/components/features/firmas/CertificadoDrawer.svelte";
   import { codigoError, mensajeError } from "$lib/utils/apiError.js";
+  import { motivosDeOmision } from "$lib/utils/firmaLote.js";
+  import { page } from "$app/state";
 
   /** @type {import('./$types').PageData} */
   export let data;
@@ -204,6 +206,7 @@
       const resultados = result.resultados ?? [];
       const firmados = resultados.filter((r) => r.resultado === "firmado");
       const omitidos = resultados.filter((r) => r.resultado === "omitido");
+      const detalleOmitidos = motivosDeOmision(omitidos);
 
       if (firmados.length > 0 && omitidos.length === 0) {
         notifySuccess(
@@ -211,19 +214,11 @@
         );
       } else if (firmados.length > 0 && omitidos.length > 0) {
         notifySuccess(`Firmados: ${firmados.length}`);
-        const detalleOmitidos = omitidos
-          .map((r) => r.detalle)
-          .filter(Boolean)
-          .join("; ");
         notifyWarning(
           `Omitidos: ${omitidos.length}${detalleOmitidos ? ` — ${detalleOmitidos}` : "."}`,
           6000,
         );
       } else {
-        const detalleOmitidos = omitidos
-          .map((r) => r.detalle)
-          .filter(Boolean)
-          .join("; ");
         notifyWarning(
           `Ninguna solicitud pudo firmarse.${detalleOmitidos ? ` ${detalleOmitidos}` : ""}`,
           6000,
@@ -603,6 +598,9 @@
   // ---------------------------------------------------------------------------
   onMount(() => {
     setBreadcrumbs([{ label: "Firmas" }]);
+    // El panel enlaza cada solicitud de «Por decidir» a su detalle (UI-49).
+    const solicitud_id = page.url.searchParams.get("solicitud");
+    if (solicitud_id) openDetail({ solicitud_id });
   });
 </script>
 
