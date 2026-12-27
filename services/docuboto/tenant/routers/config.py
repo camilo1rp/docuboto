@@ -21,17 +21,27 @@ from datetime import date, timedelta
 from typing import Any, Literal
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from orpycamcp_common.database import get_tenant_conn
 from pydantic import ValidationError
 
 from knowledge import api as knowledge_api
+from storage import api as storage_api
 from tenant.core import audit as audit_core
 from tenant.core import declaracion
 from tenant.core.authz import require_permission
 from tenant.core.calendar import add_business_days, colombian_holidays
 from tenant.core.deadline import THRESHOLDS_PARAM, parse_thresholds
+from tenant.core.entity_identity import (
+    COLOR_PARAM,
+    SHIELD_MAX_BYTES,
+    SHIELD_MAX_SIDE,
+    SHIELD_PARAM,
+    is_png,
+    is_valid_color,
+)
 from tenant.repositories.config_repository import ConfigRepository
+from tenant.routers.public import shield_url
 from tenant.schemas.config import (
     AsistenteResponse,
     AsistenteUpdate,
@@ -48,6 +58,7 @@ from tenant.schemas.config import (
     ParamUpdate,
     WithdrawResponse,
 )
+from tenant.schemas.public_entity import ShieldResponse
 
 router = APIRouter(prefix="/api/v1", tags=["config"])
 logger = logging.getLogger(__name__)
@@ -219,6 +230,9 @@ PARAMS_ADMITIDOS: frozenset[str] = frozenset({
     "entidad_telefono",
     "entidad_email",
     "entidad_web",
+    # Identidad pública (CR-001 §4.4)
+    "entidad_color",
+    "entidad_horario",
     # 010_params_firma
     "firma_personal_require_xades",
     # 012_politica_tratamiento
@@ -227,6 +241,13 @@ PARAMS_ADMITIDOS: frozenset[str] = frozenset({
     "politica_tratamiento_texto",
     # Semáforo de plazos (ADR-057 §4)
     "deadline_thresholds",
+})
+
+#: Claves con ruta propia: el PUT genérico las rechaza (422). `entidad_escudo` guarda el
+#: id de un archivo que se sirve SIN sesión: si se pudiera escribir aquí, apuntarla a un
+#: documento reservado lo publicaría. Solo la escribe `PUT /config/shield`.
+PARAMS_CON_RUTA_PROPIA: frozenset[str] = frozenset({
+    "entidad_escudo",
 })
 
 #: Claves que la migración 002 SIEMBRA (herencia de `sgd_param_admin` de Orfeo) pero
@@ -352,6 +373,18 @@ async def set_param(
                 "status": 422,
             },
         )
+    if key == COLOR_PARAM and payload.value != "" and not is_valid_color(payload.value):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "error": "valor_invalido",
+                "detail": (
+                    f"«{key}» debe ser un color #RRGGBB lo bastante oscuro para leer texto "
+                    "blanco encima (contraste de 4,5:1)"
+                ),
+                "status": 422,
+            },
+        )
     admitidos = PARAMS_VOCABULARIO_CERRADO.get(key)
     if admitidos is not None and payload.value not in admitidos:
         raise HTTPException(
@@ -410,6 +443,99 @@ async def set_param(
             canal=audit_core.CANAL_PETICION,
         )
     return ParamResponse(key=key, value=payload.value)
+
+
+async def _save_shield(
+    conn: asyncpg.Connection, request: Request, file: storage_api.UploadedFile | None
+) -> None:
+    """Escribe el parámetro del escudo y su asiento en una transacción."""
+    actor = audit_core.actor_from(request)
+    value = str(file.file_id) if file else ""
+    async with conn.transaction():
+        existed, before = await ConfigRepository(conn).upsert_param(SHIELD_PARAM, value, actor)
+        await audit_core.append(
+            conn,
+            tenant_slug=request.headers.get("X-Tenant-Slug"),
+            action="config.parametro_actualizado",
+            object_type="parametro",
+            object_ref=SHIELD_PARAM,
+            actor=actor,
+            payload={
+                "value": value,
+                "antes": before,
+                "despues": value,
+                "existia": existed,
+                "sha256": file.sha256 if file else None,
+            },
+            canal=audit_core.CANAL_PETICION,
+        )
+
+
+@router.put(
+    "/config/shield",
+    response_model=ShieldResponse,
+    dependencies=[Depends(require_permission("USUA_PERM_ADMIN", min_crud=3))],
+)
+async def set_shield(
+    request: Request,
+    file: UploadFile = File(...),
+    conn: asyncpg.Connection = Depends(get_tenant_conn),
+) -> ShieldResponse:
+    """Sube o reemplaza el escudo de la entidad (CR-001 §4.4). Solo PNG."""
+    data = await file.read(SHIELD_MAX_BYTES + 1)
+    if len(data) > SHIELD_MAX_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail={
+                "error": "shield_too_large",
+                "detail": f"El escudo no puede pesar más de {SHIELD_MAX_BYTES // 1024} KB",
+                "status": 413,
+            },
+        )
+    if not is_png(data):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "error": "shield_invalid",
+                "detail": (
+                    "El escudo debe ser una imagen PNG completa, de hasta "
+                    f"{SHIELD_MAX_SIDE} píxeles por lado"
+                ),
+                "status": 422,
+            },
+        )
+    slug = request.headers.get("X-Tenant-Slug", "")
+    try:
+        # Sin `uploaded_by` a propósito: con autor, el almacén deduplica y el escudo
+        # compartiría fila con un anexo que después se puede eliminar. Quién lo subió
+        # queda en el asiento.
+        saved = await storage_api.upload_file(
+            tenant_slug=slug, filename="escudo.png", mime_type="image/png", data=data
+        )
+    except storage_api.StorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "error": "shield_unavailable",
+                "detail": "No se pudo guardar el escudo; reintente",
+                "status": 503,
+            },
+        ) from exc
+    await _save_shield(conn, request, saved)
+    return ShieldResponse(shield_url=shield_url(slug, saved.file_id))
+
+
+@router.delete(
+    "/config/shield",
+    response_model=ShieldResponse,
+    dependencies=[Depends(require_permission("USUA_PERM_ADMIN", min_crud=3))],
+)
+async def remove_shield(
+    request: Request, conn: asyncpg.Connection = Depends(get_tenant_conn)
+) -> ShieldResponse:
+    """Deja a la entidad sin escudo. El archivo anterior se conserva."""
+    await _save_shield(conn, request, None)
+    return ShieldResponse()
 
 
 @router.get("/config/asistente", response_model=AsistenteResponse)

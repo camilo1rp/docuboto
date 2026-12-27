@@ -56,14 +56,18 @@ def _inertes() -> set[str]:
     return _lista("PARAMS_INERTES")
 
 
+def _con_ruta_propia() -> set[str]:
+    return _lista("PARAMS_CON_RUTA_PROPIA")
+
+
 def _sembradas() -> set[str]:
     return set(re.findall(r"\(\s*'([a-z][a-z0-9_]*)'\s*,", seed_rows("sgd_param_admin")))
 
 
 @_necesita_arbol
 def test_toda_clave_sembrada_es_configurable_o_inerte_declarada() -> None:
-    """sembradas = admitidas ∪ inertes declaradas: ninguna queda sin decidir."""
-    sin_decidir = _sembradas() - _admitidas() - _inertes()
+    """sembradas = admitidas ∪ inertes ∪ con ruta propia: ninguna queda sin decidir."""
+    sin_decidir = _sembradas() - _admitidas() - _inertes() - _con_ruta_propia()
     assert not sin_decidir, (
         "sembradas, rechazadas por el PUT (422) y sin declarar inertes: "
         f"{sorted(sin_decidir)}"
@@ -73,6 +77,16 @@ def test_toda_clave_sembrada_es_configurable_o_inerte_declarada() -> None:
 @_necesita_arbol
 def test_una_clave_no_es_a_la_vez_admitida_e_inerte() -> None:
     assert not _admitidas() & _inertes(), sorted(_admitidas() & _inertes())
+
+
+@_necesita_arbol
+def test_una_clave_con_ruta_propia_se_siembra_y_no_la_admite_el_put_generico() -> None:
+    """`entidad_escudo` nombra un archivo que se sirve sin sesión: por el PUT genérico
+    se podría apuntar a cualquier documento."""
+    propias = _con_ruta_propia()
+    assert "entidad_escudo" in propias
+    assert propias <= _sembradas()
+    assert not propias & (_admitidas() | _inertes())
 
 
 @_necesita_arbol

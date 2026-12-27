@@ -22,6 +22,7 @@ from tenant.routers.catalogos import router as catalogos_router
 from tenant.routers.config import router as config_router
 from tenant.routers.dependencias import router as dependencias_router
 from tenant.routers.pinar import router as pinar_router
+from tenant.routers.public import router as public_router
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,7 @@ DOMAIN_ROUTERS = (
     dependencias_router,
     catalogos_router,
     pinar_router,
+    public_router,
 )
 
 

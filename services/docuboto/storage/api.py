@@ -269,8 +269,9 @@ async def _upload(
     uploaded_by: uuid.UUID | None,
     formatos_admitidos: frozenset[str] | None = None,
 ) -> UploadedFile:
-    async with _tenant_conn() as conn:
-        try:
+    """Lanza `StorageError` por cualquier fallo: el formato, el disco o la BD."""
+    try:
+        async with _tenant_conn() as conn:
             response, _created, _schedule = await StorageService(conn, tenant_slug).upload(
                 filename=filename,
                 mime_type=mime_type,
@@ -278,8 +279,13 @@ async def _upload(
                 uploaded_by=uploaded_by,
                 formatos_admitidos=formatos_admitidos,
             )
-        except (UnsupportedFormatError, PdfaNonConformantError) as exc:
-            raise StorageError(f"no se guardó '{filename}': {exc}") from exc
+    except (UnsupportedFormatError, PdfaNonConformantError) as exc:
+        raise StorageError(f"no se guardó '{filename}': {exc}") from exc
+    except Exception as exc:
+        # El texto de un `OSError` trae la ruta del disco: va al log, no al mensaje, que
+        # algunos llamantes devuelven al cliente.
+        logger.exception("No se pudo guardar un archivo en el almacén")
+        raise StorageError(f"no se guardó '{filename}': fallo del almacén") from exc
     return UploadedFile._from_response(response)
 
 

@@ -222,7 +222,12 @@ class DocumentService:
     async def _rechazar_anexos_fuera_de_alcance(
         self, anexos: list, clearance: int
     ) -> None:
-        """422 si algún `file_id` ya es anexo de un radicado fuera del clearance.
+        """422 si algún `file_id` ya es anexo de un radicado fuera del clearance, o es el
+        escudo de la entidad.
+
+        El escudo se sirve sin sesión y no es un anexo: adjunto a un radicado, la
+        eliminación de ese expediente borraría su archivo (CR-001 §4.4). Su id lo lee
+        cualquier usuario de la entidad en `GET /config/params`.
 
         El mensaje es NEUTRO a propósito, y es el mismo que correspondería a un
         fichero inexistente: distinguir «no existe» de «pertenece a algo que no
@@ -236,11 +241,17 @@ class DocumentService:
         fuera = await self._conn.fetchval(
             """
             SELECT 1
-              FROM anexos a
-              JOIN radicados r ON r.id = a.radicado_id
-             WHERE a.file_id = ANY($1::uuid[])
-               AND r.nivel_seguridad > $2
-             LIMIT 1
+             WHERE EXISTS (
+                   SELECT 1
+                     FROM anexos a
+                     JOIN radicados r ON r.id = a.radicado_id
+                    WHERE a.file_id = ANY($1::uuid[])
+                      AND r.nivel_seguridad > $2)
+                OR EXISTS (
+                   SELECT 1
+                     FROM sgd_param_admin p
+                    WHERE p.key = 'entidad_escudo'
+                      AND p.value #>> '{}' = ANY($1::uuid[]::text[]))
             """,
             ids,
             clearance,

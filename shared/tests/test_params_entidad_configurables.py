@@ -56,6 +56,19 @@ def _claves_que_lee_el_codigo() -> set[str]:
     raise AssertionError(f"PARAMS_ENTIDAD no encontrado en {FUENTE}")
 
 
+def _claves_de_la_identidad_publica() -> set[str]:
+    """Las que lee `GET /public/{tenant}/entity` (CR-001 §4.4), sacadas del fuente."""
+    tenant = RAIZ / "services" / "docuboto" / "tenant"
+    ruta = (tenant / "routers" / "public.py").read_text(encoding="utf-8")
+    leidas = set(re.findall(r'text\("(entidad_[a-z_]+)"\)', ruta))
+    # El color y el escudo se leen por su constante: cuentan si la ruta la usa.
+    constantes = (tenant / "core" / "entity_identity.py").read_text(encoding="utf-8")
+    for nombre, clave in re.findall(r'^([A-Z_]+) = "(entidad_[a-z_]+)"$', constantes, re.M):
+        if re.search(rf"\({nombre}\)", ruta):
+            leidas.add(clave)
+    return leidas
+
+
 def _claves_que_siembra_la_migracion() -> set[str]:
     return set(re.findall(r"\('(entidad_[a-z_]+)'", seed_rows("sgd_param_admin")))
 
@@ -72,7 +85,11 @@ def test_no_se_siembran_parametros_que_nadie_lee() -> None:
     # Anti-vacuidad por el otro lado: la comparación tiene que ser en las dos
     # direcciones o sembrar de más pasaría inadvertido, llenando la pantalla de
     # administración de parámetros que no hacen nada.
-    de_mas = _claves_que_siembra_la_migracion() - _claves_que_lee_el_codigo()
+    de_mas = (
+        _claves_que_siembra_la_migracion()
+        - _claves_que_lee_el_codigo()
+        - _claves_de_la_identidad_publica()
+    )
     assert not de_mas, f"parámetros sembrados que nadie consume: {sorted(de_mas)}"
 
 
@@ -80,3 +97,4 @@ def test_el_guardian_ve_las_siete_claves() -> None:
     # Si el `ast` dejara de encontrar el diccionario, los dos tests de arriba
     # compararían dos conjuntos vacíos y pasarían sin comprobar nada.
     assert len(_claves_que_lee_el_codigo()) == 7
+    assert len(_claves_de_la_identidad_publica()) == 10

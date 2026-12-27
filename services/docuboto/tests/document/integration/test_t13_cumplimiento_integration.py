@@ -156,6 +156,26 @@ async def test_el_acto_de_publicar_con_un_anexo_ajeno_revierte_entero(tenant_ctx
 
 
 @pytest.mark.asyncio
+async def test_el_escudo_de_la_entidad_no_se_adjunta_a_un_radicado(tenant_ctx) -> None:
+    """CR-001 §4.4: adjunto, la eliminación del expediente borraría el escudo."""
+    from document.services.document_service import AnexoNoDisponibleError
+
+    slug, conn = await _en(tenant_ctx)
+    escudo, otro = uuid.uuid4(), uuid.uuid4()
+    await conn.execute(
+        "INSERT INTO sgd_param_admin (key, value) VALUES ('entidad_escudo', to_jsonb($1::text)) "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+        str(escudo),
+    )
+    with pytest.raises(AnexoNoDisponibleError):
+        await _radicado(conn, slug, anexos=[{"file_id": escudo, "filename": "e.png"}])
+    assert await conn.fetchval("SELECT count(*) FROM anexos WHERE file_id = $1", escudo) == 0
+    # Cualquier otro archivo se sigue adjuntando.
+    await _radicado(conn, slug, anexos=[{"file_id": otro, "filename": "a.pdf"}])
+    assert await conn.fetchval("SELECT count(*) FROM anexos WHERE file_id = $1", otro) == 1
+
+
+@pytest.mark.asyncio
 async def test_un_radicado_de_ventanilla_no_se_publica_de_oficio(tenant_ctx) -> None:
     from document.repositories.document_repository import DocumentRepository
 

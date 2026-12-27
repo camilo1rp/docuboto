@@ -108,7 +108,7 @@ def _make_mock_conn() -> AsyncMock:
         if isinstance(query, str) and "default_response_days" in query:
             return None
         # Los umbrales del semáforo: sin fila rigen los del procedimiento.
-        if isinstance(query, str) and "sgd_param_admin" in query:
+        if isinstance(query, str) and "FROM sgd_param_admin WHERE key = $1" in query:
             return None
         return conn.fetchval.return_value
 
