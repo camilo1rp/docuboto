@@ -301,6 +301,26 @@ async def test_lo_no_declarado_llega_nulo_y_el_nombre_es_el_del_alta(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("valor", "sale"),
+    [
+        (" https://b.co/inicio ", "https://b.co/inicio"),
+        ("HTTP://b.co", "HTTP://b.co"),
+        ("javascript:alert(1)", None),
+        ("data:text/html,x", None),
+        ("https://b.co\njavascript:alert(1)", None),
+        ('https://b.co" onclick="x', None),
+        ("www.b.co", None),
+    ],
+)
+async def test_el_sitio_web_solo_sale_si_es_http(
+    public: SimpleNamespace, valor: str, sale: str | None
+) -> None:
+    public.state.params = {"entidad_web": valor}
+    assert (await public.client.get(_PUBLIC)).json()["website"] == sale
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("ruta", ["", "/shield"])
 async def test_entidad_que_no_existe_es_el_404_neutro(public: SimpleNamespace, ruta: str) -> None:
     neutro = {"error": "not_found", "detail": "No encontrado", "status": 404}

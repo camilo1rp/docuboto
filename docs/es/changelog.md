@@ -24,6 +24,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.0.0/)
   - **`GET /api/v1/public/{tenant}/entity`** y **`/entity/shield`**, sin sesión. Lo que la entidad no declaró llega en `null`; el nombre cae al del alta.
   - **`PUT` y `DELETE /api/v1/config/shield`** (`USUA_PERM_ADMIN` nivel 3): solo PNG, hasta 200 KB. El `PUT` genérico de parámetros rechaza `entidad_escudo`, porque apuntarlo a otro archivo lo publicaría.
   - **El archivo del escudo no se puede adjuntar a un radicado** (`422 anexo_no_disponible`), porque eliminar ese expediente lo borraría. La URL pública no revela su id.
+  - **`website` solo sale si es `http(s)://`**: se enlaza sin sesión, y un `javascript:` sería XSS.
   - **Un fallo del disco o de la base al subir un archivo** llega como `StorageError`: el escudo y los anexos de la ventanilla responden 503, no 500.
   - **`entidad_color`** exige contraste de 4,5:1 contra blanco. **`entidad_horario`** es texto libre.
   *Pruebas*: `tests/tenant/test_entity_identity.py` y, contra Postgres real, `tests/tenant/integration/test_entity_identity_integration.py`.

@@ -28,6 +28,7 @@ from storage import api as storage_api
 from tenant.core.entity_identity import (
     COLOR_PARAM,
     SHIELD_PARAM,
+    http_url,
     is_valid_color,
     shield_version,
 )
@@ -111,7 +112,7 @@ async def entity_identity(tenant: str, request: Request, response: Response) -> 
         address=text("entidad_direccion"),
         phone=text("entidad_telefono"),
         email=text("entidad_email"),
-        website=text("entidad_web"),
+        website=http_url(text("entidad_web")),
         opening_hours=text("entidad_horario"),
         color=color.lower() if is_valid_color(color) else None,
         shield_url=shield_url(tenant, file_id) if file_id else None,

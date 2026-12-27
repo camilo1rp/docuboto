@@ -35,6 +35,7 @@ MIN_CONTRAST = 4.5
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+_HTTP_URL = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 
 def shield_version(file_id: uuid.UUID) -> str:
@@ -83,6 +84,11 @@ def _contrast_with_white(color: str) -> float:
 
     r, g, b = (linear(int(color[i : i + 2], 16)) for i in (1, 3, 5))
     return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)
+
+
+def http_url(value: str | None) -> str | None:
+    """`value` si es una URL http(s). Se enlaza sin sesión: `javascript:` sería XSS."""
+    return value if value and _HTTP_URL.fullmatch(value) else None
 
 
 def is_valid_color(value: Any) -> TypeGuard[str]:

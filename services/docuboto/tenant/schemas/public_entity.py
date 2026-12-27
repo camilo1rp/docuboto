@@ -24,6 +24,7 @@ class EntityIdentity(BaseModel):
     address: str | None = None
     phone: str | None = None
     email: str | None = None
+    #: Solo una URL http(s): se puede poner en un `href`.
     website: str | None = None
     opening_hours: str | None = None
     #: `#rrggbb` con contraste AA contra blanco.
